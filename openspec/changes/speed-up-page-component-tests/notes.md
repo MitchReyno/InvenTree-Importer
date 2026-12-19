@@ -35,3 +35,23 @@ Owning checks: `tooling/tests/coverage.test.cjs`, `tooling/tests/test-budgets.te
 ## 2026-12-19T19:05+11:00 — Draft PR update
 
 Commit `f6d1f0531` is on `test/speed-up-page-component-tests`. Draft PR [#1094](https://github.com/MitchReyno/InvenTree-Importer/pull/1094) now describes the component CI job. Review has not started.
+
+## 2026-12-19T19:10+11:00 — Pre-review pass on `b40765b47`
+
+Scope: Agents suites mount `AgentsSection`; Leave/Return remounts it; OperatorReview splits by area and keeps `Batch` for Batch wiring; component tests run in `Frontend component`, the other projects in `Frontend other`, and `Test / Frontend` stays the required rollup. Non-goals: application behaviour, feature-test CI, `deep.yml`, file budgets, and a new required check. Blocking bar: a lost or duplicated assertion, a Settings or Batch mount dropped where the case still needs it, or a failed component job that can pass `Test / Frontend`.
+
+Tried the split titles against `origin/main`: AgentsSection 86 titles and OperatorReview 56 titles match, with none missing or added. The eight `<Batch` mounts on main are the eight in `OperatorReview.batch.test.tsx`; the other `<Batch` strings are `BatchCommandsProvider`. Leave/Return still toggles `mounted` around `AgentsSection`. Coverage still reads `jobs.frontend.result`. A child failure fails the rollup because its `if` includes `always()` and the step exits unless both results are `success`. Draft and unselected frontend paths skip both children and the rollup. `--only` with `--except`, an unknown project, and a missing project name are refused. `deep.yml` still runs the whole frontend suite. No defect found to fix before review.
+
+## 2026-12-19T19:05+11:00 — Review round 1 on `b40765b47`
+
+Two independent read-only reviews of `b40765b47261c39eb2ccc9be50cf4920542a0904`. Neither ran tests.
+
+The Cursor subagent returned `BLOCKING: 0 | NON-BLOCKING: 0`. It reported two out-of-scope items: `frontend/ARCHITECTURE.md` still names only `OperatorReview.test.tsx` after the split (Low), and each CI job now scales file budgets from its own files (Low; file budgets are a non-goal).
+
+Codex `gpt-6.2-sol` returned `BLOCKING: 0 | NON-BLOCKING: 1`. The non-blocking finding is that `AgentsSection.credentials.test.tsx` and `AgentsSection.credentials-saves.test.tsx` duplicate the check-queue mock, lifecycle hooks, API-boundary assertions and helpers (`credentialRow`, `savedCredentials`, `useKey`). `frontend/TESTING.md` says what several files of one suite share goes in a support module under `src/test/`. Codex also reported the speed-budget calibration as out of scope, Medium.
+
+Decisions: the duplicated credential support is in scope and will be extracted before the next round. The architecture sentence still names a file that exists, so it is not a false claim; the split files can be named in the same docs pass if that sentence is updated. The speed-factor change is related to [#689](https://github.com/MitchReyno/InvenTree-Importer/issues/689), which already records that the frontend cohort sets the factor; file budgets stay a non-goal of this change. The PR stays draft. The new CI jobs still have not run.
+
+## 2026-12-19T19:20+11:00 — Shared credential support
+
+`frontend/src/test/agents-credentials.ts` now holds the check queue, hold-route mock, API-boundary assertions, `API_KEY`, `credentialRow`, `savedCredentials` and `useKey`. Both credential suites install it after `installAgentsSectionTest`, so the hold mock still replaces `send` after the section setup. `frontend/ARCHITECTURE.md` names the three OperatorReview files. The two credential files passed 31 tests. `pnpm typecheck`, `lint:frontend`, `lint:tests`, `format:check`, `lint:readability` and `test:obligations` passed.

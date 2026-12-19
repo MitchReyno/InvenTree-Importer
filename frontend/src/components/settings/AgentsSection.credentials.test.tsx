@@ -1,14 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import type { ProviderStatusDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { deferred } from '#/test/deferred'
 import {
-  apiJson,
   CODEX_HOLD_STATUS,
   CODEX_HOLDS,
-  codexHeld,
-  codexStarted,
   held,
   holdId,
   HOLDS,
@@ -16,11 +13,18 @@ import {
   sentCalls,
 } from '#/test/credential-api'
 import {
+  API_KEY,
+  credentialChecks,
+  credentialRow,
+  installCredentialChecks,
+  savedCredentials,
+  useKey,
+} from '#/test/agents-credentials'
+import {
   bothOn,
   client,
   codex,
   expectCard,
-  globalFetch,
   initial,
   installAgentsSectionTest,
   noneInUse,
@@ -30,7 +34,6 @@ import {
   send,
   statusReads,
   versionsInUse,
-  type Api,
 } from '#/test/agents-section'
 
 vi.mock('#/debug/useReadiness', async () => {
@@ -45,64 +48,10 @@ vi.mock('#/debug/useReadiness', async () => {
 })
 
 installAgentsSectionTest()
+installCredentialChecks()
 
 describe('a credential a dialog checks waits in the page’s draft', () => {
-  /** Each check's answer, in order. Releases and a sign-in's own routes are always answered. */
-  let checks: Response[]
-
-  beforeEach(() => {
-    checks = []
-    send.mockImplementation(async (...request) => {
-      const [call] = sentCalls({ mock: { calls: [request] } })
-      const body = call?.body ?? {}
-      if (call?.path === RELEASE) {
-        return apiJson({ hold_id: body.hold_id, released: true })
-      }
-      if (call?.path === CODEX_HOLD_STATUS) {
-        return codexHeld(9)
-      }
-      if (call?.path === CODEX_HOLDS) {
-        return codexStarted(1)
-      }
-      const answer = checks.shift()
-      if (!answer) {
-        throw new Error('unexpected_check')
-      }
-
-      return answer
-    })
-  })
-
-  afterEach(() => {
-    // The dialogs reach the VM only through the intake API client, never a fetch of their own.
-    expect(globalFetch).not.toHaveBeenCalled()
-    for (const call of sentCalls(send)) {
-      expect(call.path).toMatch(/^\/api\/v1\/agents\/credentials\/holds/)
-    }
-  })
-
-  const API_KEY = `sk-ant-api03-${'a'.repeat(24)}`
-
-  /** The credential row of one provider's card. */
-  function credentialRow(provider: 'Claude' | 'Codex') {
-    const card = within(screen.getByRole('group', { name: provider }))
-
-    return within(card.getByRole('group', { name: `${provider} credential` }))
-  }
-
   const saveBar = () => within(screen.getByRole('region', { name: 'Unsaved changes' }))
-
-  /** The credential changes of the newest save. */
-  function savedCredentials(api: Api) {
-    return api.saveSettings.mock.calls.at(-1)?.[0].credentials
-  }
-
-  /** Checks a pasted key in the open dialog and takes its hold into the draft. */
-  async function useKey(text: string) {
-    fireEvent.change(screen.getByLabelText('API key'), { target: { value: text } })
-    fireEvent.click(screen.getByRole('button', { name: 'Check key' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Use this key' }))
-  }
 
   test('a checked key is marked unsaved on its card, and Save puts it in use and reads the VM afresh', async () => {
     const api = client()
@@ -114,7 +63,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
         name: 'API key',
       }),
     )
-    checks.push(held(1))
+    credentialChecks.push(held(1))
     fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
     await useKey(API_KEY)
 
@@ -142,7 +91,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
         name: 'API key',
       }),
     )
-    checks.push(held(1))
+    credentialChecks.push(held(1))
     const row = credentialRow('Claude')
     fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
     await useKey(API_KEY)
@@ -170,7 +119,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     const openAiKey = (letter: string) => `sk-proj-${letter.repeat(24)}`
 
     const openAi = { provider: 'codex', model_count: 9 } as const
-    checks.push(held(1, openAi), held(2, openAi))
+    credentialChecks.push(held(1, openAi), held(2, openAi))
     fireEvent.click(await row.findByRole('button', { name: 'Add API key…' }))
     // Nothing is in use, so there is nothing to remove.
     expect(screen.queryByRole('button', { name: 'Remove key' })).not.toBeInTheDocument()
@@ -199,7 +148,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
       }),
     )
     const row = credentialRow('Claude')
-    checks.push(held(1))
+    credentialChecks.push(held(1))
     fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
     await useKey(API_KEY)
 
@@ -302,7 +251,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
         name: 'API key',
       }),
     )
-    checks.push(held(1))
+    credentialChecks.push(held(1))
     const row = credentialRow('Claude')
     fireEvent.click(await row.findByRole('button', { name: 'Replace API key…' }))
     await useKey(API_KEY)
