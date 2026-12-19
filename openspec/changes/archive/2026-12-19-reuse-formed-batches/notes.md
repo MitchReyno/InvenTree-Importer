@@ -163,3 +163,30 @@ Below the bar. `shard.json` still records the matrix name, not the fallback name
 The shard step again runs `"$TIER_SCRIPT"`. Readers are the collection check, the coverage test, the CI path test and `workflow_can_measure`, which now looks for `TIER_SCRIPT=` in the fallback arm. The collection regex accepts a lowercase variable so the same miss cannot hide the call again.
 
 Adversarial pass. A misspelled `test:functional:paralel` in the real workflow is reported. The same typo with the old `"$script"` call is also reported after the regex change. A comment that only names the old script still fails `workflow_can_measure`. The collection, coverage, CI path and tier-report tests passed. Full tiers stay in CI.
+
+## Review round 6, commit bf0585c06
+
+Read-only review by GPT 6.2. Verdict: approve. Not posted.
+
+No blocking findings. The shard step runs `"$TIER_SCRIPT"`, the collection check reads that call, and a misspelled matrix script in the real workflow is reported.
+
+Below the bar, same class as round 5. A braced `"${TIER_SCRIPT}"` call would still be skipped. Below the bar, same compatibility class as rounds 1–5: `workflow_can_measure` checks the fallback assignment, not that the run line uses that variable. Unchanged from earlier rounds: `shard.json` records the matrix name, and the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Final open items (PR-Z)
+
+Every PR bundle merged: PR-A ([#1038](https://github.com/MitchReyno/InvenTree-Importer/pull/1038)), PR-B ([#1040](https://github.com/MitchReyno/InvenTree-Importer/pull/1040)), PR-C ([#1046](https://github.com/MitchReyno/InvenTree-Importer/pull/1046)) and PR-D ([#1064](https://github.com/MitchReyno/InvenTree-Importer/pull/1064)). Round 6 approved `bf0585c06`. CI run [50433196942](https://github.com/MitchReyno/InvenTree-Importer/actions/runs/50433196942) passed. `pnpm openspec:overlap --change reuse-formed-batches` reports no sync conflicts, and strict validation passes (`skip_specs: true`, so there are no deltas to sync). Linked BI items: none. `docs/PLANNED_FUNCTIONALITY.md` has no link to update.
+
+Each open item about merged behaviour has an open known issue:
+
+- [#1069](https://github.com/MitchReyno/InvenTree-Importer/issues/1069) (Low): the collection check skips a braced workflow script variable. `TODO(#1069)` at `WORKFLOW_CALL`.
+- [#1070](https://github.com/MitchReyno/InvenTree-Importer/issues/1070) (Low): a baseline workflow with no shard scripts is treated as able to measure. `TODO(#1070)` at `workflow_can_measure`.
+- [#1071](https://github.com/MitchReyno/InvenTree-Importer/issues/1071) (Low): a deleted closed-PR head branch fails the baseline workflow lookup. `TODO(#1071)` at `candidate_refs`.
+- [#1072](https://github.com/MitchReyno/InvenTree-Importer/issues/1072) (Low): the duration-shard tests take their expected files from the runner helper. `TODO(#1072)` at the four-shard partition test and at the unset-shard comparison, which uses the same helper.
+
+## Pre-review, archive
+
+Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing #1069–#1072, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, or a docs claim that no longer matches the tree.
+
+Adversarial pass before review. The active directory is gone and the archived files are present. `tasks.md` has eight checked boxes and none unchecked. No living file still names `openspec/changes/reuse-formed-batches`. `docs/PLANNED_FUNCTIONALITY.md` has no link to update. The four TODOs sit on the sites the issues name, and the unset-shard test has the same `projectFiles()` comparison as the partition test. The collection check, the duration-shard tests, `pnpm test:known-issues` and the Python format check passed. Full tiers stay in CI.
+
+Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.

@@ -63,6 +63,7 @@ test('the four shards of each project list every file once', () => {
       assert.ok(files.length > 0, `${project} ${index}/4`)
       listed.push(...files)
     }
+    // TODO(#1072): the expected files come from the runner helper.
     const expected = projectFiles(project, join(root, 'intake-server'))
     assert.deepEqual([...listed].sort(), expected)
     assert.equal(new Set(listed).size, listed.length)
@@ -73,6 +74,7 @@ test('an unset shard lists every file of the project', () => {
   const env = { ...process.env }
   delete env.INTAKE_TEST_SHARD
   const files = selectedFiles('integration', env, join(root, 'intake-server'))
+  // TODO(#1072): the expected files come from the runner helper.
   assert.deepEqual(files, projectFiles('integration', join(root, 'intake-server')))
 })
 

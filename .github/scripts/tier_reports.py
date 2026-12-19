@@ -186,6 +186,7 @@ def scripts_from_package(text: str) -> set[str]:
 
 def workflow_can_measure(workflow: str, package: str) -> bool:
     """Whether that workflow can run the measured checkout's scripts."""
+    # TODO(#1070): a workflow with no shard scripts is treated as able to measure.
     have = scripts_from_package(package)
     for script in WORKFLOW_SCRIPT.findall(workflow):
         if script in have:
@@ -237,6 +238,7 @@ class GithubCli:
 
     def candidate_refs(self, sha: str) -> list[str]:
         """Branches GitHub can start a baseline from for this commit."""
+        # TODO(#1071): a deleted closed-PR head branch fails the lookup.
         default = self._api("repos/{owner}/{repo}")["default_branch"]
         heads = [
             entry["name"]
