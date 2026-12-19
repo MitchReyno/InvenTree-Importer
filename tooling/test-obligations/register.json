@@ -525,10 +525,6 @@
       "reason": "Rules of appearance, which component and screenshot tests own."
     },
     {
-      "spec": "research-broker",
-      "reason": "Every requirement is removed with the broker; the spec directory goes when the change is archived."
-    },
-    {
       "spec": "ui-design-system",
       "reason": "Rules of appearance, which component and screenshot tests own."
     }

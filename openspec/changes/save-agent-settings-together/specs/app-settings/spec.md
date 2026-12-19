@@ -499,7 +499,7 @@ The cards SHALL offer the personal Claude credential (add, replace, remove), a C
 
 #### Scenario: Profile without web access
 
-- **GIVEN** a profile other than `shared-vm-agent/3`
+- **GIVEN** a profile other than `shared-vm-agent/4`
 - **WHEN** Settings › Agents opens
 - **THEN** both Web research switches are disabled with an explanation that this profile's sessions have no web access, and their saved values are unchanged
 

@@ -6,14 +6,14 @@ Bench Intake runs Processing in two ways. Agent sessions are the one in use. The
 
 Two smaller sets of code have the same standing. Several read paths exist only for stored shapes nothing writes any more. The `shared-vm-agent/3` cutover drain moves an instance from `/3` to `/4`, and no instance is on `/3`.
 
-No instance holds data that must be kept, and [database contents](../../../AGENTS.md#database-contents) need not stay readable until real batches exist. This change removes all three sets, so the server, the launcher, the contracts and the tests describe one way of processing.
+No instance holds data that must be kept, and [database contents](../../../../AGENTS.md#database-contents) need not stay readable until real batches exist. This change removes all three sets, so the server, the launcher, the contracts and the tests describe one way of processing.
 
 Requested: remove the one-shot pipeline, the leftovers nothing writes, and the `/3` drain (groups 1 to 3 of the candidate list). The change was renamed from `remove-one-shot-processing` when its scope grew.
 
 ## Change identity and linked items
 
 - Canonical change name: `remove-retired-processing-paths` (used in the directory, all delivering branches and every commit/PR subject).
-- Linked BI items: [BI-069](../../../docs/PLANNED_FUNCTIONALITY.md). It takes over the three leftovers that [BI-011](../../../docs/PLANNED_FUNCTIONALITY.md) (`remove-unused-legacy-code`) listed from BI-040. BI-011 stays open for the rest of the sweep.
+- Linked BI items: [BI-069](../../../../docs/PLANNED_FUNCTIONALITY.md). It takes over the three leftovers that [BI-011](../../../../docs/PLANNED_FUNCTIONALITY.md) (`remove-unused-legacy-code`) listed from BI-040. BI-011 stays open for the rest of the sweep.
 
 ## Current behavior and evidence
 

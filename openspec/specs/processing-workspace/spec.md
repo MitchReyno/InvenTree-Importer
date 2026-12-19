@@ -65,16 +65,6 @@ Each step page SHALL show the step's outputs: readings, sources, crops or matche
 - **WHEN** the operator opens it
 - **THEN** a drawer shows its status timeline, its open questions and a chat, and closing it with Close, Esc or a click on the dimmed page returns to the page.
 
-### Requirement: Works before agent sessions exist
-
-Until session contracts from `simplify-intake-entry` are available, Processing SHALL present the retained jobs, questions and proposals of the current profiles in the same Overview and step structure. A step that has no data SHALL say so, rather than fabricating sessions or progress.
-
-#### Scenario: Fixture profile
-
-- **GIVEN** the synthetic fixture profile with reading and identifying jobs
-- **WHEN** Processing opens
-- **THEN** Overview lists those jobs and questions, and the Examine step page shows their outputs; no session drawer claims a live agent.
-
 ### Requirement: Pause and resume agent work
 
 Processing, and each batch group on the Agents page, SHALL offer Pause all for that batch's agent sessions, and the Agents page's summary SHALL offer Pause all agents for every batch at once; each SHALL offer Resume once paused. Pausing SHALL stop the batch's sessions from starting new work, and SHALL NOT cancel a session, discard a queued answer or message, or change any retained output. A paused session SHALL show as paused, and Resume SHALL continue each session from where it stopped. A failed pause or resume SHALL say so and leave the previous state shown.
@@ -147,9 +137,9 @@ A choice step SHALL show each option as a card the operator picks, and picking S
 
 #### Scenario: Earlier question format
 
-- **GIVEN** an open session question retained before this change, with one quantity or clarification prompt
+- **GIVEN** an open session question with one quantity or clarification prompt
 - **WHEN** the drawer shows it
-- **THEN** it is shown and answered as a one-step number or text question, through the earlier answer format.
+- **THEN** it is a one-step `/2` number or text question, answered through the same stepped answer as every other question. No other answer format is sent.
 
 ### Requirement: Expandable session history
 

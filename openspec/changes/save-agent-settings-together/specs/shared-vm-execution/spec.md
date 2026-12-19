@@ -402,17 +402,17 @@ The intake server SHALL be the only component that asks a guest to check, confir
 
 The intake server SHALL be able to read each VM provider's sign-in status without the management key:
 
-- whether a Claude subscription token is stored (with its revision, and its save time where recorded);
+- whether a Claude subscription token is stored (with its save time where recorded);
 - whether a Claude or OpenAI API key is stored, with its save time and its last check's time and outcome;
-- whether Codex has a committed ChatGPT account. A pending sign-in is reported to its dialog's polls, not here; the `signing_in` state stays in the answer's shape for a guest image from before this change.
+- whether Codex has a committed ChatGPT account. A pending sign-in is reported to its dialog's polls, not here.
 
-Each known state SHALL say when it was checked. Held credentials SHALL NOT appear as stored. The answer SHALL carry no token, account identifier, key or pairing material.
+Each known state SHALL say when it was checked. Held credentials SHALL NOT appear as stored. The answer SHALL carry no token, account identifier, key or pairing material. A guest that greets with an earlier status protocol SHALL read as outdated, not as signed out.
 
 #### Scenario: Status without the key
 
 - **GIVEN** a paired agent VM with a saved Claude token and Codex signed out
 - **WHEN** the server reads provider status
-- **THEN** it reports Claude saved with its revision and time, and Codex not signed in, and the response holds no token or account detail.
+- **THEN** it reports Claude saved with its time, and Codex not signed in, and the response holds no token or account detail.
 
 #### Scenario: VM unreachable
 
@@ -425,6 +425,12 @@ Each known state SHALL say when it was checked. Held credentials SHALL NOT appea
 - **GIVEN** no Claude API key in place and one held
 - **WHEN** the server reads provider status
 - **THEN** it reports Claude's API key as not saved
+
+#### Scenario: Guest image from before the status protocol
+
+- **GIVEN** a guest whose status service greets with an earlier protocol version
+- **WHEN** the server reads provider status
+- **THEN** it reports the guest as outdated, and no provider as signed out.
 
 ### Requirement: Codex checks stop and are forgotten
 

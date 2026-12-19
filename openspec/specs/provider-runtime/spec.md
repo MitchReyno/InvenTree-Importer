@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provider usage is gated and supervised outside the web process. This capability covers the gates shared by both agent workers and the single-result `native-agent/1` runner: explicit worker startup, one supervisor per actor, a saved default, the selected authentication route, an allowlisted child environment, tool refusal, staged evidence and bounded, reaped child processes. The session tool boundary, resume and slots of `native-agent/2` are specified by processing-agent-sessions. Native support stays labelled `native_unverified`: these requirements describe what the code enforces, not live provider behavior.
+Provider usage is gated and supervised outside the web process. This capability covers the gates shared by the agent session workers: explicit worker startup, one supervisor per actor, a provider and model resolved from saved Agent settings, the selected authentication route, an allowlisted child environment and bounded, reaped child processes. The session tool boundary, resume and slots are specified by processing-agent-sessions. Native support stays labelled `native_unverified`: these requirements describe what the code enforces, not live provider behavior.
 
 ## Requirements
 
@@ -46,23 +46,23 @@ Each agent worker SHALL be a separately started process that refuses to start un
 
 ### Requirement: Provider single supervisor per actor
 
-An agent worker SHALL hold a per-actor PostgreSQL advisory lock for its whole run, so a second supervisor for the same actor MUST fail with `agent_supervisor_already_running`. A worker SHALL also refuse to start with `agent_reap_confirmation_required` while that actor's Processing lane or any session slot is still occupied, and losing the lock SHALL stop the worker.
+An agent worker SHALL hold a per-actor PostgreSQL advisory lock for its whole run, so a second supervisor for the same actor MUST fail with `agent_supervisor_already_running`. A worker SHALL also refuse to start with `agent_reap_confirmation_required` while a held session slot of that actor cannot be confirmed released (see "Unconfirmed held capacity keeps refusing" in processing-agent-sessions), and losing the lock SHALL stop the worker.
 
 #### Scenario: Second supervisor
 
-- **GIVEN** a running native worker for an actor
+- **GIVEN** a running session worker for an actor
 - **WHEN** another worker starts for the same actor, even with no queued work
 - **THEN** it stops with `agent_supervisor_already_running`.
 
 #### Scenario: Restart with an occupied lane
 
-- **GIVEN** a lane still held by an attempt from a worker that stopped abruptly
+- **GIVEN** a slot still held by a turn that started a host process, from a worker that stopped abruptly
 - **WHEN** a worker starts
-- **THEN** it stops with `agent_reap_confirmation_required` and tells the operator to confirm the old process tree is gone before recovering the lane.
+- **THEN** it stops with `agent_reap_confirmation_required` and tells the operator to confirm the old process tree is gone before recovering the slot.
 
 ### Requirement: Provider default sealed at queue time
 
-No provider or model SHALL be selected implicitly: queuing a `native-agent/1` attempt without a saved Agent settings default MUST fail with `agent_default_required`. The saved default is a default provider that is on.
+No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). A start that seals its attempt at once SHALL be refused with that error. A `/7` lot stage, which is queued unclaimed and sealed only when a lot group claims it, SHALL stay unclaimed while its stage resolves to no provider and model, and no attempt is sealed for it. The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
 
 **Resolution.** Each attempt SHALL seal the provider, authentication mode and model resolved for its stage, plus the settings revision it read:
 
@@ -78,13 +78,19 @@ Later settings changes SHALL neither rewrite nor invalidate a sealed attempt.
 - a provider that is on, or a step choice, has a model that doesn't match the model ID pattern;
 - a step names a provider that is off.
 
-Saved settings with no provider on are valid, and queuing then fails as with no saved default.
+Saved settings with no provider on are valid, and queuing then behaves as with no saved default, in each of the two cases above.
 
 #### Scenario: No default saved
 
-- **GIVEN** the `native-agent/1` profile and no saved Agent settings
-- **WHEN** the operator starts Processing
-- **THEN** the start fails with `agent_default_required` and nothing is queued.
+- **GIVEN** the `native-agent/2` profile and no saved Agent settings
+- **WHEN** the operator starts Research for a lot
+- **THEN** the start fails with `agent_settings_required` and nothing is queued.
+
+#### Scenario: A `/7` lot waits for settings
+
+- **GIVEN** the `shared-vm-agent/4` profile, a `/7` lot whose Research was started, and saved settings in which Research resolves to no provider and model
+- **WHEN** the session worker looks for lots to claim
+- **THEN** the lot stays unclaimed and no attempt is sealed, and it is claimed once the settings resolve.
 
 #### Scenario: Default changed after queuing
 
@@ -158,84 +164,36 @@ For existing host profiles a provider child SHALL receive only `PATH`, `HOME`, `
 - **WHEN** a shared VM provider process starts
 - **THEN** the runner explicitly injects the configured setup token only for the selected Claude subscription route and strips unrelated credentials and endpoints.
 
-### Requirement: Provider tool and policy refusal
-
-A `native-agent/1` turn SHALL use no tool other than Claude's `StructuredOutput`, under a restricted invocation for each provider. The adapter SHALL refuse the turn on any other tool use, a different effective approval, sandbox or provider, any server-initiated request such as a native permission request, or an unexpected item type.
-
-#### Scenario: Restricted invocation
-
-- **GIVEN** a `native-agent/1` attempt
-- **WHEN** its child is started
-- **THEN** Claude Code runs with safe mode, an empty built-in tool set, a strict empty MCP configuration, no settings sources and no session persistence, and Codex runs with approval policy never, a read-only sandbox without network, web search off and the shell, image, apps, plugins, memories, multi-agent and permission-request features off.
-
-#### Scenario: Codex starts an unexpected tool
-
-- **GIVEN** a Codex turn in progress
-- **WHEN** the app server reports a tool item starting
-- **THEN** the adapter refuses with `agent_tool_refused` before any tool output is used, and the attempt settles failed.
-
-#### Scenario: Claude reports a tool
-
-- **GIVEN** a Claude turn
-- **WHEN** its init message lists a tool other than `StructuredOutput`
-- **THEN** the adapter refuses with `agent_tool_refused`.
-
-### Requirement: Provider staged evidence and single result
-
-A native request SHALL contain the sealed input's notes and at most eight command-pinned JPEG, PNG or WebP versions totalling at most 8 MiB, each verified for size and SHA-256 after reading it through the owning media boundary. PDF originals and unsupported or over-budget versions SHALL be listed as unavailable. The result SHALL be exactly one proposal or one question, and a proposal citing a source that was not delivered SHALL fail the attempt.
-
-#### Scenario: PDF and nine photos
-
-- **GIVEN** a lot with a PDF and nine small photos
-- **WHEN** its native request is staged
-- **THEN** eight photos are sent as images, and the PDF and the ninth photo are listed as unavailable.
-
-#### Scenario: Malformed or ambiguous result
-
-- **GIVEN** a turn whose output is malformed, oversized, or holds both or neither of a proposal and a question
-- **WHEN** the adapter decodes it
-- **THEN** the turn is refused and the attempt is not shown as a successful session.
-
 ### Requirement: Provider bounded supervision and reap
 
-Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, and SHALL be aborted when the attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement, with no inference retry and no retained raw output. Session turns are the exception: they keep their profile's byte limits and the session runner's deadline, and their raw output is retained only as the bounded, redacted record that `processing-agent-sessions` defines. Raw output SHALL NOT reach application logs or error messages.
+Provider children SHALL be bounded to 256 KiB per frame, 2 MiB output, 128 KiB stderr and 5 minutes, except a session turn, which keeps its profile's byte limits and the session runner's deadline. A session turn SHALL be aborted when its attempt's durable state, polled every 500 ms, stops being running. An aborted child's process group SHALL be killed and confirmed absent before settlement. A turn that reached inference SHALL NOT be run again as a retry; requeueing a session before its turn starts, as processing-agent-sessions allows, is not a retry. Which state a turn settles in, and when its raw output is kept, are specified by processing-agent-sessions and are not restated here; raw output SHALL be retained only as the bounded, redacted record defined there. Raw output SHALL NOT reach application logs or error messages.
 
 #### Scenario: Outcome mapping
 
-- **GIVEN** a native attempt that is aborted, hits a login failure, or fails otherwise
-- **WHEN** the runner settles it
-- **THEN** it settles `interrupted`, `waiting_for_login` or `failed` respectively, the DBOS step is not retried, and raw stdout, stderr and credentials are neither retained nor published.
+- **GIVEN** a session turn that is aborted after its child started
+- **WHEN** the session runner settles it
+- **THEN** the child's process group is confirmed absent first, the turn is not run again as a retry, the state it settles in is the one processing-agent-sessions specifies for that cause, and credentials are neither retained nor published.
 
 #### Scenario: Raw output stays out of logs
 
 - **GIVEN** a host API-key session turn whose CLI prints an accepted JSON frame containing the session capability on stdout and an error on stderr
 - **WHEN** the turn fails and is settled
-- **THEN** neither line appears in the server log, the failure diagnostic or any error response, and the turn's raw output record holds them with the capability redacted.
+- **THEN** neither line appears in the server log, the failure diagnostic or any error response. Whether a raw output record is kept for the turn, and what it holds, are as processing-agent-sessions specifies.
 
 #### Scenario: Reap not confirmed
 
 - **GIVEN** a child process group still present at the end of the 2-second reap deadline, after SIGKILL escalation
 - **WHEN** the adapter closes it
-- **THEN** a reap-pending error is raised and the lane stays held.
+- **THEN** a reap-pending error is raised and the turn's slot stays held.
 
 #### Scenario: Child ignores SIGTERM
 
 - **GIVEN** a running child that ignores SIGTERM
 - **WHEN** its job is cancelled
-- **THEN** the process group is killed, its absence is confirmed before the terminal envelope is sent, and the lane is then released.
+- **THEN** the process group is killed, its absence is confirmed before the turn is settled, and its slot is then released.
 
 #### Scenario: Backpressured input
 
 - **GIVEN** a child that stops reading its stdin
 - **WHEN** the attempt is cancelled while a write is blocked
 - **THEN** the write is interrupted and the child is reaped before the adapter returns.
-
-### Requirement: Provider runner qualification labels
-
-A runner SHALL declare a qualification that matches its profile: `native_unverified` for `native-agent/1` and `fixture_only` for `synthetic-research/2` and `restricted-research-stub/1`. A runner whose declared qualification does not match SHALL be refused with `unsupported_runner_profile` (422) before any claim.
-
-#### Scenario: Fixture runner presented as native
-
-- **GIVEN** a runner declaring `fixture_only` for the `native-agent/1` profile
-- **WHEN** it is asked to execute a command
-- **THEN** it is refused with `unsupported_runner_profile` and no attempt is claimed.
