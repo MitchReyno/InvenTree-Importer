@@ -92,10 +92,13 @@ Rounds:
 
    **Bar correction.** From round 5, my briefs made any gap in the property blocking. That is stricter than the project's bar for weak tests, under which a weak test blocks only when the mutation it misses is a real defect in the code now. None of the findings in rounds 5–7 was such a defect. The final round uses the correct bar, and any further test-strength finding becomes one Testing known issue.
 
+8. GPT-6.2 Sol on `cde9ce304`. Clean: the round 7 fixes were confirmed, and no defect was found in the summary or the schemas. Two Low test-strength notes remain: the property takes its kinds from the constant it tests, and the exact pool never reorders object keys. Both are filed as #1068 (Testing, Low, XS), with a `TODO(#1068)` at the property's generator.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
 - For PR-B: [#1061](https://github.com/MitchReyno/InvenTree-Importer/issues/1061). The company rule in `identifiers.ts` has drifted from Match's in `match/keys.ts`. Fix it before the projection compares manufacturers with `summariseSources`, or names Match treats as one company will show a false conflict.
 - For PR-B: an inbox item a value cites may be an operator's reply rather than an answer. The resolver decides which summary kind such an entry counts as; the summary has no kind for a reply.
+- [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
 - Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.

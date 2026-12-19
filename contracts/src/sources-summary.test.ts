@@ -177,6 +177,7 @@ function same(compare: ValueComparison, a: unknown, b: unknown) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+// TODO(#1068): kinds come from the constant under test, and the exact pool never reorders keys.
 function draws(compare: ValueComparison) {
   const pick = fc.integer({ min: 0, max: POOLS[compare].length - 1 })
   const given = fc.array(pick, { maxLength: 6 })
