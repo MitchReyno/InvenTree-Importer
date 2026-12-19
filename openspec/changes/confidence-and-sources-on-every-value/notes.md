@@ -226,6 +226,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 19** (GPT-6.2 Sol on `9f84897ba`): 1 blocking, the same class as round 18's. The confidence claim still covered markings, match-note keys and Research's conflict lists, which have no level. Two rounds in a row found one more exception each, so the claim now names the values that carry confidence and the ones that keep only sources, both taken from `contracts/src/processing.ts`. D1 states the same list.
 
+- **Round 20** (GPT-6.2 Sol on `1b244421b`): 1 blocking, the same class a third time. Research's stock notes have no confidence either. The claim is now the round's exhaustive table, checked field by field against `contracts/src/processing.ts`. Free text and lists (markings, match notes, notes, conflict lists, the datasheet link, `visible_count`, image recipes) are named as having no level.
+
 ## Open items
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
