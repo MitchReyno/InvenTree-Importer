@@ -34,17 +34,21 @@ A feature file whose first test mounts the App pays for compiling the contract v
 Run from the repository root:
 
 - `pnpm test:frontend` runs every project.
-- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. CI's `Test / Frontend` job measures the same way as it runs ([Coverage](../TESTING.md#coverage)).
+- `pnpm coverage frontend` runs each project on its own with coverage on and merges the reports into one for each level, `coverage/frontend/<level>/lcov.info`. Both frontend test jobs measure [coverage](../TESTING.md#coverage) as they run.
 - A source file with logic has a unit test beside it: a `unit`, `unit-dom` or `component` test named for it. A feature test or a policy audit alone does not count ([What a change ships](../TESTING.md#what-a-change-ships)).
 - `pnpm --filter @invimport/frontend test:unit` runs `unit`, `unit-dom` and `policy`, which finish in seconds.
 - `pnpm --filter @invimport/frontend exec vitest run --project component src/path/File.test.tsx` runs one file. Name the file's own project: `feature` for a `*.feature.test.tsx` file, `unit-dom` for a `*.dom.test.ts` file.
 
 For a frontend behaviour change, also run the checks in the [frontend guidelines](CODE_GUIDELINES.md#tooling-and-tests).
 
-CI runs each of the six projects on its own, measuring coverage as it goes, through `tooling/test-budgets/vitest-projects.cjs`, which plans from the collection list and fails a project that collects nothing.
-The job summary shows each kind's spread and the 15 slowest files; every file's and test's time is in the job's `test-speed-frontend` artifact.
-A unit file over 2.6 s or a component file over 15.9 s, each scaled by the run's speed as the [root guide](../TESTING.md#speed-budgets) describes, fails the job, unless `tooling/test-budgets/allow.json` lists it with its issue.
-So does a feature test over 4.9 s, a budget that does not scale: wait with fake timers rather than real time. An `allow.json` entry exempts every test in its file.
+[CI](../.github/workflows/test.yml) runs each project separately. [Collection](../tooling/test-budgets/vitest-projects.cjs) fails on an empty project.
+
+- `Test / Frontend component` runs the component project and publishes `test-speed-frontend-component`.
+- `Test / Frontend other` runs the other five projects, typecheck, production build and request-target check. Its timing artifact is `test-speed-frontend`.
+- When selected on a ready PR, `Test / Frontend` fails unless both jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
+
+Each job summarises the slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets scale with run speed. The feature limit applies per test without scaling.
+Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an issue and covers every test in the file.
 
 ## Helpers
 
@@ -101,6 +105,6 @@ So does a feature test over 4.9 s, a budget that does not scale: wait with fake 
 
 - `pnpm --filter @invimport/frontend check:request-targets` loads the home, Settings and Agents pages in headless Chrome, in the dev server and in the production build, and fails when a page's script sends a request or opens a socket outside the page origin's `/api/v1`, when a page asks for Vite's development client, when a route's own page did not show, or when its fake server recorded a problem.
   It answers the API from `src/test/request-targets-api.ts`, a `fakeIntake` that gives each route the reply its server handler sends, Settings and Agents included, and refuses a query that handler would refuse (`request-targets-api.test.ts`).
-  The required `Test / Frontend` job runs it.
+  `Test / Frontend other` runs this check. A failure also fails the frontend rollup.
 - The [end-to-end journeys](../e2e/README.md) run the built UI against a real intake server and PostgreSQL. Journey `routes.spec.ts` loads every route but Processing's Match step, which shows only for a `/7` batch (see [its coverage](../e2e/README.md#journeys)).
   It loads the batch's routes and the Settings › Agents subsection links too, audits its requests against the real server, and also fails on an API read refused or broken off, or any load from another origin.

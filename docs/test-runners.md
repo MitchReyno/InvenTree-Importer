@@ -134,7 +134,7 @@ Every run happens even when an earlier one fails. The command fails when a test 
 
 **In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
 
-- `Test / Frontend`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
+- `Test / Frontend component`, `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
   Each `Intake Tests / Integration` and `Intake Tests / Functional` shard does the same for its own part of its tier's level.
   A run sets the variable only when [its kind is switched on](#switching-a-kind-on-or-off). That upload is best effort: when it fails, the test job keeps its own result and the Coverage job reports the level as missing.
 - One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days.

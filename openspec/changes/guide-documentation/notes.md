@@ -343,3 +343,8 @@ Checked source, policy readers and sibling actions for foreign targets, redirect
 
 Sol cleared all four corrections on 0805e17ad. Concurrent #1095 changed the Claude admission rules in the original architecture. Reconcile both paragraphs with the new session README and runtime guide.
 Check the guest tool exception to bare mode against host and subscription turns. A wrong key source still refuses every API-key turn before tool use. Keep upstream runtime and fixture changes unchanged.
+
+## 2026-12-19T23:00+11:00 — PR-C round 3 and integration impact
+
+Sol approved ee40ca38b. Before merge, #1094 split the frontend test jobs. Keep the updated runner and coverage owners in both guides. Link to the current budgets and live branch rules.
+Checked the failed-child and skipped-draft paths, request-target checks, artifact names and per-test versus scaled file limits. A workflow rollup does not establish branch protection. Keep upstream code and workflows unchanged.
