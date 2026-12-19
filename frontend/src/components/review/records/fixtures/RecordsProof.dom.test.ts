@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { examineRefusals } from '#/test/examine-server-rules'
 
 const RECORDS = '10000000-0000-4000-8000-000000000001/review/records'
 /** The first render of the whole batch page can take seconds on a loaded runner. */
@@ -33,6 +34,19 @@ describe('the records proof page', () => {
     cleanup()
     // The first load compiles the contract validators, which outruns the default under coverage.
   }, 30_000)
+
+  it('holds only Examine records the server takes', () => {
+    const { batch, values } = proof.proofExamined()
+    const examined = values.filter(
+      (value) =>
+        value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1',
+    )
+
+    expect(examined).toHaveLength(2)
+    for (const value of examined) {
+      expect(examineRefusals(value as never, batch), value.schema_version).toEqual([])
+    }
+  })
 
   afterEach(() => {
     cleanup()

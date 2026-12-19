@@ -74,6 +74,38 @@ describe('examineRecords', () => {
     expect(records.map((record) => [record.kind, record.provisional])).toEqual([['facts', true]])
   })
 
+  it('names a candidate by everything it gives, and keeps one that gives only its maker', () => {
+    const sources = examinedIdentity.candidates[0].sources
+    const named = {
+      ...examinedIdentity,
+      candidates: [
+        {
+          manufacturer: 'ST',
+          mpn: 'LM337T',
+          type: 'TO-220',
+          description: 'Negative regulator',
+          confidence: 'high' as const,
+          sources,
+        },
+        { manufacturer: 'ON Semi', confidence: 'low' as const, sources },
+      ],
+    }
+    const [identity] = examineRecords(
+      [proposal('i', named, { state: 'current' })],
+      examineIds.lot,
+      photos,
+    )
+
+    expect(
+      identity!.fields
+        .slice(0, 2)
+        .map((field) => [field.label, field.kind === 'value' && field.value]),
+    ).toEqual([
+      ['Candidate', 'ST · LM337T · TO-220 · Negative regulator'],
+      ['Other candidate', 'ON Semi'],
+    ])
+  })
+
   it('says a value conflicts when its own alternatives differ', () => {
     const conflicting = {
       ...examinedFacts,

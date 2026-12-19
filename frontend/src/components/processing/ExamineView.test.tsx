@@ -91,8 +91,8 @@ it('lists a lot’s identity and facts, each with its level and sources, or why 
     ...batch,
     lots: [{ ...batch.lots[0], id: examineIds.lot }],
     evidence_observations: [
-      observation(examineIds.label, 'v1', 'LM337T', examineIds.lot),
-      observation(examineIds.body, 'v1', 'ST', examineIds.lot),
+      { ...observation(examineIds.label, 'v1', 'LM337T', examineIds.lot), revision: '2' },
+      { ...observation(examineIds.body, 'v1', 'ST', examineIds.lot), revision: '1' },
     ],
   } as unknown as CaptureSnapshotDto
   const examined = {
@@ -157,6 +157,33 @@ it('dims a stale record under a Stale tag, with why', () => {
   expect(within(facts).getByText('Stale')).toBeVisible()
   expect(facts).toHaveTextContent('A source it relied on changed.')
   expect(within(facts).getByText('500')).toBeVisible()
+})
+
+it('keeps a lot that lost its observations listed, with its records now stale', async () => {
+  const emptied = {
+    ...batch,
+    lots: [
+      ...batch.lots,
+      { ...batch.lots[0]!, id: examineIds.lot, label: 'Regulators', evidence_observation_ids: [] },
+    ],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.facts,
+        message_id: 'm',
+        value: examinedFacts,
+        currentness: { state: 'stale', reason: 'lot_regrouped' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={emptied} lead={examined} />)
+  await userEvent.click(screen.getByRole('button', { name: 'By lot' }))
+
+  const lot = screen.getByLabelText('Lot Regulators')
+  expect(within(lot).getByRole('group', { name: 'Facts' })).toBeVisible()
+  expect(within(lot).getByText('Stale')).toBeVisible()
 })
 
 it('renders nothing while no observation is active, and returns when they come back', () => {

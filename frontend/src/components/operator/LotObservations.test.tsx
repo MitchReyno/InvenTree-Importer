@@ -194,6 +194,40 @@ it('shows the operator’s own reading as theirs, with no level', () => {
   expect(screen.queryByText('High')).not.toBeInTheDocument()
 })
 
+it('keeps Examine’s level on a reading the operator moved but did not correct', () => {
+  const moved = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'high' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={moved} lot={lot} disabled={false} />)
+
+  expect(screen.getByTitle(/^High confidence\. Read from label\./)).toHaveTextContent(/^High$/)
+  expect(screen.queryByRole('button', { name: /^Source: You/ })).not.toBeInTheDocument()
+})
+
+it('shows no level on a corrected reading, which is saved without one', () => {
+  const corrected = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'] },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={corrected} lot={lot} disabled={false} />)
+
+  expect(screen.getByText('LED 0603 red')).toBeVisible()
+  expect(screen.queryByTitle(/confidence/)).not.toBeInTheDocument()
+})
+
 it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {
   const shaped = (id: string, width: number, height: number) => ({
     ...observation(id, id, 'l1'),

@@ -1,4 +1,5 @@
 import { validate, type ExamineFactsV1Dto, type ExamineIdentityV2Dto } from '@invimport/contracts'
+import { examineRefusals, type ExamineBatch } from './examine-server-rules'
 
 const id = (n: number) => `5d0c4c1e-7a2b-4f3e-9c1d-${n.toString(16).padStart(12, '0')}`
 
@@ -23,6 +24,7 @@ const photo = {
 const reliance = (field: 'identity' | 'quantity') => ({
   fields: [field],
   sources: [
+    { kind: 'observation_set' as const, lot_id: examineIds.lot, version: '1' },
     photo,
     {
       kind: 'evidence_observation' as const,
@@ -88,6 +90,22 @@ export const examinedFactsInConflict: ExamineFactsV1Dto = {
   } as ExamineFactsV1Dto['quantity'],
 }
 
+/** The lot's two active readings, at the revisions the records cite. */
+export const examinedBatch = {
+  notes: [],
+  evidence_observations: [
+    { id: examineIds.label, revision: '2', status: 'active', lot_id: examineIds.lot },
+    { id: examineIds.body, revision: '1', status: 'active', lot_id: examineIds.lot },
+  ],
+} satisfies ExamineBatch
+
 validate('ExamineIdentityV2', examinedIdentity)
 validate('ExamineFactsV1', examinedFacts)
 validate('ExamineFactsV1', examinedFactsInConflict)
+
+for (const value of [examinedIdentity, examinedFacts, examinedFactsInConflict]) {
+  const refusals = examineRefusals(value, examinedBatch)
+  if (refusals.length) {
+    throw new Error(`The server would refuse ${value.schema_version}: ${refusals.join('; ')}`)
+  }
+}

@@ -75,10 +75,12 @@ const examinedObservations = [
   suggested_lot_ids: [],
 }))
 
-// The server takes a lot's facts relying on quantity alone, and an identity not on quantity.
+// As the server takes them (`examineRefusals` checks it): facts rely on quantity alone, an identity
+// on identity, and both on their lot's observation set.
 const examinedReliance = (field: 'identity' | 'quantity') => ({
   fields: [field],
   sources: [
+    { kind: 'observation_set', lot_id: lot(1), version: '1' },
     { kind: 'evidence_observation', evidence_observation_id: labelReading, revision: '1' },
     { kind: 'evidence_observation', evidence_observation_id: countReading, revision: '1' },
   ],
@@ -101,7 +103,7 @@ const examinedProposals = [
       subject_id: lot(1),
       summary: 'About 100 on cut tape; no date code.',
       relies_on: examinedReliance('quantity'),
-      sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
+      sources: [{ kind: 'media_version', ...labelPage, sha256: 'c'.repeat(64) }],
       quantity: {
         value: '100',
         basis: 'Printed on the packet label.',
@@ -122,7 +124,7 @@ const examinedProposals = [
       subject_id: lot(1),
       summary: 'Yageo RC0603FR-0710KL from the packet label.',
       relies_on: examinedReliance('identity'),
-      sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
+      sources: [{ kind: 'media_version', ...labelPage, sha256: 'c'.repeat(64) }],
       markings: [{ observation_id: labelReading, text: ['YAGEO', 'RC0603FR-0710KL'] }],
       candidates: [
         {
@@ -154,7 +156,11 @@ const batch = {
     id: lot(index + 1),
     label,
     ...(examined && index === 0
-      ? { origin: 'agent', evidence_observation_ids: [labelReading, countReading] }
+      ? {
+          origin: 'agent',
+          evidence_observation_ids: [labelReading, countReading],
+          observation_set_version: '1',
+        }
       : {}),
     revision: '1',
     contribution_key: id(80 + index),

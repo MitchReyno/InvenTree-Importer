@@ -6,7 +6,7 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
-import { knownSources, readingSource } from '#/operator/value-evidence'
+import { knownSources, operatorReading, readingSource } from '#/operator/value-evidence'
 import { examineRecords } from '#/processing/examine-fields'
 import { mediaKindsOf } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
@@ -174,8 +174,17 @@ export function ExamineView({
   // Photos in the order their first observation was read.
   const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
   const names = photoNames(media)
+  // A lot that has lost its observations keeps its records, now stale, until it is retired.
+  const examined = new Set(
+    (lead?.proposals ?? []).flatMap((proposal) =>
+      examineRecords([proposal], proposal.value.subject_id, new Map()).length
+        ? [proposal.value.subject_id]
+        : [],
+    ),
+  )
   const formed = batch.lots.filter(
-    (lot) => !lot.retired && (lot.evidence_observation_ids?.length ?? 0) > 0,
+    (lot) =>
+      !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examined.has(lot.id)),
   )
   const capture = batchHref(batch.id, { tab: 'capture' })
 
@@ -208,7 +217,7 @@ export function ExamineView({
     return (
       <ReadingMark
         readings={observation.readings}
-        operator={source.source === 'You'}
+        operator={operatorReading(observation)}
         chip={
           <SourceChip
             {...source}

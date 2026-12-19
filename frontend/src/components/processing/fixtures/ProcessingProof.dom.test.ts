@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { validationIssues } from '@invimport/contracts'
+import { examineRefusals } from '#/test/examine-server-rules'
 
 const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash', '?examined'] as const
 
@@ -25,6 +26,12 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     const snapshot = proof.proofSnapshot()
     validate('ProcessingSnapshot', snapshot)
     validate('CaptureSnapshot', proof.proofBatch())
+    for (const proposal of snapshot.jobs.flatMap((job) => job.proposals)) {
+      const value = proposal.value
+      if (value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1') {
+        expect(examineRefusals(value, proof.proofBatch()), proposal.id).toEqual([])
+      }
+    }
     const list = proof.proofSessions()
     validate('AgentSessionList', list)
     const history = proof.proofHistory()

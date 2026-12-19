@@ -113,7 +113,10 @@ const SEAL: Record<'sealed' | 'opened' | 'unknown', string> = {
 
 function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof field>[5]) {
   const candidates = value.candidates.flatMap((candidate, index) => {
-    const name = candidate.mpn ?? candidate.description ?? candidate.type
+    // Every name the candidate gives: Match reads its manufacturer apart from its part number.
+    const name = [candidate.manufacturer, candidate.mpn, candidate.type, candidate.description]
+      .filter((part) => part !== undefined)
+      .join(' · ')
     if (!name) {
       return []
     }
@@ -129,7 +132,7 @@ function identityFields(value: ExamineIdentityV2Dto, context: Parameters<typeof 
           why: candidate.reason,
         },
         text,
-        candidate.mpn ? 'part_number' : 'exact',
+        'exact',
         context,
       ),
     ]

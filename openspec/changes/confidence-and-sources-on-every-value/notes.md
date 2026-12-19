@@ -273,6 +273,15 @@ Review round 1 (GPT-6.2 Sol on `3feb66b3f`): 5 blocking, all fixed.
 
 Impact check of the fixes: the only site resolving a cited observation is `SourceList` (search: `known.observations`, `evidence_observation_id ===`). Every `KnownSources` fixture gained a revision; the processing proof's readings lacked one and the batch was never validated, so its batch is now validated as `CaptureSnapshot` in every variant. `allLots` is view state, reset on remount. Each new test fails with its fix removed.
 
+Review round 2 (GPT-6.2 Sol on `4adbb68e5`): 4 blocking, all fixed.
+
+1. A lot that lost its last observation dropped out of Examine with its now-stale records. A lot stays listed while it has an Examine record, until it is retired (a move doesn't retire it).
+2. A candidate showed only its part number, and one giving only its maker was dropped. A candidate now shows every name it gives (maker, part number, type, description).
+3. A reading the operator moved showed "You", as moves set `operator_edited`. A correction saves readings without a level, so a reading keeps Examine's level unless the operator made it (`operatorReading`).
+4. The Examine fixtures still broke server rules: no own-lot observation set, a note the batch lacks, empty top-level sources. Fixtures failed server rules in rounds 1 and 2, so the rule is now tested directly: `test/examine-server-rules.ts` mirrors the server's checks for an Examine record (each citing its server function), and every Examine fixture (the shared test records, both proof pages) is checked against its batch. Each check fails with the observation set removed.
+
+Impact check of the fixes: `formed` feeds the lot count, the list and "Show N more lots"; an emptied lot adds to all three, as it is still a lot of the batch. `operatorReading` replaces the "You" test at both `ReadingMark` callers that passed it (`ExamineView`, `LotObservations`); `ObservationReading` passes `false`. The candidate's compare is now exact, as the joined name is no part number; candidates have no alternatives, so nothing compares them. Adding the tray lot's observation ids to the records proof changes no record test.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
