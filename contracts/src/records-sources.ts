@@ -139,13 +139,18 @@ function sourceKey(entry: RecordSourceEntryDto) {
   }
 }
 
+/** A value's sources as a record holds them; a field joining several values keeps the first. */
+const MAX_SOURCES = 32
+
 /** Each source once, as first cited, so a page read twice counts as one. */
 function distinct(entries: readonly RecordSourceEntryDto[]) {
   const seen = new Set<string>()
-  return entries.filter((entry) => {
-    const key = sourceKey(entry)
-    return seen.has(key) ? false : (seen.add(key), true)
-  })
+  return entries
+    .filter((entry) => {
+      const key = sourceKey(entry)
+      return seen.has(key) ? false : (seen.add(key), true)
+    })
+    .slice(0, MAX_SOURCES)
 }
 
 /**

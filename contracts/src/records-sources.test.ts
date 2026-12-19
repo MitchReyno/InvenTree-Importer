@@ -98,6 +98,20 @@ const other = (value: string, step: 'examine' | 'research', alternative: boolean
 })
 
 describe('recordSources', () => {
+  test('a field joining several values keeps at most the sources a record holds', () => {
+    const notes = Array.from({ length: 40 }, (_, index) => ({
+      kind: 'note' as const,
+      note_id: id(100 + index),
+    }))
+    const summary = recordSources({
+      value: 'NOS, nsn:5961-00-123-4567',
+      compare: 'exact',
+      entries: notes,
+    })
+    expect(summary.count).toBe(32)
+    expect(summary.entries).toEqual(notes.slice(0, 32))
+  })
+
   test('a source cited twice counts once', () => {
     const page = 'https://example.com/lm337.pdf'
     const summary = recordSources({

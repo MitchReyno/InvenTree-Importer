@@ -177,6 +177,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Impact check of the round 4 fixes:** the name's origin is new for a Part whose name a current Research output proposed; `/6` and operator names stay the operator's. The category's `current` also decides whether the proposal shows as a suggestion, so a same-named other category now shows Research's as a suggestion instead of hiding it, which is right. The search for other label comparisons in `candidatesOf` found the parameter (by template PK and value) and the MPN (company by PK); neither needed changing. The tags origin reads the same `read` tags as before; its `own` and every-tag-read conditions are unchanged.
 
+- **Round 5** (GPT-6.2 Sol on `350b0438c`; 1 blocking, 1 non-blocking): (1, blocking) the same rule in the fallback path: `originsFromOne` matched a confirmed MPN to Research's by the number alone, so the same MPN under another company took Research's level and sources. It now also needs the company, as the candidate does; the search over `originsFromOne`'s matchers found the SKU with the same gap (fixed alike) and category, manufacturer, supplier and parameter already matched by reference. (2) The joined tags could pass the 32 sources a record holds; `recordSources` keeps the first 32. Both have tests that fail without the fix.
+
 ## Open items
 
 - [#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093) (Bug, Low): a lot's `examine-identity/2` may also rely on another lot's observation set, so a regroup of that lot reworks it. Older than this change, which refuses the same on facts; `TODO(#1093)` at the identity branch of `refuseExamineReliance`.

@@ -455,7 +455,10 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
       ),
     mpn: () =>
       when(
-        spec.manufacturer !== null && catalogue?.manufacturer?.mpn === spec.manufacturer.mpn,
+        // An MPN is the proposed one only under the same company.
+        spec.manufacturer !== null &&
+          catalogue?.manufacturer?.mpn === spec.manufacturer.mpn &&
+          existingPk(catalogue.manufacturer.company) === specPk(spec.manufacturer.company),
         catalogue?.manufacturer,
         catalogue?.manufacturer?.mpn,
         catalogue?.manufacturer?.alternatives,
@@ -470,7 +473,9 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
       ),
     sku: () =>
       when(
-        spec.supplier !== null && catalogue?.supplier?.sku === spec.supplier.sku,
+        spec.supplier !== null &&
+          catalogue?.supplier?.sku === spec.supplier.sku &&
+          existingPk(catalogue.supplier.company) === spec.supplier.company.pk,
         catalogue?.supplier,
         catalogue?.supplier?.sku ?? undefined,
       ),

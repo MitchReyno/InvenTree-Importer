@@ -576,6 +576,32 @@ test('a confirmed value shows the level and conflicts its proposed value showed'
   }
   assert.strictEqual(origin(`part:${part}`, 'description')?.sources?.conflict, true)
   assert.strictEqual(origin(`manufacturer_part:${part}`, 'mpn')?.sources?.conflict, true)
+  // The same MPN under another company is the operator's.
+  const otherMaker = { ...ref(909), observation_id: id(915), pk: '13' }
+  const elsewhere = capture()
+  elsewhere.parts = [
+    {
+      ...elsewhere.parts[0],
+      choice: {
+        mode: 'create',
+        spec: { ...spec, manufacturer: { company: otherMaker, mpn: 'LM337T' } },
+      },
+    },
+  ] as never
+  elsewhere.observations = [
+    ...elsewhere.observations,
+    { ...elsewhere.observations.find((item) => item.id === id(909))!, id: id(915), pk: '13' },
+  ] as never
+  assert.deepEqual(
+    byKey(
+      records({
+        capture: elsewhere,
+        processing: processing([job(701, 'research', [proposal(720, output)])]),
+      }),
+      `manufacturer_part:${part}`,
+    ).fields.find((field) => field.name === 'mpn')?.origin,
+    { kind: 'operator' },
+  )
   // The category the operator chose is theirs, though it shares the proposed one's name.
   assert.deepEqual(
     byKey(
