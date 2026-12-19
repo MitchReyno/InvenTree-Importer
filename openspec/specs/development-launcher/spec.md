@@ -1,13 +1,14 @@
 # development-launcher Specification
 
 ## Purpose
+
 `pnpm dev` turns a small set of independently named switches into the processing profile, inventory target and optional services of the local app, so a developer can tell from the setting names alone what the app will run, and retired profile names fail with a pointer to their replacements.
 
 ## Requirements
 
 ### Requirement: Processing switches select the profile
 
-The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true), `INTAKE_USE_AGENT_SESSIONS` (default true), `INTAKE_RUN_AGENTS_IN_VM` (default false), `INTAKE_VM_AGENT_TOOLS` (default true) and `INTAKE_VM_AGENT_DRAIN` (default false), and SHALL pass to the API and worker children only the resulting existing profile ID, the synthetic route (`local` or `bridge`) and the drain setting.
+The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true), `INTAKE_RUN_AGENTS_IN_VM` (default false) and `INTAKE_VM_AGENT_TOOLS` (default true), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route (`local` or `bridge`). Every profile it can select runs agent sessions, and the session worker is the only processing worker it starts.
 
 #### Scenario: Profile table
 
@@ -15,28 +16,19 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** the launcher resolves the profile
 - **THEN** it selects:
 
-| Mock agents | Sessions | VM | Other | Profile |
-|---|---|---|---|---|
-| true | false | false | | `synthetic-research/2` |
-| true | true | false | | `synthetic-session/1` on the host |
-| true | true | true | | `synthetic-session/1` through the VM bridge |
-| false | false | false | | `native-agent/1` |
-| false | true | false | | `native-agent/2` |
-| false | true | true | tools false | `shared-vm-agent/1` |
-| false | true | true | tools true | `shared-vm-agent/4` |
-| false | true | true | tools true, drain true | `shared-vm-agent/3`, with the cutover drain fence set |
+| Mock agents | VM    | Other       | Profile                                     |
+| ----------- | ----- | ----------- | ------------------------------------------- |
+| true        | false |             | `synthetic-session/1` on the host           |
+| true        | true  |             | `synthetic-session/1` through the VM bridge |
+| false       | false |             | `native-agent/2`                            |
+| false       | true  | tools false | `shared-vm-agent/1`                         |
+| false       | true  | tools true  | `shared-vm-agent/4`                         |
 
 #### Scenario: Defaults
 
 - **GIVEN** no processing switches
 - **WHEN** `pnpm dev` starts
 - **THEN** the profile is `synthetic-session/1` on the host, and the startup output names it.
-
-#### Scenario: Unsupported combination
-
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` with `INTAKE_USE_AGENT_SESSIONS=false`
-- **WHEN** the launcher resolves the profile
-- **THEN** it refuses with `unsupported_agent_settings` before any setup.
 
 #### Scenario: VM pairing required
 
@@ -60,23 +52,29 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 - **GIVEN** the default switches
 - **WHEN** `pnpm dev` starts
-- **THEN** the API and session worker children both receive `synthetic-session/1`, the `local` route and drain off through their environment allowlists.
+- **THEN** the API and session worker children both receive `synthetic-session/1` and the `local` route through their environment allowlists.
+
+#### Scenario: Unsupported combination
+
+- **GIVEN** each combination of mock agents, VM and VM tools
+- **WHEN** `pnpm dev` validates the settings
+- **THEN** each one maps to a profile in the table and none is refused as unsupported.
 
 #### Scenario: Drain then switch
 
-- **GIVEN** a VM actor with retained `shared-vm-agent/3` work
-- **WHEN** the developer runs `pnpm dev` with `INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_USE_AGENT_SESSIONS=true`, `INTAKE_RUN_AGENTS_IN_VM=true`, `INTAKE_VM_AGENT_TOOLS=true` and `INTAKE_VM_AGENT_DRAIN=true` until the drain completes, then with only the drain setting changed to false
-- **THEN** the first run serves `/3` with the fence set and leaves the dev effects state unchanged, and the second moves the dev effects state to `owned-fake-effects/3` before its API or session worker admits work and then serves `/4`, each through the session worker.
+- **GIVEN** VM tool sessions, with `INTAKE_VM_AGENT_DRAIN` set to any non-empty value
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses with `retired_development_setting` and starts nothing.
 
 #### Scenario: Switch before the drain completes
 
-- **GIVEN** a VM actor with retained `shared-vm-agent/3` work (a running `/3` attempt, a queued one that isn't parked, or a held lane or agent slot), whether or not a drain fence was ever set
-- **WHEN** the developer runs `pnpm dev` with VM agents and tools on and the drain setting false
-- **THEN** the launch stops before the effects migration and before the API or session worker admits work, and its output names the retained work and the drain setting.
+- **GIVEN** mock agents off, VM on and VM tools on
+- **WHEN** `pnpm dev` starts
+- **THEN** the children receive `shared-vm-agent/4`, and no start step sets, reads or waits on a drain.
 
 ### Requirement: Switch values and retired names
 
-Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY` and `INTAKE_PERSONAL_MANAGEMENT`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT` SHALL be reported as unused, and SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`.
+Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`, `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` SHALL be reported as unused, and `INTAKE_PERSONAL_MANAGEMENT` SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`. The replacement reported for `INTAKE_PROCESSING_PROFILE` SHALL name only switches that still exist.
 
 #### Scenario: Invalid switch value
 
@@ -89,6 +87,12 @@ Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and tre
 - **GIVEN** an env file or shell setting containing `INTAKE_PROCESSING_PROFILE` or another retired name
 - **WHEN** `pnpm dev` or `pnpm codex:login` starts
 - **THEN** it refuses with `retired_development_setting`, names each retired variable, gives the replacement where one exists, names `INTAKE_PERSONAL_MANAGEMENT` as unused, and echoes no values.
+
+#### Scenario: Sessions switch left in an env file
+
+- **GIVEN** an env file that still sets `INTAKE_USE_AGENT_SESSIONS=false` or `INTAKE_VM_AGENT_DRAIN=true`
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses with `retired_development_setting`, names the variable as unused, and starts nothing, so the setting is never silently ignored.
 
 ### Requirement: VM launch settings are validated
 
@@ -416,7 +420,7 @@ If the rebuild or load fails, startup SHALL fail before any relay starts, and sh
 
 ### Requirement: Operator reap check
 
-`pnpm agents:reap` SHALL run the same held-capacity check the agent worker runs at startup, for the configured development database and with the same VM side `pnpm dev` would start, without starting the app. It SHALL print each slot or lane it released and each it kept with its reason, exit successfully only when nothing remains held, and stop what it started. It SHALL refuse while another `pnpm dev` is running.
+`pnpm agents:reap` SHALL run the same held-capacity check the agent worker runs at startup, for the configured development database and with the same VM side `pnpm dev` would start, without starting the app. It SHALL print each slot it released and each it kept with its reason, exit successfully only when nothing remains held, and stop what it started. It SHALL refuse while another `pnpm dev` is running.
 
 #### Scenario: A stale slot is confirmed gone
 

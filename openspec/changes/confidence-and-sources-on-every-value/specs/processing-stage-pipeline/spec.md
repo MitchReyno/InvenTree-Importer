@@ -78,17 +78,17 @@ For `native-agent/2` work under the earlier session profiles, the stage order SH
 
 A batch SHALL follow its Examine lead's sealed input version, or the configuration when it has no lead, at every queueing entry point, including Start and replacement. For work whose effective pipeline version is `bench-intake-input/7` (`shared-vm-agent/4` and `synthetic-session/1`), the stage order SHALL be the Examine lead session, then the app's Match step for each lot (see processing-match), then per-lot Research and Images in the modes Match sets; a lot with Examine evidence and no strong key runs identify-mode Research before Match's key search, and an operator-added lot without one goes to an app question. No Inventory agent session SHALL be queued. Examine SHALL publish what Match searches with (the markings verbatim, the ranked candidates, the maker, a visible NSN and its match notes) as one `examine-identity/2` proposal per lot, and its other findings (the quantity estimate, packaging, date code, condition and NOS signals) as one `examine-facts/1` for the lot.
 
-#### Scenario: Legacy batch display
-
-- **GIVEN** a batch with retained `reading`/`identifying` jobs from earlier profiles
-- **WHEN** Processing opens
-- **THEN** those jobs, proposals and answers stay readable in their original views, and only new work uses the Examine pipeline.
-
 #### Scenario: No Inventory session
 
 - **GIVEN** a lot whose Research and Images outputs are current in a batch whose lead input is `/7`
 - **WHEN** processing continues
 - **THEN** no Inventory session is queued, and the lot's target comes from its Match decision.
+
+#### Scenario: Legacy batch display
+
+- **GIVEN** a request that names a `reading` or `identifying` job, stage or step
+- **WHEN** it reaches the API or the Processing route
+- **THEN** the API refuses the stage name, and Processing shows no Reading or Identifying step. Only the Examine pipeline exists.
 
 ### Requirement: Evidence-based currentness
 

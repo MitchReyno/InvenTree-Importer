@@ -8,7 +8,7 @@ One batch-level Examine lead session turns captured evidence into proposed lots,
 
 ### Requirement: One Examine lead session per batch
 
-When a batch has ready evidence that no observation covers, and no evidence has become ready for a quiet period, the system SHALL queue one Examine lead session for the batch. The default quiet period is 20 seconds. At most one lead session per batch SHALL be active or queued. It SHALL NOT start for an archived batch, or when no agent default is saved. A finished lead session SHALL be resumed, not replaced, when new work arrives for it, except a finished `shared-vm-agent/3` lead during or after the cutover drain.
+When a batch has ready evidence that no observation covers, and no evidence has become ready for a quiet period, the system SHALL queue one Examine lead session for the batch. The default quiet period is 20 seconds. At most one lead session per batch SHALL be active or queued. It SHALL NOT start for an archived batch, or when no agent default is saved. A finished lead session SHALL be resumed, not replaced, when new work arrives for it.
 
 #### Scenario: Photos finish preparing
 
@@ -138,7 +138,7 @@ A lot SHALL be marked as edited by the operator once they change its label, obse
 
 ### Requirement: New evidence wakes the lead session
 
-When evidence becomes ready in a batch that already has a lead session, the system SHALL deliver an evidence item to that session, resuming it if it has finished and can run on the actor's current profile; a finished `shared-vm-agent/3` lead under the cutover drain fence, or after the switch, keeps the evidence pending. The session SHALL examine only the new evidence and then either add observations to an existing AI lot, form a new draft lot, or record the observation unassigned with a question. Adding an observation to a lot SHALL notify that lot's Research and Images sessions, as defined by the stage pipeline.
+When evidence becomes ready in a batch that already has a lead session, the system SHALL deliver an evidence item to that session, resuming it if it has finished and can run on the actor's current profile. The session SHALL examine only the new evidence and then either add observations to an existing AI lot, form a new draft lot, or record the observation unassigned with a question. Adding an observation to a lot SHALL notify that lot's Research and Images sessions, as defined by the stage pipeline.
 
 #### Scenario: Back of an existing tape
 
@@ -148,6 +148,6 @@ When evidence becomes ready in a batch that already has a lead session, the syst
 
 #### Scenario: Evidence for a retained `/3` lead
 
-- **GIVEN** a finished `shared-vm-agent/3` lead on an actor whose drain fence is set, or that now serves `/4`
+- **GIVEN** a finished lead on the actor's current profile, on a server that has just started
 - **WHEN** new evidence becomes ready in its batch
-- **THEN** the evidence item is delivered to the lead's inbox without resuming it.
+- **THEN** the evidence item is delivered and the lead is resumed. No start setting holds it pending.

@@ -135,7 +135,7 @@ Rows that stop loading, by the task that makes them unreadable:
 - Task 6: batches with an unversioned session question or a `/1` answer, a `/7` Research or Images input sealed without `match`, a session input sealed without `web`, an older synthetic-lead checkpoint, or a history cursor in the nil-UUID form.
 - Task 9: every session on `shared-vm-agent/2` or `/3`, and the drain's own rows.
 
-These are removed before the app runs on the new build, with `pnpm dev:wipe-batches --write --yes` as [development](../../../docs/development.md#clearing-batches) describes. Settings, saved agents, batch defaults and the migration history stay. Each delivery PR's body names its rows. No task runs the command.
+These are removed before the app runs on the new build, with `pnpm dev:wipe-batches --write --yes` as [development](../../../../docs/development.md#clearing-batches) describes. Settings, saved agents, batch defaults and the migration history stay. Each delivery PR's body names its rows. No task runs the command.
 
 Stock already written to an inventory server stays there; removing the local record does not undo it.
 

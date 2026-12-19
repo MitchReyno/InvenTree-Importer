@@ -106,11 +106,9 @@ When a waiting, paused or finished session has a pending inbox item, the system 
 
 For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on its own. A current `match` item that ends the wait SHALL wake it and make the lot's earlier contiguous items deliverable in order ahead of it; the lot's stage work stays held until that `match` item is acknowledged.
 
-While an actor's cutover drain fence is set, and after it has switched to `/4`, no `/3` resume SHALL be scheduled; the item stays pending.
-
 #### Scenario: Chat with a finished session
 
-- **GIVEN** a finished session that can run on the actor's current profile, with no drain fence or Match hold applying to it
+- **GIVEN** a finished session that can run on the actor's current profile, with no Match hold applying to it
 - **WHEN** the operator sends a chat message
 - **THEN** the message is queued, the session's provider conversation is resumed with it, and the agent's reply appears in that session's chat.
 
@@ -119,18 +117,6 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **GIVEN** a queued inbox item for a finished session whose provider conversation cannot be resumed (for example, a missing transcript or a sign-in failure)
 - **WHEN** the resume is attempted
 - **THEN** the item stays pending, the session shows a typed waiting-for-login or resume-unavailable state, and the operator can start a fresh session that receives the pending items.
-
-#### Scenario: Chat during the cutover drain
-
-- **GIVEN** a finished `shared-vm-agent/3` lead on an actor whose drain fence is set
-- **WHEN** the operator sends it a chat message, or new evidence arrives
-- **THEN** no `/3` turn is queued and the item stays pending.
-
-#### Scenario: Chat after the switch to `/4`
-
-- **GIVEN** a retained `shared-vm-agent/3` lead on an actor that now serves `/4`
-- **WHEN** a chat message or new evidence arrives for it
-- **THEN** the switched actor queues no `/3` turn.
 
 #### Scenario: Chat for a held lot
 
@@ -149,6 +135,18 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **GIVEN** a running group with unread drawer chat when Match holds its last runnable lot
 - **WHEN** the turn receives a later hold or departure notice through live steering or `read_inbox`
 - **THEN** accepting the notice acknowledges the control independently. The drawer chat stays queued until a member can run. A lost read response redelivers the notice, and a control alone leaves a parked group asleep.
+
+#### Scenario: Chat during the cutover drain
+
+- **GIVEN** a finished lead session on the actor's current profile, on a server that has just started
+- **WHEN** the operator sends it a chat message, or new evidence arrives
+- **THEN** the session is resumed with the item as in "Chat with a finished session". No start setting holds the item pending, because no drain fence exists.
+
+#### Scenario: Chat after the switch to `/4`
+
+- **GIVEN** an actor that serves `shared-vm-agent/4`, with a finished `/4` lead
+- **WHEN** a chat message or new evidence arrives for it
+- **THEN** the lead resumes under `/4`. The actor holds no `shared-vm-agent/3` session, and none can be queued.
 
 ### Requirement: Waiting does not hold capacity
 
@@ -318,37 +316,9 @@ Each attempt queued after a Part description style is saved SHALL seal the style
 - **WHEN** a session is queued
 - **THEN** its instructions are as they are today
 
-### Requirement: Web tools run under a new VM profile version
-
-VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/3`, or under `shared-vm-agent/4` for `/7` work, each a profile with its own fixed instructions, instruction digest and tool profile version, added without changing an earlier profile or any earlier migration. A worker serving `shared-vm-agent/3` SHALL settle any `shared-vm-agent/2` attempt it finds, queued or requeued by a resume, as failed with `agent_profile_retired`, keeping its history, and SHALL NOT run it under either surface.
-
-#### Scenario: Attempt queued before the upgrade
-
-- **GIVEN** a `shared-vm-agent/2` attempt queued before the upgrade and never started
-- **WHEN** the worker now serving `shared-vm-agent/3` claims work
-- **THEN** that attempt fails with `agent_profile_retired` and a summary saying to run the step again, and no provider process starts
-
-#### Scenario: Message to a finished session from before the upgrade
-
-- **GIVEN** a finished `shared-vm-agent/2` session with its transcript and proposals
-- **WHEN** the operator sends it a message after the upgrade
-- **THEN** the requeued attempt fails with `agent_profile_retired` instead of waiting, the session's history and proposals stay, and the message stays pending for a new attempt
-
-#### Scenario: Retained instructions stay valid
-
-- **GIVEN** retained `shared-vm-agent/2` attempts and their sealed instruction digests
-- **WHEN** the new profile is added
-- **THEN** the `shared-vm-agent/2` profile row and its digest are unchanged, so those attempts still decode and display
-
-#### Scenario: Web access under the stage profile
-
-- **GIVEN** a new `/7` Research session on `shared-vm-agent/4` with public web pages allowed
-- **WHEN** it runs
-- **THEN** the new session has the web tool surface under `/4`.
-
 ### Requirement: Web settings sealed per attempt
 
-Each attempt queued for a profile that gives sessions web access SHALL seal "Allow public web pages" and "Prefer manufacturer datasheets" as read from the saved agent settings, with the settings revision it read. Later saves SHALL NOT change a queued or running attempt. An attempt sealed before these fields existed SHALL run with both off. Attempts for other profiles SHALL seal both as off.
+Each attempt queued for a profile that gives sessions web access SHALL seal "Allow public web pages" and "Prefer manufacturer datasheets" as read from the saved agent settings, with the settings revision it read. Later saves SHALL NOT change a queued or running attempt. Attempts for other profiles SHALL seal both as off, so every session attempt seals both fields.
 
 #### Scenario: Save while queued
 
@@ -358,9 +328,9 @@ Each attempt queued for a profile that gives sessions web access SHALL seal "All
 
 #### Scenario: Attempt from before the change
 
-- **GIVEN** a queued attempt whose sealed input has no web fields
-- **WHEN** it runs in the VM
-- **THEN** its turn has public web access off
+- **GIVEN** a sealed session input with no web fields
+- **WHEN** it is read or validated
+- **THEN** it is refused as an invalid input. No input is read as having both settings off by default.
 
 ### Requirement: Instructions describe the VM web tools
 
@@ -635,9 +605,9 @@ Within the budget of "Answer summaries fit the snapshot", the Processing read SH
 
 #### Scenario: Earlier runner question
 
-- **GIVEN** an answered question of an earlier runner profile, in a snapshot whose answers all fit in full
+- **GIVEN** any answered question of a batch, in a snapshot whose answers all fit in full
 - **WHEN** Processing is read
-- **THEN** it carries the answer's time and summary with no inbox delivery, and says whether the history route would serve its job now: no for a job with only runner attempts, yes for a job a later session attempt ran.
+- **THEN** it is a session question and carries its inbox delivery. No answered question is reported without one, because no profile asks questions outside a session.
 
 ### Requirement: Answer summaries fit the snapshot
 
@@ -703,7 +673,7 @@ When a session worker is asked to stop, it SHALL stop each in-flight turn and wa
 
 ### Requirement: Startup confirms held capacity before releasing it
 
-After taking the per-actor supervisor lock, a starting agent worker SHALL check each held slot and the Processing lane. It SHALL release a slot only once confirmed: its turn started nothing outside the worker, or the VM guest confirms removal for the turn's exact command. A released slot's session SHALL then become interrupted through the existing startup recovery. The worker SHALL NOT stop or kill a process to do this.
+After taking the per-actor supervisor lock, a starting agent worker SHALL check each held slot. It SHALL release a slot only once confirmed: its turn started nothing outside the worker, or the VM guest confirms removal for the turn's exact command. A released slot's session SHALL then become interrupted through the existing startup recovery. The worker SHALL NOT stop or kill a process to do this.
 
 #### Scenario: VM turn confirmed gone
 
@@ -719,7 +689,7 @@ After taking the per-actor supervisor lock, a starting agent worker SHALL check 
 
 ### Requirement: Unconfirmed held capacity keeps refusing
 
-When a held slot or the lane cannot be confirmed, because its turn's child is unrecorded or a host process, the VM is unreachable or the guest gives no proof, the worker SHALL keep that capacity held and refuse to start with `agent_reap_confirmation_required`. It SHALL log each refused attempt with whether it holds a slot or the lane and a fixed reason.
+When a held slot cannot be confirmed, because its turn's child is unrecorded or a host process, the VM is unreachable or the guest gives no proof, the worker SHALL keep that capacity held and refuse to start with `agent_reap_confirmation_required`. It SHALL log each refused attempt with a fixed reason.
 
 #### Scenario: VM turn not confirmed
 
@@ -729,7 +699,7 @@ When a held slot or the lane cannot be confirmed, because its turn's child is un
 
 #### Scenario: Unverifiable holder
 
-- **GIVEN** a held slot whose turn started a host process, or a held slot claimed before turns were recorded, or an occupied Processing lane
+- **GIVEN** a held slot whose turn started a host process, or a held slot claimed before turns were recorded
 - **WHEN** a worker starts
 - **THEN** that capacity stays held and the worker refuses with `agent_reap_confirmation_required`, naming the attempt and why it couldn't be confirmed, while any other slot it did confirm is released
 
@@ -753,7 +723,7 @@ When a held slot or the lane cannot be confirmed, because its turn's child is un
 
 ### Requirement: Held capacity writes need the supervisor lock
 
-Before it writes, in the same transaction, a slot claim, a turn child record, a `/1` lane claim or the startup interruption of a running session SHALL check that its worker's own supervisor connection holds the actor's supervisor lock, and a turn's settlement SHALL check that no other worker holds it. A write that fails its check SHALL be refused with `agent_supervisor_lock_lost`, changing nothing. Claims SHALL stay serialized per actor.
+Before it writes, in the same transaction, a slot claim, a turn child record or the startup interruption of a running session SHALL check that its worker's own supervisor connection holds the actor's supervisor lock, and a turn's settlement SHALL check that no other worker holds it. A write that fails its check SHALL be refused with `agent_supervisor_lock_lost`, changing nothing. Claims SHALL stay serialized per actor.
 
 #### Scenario: Claim after the lock is lost
 
@@ -769,9 +739,9 @@ Before it writes, in the same transaction, a slot claim, a turn child record, a 
 
 #### Scenario: Lane claim after the lock is lost
 
-- **GIVEN** a `/1` worker whose supervisor connection has ended, and a replacement that has found the lane free
-- **WHEN** the old worker claims a queued native command
-- **THEN** the claim is refused with `agent_supervisor_lock_lost`, the lane stays free and the attempt stays queued
+- **GIVEN** a session worker whose supervisor connection has ended, and a replacement that has taken the lock
+- **WHEN** the old worker claims queued work
+- **THEN** the only claim it can make is a slot claim, refused as in "Claim after the lock is lost". No worker claims the Processing lane for an attempt.
 
 #### Scenario: Settlement after another worker took the lock
 
@@ -800,7 +770,7 @@ Before it writes, in the same transaction, a slot claim, a turn child record, a 
 #### Scenario: Writes of the lock holder
 
 - **GIVEN** a worker that holds the actor's supervisor lock
-- **WHEN** it claims slots, records turn children, settles turns and claims the lane
+- **WHEN** it claims slots, records turn children and settles turns
 - **THEN** each write commits as before, and concurrent turns' writes do not wait for each other beyond the existing per-actor claim serialization
 
 ### Requirement: A new supervisor waits for fenced writes in flight
@@ -992,7 +962,7 @@ Each attempt of a step SHALL seal that step's saved instructions in its input wh
 
 ### Requirement: Sessions run at the sealed effort
 
-A provider session's attempt (`bench-intake-input/6` or later) SHALL seal its step's effort with its model: the step's own pair, or the provider's default pair when the step uses the provider's default model. With an effort, a Claude turn SHALL pass `--effort <level>` and a Codex turn SHALL send it as `effort` on each `turn/start`. With none, nothing SHALL be sent. A later save SHALL NOT change a sealed attempt. Inputs that seal no selection, and the one-turn `/4` input, SHALL carry no effort.
+A provider session's attempt SHALL seal its step's effort with its model: the step's own pair, or the provider's default pair when the step uses the provider's default model. With an effort, a Claude turn SHALL pass `--effort <level>` and a Codex turn SHALL send it as `effort` on each `turn/start`. With none, nothing SHALL be sent. A later save SHALL NOT change a sealed attempt. Inputs that seal no selection SHALL carry no effort.
 
 #### Scenario: Claude at High
 
@@ -1018,17 +988,17 @@ A provider session's attempt (`bench-intake-input/6` or later) SHALL seal its st
 - **WHEN** it is sealed and runs
 - **THEN** it carries and sends no effort.
 
-#### Scenario: One-turn runner
-
-- **GIVEN** a `native-agent/1` attempt, whose `/4` input seals a selection, and an effort saved for its step
-- **WHEN** it is sealed and runs
-- **THEN** its input carries no effort and the CLI gets none.
-
 #### Scenario: Unaccepted effort is still sent
 
 - **GIVEN** an effort saved that the model's current list doesn't accept
 - **WHEN** a session runs
 - **THEN** the saved effort is sent as saved, and the provider's answer, accepting or refusing it, is the session's outcome.
+
+#### Scenario: One-turn runner
+
+- **GIVEN** any provider profile the server accepts
+- **WHEN** an attempt is sealed for it
+- **THEN** the attempt is a session attempt whose input seals the saved effort, or none where none is saved. No input version without an effort field is sealed.
 
 ### Requirement: Raw provider output is captured per turn
 
@@ -1690,3 +1660,19 @@ For sessions whose input is `/7`, the batch's saved instructions SHALL reach the
 - **GIVEN** a `/7` session that has not yet read an instruction for an evidence group, and a `/6` session of another batch in the same position
 - **WHEN** the operator ungroups each group
 - **THEN** the `/7` session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there, and the `/6` session still receives it.
+
+### Requirement: VM web tool sessions run under the stage profile
+
+VM tool sessions with the web tool surface SHALL run under `shared-vm-agent/4`, the `/7` stage profile, with its own fixed instructions, instruction digest and tool profile version. No attempt SHALL be sealed or run under `shared-vm-agent/2` or `shared-vm-agent/3`, and the server SHALL refuse either as its configured profile.
+
+#### Scenario: Retired VM profile configured
+
+- **GIVEN** `INTAKE_PROCESSING_PROFILE` set to `shared-vm-agent/3`, or to `shared-vm-agent/2` as today
+- **WHEN** the web process or the session worker starts
+- **THEN** it refuses the profile as unsupported and serves no request and claims no work.
+
+#### Scenario: Web access under the stage profile
+
+- **GIVEN** a new `/7` Research session on `shared-vm-agent/4` with public web pages allowed
+- **WHEN** it runs
+- **THEN** the new session has the web tool surface under `/4`.
