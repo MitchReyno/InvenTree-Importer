@@ -102,6 +102,7 @@ function entrySource(
       )
     case 'note':
       return sourceView({ kind: 'note', note_id: entry.note_id } as Reliance, links, context)
+    // TODO(#1109): every observation reads alike, with no reading or link.
     case 'observation':
       return RELIANCE_WORDS.evidence_observation
     case 'answer':
@@ -230,6 +231,7 @@ export function ProposalDetails({
     rows.push(row(parameter.name, parameter.value, parameter))
   }
   // A photo or document's kind is not in the history; the compact chip shows only the count.
+  // TODO(#1108): a Research record's values are not listed.
   for (const field of examineFields(proposal, details.proposal_id, new Map()) ?? []) {
     rows.push(examinedRow(field, entry.links, context))
   }

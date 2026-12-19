@@ -186,8 +186,40 @@ it('keeps a lot that lost its observations listed, with its records now stale', 
   expect(within(lot).getByText('Stale')).toBeVisible()
 })
 
+it('keeps a lot’s stale records when the evidence they came from is removed', () => {
+  const removed = {
+    ...batch,
+    lots: [
+      { ...batch.lots[0]!, id: examineIds.lot, label: 'Regulators', evidence_observation_ids: [] },
+    ],
+    evidence_observations: [],
+  } as unknown as CaptureSnapshotDto
+  const examined = {
+    ...lead,
+    proposals: [
+      {
+        id: examineIds.identity,
+        message_id: 'm',
+        value: examinedIdentity,
+        currentness: { state: 'stale', reason: 'source_superseded' },
+      },
+    ],
+  } as unknown as typeof lead
+  render(<ExamineView batch={removed} lead={examined} />)
+
+  const lot = screen.getByLabelText('Lot Regulators')
+  expect(within(lot).getByRole('group', { name: 'Identity' })).toBeVisible()
+  expect(within(lot).getByText('Stale')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Regions by photo' })).not.toBeInTheDocument()
+})
+
 it('renders nothing while no observation is active, and returns when they come back', () => {
-  const none = { ...batch, evidence_observations: [] }
+  // The server lists only a lot's active observations, and omits the field when there are none.
+  const none = {
+    ...batch,
+    lots: batch.lots.map(({ evidence_observation_ids: _, ...lot }) => lot),
+    evidence_observations: [],
+  } as unknown as CaptureSnapshotDto
   const mounted = render(<ExamineView batch={batch} lead={lead} />)
   expect(screen.getByLabelText('Photo 1')).toBeVisible()
 

@@ -10,6 +10,7 @@ type Reliance = Examine['relies_on']['sources'][number]
 /** What of a batch the server checks an Examine record against. */
 export type ExamineBatch = {
   notes: readonly { id: string }[]
+  lots: readonly { id: string; observation_set_version?: string }[]
   evidence_observations?: readonly {
     id: string
     revision: string
@@ -114,6 +115,16 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
       refusals.push(
         `observation ${source.evidence_observation_id} is not at revision ${source.revision}`,
       )
+    }
+  }
+  // requireCurrentReliance's selectMovedLot: a relied observation set is its lot's current one.
+  for (const source of sources) {
+    if (source.kind !== 'observation_set') {
+      continue
+    }
+    const current = batch.lots.find((lot) => lot.id === source.lot_id)?.observation_set_version
+    if (current !== source.version) {
+      refusals.push(`lot ${source.lot_id}'s observation set is not at version ${source.version}`)
     }
   }
   // requireDeliveredSources: a cited note is the batch's.

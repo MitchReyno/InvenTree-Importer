@@ -167,9 +167,6 @@ export function ExamineView({
   const observations = (batch.evidence_observations ?? []).filter(
     (item) => item.status === 'active',
   )
-  if (!observations.length) {
-    return null
-  }
   const lots = new Map(batch.lots.map((lot) => [lot.id, lot]))
   // Photos in the order their first observation was read.
   const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
@@ -186,6 +183,10 @@ export function ExamineView({
     (lot) =>
       !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examined.has(lot.id)),
   )
+  // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
+  if (!observations.length && !formed.length) {
+    return null
+  }
   const capture = batchHref(batch.id, { tab: 'capture' })
 
   const evidenceOf = (version: string) => {
@@ -256,7 +257,7 @@ export function ExamineView({
         />
         {anyDirty && <Muted>Save or discard the correction first.</Muted>}
       </Lens>
-      {lens === 'photo' && (
+      {lens === 'photo' && photos.length > 0 && (
         <Card aria-label="Regions by photo">
           <CardTitle>Regions by photo</CardTitle>
           {photos.map((version, index) => {
