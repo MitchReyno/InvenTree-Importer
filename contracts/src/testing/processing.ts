@@ -54,6 +54,11 @@ const examinePhoto = {
   sha256: 'b'.repeat(64),
 }
 const examinePhotoReference = { kind: 'media_version' as const, version_id: TEST_IDS.version }
+const examineObservationSet = {
+  kind: 'observation_set' as const,
+  lot_id: TEST_IDS.lot,
+  version: '1',
+}
 
 /** Examine's identity of the default lot: one candidate read from its photo. */
 export function examineIdentity(
@@ -65,7 +70,7 @@ export function examineIdentity(
     subject_id: TEST_IDS.lot,
     summary: 'A bag of 1N4148 diodes.',
     sources: [examinePhoto],
-    relies_on: { fields: ['identity'], sources: [examinePhoto] },
+    relies_on: { fields: ['identity'], sources: [examinePhoto, examineObservationSet] },
     markings: [{ observation_id: TEST_IDS.observation, text: ['1N4148'] }],
     candidates: [{ mpn: '1N4148', confidence: 'high', sources: [examinePhotoReference] }],
     ...overrides,
@@ -80,7 +85,7 @@ export function examineFacts(overrides: Partial<ExamineFactsV1Dto> = {}): Examin
     subject_id: TEST_IDS.lot,
     summary: 'Ten diodes in a bag.',
     sources: [examinePhoto],
-    relies_on: { fields: ['quantity'], sources: [examinePhoto] },
+    relies_on: { fields: ['quantity'], sources: [examinePhoto, examineObservationSet] },
     quantity: {
       value: '10',
       basis: 'Counted in the photo.',

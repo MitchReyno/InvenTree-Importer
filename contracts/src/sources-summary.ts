@@ -17,24 +17,29 @@ export type ComparedIdentifier = 'part_number' | 'company'
 export interface SourcesSummaryInput<
   S extends { kind: SourceSummaryKind },
   E extends { value: string },
+  A = never,
 > {
   /** The value's sources, already resolved to their entries. */
   sources: readonly S[]
   /** Other values the value's own sources gave. */
-  alternatives?: readonly unknown[]
+  alternatives?: readonly A[]
   /** The value as it replaces earlier stages' values for the same field. */
   replaced?: { identifier: ComparedIdentifier; value: string; earlier: readonly E[] }
 }
 
-export interface SourcesSummary<S, E> {
+export interface SourcesSummary<S, E, A = never> {
   count: number
   /** Each kind present, with how many sources are of it. */
   kinds: { kind: SourceSummaryKind; count: number }[]
   sources: S[]
   /** The value has alternatives, or replaced an earlier stage's value with a different one. */
   conflict: boolean
+  /** Other values the value's own sources gave. */
+  alternatives: A[]
   /** The earlier stages' values it replaced with a different one. */
   differing: E[]
+  /** How many other values conflict with it: its alternatives and the earlier values it differs from. */
+  conflicting: number
 }
 
 /**
@@ -63,19 +68,23 @@ function countKinds(sources: readonly { kind: SourceSummaryKind }[]) {
 export function summariseSources<
   S extends { kind: SourceSummaryKind },
   E extends { value: string },
->(input: SourcesSummaryInput<S, E>): SourcesSummary<S, E> {
+  A = never,
+>(input: SourcesSummaryInput<S, E, A>): SourcesSummary<S, E, A> {
   const replaced = input.replaced
   const differing = replaced
     ? replaced.earlier.filter(
         (earlier) => !refines(replaced.identifier, earlier.value, replaced.value),
       )
     : []
-  const declared = (input.alternatives ?? []).length > 0
+  const alternatives = [...(input.alternatives ?? [])]
+  const conflicting = alternatives.length + differing.length
   return {
     count: input.sources.length,
     kinds: countKinds(input.sources),
     sources: [...input.sources],
-    conflict: declared || differing.length > 0,
+    conflict: conflicting > 0,
+    alternatives,
     differing,
+    conflicting,
   }
 }

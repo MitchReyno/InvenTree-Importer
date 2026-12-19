@@ -42,6 +42,19 @@ Pre-review adversarial pass on `0d519ac70` (mine):
 
 Rounds:
 
+1. GPT-6.2 Sol on `8365602c9`. Two blocking findings, one non-blocking, all fixed:
+
+   - **A fact's alternatives carried no level.** D2 gives Examine's facts the same alternatives as Research's, which carry `valueEvidence` and so a required `confidence` after PR-B. Each alternative now requires `confidence`.
+   - **The summary dropped declared alternatives.** D7 keeps the other values for the conflict display, and CS-2's compact chip shows how many differ. The summary now returns `alternatives` beside `differing`, plus `conflicting`, the count of both.
+   - **The builders did not rely on the lot's observation set** (D3; non-blocking). Both builders now name it.
+
+   Impact check of the fixes:
+
+   - **Readers.** Only tests read `summariseSources` and the builders.
+   - **Siblings.** Searched for `factAlternatives`. It serves the quantity and every other fact, so each now requires the level.
+   - **Moved code.** Nothing moved.
+   - Mutations making an alternative's level optional, and leaving alternatives out of `conflicting`, were each caught.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.

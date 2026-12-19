@@ -14,7 +14,9 @@ describe('summariseSources', () => {
       kinds: [],
       sources: [],
       conflict: false,
+      alternatives: [],
       differing: [],
+      conflicting: 0,
     })
   })
 
@@ -31,11 +33,30 @@ describe('summariseSources', () => {
     assert.strictEqual(summary.conflict, false)
   })
 
-  test('a declared alternative is a conflict', () => {
-    const summary = summariseSources({ sources: [page], alternatives: [{ value: '12 MHz' }] })
+  test('a declared alternative is a conflict, kept with its sources', () => {
+    const alternative = { value: '12 MHz', sources: [photo] }
+    const summary = summariseSources({ sources: [page], alternatives: [alternative] })
     assert.strictEqual(summary.conflict, true)
+    assert.deepStrictEqual(summary.alternatives, [alternative])
     assert.deepStrictEqual(summary.differing, [])
-    assert.strictEqual(summariseSources({ sources: [page], alternatives: [] }).conflict, false)
+    assert.strictEqual(summary.conflicting, 1)
+    const none = summariseSources({ sources: [page], alternatives: [] })
+    assert.strictEqual(none.conflict, false)
+    assert.strictEqual(none.conflicting, 0)
+  })
+
+  test('alternatives and a replaced earlier value both count', () => {
+    const examine = { value: 'LM317T', stage: 'examine' }
+    const alternative = { value: 'LM337', sources: [photo] }
+    const summary = summariseSources({
+      sources: [page],
+      alternatives: [alternative],
+      replaced: { identifier: 'part_number', value: 'LM337T', earlier: [examine] },
+    })
+    assert.strictEqual(summary.conflict, true)
+    assert.deepStrictEqual(summary.alternatives, [alternative])
+    assert.deepStrictEqual(summary.differing, [examine])
+    assert.strictEqual(summary.conflicting, 2)
   })
 
   test('a later stage replacing an earlier part number with a different one', () => {
@@ -46,6 +67,7 @@ describe('summariseSources', () => {
     })
     assert.strictEqual(summary.conflict, true)
     assert.deepStrictEqual(summary.differing, [examine])
+    assert.strictEqual(summary.conflicting, 1)
   })
 
   test('a refinement is not a conflict', () => {

@@ -13,6 +13,13 @@ test('the Examine builders give the default lot an identity and a facts record',
   assert.strictEqual(facts.schema_version, 'examine-facts/1')
   assert.strictEqual(facts.subject_id, TEST_IDS.lot)
   assert.deepStrictEqual(facts.relies_on.fields, ['quantity'])
+  for (const record of [identity, facts]) {
+    assert.deepInclude(record.relies_on.sources, {
+      kind: 'observation_set',
+      lot_id: TEST_IDS.lot,
+      version: '1',
+    })
+  }
   assert.deepStrictEqual(facts.quantity, {
     value: '10',
     basis: 'Counted in the photo.',

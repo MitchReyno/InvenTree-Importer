@@ -57,7 +57,7 @@ const facts = {
     value: ['factory seal', 'original label'],
     confidence: 'low',
     sources: [noteRef],
-    alternatives: [{ value: ['resealed bag'], sources: [photoRef] }],
+    alternatives: [{ value: ['resealed bag'], confidence: 'low', sources: [photoRef] }],
     why: 'The seal looks factory-made but the bag is creased.',
   },
 }
@@ -179,13 +179,18 @@ describe('examine-facts/1', () => {
     refuses(ExamineFactsV1, named([readingRef, readingRef]), '/condition')
   })
 
-  test('an alternative carries its own sources', () => {
+  test('an alternative carries its own level and sources', () => {
     const alternative = (value: unknown) => ({
       ...facts,
       nos_signals: { ...facts.nos_signals, alternatives: [value] },
     })
-    refuses(ExamineFactsV1, alternative({ value: ['resealed bag'] }), '/nos_signals')
-    accepts(ExamineFactsV1, alternative({ value: ['resealed bag'], sources: [readingRef] }))
+    const resealed = { value: ['resealed bag'], confidence: 'medium', sources: [readingRef] }
+    accepts(ExamineFactsV1, alternative(resealed))
+    const { sources: _sources, ...unsourced } = resealed
+    refuses(ExamineFactsV1, alternative(unsourced), '/nos_signals')
+    const { confidence: _confidence, ...unlevelled } = resealed
+    refuses(ExamineFactsV1, alternative(unlevelled), '/nos_signals')
+    refuses(ExamineFactsV1, alternative({ ...resealed, confidence: 'unsure' }), '/nos_signals')
   })
 })
 

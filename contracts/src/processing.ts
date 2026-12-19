@@ -632,9 +632,14 @@ const undetermined = object({
   why: stageNote,
 })
 
-/** Other values the field's sources gave, each with the sources that gave it. */
+/** Other values the field's sources gave, each with its level and the sources that gave it. */
 const factAlternatives = <T extends TSchema>(value: T) =>
-  Type.Optional(Type.Array(object({ value, sources: valueSources }), { minItems: 1, maxItems: 4 }))
+  Type.Optional(
+    Type.Array(object({ value, confidence: Confidence, sources: valueSources }), {
+      minItems: 1,
+      maxItems: 4,
+    }),
+  )
 
 /** One of a lot's facts: a value with its level and, optionally, its sources; or not determined. */
 const fact = <T extends TSchema>(value: T) =>
