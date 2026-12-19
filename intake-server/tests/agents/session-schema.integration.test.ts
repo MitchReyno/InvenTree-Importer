@@ -105,7 +105,7 @@ describe('session-schema', () => {
         ],
       )
       const byId = new Map(rows.rows.map((row) => [row.id, row]))
-      // Adding /3 leaves the retired /2 row's sealed digest as it was.
+      // The stored `/2` and `/3` rows keep their sealed digests.
       assert.strictEqual(
         byId.get('shared-vm-agent/2')!.instruction_digest.toString('hex'),
         '8695228770489604b189728dacca8822d6ec27a24f45ded88e7b5ed55b6d1b07',
@@ -163,7 +163,16 @@ describe('session-schema', () => {
           return false
         }
       })
-      assert.ok(launchable.some((row) => row.id === 'shared-vm-agent/3'))
+      const launchableIds = launchable.map((row) => row.id)
+      assert.ok(launchableIds.includes('shared-vm-agent/4'))
+      // The `/2` and `/3` rows stay stored, and no worker starts under either.
+      for (const stored of ['shared-vm-agent/2', 'shared-vm-agent/3']) {
+        assert.ok(
+          rows.rows.some((row) => row.id === stored),
+          stored,
+        )
+        assert.ok(!launchableIds.includes(stored), stored)
+      }
       for (const row of launchable) {
         assert.strictEqual(
           row.instruction_bytes.toString('utf8').includes('bench-web'),

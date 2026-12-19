@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `remove-retired-processing-paths` (appears in every delivering branch and commit/PR subject).
-- Linked items: [BI-069](../../../docs/PLANNED_FUNCTIONALITY.md). Takes three leftovers over from [BI-011](../../../docs/PLANNED_FUNCTIONALITY.md).
+- Linked items: [BI-069](../../../../docs/PLANNED_FUNCTIONALITY.md). Takes three leftovers over from [BI-011](../../../../docs/PLANNED_FUNCTIONALITY.md).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the delta specs under [specs/](specs/).
 - Reuse decision: delete repository code in dependency order; no dependency is added.
 
@@ -251,9 +251,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: this sits beside the effects cutover, which is out of scope. Stop at the first reader that the cutover still uses.
 
-- [ ] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
+- [x] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
 
-- [ ] 8.2 Carry out that decision and run the verification commands.
+- [x] 8.2 Carry out that decision and run the verification commands.
 
 ## 9. Delete the cutover drain and the `/2` and `/3` profiles
 
@@ -273,15 +273,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: after this task, VM web tools exist only on the `/7` pipeline. A ported test whose guarantee holds only for `/6` with web tools is deleted with that reason in the PR body. `handlers.service.ts:427-433` defers citations for `/3` only; confirm `/4` never took that path. The PR body names the rows that stop loading (`/2` and `/3` sessions).
 
-- [ ] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
+- [x] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
 
-- [ ] 9.2 RED: the config and launcher tests.
+- [x] 9.2 RED: the config and launcher tests.
 
-- [ ] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
+- [x] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
 
-- [ ] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
+- [x] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
 
-- [ ] 9.5 Run the verification commands and the search check.
+- [x] 9.5 Run the verification commands and the search check.
 
 ## 10. Sync specs and archive
 
@@ -293,13 +293,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change remove-retired-processing-paths`, strict validation, `pnpm test:obligations`, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 10.2 Run `pnpm openspec:overlap --change remove-retired-processing-paths`, then sync the delta specs into the main specs.
+- [x] 10.2 Run `pnpm openspec:overlap --change remove-retired-processing-paths`, then sync the delta specs into the main specs.
 
-- [ ] 10.3 Edit by hand what deltas cannot: the Purpose of `processing-coordination` and `provider-runtime`, delete `openspec/specs/research-broker/`, and remove its `specsWithoutFlow` entry. Run the removed-name search over `openspec/specs/` and reconcile what is left, including `shared-vm-agent/3` in `app-settings` "Agent settings section" (:79, :173), which `save-agent-settings-together` also modifies.
+- [x] 10.3 Edit by hand what deltas cannot: the Purpose of `processing-coordination` and `provider-runtime`, delete `openspec/specs/research-broker/`, and remove its `specsWithoutFlow` entry. Run the removed-name search over `openspec/specs/` and reconcile what is left, including `shared-vm-agent/3` in `app-settings` "Agent settings section" (:79, :173), which `save-agent-settings-together` also modifies.
 
-- [ ] 10.4 Record final open items in `notes.md`, archive the change and update the BI-069 and BI-011 links to the archived path.
+- [x] 10.4 Record final open items in `notes.md`, archive the change and update the BI-069 and BI-011 links to the archived path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

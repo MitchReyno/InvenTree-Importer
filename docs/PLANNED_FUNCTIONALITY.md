@@ -370,13 +370,23 @@ Developers have no real InvenTree to run Bench Intake or the importer against lo
 
 #### BI-012 — Improve Markdown readability
 
-Repository Markdown is uneven. Some documents are long unbroken paragraphs, heading depth differs between similar documents, and an earlier pass (#44) only made the intake guidance and safety contracts easier to read. Improve readability and structure across the remaining repository Markdown, including architecture notes, OpenSpec artifacts and contributor docs, without changing the meaning of requirements or implementation records. Keep generated files, preserved evidence and historical permalinks stable. This is a documentation pass, not a product behavior change.
+[BI-074](#bi-074--keep-documentation-focused) replaces this standalone readability pass. It carries forward the cleanup of repository Markdown, including contributor guides and OpenSpec artifacts, while preserving meaning, evidence and historical links.
 
 - Change: `improve-markdown-readability`
-- Status: Proposed
-- Size: L — a repository-wide documentation pass across several areas, not one file.
-- Prerequisites: None. The earlier intake readability pass (#44) is already merged and is not a blocker. No BI item has to land first.
+- Status: Cancelled
+- Size: L
+- Prerequisites: None.
 - OpenSpec: [improve-markdown-readability](../openspec/changes/improve-markdown-readability/)
+
+#### BI-074 — Keep documentation focused
+
+Give agents clear guidance on what each document should include and exclude, and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
+
+- Change: `guide-documentation`
+- Status: Proposed
+- Size: L — shared tooling and a cross-application documentation pass.
+- Prerequisites: None. The existing Markdown job and project workflow can be extended independently of product changes.
+- OpenSpec: [guide-documentation](../openspec/changes/guide-documentation/)
 
 #### BI-038 — Faster VM agent turns
 
@@ -744,10 +754,10 @@ BI-066 lists the source files and core flows that lack a required test, reports 
 Bench Intake built and tested an older one-shot Processing pipeline beside agent sessions, although no instance depended on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
 
 - Change: `remove-retired-processing-paths`
-- Status: In progress — plan merged in #1037; tasks 1 and 2 of 10 merged in #1045 and #1050; tasks 3 to 5 (the server's one-shot code, the contracts and frontend, the docs) in delivery.
+- Status: Done — plan merged in #1037; tasks 1 to 9 merged in #1045, #1050, #1052, #1055, #1057, #1059, #1060 and #1063, with real-VM qualification of the offline rows and the live-tools rows run on PR-I (the L1 and L3 live rows were left out); specs synced and the change archived in its final PR.
 - Size: L — mostly deletion across the intake server, contracts, launcher and frontend, with about 30 test files moved to a session profile, in nine PRs after the plan.
 - Prerequisites: None. Coordinates with BI-040 (`save-agent-settings-together`), BI-029 (`capture-agent-raw-output`), BI-042 (`write-to-real-inventree`) and BI-033 (`provision-grants-once`), which touch the same files or requirements: whichever merges second adapts.
-- OpenSpec: [remove-retired-processing-paths](../openspec/changes/remove-retired-processing-paths/)
+- OpenSpec: [remove-retired-processing-paths](../openspec/changes/archive/2026-12-19-remove-retired-processing-paths/)
 
 #### BI-053 — Module public surfaces
 

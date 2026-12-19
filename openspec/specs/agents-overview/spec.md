@@ -16,12 +16,6 @@ The Agents page SHALL list every agent session in authorised scope, grouped by b
 - **WHEN** the page opens
 - **THEN** it shows 3 of 3 slots in use and 2 waiting for you, and the waiting sessions are labelled as holding no slot.
 
-#### Scenario: No session support yet
-
-- **GIVEN** a profile without native sessions
-- **WHEN** the page opens
-- **THEN** it says agent sessions are not available for this setup because the server's processing profile runs none, without showing an empty list as “nothing running”.
-
 #### Scenario: Open a session's page
 
 - **GIVEN** the Agents page lists the Research session for the ATmega328P lot
@@ -39,6 +33,12 @@ The Agents page SHALL list every agent session in authorised scope, grouped by b
 - **GIVEN** an archived batch with finished sessions
 - **WHEN** the operator views any chip other than All
 - **THEN** the archived batch is not listed, and under All it is.
+
+#### Scenario: No session support yet
+
+- **GIVEN** any profile the server accepts, with no session queued yet
+- **WHEN** the page opens
+- **THEN** it shows the session list's empty state. No notice says sessions are unavailable for this setup, and the list read carries no flag for it.
 
 ### Requirement: Agents filter rules
 

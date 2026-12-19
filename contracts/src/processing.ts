@@ -95,7 +95,7 @@ export const inputV6Shared = {
    */
   stage_instructions: Type.Optional(StepInstructionsText),
 }
-/** Each profile seals its own tool profile; only `shared-vm-agent/3` has the web tools. */
+/** Every `/6` profile seals the same tool profile, which has no web tools. */
 const sessionTools = Type.Literal('native-session-tools/1')
 const inputV6Profiles = [
   {
@@ -109,20 +109,6 @@ const inputV6Profiles = [
     profile_id: Type.Literal('shared-vm-agent/1'),
     instruction_version: Type.Literal('shared-vm-agent/1'),
     tool_profile_version: sessionTools,
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('shared-vm-agent/2'),
-    instruction_version: Type.Literal('shared-vm-agent/2'),
-    tool_profile_version: sessionTools,
-    agent: AgentSelection,
-    settings_revision: Revision,
-  },
-  {
-    profile_id: Type.Literal('shared-vm-agent/3'),
-    instruction_version: Type.Literal('shared-vm-agent/3'),
-    tool_profile_version: Type.Literal('native-session-web-tools/1'),
     agent: AgentSelection,
     settings_revision: Revision,
   },
@@ -164,8 +150,6 @@ export const ProcessingCommandV5 = object({
   profile_id: Type.Union([
     Type.Literal('native-agent/2'),
     Type.Literal('shared-vm-agent/1'),
-    Type.Literal('shared-vm-agent/2'),
-    Type.Literal('shared-vm-agent/3'),
     Type.Literal('shared-vm-agent/4'),
     Type.Literal('synthetic-session/1'),
   ]),

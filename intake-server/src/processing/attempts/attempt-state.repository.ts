@@ -55,7 +55,6 @@ export function selectExamineCandidates(
   configTargetContextId: string,
   quietMs: number,
   keys: string[],
-  leadless: boolean,
   limit: number,
 ) {
   return pool.query<Candidate>(
@@ -88,10 +87,9 @@ export function selectExamineCandidates(
          WHERE v.batch_id=b.id) <= now() - make_interval(secs => $4::double precision / 1000))
      SELECT batch_id, stream_id, lead_job_id, signature FROM candidate
      WHERE NOT (batch_id::text || '|' || signature = ANY($5::text[]))
-       AND ($6::boolean OR lead_job_id IS NOT NULL)
      ORDER BY updated_at, batch_id
-     LIMIT $7`,
-    [configActorId, configTargetId, configTargetContextId, quietMs, keys, leadless, limit],
+     LIMIT $6`,
+    [configActorId, configTargetId, configTargetContextId, quietMs, keys, limit],
   )
 }
 

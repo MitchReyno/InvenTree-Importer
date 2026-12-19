@@ -1,8 +1,5 @@
-// Trusted operator command for the switch phase after the VM drain.
+// Trusted operator command that activates the stage effects deployment.
 import '#/time/install.ts'
-import { cutoverPhase } from '#/config.ts'
-import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import { DrainIncomplete } from '#/agents/vm-drain.service.ts'
 import { parseArgs } from 'node:util'
 import { database } from '#/db/database.ts'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
@@ -36,12 +33,6 @@ async function main() {
   const db = database(databaseUrl)
   try {
     await requireOperationalDatabase(db.pool, databaseUrl)
-    if (cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED) === 'drain') {
-      throw new Error('effects_activation_during_drain')
-    }
-    if (process.env.INTAKE_PROCESSING_PROFILE === 'shared-vm-agent/3') {
-      throw new Error('effects_activation_before_switch')
-    }
     const result = await activateEffectsDeployment(
       db.pool,
       {
@@ -66,14 +57,6 @@ function refusalLine(error: unknown) {
       event: 'effects_activation_refused',
       code: error.code,
       blockers: error.blockers,
-    })
-  }
-  if (error instanceof DrainIncomplete) {
-    // The retained work's counts and the drain setting, so the operator sees what remains.
-    return JSON.stringify({
-      event: 'effects_activation_refused',
-      code: error.code,
-      ...error.context,
     })
   }
   const message = error instanceof Error ? error.message : ''

@@ -1,6 +1,5 @@
 import type { PoolClient } from 'pg'
 import {
-  lockBatchNoKeyUpdate,
   lockLiveScopedBatches,
   lockScopedBatch,
   selectBatchRevision,
@@ -82,11 +81,6 @@ export function lockBatchArchivedShared(client: PoolClient, batchId: string) {
 /** The send gate's share lock on the batch row, returning whether it is archived. */
 export function lockBatchArchivedSharedForSend(client: PoolClient, batchId: string) {
   return shareBatchArchivedForSend(client, batchId)
-}
-
-/** Takes the batch row's no-key-update lock. */
-export function lockBatchNoKey(client: PoolClient, batchId: string) {
-  return lockBatchNoKeyUpdate(client, batchId)
 }
 
 /** Takes the scoped batch's share lock; it returns the stream and whether it is archived. */

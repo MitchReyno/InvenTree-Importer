@@ -12,17 +12,17 @@ For `native-agent/2` work under the earlier session profiles, the stage order SH
 
 A batch SHALL follow its Examine lead's sealed input version, or the configuration when it has no lead, at every queueing entry point, including Start and replacement. For work whose effective pipeline version is `bench-intake-input/7` (`shared-vm-agent/4` and `synthetic-session/1`), the stage order SHALL be the Examine lead session, then the app's Match step for each lot (see processing-match), then per-lot Research and Images in the modes Match sets; a lot with Examine evidence and no strong key runs identify-mode Research before Match's key search, and an operator-added lot without one goes to an app question. No Inventory agent session SHALL be queued. Examine SHALL publish the same findings, with the markings verbatim, as one `examine-identity/1` proposal per lot.
 
-#### Scenario: Legacy batch display
-
-- **GIVEN** a batch with retained `reading`/`identifying` jobs from earlier profiles
-- **WHEN** Processing opens
-- **THEN** those jobs, proposals and answers stay readable in their original views, and only new work uses the Examine pipeline.
-
 #### Scenario: No Inventory session
 
 - **GIVEN** a lot whose Research and Images outputs are current in a batch whose lead input is `/7`
 - **WHEN** processing continues
 - **THEN** no Inventory session is queued, and the lot's target comes from its Match decision.
+
+#### Scenario: Legacy batch display
+
+- **GIVEN** a request that names a `reading` or `identifying` job, stage or step
+- **WHEN** it reaches the API or the Processing route
+- **THEN** the API refuses the stage name, and Processing shows no Reading or Identifying step. Only the Examine pipeline exists.
 
 ### Requirement: Successors start on a stable identity
 
@@ -75,7 +75,7 @@ An agent question SHALL name the field or fields it affects and, for each of its
 - A session question SHALL ask one thing. It has one step, or up to four related steps that are answered together. Each step SHALL have one answer kind: a choice among 2–6 options the agent offers, a number that is a lot's quantity, or text.
 - Proposals that rely on an open question SHALL show that dependency and be labelled provisional until the question is answered.
 - An agent MAY enter waiting-for-input only when no useful work remains without an answer, and SHALL say so in its status line.
-- Every open question in a batch SHALL appear in one Needs you list, ordered by the time it was asked, showing its answer kind or step count and the agent's assumptions where they were recorded; questions from earlier runner profiles carry none.
+- Every open question in a batch SHALL appear in one Needs you list, ordered by the time it was asked, showing its answer kind or step count and the agent's assumptions.
 
 #### Scenario: Unclear quantity
 

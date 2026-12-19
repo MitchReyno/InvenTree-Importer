@@ -1,7 +1,7 @@
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
-import { recordMediaDelivery, type DeliveredMedia, type DeliveredPage } from './handlers.service.ts'
+import type { DeliveredMedia } from './handlers.service.ts'
 import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import {
   NodeStreamableHTTPServerTransport,
@@ -229,7 +229,6 @@ export interface SessionToolServerOptions {
   cropCacheDir?: string
   config: ProcessingConfig
   store?: BlobStore
-  evidenceImage?: 'original' | 'preview'
   evidenceDelivery?: 'file' | 'inline'
   statusIntervalMs?: number
   imageOperations?: SessionImageOperations
@@ -244,7 +243,6 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     cropCacheDir: options.cropCacheDir,
     config: options.config,
     store: options.store,
-    evidenceImage: options.evidenceImage,
     evidenceDelivery: options.evidenceDelivery,
     statusIntervalMs: options.statusIntervalMs ?? DEFAULT_STATUS_INTERVAL_MS,
     imageBudget: new Map(),
@@ -365,8 +363,6 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
   }
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    confirmEvidence: (job: string, version: string, delivered?: DeliveredPage) =>
-      recordMediaDelivery(deliveredMedia, job, version, delivered),
     close: () => app.close(),
   }
 }

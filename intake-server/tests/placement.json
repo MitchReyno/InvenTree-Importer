@@ -207,18 +207,6 @@
     "why": "cases build a profile's processingConfig and assert what configuredInputVersion, webAccess, turnPolicy, bridgeProtectedHosts, catalogRoute and configuredImageOperations each give for it"
   },
   {
-    "file": "tests/agents/vm-agent-drain-workers.functional.test.ts",
-    "reason": "cross-area",
-    "areas": [".", "agents"],
-    "why": "cases start the web child and the session worker child and assert which refuses or starts under the drain fence and retained /3 work, and what fence rows they write"
-  },
-  {
-    "file": "tests/agents/vm-agent-drain.integration.test.ts",
-    "reason": "cross-area",
-    "areas": ["agents", "processing"],
-    "why": "most cases call the vm-drain functions, runSessionTurn and the wake sweep and assert parking, withheld inbox and drain completion; several call startProcessing, replaceSession, triggerExamine and the command dispatch and assert they refuse or queue nothing under the fence"
-  },
-  {
     "file": "tests/api/log-contract.integration.test.ts",
     "reason": "cross-area",
     "areas": ["api", "events", "db"],
@@ -237,12 +225,6 @@
     "why": "three cases spawn the web process and assert its startup and shutdown log records and exit code; the last writes an error through the logger under a capture with a LogRedactor and asserts the password is redacted"
   },
   {
-    "file": "tests/app/cutover-phase.test.ts",
-    "reason": "cross-area",
-    "areas": [".", "agents"],
-    "why": "three cases call cutoverPhase and assert the phase or refusal for each profile and drain setting; one asserts the build's VM_AGENT_DRAIN_ENABLED value. The design names this file as its rule 3 example"
-  },
-  {
     "file": "tests/app/startup.functional.test.ts",
     "reason": "cross-area",
     "areas": [".", "api"],
@@ -258,7 +240,7 @@
     "file": "tests/capture/capture-process.functional.test.ts",
     "reason": "cross-area",
     "areas": [".", "capture"],
-    "why": "one case asserts Capture batches and the rotated command token across a restart of the real web process; the other asserts startup itself reads the drain fence under a Capture-only role and that an earlier build refuses to start"
+    "why": "asserts Capture batches and the rotated command token across a restart of the real web process"
   },
   {
     "file": "tests/db/table-ownership.policy.test.ts",

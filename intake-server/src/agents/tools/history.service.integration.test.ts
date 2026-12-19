@@ -860,7 +860,7 @@ describe('session-history', () => {
       }
       const session = await lotSession(fixture, capture, capture.packetA, {
         profile: {
-          id: 'shared-vm-agent/3',
+          id: 'shared-vm-agent/4',
           agent,
           settingsRevision: '1',
           web: { public_pages: true, prefer_datasheets: false },

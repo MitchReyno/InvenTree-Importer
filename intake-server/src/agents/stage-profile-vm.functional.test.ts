@@ -129,7 +129,6 @@ describe('stage-profile-vm', () => {
         pool: fixture.runner.pool,
         config: fixture.config,
         store,
-        evidenceImage: 'original',
         statusIntervalMs: 0,
       })
       testCleanup(t).after(() => server.close())

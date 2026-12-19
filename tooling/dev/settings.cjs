@@ -35,6 +35,8 @@ const RETIRED_SETTINGS = [
   { name: 'INTAKE_PERSONAL_MANAGEMENT', hint: 'unused; remove it' },
   // Every profile runs agent sessions.
   { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
+  // No start drains a profile.
+  { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
 ]
 
 /** The credential-reference length limit `developmentTarget` and the API enforce. */
@@ -191,11 +193,7 @@ function resolveProcessing(settings) {
   }
   if (agentsInVm) {
     return {
-      profile: vmTools
-        ? switchValue(settings, 'INTAKE_VM_AGENT_DRAIN')
-          ? 'shared-vm-agent/3'
-          : 'shared-vm-agent/4'
-        : 'shared-vm-agent/1',
+      profile: vmTools ? 'shared-vm-agent/4' : 'shared-vm-agent/1',
       mockAgents,
       agentsInVm,
       vmTools,
@@ -207,23 +205,6 @@ function resolveProcessing(settings) {
     agentsInVm,
     vmTools,
   }
-}
-
-/**
- * The `shared-vm-agent/3` drain before the switch to `/4`: only the real VM agents with tools run
- * `/3`, so the setting is refused for any other processing.
- */
-function resolveDrain(settings, profile) {
-  const drain = switchValue(settings, 'INTAKE_VM_AGENT_DRAIN') ?? false
-  if (drain && profile !== 'shared-vm-agent/3') {
-    throw new DevelopmentSettingsError('vm_agent_drain_requires_vm_agents', [
-      { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'drains real VM agents with tools only' },
-      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'true' },
-      { name: 'INTAKE_USE_MOCK_AI_AGENTS', hint: 'false' },
-      { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'true' },
-    ])
-  }
-  return drain
 }
 
 /** The forms `tooling/deployment/bridge/relay.mjs` accepts, so the launcher never starts a relay it refuses. */
@@ -380,7 +361,6 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
-  const drain = resolveDrain(settings, profile)
   const syntheticRoute = agentsInVm ? 'bridge' : 'local'
   if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
     throw new DevelopmentSettingsError('synthetic_route_mismatch', [
@@ -403,7 +383,6 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     readOnly,
     profile,
     syntheticRoute,
-    drain,
     mockAgents,
     agentsInVm,
     ignored,
@@ -519,9 +498,6 @@ function startupSummary(targetKind, resolved) {
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
-  if (resolved.drain) {
-    lines.push(`Cutover: draining ${resolved.profile}; no new agent work starts until the switch.`)
-  }
   if (resolved.ignored.length > 0) {
     lines.push(`Ignored because the mock inventory is selected: ${resolved.ignored.join(', ')}.`)
   }

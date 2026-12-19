@@ -77,20 +77,6 @@ export interface LatestSessionRow {
   diagnostic: SessionFailureDto | null
 }
 
-/** Which child set the fence. */
-export type FenceSetter = 'api' | 'worker'
-
-/** Why a queued `/3` attempt was parked (`agent_session_parked.reason`). */
-export type ParkReason = 'paused' | 'archived' | 'inventory_gate' | 'unstarted' | 'startup_timeout'
-
-/** A queued, unparked `/3` attempt that may be stranded: its batch, lot and stage. */
-export interface StrandedCandidate {
-  attempt_id: string
-  batch_id: string
-  subject_id: string | null
-  stage: string
-}
-
 /** The only way raw-output work reaches its connection: one statement at a time, each one guarded. */
 export interface Statements {
   query<R extends QueryResultRow = QueryResultRow>(

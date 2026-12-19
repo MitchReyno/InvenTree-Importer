@@ -190,7 +190,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.2 Record the approved option in `notes.md`.
 
-- [ ] 6.3 Draw the chosen option's could-not-determine state, the Examine field list, observation readings and session history, in both themes, and put them to Mitch, with the confidence word's text colours beside the board's mark colours, so he confirms that split (CS-2 in `notes.md`).
+- [ ] 6.3 Draw the chosen option's could-not-determine state, the Examine field list, observation readings and session history, in both themes, and put them to Mitch.
 
 ## 7. Show confidence and sources
 
@@ -198,7 +198,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: every place that shows an agent's value shows its level and sources summary in the approved look, and Processing › Examine lists each lot's fields.
 
-- Scope and approach: `frontend/src/components/ui/SourceChip.tsx` and `SourceChipPopover.tsx`, `operator/value-evidence.ts`, Review's `FieldSourceChip`, `ProposedValues`, `ParameterMatrix` and `records/parameter-matrix.ts`, `components/processing/ExamineView.tsx`, `ObservationReading.tsx`, `ProposalDetails.tsx`, `components/operator/LotObservations.tsx`, and the fixtures and proof pages. Each source in the popover opens its evidence, with the observation's crop where it has one.
+- Scope and approach: `frontend/src/components/ui/SourceChip.tsx` and `SourceChipPopover.tsx`, `operator/value-evidence.ts`, Review's `FieldSourceChip`, `ProposedValues`, `ParameterMatrix` and `records/parameter-matrix.ts`, `components/processing/ExamineView.tsx`, `ObservationReading.tsx`, `ProposalDetails.tsx`, `components/operator/LotObservations.tsx`, and the fixtures and proof pages. Each source in the popover opens its evidence, with the observation's crop where it has one. The confidence colours become tokens in `frontend/src/theme/tokens.json`: a mark colour and a word colour for each level, in both themes, as CS-2 in `notes.md` gives them. Each word token is added to the pairs in `frontend/scripts/check-contrast.cjs` for the grounds the chip sits on.
 
 - Prerequisites: tasks 4 and 6.
 

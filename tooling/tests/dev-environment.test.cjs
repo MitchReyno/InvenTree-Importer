@@ -201,6 +201,7 @@ test('standalone API child receives runtime settings but no setup/provider or un
     OPENAI_API_KEY: 'synthetic-provider-never-runtime',
     ANTHROPIC_API_KEY: 'synthetic-second-provider-never-runtime',
     INTAKE_CODEX_EXECUTABLE: 'never-spawn',
+    INTAKE_VM_AGENT_DRAIN: 'true',
     NODE_OPTIONS: '--require=never-load',
     VITE_PRIVATE_TOKEN: 'never-browser',
     ARBITRARY_SECRET: 'never-child',
@@ -221,6 +222,7 @@ test('standalone API child receives runtime settings but no setup/provider or un
     'OPENAI_API_KEY',
     'ANTHROPIC_API_KEY',
     'INTAKE_CODEX_EXECUTABLE',
+    'INTAKE_VM_AGENT_DRAIN',
     'NODE_OPTIONS',
     'VITE_PRIVATE_TOKEN',
     'ARBITRARY_SECRET',
@@ -228,15 +230,4 @@ test('standalone API child receives runtime settings but no setup/provider or un
     assert.equal(child[key], undefined, key)
   }
   assert.equal(inherited.OPENAI_API_KEY, 'synthetic-provider-never-runtime')
-})
-
-test('dev:intake passes the drain setting to its API child', () => {
-  const env = apiEnvironment({ INTAKE_VM_AGENT_DRAIN: 'true', PATH: '/controlled/bin' })
-  const child = JSON.parse(
-    execFileSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify(process.env))'], {
-      env,
-      encoding: 'utf8',
-    }),
-  )
-  assert.equal(child.INTAKE_VM_AGENT_DRAIN, 'true')
 })

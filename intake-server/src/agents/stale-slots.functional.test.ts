@@ -13,7 +13,9 @@ import { laneOffer, offerGuest, rawGuest, realGuest } from '#test/support/vm-lan
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { triggeredLeads } from '#test/support/sessions.ts'
+import { formedLotBatch } from '#test/support/lot-sessions.ts'
+import { transaction } from '#/db/database.ts'
 import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -55,7 +57,7 @@ describe('stale-slots', () => {
     providerStatus: false,
   }
 
-  /** A worker process for `shared-vm-agent/3` with its bridge on `port`. */
+  /** A worker process for `shared-vm-agent/4` with its bridge on `port`. */
   function startWorker(
     own: Own,
     fixture: Fixture,
@@ -88,7 +90,7 @@ describe('stale-slots', () => {
         INTAKE_TARGET_ID: fixture.config.targetId,
         INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
         INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret!,
-        INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/3',
+        INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
         INTAKE_CLAUDE_EXECUTABLE: '/host-provider-must-never-run',
         INTAKE_CODEX_EXECUTABLE: '/host-provider-must-never-run',
         ...(fastClockSpeed ? { INTAKE_TEST_FAST_CLOCK_SPEED: String(fastClockSpeed) } : {}),
@@ -195,30 +197,56 @@ describe('stale-slots', () => {
     return rows.rowCount === 1
   }
 
-  /** A fixture with one running `/3` Claude subscription turn dispatched to a paired fake guest. */
+  /**
+   * A fixture with one `/4` Claude subscription turn dispatched to a paired fake guest: its batch's
+   * Examine lead, or with `sibling`, the first of two lots' Research sessions of one formed batch.
+   * The other lot's session stays queued behind the one slot the settings allow.
+   */
   async function startVmTurn(
     t: TestHooks,
     fastClockSpeed?: number,
     extra: Record<string, string> = {},
+    sibling = false,
   ) {
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/stale-slots-')
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
     await pairedCertificates(root)
     await mkdir(join(root, 'state'), { mode: 0o700 })
+    // Before the fixture, so the workers stop before it is released.
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    own(() => fixture.dispose())
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: '0',
-        selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-        session_concurrency: 1,
-      }),
-    )
-    const capture = await fixture.seedCapture()
+    const selection = {
+      provider: 'claude',
+      authentication: 'subscription',
+      model: 'haiku',
+    } as const
+    let fixture: Fixture
+    let batchId: string
+    let queue: () => Promise<{ attempt: string }[]>
+    if (sibling) {
+      const lots = await formedLotBatch(t, { count: 2, selection, sessionConcurrency: 1 })
+      fixture = lots.fixture
+      batchId = lots.formed.batchId
+      queue = lots.startSessions
+    } else {
+      const fresh = await processingFixture({ profileId: 'shared-vm-agent/4' })
+      fixture = fresh
+      own(() => fresh.dispose())
+      await saveAgentSettings(
+        fixture.api.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: '0',
+          selection,
+          session_concurrency: 1,
+          web: { public_pages: false, prefer_datasheets: false },
+        }),
+      )
+      const capture = await fixture.seedCapture()
+      batchId = capture.batch.id
+      // The worker here has no writer connection, so the test makes the Examine trigger's sweep.
+      queue = () => triggeredLeads(fresh, [capture.batch.id])
+    }
     const port = await freePort()
     const first = startWorker(own, fixture, root, port, extra, fastClockSpeed)
     const offered = await workerLane(t, root, port)
@@ -227,13 +255,7 @@ describe('stale-slots', () => {
       (text) => text.includes('session supervisor ready'),
       'worker ready',
     )
-    const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: capture.batch.revision,
-      subject_ids: [capture.packetA.id],
-      stages: ['research'],
-    })
-    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+    const queued = await queue()
     return {
       own,
       root,
@@ -241,8 +263,8 @@ describe('stale-slots', () => {
       port,
       first,
       started: await offered.started,
-      batchId: capture.batch.id,
-      capture,
+      batchId,
+      queued,
     }
   }
 
@@ -250,11 +272,13 @@ describe('stale-slots', () => {
     t: TestHooks,
     fastClockSpeed?: number,
     extra: Record<string, string> = {},
+    sibling = false,
   ) {
-    const { own, root, fixture, port, first, started, capture } = await startVmTurn(
+    const { own, root, fixture, port, first, started, queued } = await startVmTurn(
       t,
       fastClockSpeed,
       extra,
+      sibling,
     )
     const frames = await rawGuest(started, TOOL_GUEST_GREETING)
     const command = await frames.read()
@@ -267,7 +291,18 @@ describe('stale-slots', () => {
     assert.strictEqual(held[0].turn_child, 'vm')
     // The record is the exact command the guest received, so a later probe can name it.
     assert.strictEqual(held[0].vm_command, JSON.stringify(command))
-    return { own, root, fixture, port, first, command, attemptId: held[0].attempt_id, capture }
+    // The first queued session is the one the worker drives; any other is still queued.
+    assert.strictEqual(held[0].attempt_id, queued[0].attempt)
+    return {
+      own,
+      root,
+      fixture,
+      port,
+      first,
+      command,
+      attemptId: held[0].attempt_id,
+      sibling: queued[1]?.attempt,
+    }
   }
 
   test(
@@ -562,20 +597,32 @@ describe('stale-slots', () => {
     'a running worker does not ask a turn it is still driving for a removal receipt',
     { timeout: 120_000 },
     async (t) => {
-      const { root, fixture, port, first, command, attemptId, capture } = await runningVmTurn(
-        t,
-        FAST_CLOCK_SPEED,
-      )
+      const {
+        root,
+        fixture,
+        port,
+        first,
+        command,
+        attemptId,
+        sibling: witnessAttempt,
+      } = await runningVmTurn(t, FAST_CLOCK_SPEED, {}, true)
+      assert.ok(witnessAttempt)
       // Seed a second eligible held VM slot (not driven by this worker) to witness a full recheck
       // pass, and offer two guest connections so an erroneous probe of the driving slot cannot be
-      // hidden behind a single-peer timeout.
-      const witness = await lotSession(fixture, capture, capture.packetB, {
-        state: 'running',
-        profile: {
-          id: 'shared-vm-agent/3',
-          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          settingsRevision: '1',
-        },
+      // hidden behind a single-peer timeout. The witness is the driving turn's sibling lot in the
+      // same batch, so releasing it must leave its batch's running turn alone.
+      const witness = { attempt: witnessAttempt }
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query(
+          "UPDATE processing_job SET state='running' WHERE current_attempt_id=$1",
+          [witness.attempt],
+        )
+        await client.query("UPDATE processing_attempt SET state='running' WHERE id=$1", [
+          witness.attempt,
+        ])
+        await client.query("UPDATE agent_session SET session_state='running' WHERE attempt_id=$1", [
+          witness.attempt,
+        ])
       })
       // TODO(#993): the witness command keeps the driving turn's lineage and manifest.
       const witnessCommand: Record<string, unknown> = {
@@ -639,17 +686,19 @@ describe('stale-slots', () => {
       const root = await mkdtemp('/tmp/stale-record-')
       testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
       await pairedCertificates(root)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       testCleanup(t).after(() => fixture.dispose())
+      await saveAgentSettings(
+        fixture.api.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: '0',
+          selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+          web: { public_pages: false, prefer_datasheets: false },
+        }),
+      )
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, {
-        state: 'queued',
-        profile: {
-          id: 'shared-vm-agent/3',
-          agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          settingsRevision: '1',
-        },
-      })
+      const [{ attempt }] = await triggeredLeads(fixture, [capture.batch.id])
       const port = await freePort()
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
         protectedHosts: [],
@@ -678,7 +727,7 @@ describe('stale-slots', () => {
           },
           toolUrl: 'http://127.0.0.1:1',
           drivers: {
-            'shared-vm-agent/3': (sessionTurn, context) =>
+            'shared-vm-agent/4': (sessionTurn, context) =>
               bridge.driver(sessionTurn, {
                 ...context,
                 // The worker is stopped while the record is being written.

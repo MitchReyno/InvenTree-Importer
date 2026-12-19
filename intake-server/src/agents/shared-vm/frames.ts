@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 
 // An authorized 8 MiB image expands to 10.7 MiB in base64, plus MCP metadata.
 export const evidenceReplyLimit = 12 * 1024 * 1024
-// INTAKE_VM_EVIDENCE_IMAGE=original sends whole photos of any size, so their replies have no limit.
+// INTAKE_VM_EVIDENCE_IMAGE=original lifts the limit on the evidence replies the coordinator reads.
 const unlimited = Number.POSITIVE_INFINITY
 // The guest isn't told the image mode, so it reads whatever evidence reply the coordinator sends.
 export const guestEvidenceReplyLimit = unlimited

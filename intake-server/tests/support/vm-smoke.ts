@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
+import type { LotSession } from './lot-sessions.ts'
 
 /**
  * The real-VM smoke modes' view of the dedicated qualification VM, through `limactl`, as
@@ -81,16 +82,19 @@ export function inVm(args: string[], input?: string, ms = VM_COMMAND_MS) {
   })
 }
 
+/** A session's files sit under its lot group's lineage, so only a session names them. */
+type SessionKey = Pick<LotSession, 'lineage'>
+
 const sessionDirectory = (lineage: string) => {
   assert.match(lineage, /^[0-9a-f-]{36}$/)
   return `${vm().guest}/tool-sessions/${lineage}`
 }
 
 /**
- * Writes `name` into the tool worker's session directory for `lineage` (a lot session's job),
- * where the fake CLI runs: `/home/node/sessions/<lineage>` in the worker.
+ * Writes `name` into the tool worker's session directory for the session's lineage, where the
+ * fake CLI runs: `/home/node/sessions/<lineage>` in the worker.
  */
-export async function writeSessionFile(lineage: string, name: string, content = '') {
+export async function writeSessionFile({ lineage }: SessionKey, name: string, content = '') {
   const directory = sessionDirectory(lineage)
   await inVm([
     'install',
@@ -110,7 +114,7 @@ export async function writeSessionFile(lineage: string, name: string, content = 
   )
 }
 
-export async function sessionFileExists(lineage: string, name: string, ms?: number) {
+export async function sessionFileExists({ lineage }: SessionKey, name: string, ms?: number) {
   const out = await inVm(
     ['sh', '-c', 'test -e "$1" && echo yes || true', 'sh', `${sessionDirectory(lineage)}/${name}`],
     undefined,
@@ -119,24 +123,25 @@ export async function sessionFileExists(lineage: string, name: string, ms?: numb
   return out.trim() === 'yes'
 }
 
-export async function sessionFile(lineage: string, name: string, ms?: number) {
+export async function sessionFile({ lineage }: SessionKey, name: string, ms?: number) {
   return inVm(['cat', `${sessionDirectory(lineage)}/${name}`], undefined, ms).catch(() => '')
 }
 
-/** The control requests the fake CLI recorded for `lineage`, in order. */
-export async function controlRequests(lineage: string, ms?: number) {
-  return (await sessionFile(lineage, 'controls.jsonl', ms))
+/** The control requests the fake CLI recorded for `session`, in order. */
+export async function controlRequests(session: SessionKey, ms?: number) {
+  return (await sessionFile(session, 'controls.jsonl', ms))
     .split('\n')
     .filter(Boolean)
     .map((line) => (JSON.parse(line) as { subtype: string }).subtype)
 }
 
 /**
- * The fake CLI's settings for `lineage`: always the `guest-tools` mode, so its `system/init`
+ * The fake CLI's settings for `session`: always the `guest-tools` mode, so its `system/init`
  * reports the built-ins the sealed manifest passes, with the admission and hold options apart.
+ * Its intake tools are what the session's tool server lists.
  */
 export function configureFakeCli(
-  lineage: string,
+  session: SessionKey,
   options: {
     admission?: {
       subtype: 'initialize' | 'mcp_status'
@@ -153,7 +158,7 @@ export function configureFakeCli(
   },
 ) {
   return writeSessionFile(
-    lineage,
+    session,
     'fake-session.json',
     JSON.stringify({ mode: 'guest-tools', ...options }),
   )
