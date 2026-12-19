@@ -17,3 +17,7 @@ After mounting `AgentsSection`, `AgentsSection.test.tsx` was still 25.9 s locall
 On `dd090d667`, the 11 affected component files passed: 266 tests in 24.53 s. `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:tests`, `pnpm format:check`, `pnpm lint:readability` and `pnpm test:obligations` passed. Full `pnpm test:frontend` is left to CI.
 
 Commit impact: readers of the new support modules are the split test files. Siblings that still mount Settings are `Settings.test.tsx`, `useSubsectionInView.test.tsx` and `AgentReadinessStrip.test.tsx`. Original AgentsSection and OperatorReview test titles are all present, with no extras or duplicates. Leave/Return still remounts AgentsSection. The eight Batch cases still mount Batch. The readiness mock loads `agents-readiness.ts` and does not import the page.
+
+## 2026-12-19T18:25+11:00 — Draft PR
+
+Draft PR [#1094](https://github.com/MitchReyno/InvenTree-Importer/pull/1094) is open against `main` from `ded851689`. Review has not started.

@@ -105,7 +105,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.2 Update `allow.json` only for files now under budget.
 
-- [ ] 3.3 Commit, push and open a draft PR against `main`.
+- [x] 3.3 Commit, push and open a draft PR against `main`.
 
 ## 4. Sync specs and archive
 
