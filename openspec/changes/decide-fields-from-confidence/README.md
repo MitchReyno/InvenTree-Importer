@@ -46,12 +46,12 @@ The five names were then reduced to the one scale `confidence-and-sources-on-eve
 
 - **What the operator sees, by outcome.**
 
-  | Outcome     | Shown                                                                         |
-  | ----------- | ----------------------------------------------------------------------------- |
-  | Accepted    | Confidence and sources only; the agent's reason on demand                     |
-  | Provisional | A warning using the agent's reason, or the app's wording when there is none   |
-  | Asked       | The agent's prompt, alternatives and figures, plus the app's standard options |
-  | Holding     | The same question, plus which stages are waiting                              |
+  | Outcome     | Shown                                                                                                             |
+  | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+  | Accepted    | Confidence and sources only; the agent's reason on demand                                                         |
+  | Provisional | Marked unconfirmed on the value (see Decided); the reason is the agent's, or the app's wording when there is none |
+  | Asked       | The agent's prompt, alternatives and figures, plus the app's standard options                                     |
+  | Holding     | The same question, plus which stages are waiting                                                                  |
 
 - **A Low or undetermined field with no question material is refused** as correctable, so a question is well worded wherever one is expected.
 
@@ -101,7 +101,26 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - Which fields are important by default, and whether that is a setting. The plan for `confidence-and-sources-on-every-value` already requires sources on identity values and quantity.
 - Whether BI-050 folds into this change.
 - How a field question relates to today's `ask` tool: a new argument naming the field, or question material carried on the fact itself.
-- Where the heads-up for a provisional value appears: on the value only, or also in Needs you.
+- Whether Needs you also lists provisional values. Where the value itself shows it is decided below.
+- Where a provisional value's reason is read: in the chip's popover beside the confidence reason, or in a tooltip on the unconfirmed value.
+
+## Decided
+
+- **How an outcome shows, "unconfirmed on the value, questions below it".** Mitch chose on 2026-12-19, from options on the Bench Intake Redesign board (section "Confidence and sources on every value"):
+  - **The chip.** It shows confidence and sources only, never an outcome segment or border.
+  - **A provisional value.** It is in use until it is confirmed at approval. The value is italic with a dashed underline, and CSS adds a muted trailing `?`, so the `?` is not part of a copied value. A full row adds a light italic "Unconfirmed" after it; in a table the value alone carries it.
+  - **A held value**, not yet used, shows as muted text without the dashed underline.
+  - **A field that is asked about or holding work** gets a line under its row: a tinted box, blue for a question and orange for a hold. The box holds:
+
+    - an icon and a label naming what waits: "Question", "Holds Match" or "Holds approval";
+    - the question as a small faded italic quote, one line with an ellipsis, with the full text in its tooltip;
+    - an Answer button.
+
+    In a compact table the same strip sits in a sub-row under the row, with a filled "Answer ›" pill, and the whole strip can be clicked.
+  - **A question that holds work** shows only as a hold, with no separate question state.
+  - **A provisional value with a question** shows both: the dashed italic `?` on the value and the blue question line.
+  - **Not chosen:** a pill beside the chip, an outline on the chip, a third segment on the chip, or a tint on the value with labelled icons.
+  - **What it settles.** This answers where the heads-up for a provisional value appears: on the value, with any question or hold in a line under its row. Whether Needs you also lists provisional values is still open, above.
 
 ## Limit carried from BI-070
 

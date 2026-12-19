@@ -190,7 +190,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 6.2 Record the approved option in `notes.md`.
 
-- [ ] 6.3 Draw the chosen option's could-not-determine state, the Examine field list, observation readings and session history, in both themes, and put them to Mitch.
+- [ ] 6.3 Draw the chosen option's could-not-determine state, the Examine field list, observation readings and session history, in both themes, and put them to Mitch, with the confidence word's text colours beside the board's mark colours, so he confirms that split (CS-2 in `notes.md`).
 
 ## 7. Show confidence and sources
 
