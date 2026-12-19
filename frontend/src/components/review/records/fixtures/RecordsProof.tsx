@@ -172,6 +172,29 @@ let current: CaptureSnapshotDto = {
   ],
   notes: [],
   observations,
+  // The tray reading Examine's records cite, from the tray photo's label lines.
+  evidence_observations: [
+    {
+      id: id('b', 1),
+      revision: '1',
+      supersedes_observation_id: null,
+      agent_session_id: null,
+      evidence_version_id: id('b', 2),
+      page: 1,
+      region: { kind: 'lines' as const, from_line: 1, to_line: 2 },
+      readings: {
+        markings: ['16.000', 'KDS 3K'],
+        source_kind: 'label' as const,
+        confidence: 'high' as const,
+      },
+      visible_count: 40,
+      status: 'active' as const,
+      origin: 'agent' as const,
+      operator_edited: false,
+      lot_id: id('5', 6),
+      suggested_lot_ids: [],
+    },
+  ],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 }
 

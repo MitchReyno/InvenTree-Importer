@@ -123,7 +123,10 @@ export function ProcessingJobCard({
       {job.proposals.map((proposal) => (
         <div key={proposal.id}>
           <Paragraph>
-            <strong>Candidate:</strong> {proposal.value.summary}{' '}
+            <strong>
+              {proposal.value.schema_version === 'examine-facts/1' ? 'Facts:' : 'Candidate:'}
+            </strong>{' '}
+            {proposal.value.summary}{' '}
             {proposal.currentness?.state === 'stale' && (
               <Pill tone="warn">Stale · {STALE_REASON[proposal.currentness.reason]}</Pill>
             )}

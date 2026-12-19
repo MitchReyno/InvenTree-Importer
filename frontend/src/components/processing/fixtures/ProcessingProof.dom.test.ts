@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { validationIssues } from '@invimport/contracts'
 
-const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash'] as const
+const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash', '?examined'] as const
 
 /** Fails with the contract's own issues, so a fixture drift names its field. */
 function validate(name: Parameters<typeof validationIssues>[0], value: unknown) {

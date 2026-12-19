@@ -49,6 +49,90 @@ const lot = (n: number) => `50000000-0000-4000-8000-00000000000${n}`
 
 const id = (n: number) => `60000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
 
+/** `?examined`: packet A's two label readings, and Examine's identity and facts for the lot. */
+const examined = new URLSearchParams(location.search).has('examined')
+const labelReading = id(90)
+const countReading = id(91)
+const labelPage = { evidence_id: id(93), version_id: id(92) }
+
+const examinedObservations = [
+  { id: labelReading, words: ['YAGEO', 'RC0603FR-0710KL'], confidence: 'high', lines: [1, 2] },
+  { id: countReading, words: ['QTY 100'], confidence: 'medium', lines: [3, 3] },
+].map((reading) => ({
+  id: reading.id,
+  evidence_version_id: labelPage.version_id,
+  page: 1,
+  region: { kind: 'lines', from_line: reading.lines[0], to_line: reading.lines[1] },
+  readings: { markings: reading.words, source_kind: 'label', confidence: reading.confidence },
+  visible_count: null,
+  status: 'active',
+  origin: 'agent',
+  operator_edited: false,
+  lot_id: lot(1),
+  suggested_lot_ids: [],
+}))
+
+const examinedReliance = {
+  fields: ['identity', 'quantity'],
+  sources: [
+    { kind: 'evidence_observation', evidence_observation_id: labelReading, revision: '1' },
+    { kind: 'evidence_observation', evidence_observation_id: countReading, revision: '1' },
+  ],
+}
+
+const cites = (...observations: string[]) =>
+  observations.map((observation) => ({
+    kind: 'evidence_observation',
+    evidence_observation_id: observation,
+  }))
+
+/** Examine's records for packet A: a sure identity, a count its sources disagree on, and gaps. */
+const examinedProposals = [
+  {
+    id: id(94),
+    message_id: id(96),
+    currentness: { state: 'current' },
+    value: {
+      schema_version: 'examine-facts/1',
+      subject_id: lot(1),
+      summary: 'About 100 on cut tape; no date code.',
+      relies_on: examinedReliance,
+      sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
+      quantity: {
+        value: '100',
+        basis: 'Printed on the packet label.',
+        confidence: 'medium',
+        sources: cites(countReading),
+        alternatives: [{ value: '50', confidence: 'low', sources: cites(labelReading) }],
+      },
+      packaging: { value: { kind: 'Cut tape', seal: 'sealed' }, confidence: 'low' },
+      date_code: { determined: false, why: 'The label has no date code.' },
+    },
+  },
+  {
+    id: id(95),
+    message_id: id(96),
+    currentness: { state: 'current' },
+    value: {
+      schema_version: 'examine-identity/2',
+      subject_id: lot(1),
+      summary: 'Yageo RC0603FR-0710KL from the packet label.',
+      relies_on: examinedReliance,
+      sources: [{ kind: 'note', note_id: id(97), text_sha256: 'c'.repeat(64) }],
+      markings: [{ observation_id: labelReading, text: ['YAGEO', 'RC0603FR-0710KL'] }],
+      candidates: [
+        {
+          mpn: 'RC0603FR-0710KL',
+          confidence: 'high',
+          reason: 'The full part number is printed on the label.',
+          sources: cites(labelReading, countReading),
+        },
+      ],
+      maker: { name: 'Yageo', method: 'text', confidence: 'high', sources: cites(labelReading) },
+    },
+  },
+]
+
 const names = ['10 kΩ resistor 0603 — packet A', 'ATmega328P microcontroller', 'LM358 op-amp tube']
 
 const batch = {
@@ -65,6 +149,9 @@ const batch = {
   lots: names.map((label, index) => ({
     id: lot(index + 1),
     label,
+    ...(examined && index === 0
+      ? { origin: 'agent', evidence_observation_ids: [labelReading, countReading] }
+      : {}),
     revision: '1',
     contribution_key: id(80 + index),
     part_subject_id: null,
@@ -73,6 +160,7 @@ const batch = {
   })),
   notes: [],
   observations: [],
+  ...(examined ? { evidence_observations: examinedObservations } : {}),
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 } as unknown as CaptureSnapshotDto
 
@@ -322,6 +410,7 @@ const snapshot = () =>
         ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
       }),
       job(5, 'examine', 'running', null, {
+        ...(examined ? { proposals: examinedProposals } : {}),
         session_state: 'running',
         latest_status: {
           text: 'Checking whether packet A’s two photos show one bag',
