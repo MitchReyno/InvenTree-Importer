@@ -1147,10 +1147,29 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
   for (const script of CI_TEST_SCRIPTS) {
     const named =
       new RegExp(`pnpm --filter @invimport/[\\w-]+ ${script}$`, 'm').test(workflows) ||
-      workflows.includes(`script: '${script}'`)
+      workflows.includes(`script: '${script}'`) ||
+      (script === 'test' && e2eCiRunsTheTestScript(workflows))
     assert.ok(named, script)
   }
 })
+
+/** CI runs the e2e `test` script through the shutdown wrapper, which must keep the same steps. */
+function e2eCiRunsTheTestScript(workflows) {
+  if (!workflows.includes('node e2e/scripts/ci.cjs')) {
+    return false
+  }
+  for (const name of ['test.yml', 'deep.yml']) {
+    const workflow = readFileSync(join(root, '.github/workflows', name), 'utf8')
+    assert.ok(workflow.includes('exec node e2e/scripts/ci.cjs'), name)
+  }
+  const ci = readFileSync(join(root, 'e2e/scripts/ci.cjs'), 'utf8')
+  const testScript = JSON.parse(readFileSync(join(root, 'e2e/package.json'), 'utf8')).scripts.test
+  for (const step of ['build:ui', 'test:journeys', 'test:fixture']) {
+    assert.ok(ci.includes(`['pnpm', ['${step}']]`), step)
+    assert.ok(testScript.includes(step), step)
+  }
+  return true
+}
 
 test('concurrent cases in a frontend file are reported, directly or through support', () => {
   const directory = fixture({

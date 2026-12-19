@@ -1,6 +1,10 @@
 import type { DefaultFact } from './credentials/credential-versions.ts'
 import { armDeadline, clock, sleep, timeoutSignal } from '#/time/clock.ts'
-import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence/evidence-release.ts'
+import {
+  evidenceFormatHeader,
+  requireReleasedView,
+  TurnEvidenceReleases,
+} from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
 import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
@@ -88,12 +92,6 @@ export interface SessionBridgeOptions {
     provider: 'claude' | 'codex'
     authentication: 'api_key' | 'subscription'
   }) => Promise<string | null | undefined>
-  /** Grants a confirmed release: the version to the job, and its page to the attempt that saw it. */
-  confirmEvidence?: (
-    job: string,
-    version: string,
-    delivered?: { attemptId: string; page: number },
-  ) => void
   /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
   evidenceImage?: 'original' | 'preview'
   /** Hosts each tool turn's egress proxy refuses; see `bridgeProtectedHosts`. */
@@ -1565,30 +1563,18 @@ export async function startSessionBridge(
             throw new Error('unexpected_evidence_release')
           }
           releases.confirm(msg.releaseId, (release) => {
-            if (release.viewSeq !== undefined) {
-              if (!context.releaseView) {
-                throw new Error('unexpected_evidence_release')
-              }
-              // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
-              releaseCommit = context.releaseView(release.viewSeq).catch((error: unknown) => {
-                log.warn({
-                  event: 'vm_view_release_failed',
-                  attempt_id: context.identity.attemptId,
-                  error,
-                })
-              })
-              return
-            }
-            if (!options?.confirmEvidence) {
+            requireReleasedView(release)
+            if (!context.releaseView) {
               throw new Error('unexpected_evidence_release')
             }
-            options.confirmEvidence(
-              context.identity.lineage,
-              release.version,
-              release.page === undefined
-                ? undefined
-                : { attemptId: context.identity.attemptId, page: release.page },
-            )
+            // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
+            releaseCommit = context.releaseView(release.viewSeq).catch((error: unknown) => {
+              log.warn({
+                event: 'vm_view_release_failed',
+                attempt_id: context.identity.attemptId,
+                error,
+              })
+            })
           })
           await frames.send({ ok: true })
           continue
@@ -1847,7 +1833,7 @@ function routeKey(route: { providerRoute: unknown; toolWorker: boolean }) {
   return `${String(route.providerRoute ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
 }
 
-/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its credential relay if any. */
+/** The guest route a manifest needs: a tool worker for `/4`, and its credential relay if any. */
 function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined

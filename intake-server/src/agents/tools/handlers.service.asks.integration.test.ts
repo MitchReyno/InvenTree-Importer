@@ -191,7 +191,6 @@ describe('stage-outputs-asks', () => {
         version_id: version.evidence_version_id,
       }),
     )
-    await recordPhotoRelease(fixture.runner.pool, ledImages.attemptId, String(fetched.view_seq))
     const reelFigure = [
       {
         source: {
@@ -209,6 +208,10 @@ describe('stage-outputs-asks', () => {
         why: 'Count from it.',
       },
     ]
+    // A figure waits for the release of its fetched view, not only the fetch.
+    const unreleased = await result(session.ask(ledImager, { ...ledQuestion, figures: reelFigure }))
+    assert.strictEqual(unreleased.error, 'source_not_delivered', JSON.stringify(unreleased))
+    await recordPhotoRelease(fixture.runner.pool, ledImages.attemptId, String(fetched.view_seq))
     const overlapping = await result(
       session.ask(ledImager, { ...ledQuestion, figures: reelFigure }),
     )

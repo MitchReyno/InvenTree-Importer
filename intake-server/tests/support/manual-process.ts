@@ -2,13 +2,27 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
-import { stoppable, type Own } from '@invimport/test-kit/owned'
+import { settlesWithin, stoppable, type Own } from '@invimport/test-kit/owned'
 import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
+const PARENT_WATCH = fileURLToPath(new URL('../fixtures/e2e-parent-watch.cjs', import.meta.url))
+const SERVER_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+
 export async function manualProcess(
   port?: number,
-  options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
+  options: {
+    media?: boolean
+    effects?: boolean
+    records?: boolean
+    retainedIpv6?: boolean
+    /**
+     * Starts the web and runner children in their own process groups, watching this process, so a
+     * group signal aimed at the fixture does not reach them. The end-to-end fixture uses this
+     * because Playwright stops it with a signal to its process group.
+     */
+    separateGroup?: boolean
+  } = {},
   /**
    * Registers each allocation, children included, as it is made; see `manualFixture`. A child's
    * release sends SIGTERM, then SIGKILL after `childGraceMs`, so its wait is bounded.
@@ -26,20 +40,76 @@ export async function manualProcess(
   let runner: ChildProcess | undefined
   let webDiagnostic = ''
   let webStderr = ''
-  const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }
+  const separateGroup = options.separateGroup === true
+  const baseEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    ...(separateGroup ? { E2E_FIXTURE_PID: String(process.pid) } : {}),
+  }
+  const nodeArgs = (script: string) =>
+    separateGroup
+      ? ['--import', 'tsx', '--import', PARENT_WATCH, script]
+      : ['--import', 'tsx', script]
+
+  function signalChild(child: ChildProcess, signal: NodeJS.Signals) {
+    if (child.pid === undefined) {
+      return
+    }
+    if (!separateGroup) {
+      child.kill(signal)
+      return
+    }
+    try {
+      process.kill(-child.pid, signal)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        throw error
+      }
+    }
+  }
+
+  function stopChild(child: ChildProcess, graceMs = childGraceMs) {
+    if (!separateGroup) {
+      return stoppable(child, graceMs)
+    }
+    const exited = new Promise<void>((resolve) => {
+      child.once('exit', () => resolve())
+      child.on('error', () => {
+        if (child.pid === undefined) {
+          resolve()
+        }
+      })
+    })
+    const wait = graceMs ?? 15_000
+    return async () => {
+      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) {
+        return
+      }
+      signalChild(child, 'SIGTERM')
+      if (await settlesWithin(exited, wait)) {
+        return
+      }
+      signalChild(child, 'SIGKILL')
+      if (!(await settlesWithin(exited, wait))) {
+        throw new Error(`child_not_reaped:${child.pid}`)
+      }
+    }
+  }
+
   async function reap(child: ChildProcess | undefined, signal: NodeJS.Signals = 'SIGTERM') {
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return
     }
     const exited = once(child, 'exit')
-    child.kill(signal)
+    signalChild(child, signal)
     await exited
   }
   async function startWeb(extraEnv: NodeJS.ProcessEnv = {}) {
     webDiagnostic = ''
     webStderr = ''
-    web = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+    web = spawn(process.execPath, nodeArgs('src/main.ts'), {
+      cwd: SERVER_ROOT,
       env: {
         ...baseEnv,
         // The bridge route keeps the pipeline that starts stage sessions without Match.
@@ -59,9 +129,10 @@ export async function manualProcess(
           : {}),
         ...extraEnv,
       },
+      detached: separateGroup,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    own?.(stoppable(web, childGraceMs))
+    own?.(stopChild(web, childGraceMs))
     web.stderr!.on('data', (bytes) => {
       if (webDiagnostic.length < 8192) webDiagnostic += bytes.toString()
       webStderr += bytes.toString()
@@ -93,12 +164,13 @@ export async function manualProcess(
     await fixture.authenticate()
   }
   async function startRunner(configPath = fixture.runnerConfigPath) {
-    runner = spawn(process.execPath, ['--import', 'tsx', 'src/review/runner/runner-main.ts'], {
-      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+    runner = spawn(process.execPath, nodeArgs('src/review/runner/runner-main.ts'), {
+      cwd: SERVER_ROOT,
       env: { ...baseEnv, INTAKE_RUNNER_CONFIG: configPath },
+      detached: separateGroup,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    own?.(stoppable(runner, childGraceMs))
+    own?.(stopChild(runner, childGraceMs))
     let ready = false
     runner.stdout!.on('data', (bytes) => {
       if (bytes.toString().includes('manual runner ready')) {

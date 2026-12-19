@@ -94,21 +94,21 @@ describe('shared-vm-protected-hosts', () => {
 
   test('the VM tool worker requires its protected origins; other profiles ignore them', () => {
     assert.throws(
-      () => bridgeProtectedHosts({}, 'shared-vm-agent/3'),
+      () => bridgeProtectedHosts({}, 'shared-vm-agent/4'),
       /session_agent_configuration_required/,
     )
     assert.throws(
       () =>
         bridgeProtectedHosts(
           { INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventree' },
-          'shared-vm-agent/3',
+          'shared-vm-agent/4',
         ),
       /session_agent_configuration_required/,
     )
     assert.deepEqual(
       bridgeProtectedHosts(
         { INTAKE_AGENT_PROTECTED_ORIGINS: 'http://127.0.0.1:4330,https://inventory.example.com' },
-        'shared-vm-agent/3',
+        'shared-vm-agent/4',
       ),
       ['inventory.example.com'],
     )
@@ -118,12 +118,12 @@ describe('shared-vm-protected-hosts', () => {
 
   function manifest(
     web = { public_pages: false, prefer_datasheets: false },
-    profileId = 'shared-vm-agent/3',
+    profileId = 'shared-vm-agent/4',
   ) {
     return { profile_id: profileId, web } as ProcessingInputV6Dto
   }
 
-  test('only shared-vm-agent/3 opens public pages, and only when its sealed setting says so', () => {
+  test('only shared-vm-agent/4 opens public pages, and only when its sealed setting says so', () => {
     const hosts = ['inventory.example.com', '203.0.113.10']
     assert.deepEqual(
       turnPolicy(manifest({ public_pages: true, prefer_datasheets: false }), hosts),
@@ -140,9 +140,11 @@ describe('shared-vm-protected-hosts', () => {
       false,
     )
     assert.strictEqual(turnPolicy(manifest(), hosts).public_pages, false)
-    // The retired profile never opens them, whatever it carries.
-    const retired = manifest({ public_pages: true, prefer_datasheets: true }, 'shared-vm-agent/2')
-    assert.strictEqual(turnPolicy(retired, hosts).public_pages, false)
+    // No other profile opens them, whatever it carries.
+    for (const profileId of ['shared-vm-agent/1', 'shared-vm-agent/3', 'shared-vm-agent/2']) {
+      const other = manifest({ public_pages: true, prefer_datasheets: true }, profileId)
+      assert.strictEqual(turnPolicy(other, hosts).public_pages, false, profileId)
+    }
   })
 
   test('the largest valid policy fits the size the egress proxy reads', () => {

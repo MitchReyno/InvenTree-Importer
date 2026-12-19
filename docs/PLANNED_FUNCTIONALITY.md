@@ -380,13 +380,23 @@ Developers have no real InvenTree to run Bench Intake or the importer against lo
 
 #### BI-012 — Improve Markdown readability
 
-Repository Markdown is uneven. Some documents are long unbroken paragraphs, heading depth differs between similar documents, and an earlier pass (#44) only made the intake guidance and safety contracts easier to read. Improve readability and structure across the remaining repository Markdown, including architecture notes, OpenSpec artifacts and contributor docs, without changing the meaning of requirements or implementation records. Keep generated files, preserved evidence and historical permalinks stable. This is a documentation pass, not a product behavior change.
+[BI-074](#bi-074--keep-documentation-focused) replaces this standalone readability pass. It carries forward the cleanup of repository Markdown, including contributor guides and OpenSpec artifacts, while preserving meaning, evidence and historical links.
 
 - Change: `improve-markdown-readability`
-- Status: Proposed
-- Size: L — a repository-wide documentation pass across several areas, not one file.
-- Prerequisites: None. The earlier intake readability pass (#44) is already merged and is not a blocker. No BI item has to land first.
+- Status: Cancelled
+- Size: L
+- Prerequisites: None.
 - OpenSpec: [improve-markdown-readability](../openspec/changes/improve-markdown-readability/)
+
+#### BI-074 — Keep documentation focused
+
+Give agents clear guidance on what each document should include and exclude, and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
+
+- Change: `guide-documentation`
+- Status: Proposed
+- Size: L — shared tooling and a cross-application documentation pass.
+- Prerequisites: None. The existing Markdown job and project workflow can be extended independently of product changes.
+- OpenSpec: [guide-documentation](../openspec/changes/guide-documentation/)
 
 #### BI-038 — Faster VM agent turns
 

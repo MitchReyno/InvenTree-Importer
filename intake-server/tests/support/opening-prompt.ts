@@ -1,7 +1,7 @@
 const RESUMED = /^You have (\d+) new inbox item\(s\)\. Call read_inbox and continue\.$/
 
 /**
- * The new inbox items a `/3` turn's first prompt counts, in either form `openingText`
+ * The new inbox items a session turn's first prompt counts, in either form `openingText`
  * (`src/agents/session/session-runner.service.ts`) writes: a resumed turn's sentence, or a fresh turn's
  * JSON opening with `pending_inbox`. Any other text throws, so a new form can't read as none.
  */

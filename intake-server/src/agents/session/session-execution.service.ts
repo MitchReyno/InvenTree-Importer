@@ -1,7 +1,4 @@
 import { clock } from '#/time/clock.ts'
-import { DRAINED_PROFILE, drainFenceSet } from '#/agents/vm-drain.service.ts'
-import { workerRunsProfiles } from './worker-profiles.ts'
-import { attemptsNotSealedFor, attemptsSealedFor } from '#/processing/reads.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
 import { validate, type ProcessingCommandV5Dto } from '@invimport/contracts'
@@ -150,33 +147,14 @@ const PENDING_LINEAGE_SCAN = 20
 /** How many queued sessions one sweep reads. */
 export const WAKE_SCAN_LIMIT = 50
 
-/**
- * The queued sessions a sweep considers waking, in the order slot claims start them. During the
- * drain it reads them in `claimOrder` among work this worker can claim, so no claim it wakes waits
- * on a session past the limit; otherwise oldest first.
- */
-// TODO(#753): without the fence this reads oldest first and counts other profiles' work.
+/** The queued sessions a sweep considers waking, oldest first. */
+// TODO(#753): reads oldest first, not in claim order, and counts other profiles' work.
 export async function wakeCandidates(
   pool: Pool,
   config: ProcessingConfig,
   limit = WAKE_SCAN_LIMIT,
 ) {
-  const drain = config.profileId === DRAINED_PROFILE && (await drainFenceSet(pool, config.actorId))
-  const runs = workerRunsProfiles(config.profileId)
-  const drainOnly = drain
-    ? 'only' in runs
-      ? attemptsSealedFor(runs.only)
-      : attemptsNotSealedFor(runs.except)
-    : undefined
-  return selectWakeCandidates(
-    pool,
-    config.actorId,
-    config.targetId,
-    config.targetContextId,
-    drainOnly,
-    drain,
-    limit,
-  )
+  return selectWakeCandidates(pool, config.actorId, config.targetId, config.targetContextId, limit)
 }
 
 /**

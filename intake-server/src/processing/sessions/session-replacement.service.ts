@@ -12,11 +12,7 @@ import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.ser
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { fail } from '#/processing/model.ts'
 import { batchInputVersion } from '#/processing/stage-policy.service.ts'
-import {
-  createSessionAttempt,
-  prepareSessionAttempt,
-  refuseWhileDraining,
-} from './session-attempts.service.ts'
+import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.service.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from '#/processing/stable-identity.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
@@ -77,7 +73,6 @@ export async function replaceSession(
       commandScope(config, 'session_replace', `${batchId}:${jobId}`, key),
       input,
       async () => {
-        await refuseWhileDraining(client, config)
         const capture = await lockCaptureForInputs(
           client,
           config,

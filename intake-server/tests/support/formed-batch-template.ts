@@ -68,6 +68,7 @@ function cache(): Cache {
 }
 
 async function namesToKeep(templates: Cache, key: string) {
+  // TODO(#1080): two keys started together can wait on each other.
   const names = new Set<string>()
   for (const [otherKey, pending] of templates) {
     if (otherKey === key) {

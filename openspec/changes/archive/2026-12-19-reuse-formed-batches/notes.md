@@ -163,3 +163,89 @@ Below the bar. `shard.json` still records the matrix name, not the fallback name
 The shard step again runs `"$TIER_SCRIPT"`. Readers are the collection check, the coverage test, the CI path test and `workflow_can_measure`, which now looks for `TIER_SCRIPT=` in the fallback arm. The collection regex accepts a lowercase variable so the same miss cannot hide the call again.
 
 Adversarial pass. A misspelled `test:functional:paralel` in the real workflow is reported. The same typo with the old `"$script"` call is also reported after the regex change. A comment that only names the old script still fails `workflow_can_measure`. The collection, coverage, CI path and tier-report tests passed. Full tiers stay in CI.
+
+## Review round 6, commit bf0585c06
+
+Read-only review by GPT 6.2. Verdict: approve. Not posted.
+
+No blocking findings. The shard step runs `"$TIER_SCRIPT"`, the collection check reads that call, and a misspelled matrix script in the real workflow is reported.
+
+Below the bar, same class as round 5. A braced `"${TIER_SCRIPT}"` call would still be skipped. Below the bar, same compatibility class as rounds 1–5: `workflow_can_measure` checks the fallback assignment, not that the run line uses that variable. Unchanged from earlier rounds: `shard.json` records the matrix name, and the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Final open items (PR-Z)
+
+Every PR bundle merged: PR-A ([#1038](https://github.com/MitchReyno/InvenTree-Importer/pull/1038)), PR-B ([#1040](https://github.com/MitchReyno/InvenTree-Importer/pull/1040)), PR-C ([#1046](https://github.com/MitchReyno/InvenTree-Importer/pull/1046)) and PR-D ([#1064](https://github.com/MitchReyno/InvenTree-Importer/pull/1064)). Round 6 approved `bf0585c06`. CI run [50433196942](https://github.com/MitchReyno/InvenTree-Importer/actions/runs/50433196942) passed. `pnpm openspec:overlap --change reuse-formed-batches` reports no sync conflicts, and strict validation passes (`skip_specs: true`, so there are no deltas to sync). Linked BI items: none. `docs/PLANNED_FUNCTIONALITY.md` has no link to update.
+
+Each open item about merged behaviour has an open known issue:
+
+- [#1069](https://github.com/MitchReyno/InvenTree-Importer/issues/1069) (Low): the collection check skips a braced workflow script variable. `TODO(#1069)` at `WORKFLOW_CALL`.
+- [#1070](https://github.com/MitchReyno/InvenTree-Importer/issues/1070) (Low): a baseline workflow with no shard scripts is treated as able to measure. `TODO(#1070)` at `workflow_can_measure`.
+- [#1071](https://github.com/MitchReyno/InvenTree-Importer/issues/1071) (Low): a deleted closed-PR head branch fails the baseline workflow lookup. `TODO(#1071)` at the contents read in `verified_workflow_ref`.
+- [#1072](https://github.com/MitchReyno/InvenTree-Importer/issues/1072) (Low): the duration-shard tests take their expected files from the runner helper. `TODO(#1072)` at the four-shard partition test and at the unset-shard comparison, which uses the same helper.
+- [#1074](https://github.com/MitchReyno/InvenTree-Importer/issues/1074) (Low): a failed `pg_stat_activity` probe skips later sealed databases. `TODO(#1074)` at `dropClosedFormedTemplate`.
+- [#1075](https://github.com/MitchReyno/InvenTree-Importer/issues/1075) (Low): a Vitest retry keeps the old formed-batch release list. `TODO(#1075)` at `onFormedBatchEnd`.
+- [#1076](https://github.com/MitchReyno/InvenTree-Importer/issues/1076) (Low): the lot-groups and stage-briefs placement lines name the wrong helpers. `placement.json` cannot carry a `TODO`.
+- [#1077](https://github.com/MitchReyno/InvenTree-Importer/issues/1077) (Low): the baseline workflow test only checks that the old script names appear. `TODO(#1077)` at that assertion.
+- [#1078](https://github.com/MitchReyno/InvenTree-Importer/issues/1078) (Low): a baseline workflow check ignores whether the shard step runs the fallback. `TODO(#1078)` at `workflow_can_measure`. Related to #1070.
+- [#1079](https://github.com/MitchReyno/InvenTree-Importer/issues/1079) (Low): a failed formed-batch seal can leave the lead's runtime roles. `TODO(#1079)` at `retainAsTemplate`.
+- [#1080](https://github.com/MitchReyno/InvenTree-Importer/issues/1080) (Low): two `formedBatch` keys started together can deadlock in `namesToKeep`. `TODO(#1080)` at `namesToKeep`.
+
+Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. The owner drop no longer takes the sweep lock, so the old "fallback unlock while the other drop is still going" item is gone. The overlap test's `finally` still swallows a failed drop of its own databases. Those names use fake pids, so the dead-pid sweep `design.md` describes owns that cleanup. `testCleanup` still stops at the first hook that throws; that is the kit's rule. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.
+
+Archive rule after two rounds of the same class: a leftover in this change's notes that is still present in merged code is a known issue when it is a defect or unhandled case. That no current caller reaches it is not a reason to dismiss it. A dismissal needs the behaviour to be gone, to be another owner's documented rule, or not to be a defect.
+
+## Pre-review, archive
+
+Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing the filed known issues, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, a docs claim that no longer matches the tree, or a TODO placed so it changes behaviour.
+
+Adversarial pass before review. The active directory is gone and the archived files are present. `tasks.md` has eight checked boxes and none unchecked. No living file still names `openspec/changes/reuse-formed-batches`. `docs/PLANNED_FUNCTIONALITY.md` has no link to update. The four TODOs sit on the sites the issues name, and the unset-shard test has the same `projectFiles()` comparison as the partition test. The collection check, the duration-shard tests, `pnpm test:known-issues` and the Python format check passed. Full tiers stay in CI.
+
+## Review round 1, commit af3c1ab5a
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: request changes. Not posted.
+
+Blocking. The final notes said every open item about merged behaviour had an issue, and listed only PR-D's four items. Earlier rounds had left other merged-code items: the `pg_stat_activity` probe, the Vitest retry release list, the placement `why` text, the baseline test that only looks for the old names, and `workflow_can_measure` ignoring the run line. Those are now #1074–#1078.
+
+Below the bar. #1071's TODO sat on `candidate_refs`; it now sits on the contents read. #1072's issue named only the partition test; the issue now names both sites. The PR title follows this change's `tasks.md` subject. The PR body now lists the Prettier and remark checks.
+
+## Pre-review impact check, archive round 2
+
+The new TODOs are comments. Readers of `database.ts`, `lot-pipeline.ts`, `tier_reports.py` and `test_tier_baseline.py` still see the same behaviour. Search of this change's TODO comments: `rg "TODO\\(#10(69|7[0-9])"` in the files this pull request touches. At `5c8e9a039` that was eight code sites, with two comments for #1072. `placement.json` has no comment syntax, as with #928.
+
+Adversarial pass. Each leftover from the round notes was checked against the tree. The probe, the retry list, the placement text, the old-name assertions and the run-line gap are still present. The owner-drop lock item is gone. The retry claim matches `testCleanup`'s note that Vitest reuses the context and drops the previous hooks.
+
+## Review round 2, commit 5c8e9a039
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: request changes. Not posted.
+
+Blocking, same class as round 1. Two leftovers dismissed as not defects are still unhandled fixture cases: a failed `retainAsTemplate` can leave the lead's roles, and two `formedBatch` keys started together can deadlock in `namesToKeep`. Those are now #1079 and #1080. Rounds 1 and 2 both found leftover merged-code items that the notes had not filed. The shared rule is written above.
+
+Below the bar. The pre-review non-goal still named only #1069–#1072. #1076's issue text is slightly broader than the `-more` placement line. The PR title still follows `tasks.md`.
+
+## Pre-review impact check, archive round 3
+
+The new TODOs are comments on `retainAsTemplate` and `namesToKeep`. Readers still see the same retain and cache behaviour. Search of this change's TODO comments: `rg "TODO\\(#10(69|7[0-9]|80)"` in `database.ts`, `formed-batch-template.ts`, `lot-pipeline.ts`, `tier_reports.py`, `test_tier_baseline.py`, `node-collection.cjs` and `duration-shard.test.mjs`. Matches are the sites for #1069–#1072, #1074, #1075 and #1077–#1080.
+
+Adversarial pass. `retainAsTemplate` closes the pool before the rename and the `COMMENT`. A throw leaves `retained` false and `runtimeRoles` filled, and `disposeAllocated` then queries the closed pool. `namesToKeep` walks the live map and awaits other pending builds. Two new keys can each see the other. The remaining dismissals were checked again against the shared rule.
+
+## Review round 3, commit b752b2c66
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: approve. Not posted.
+
+No blocking findings. The change is archived, every task is checked, and every leftover from the earlier rounds is filed or dismissed for a reason the shared rule allows.
+
+Below the bar. The overlap-test dismissal used a recovery argument instead of an allowed reason. The round-2 and round-3 search records claimed a repo-wide TODO search. The PR body's Not covered list left out two dismissals the notes give. Those notes and the PR body were corrected after this round. The PR title still follows `tasks.md`. #1076's issue text is unchanged.
+
+## Pre-review impact check, archive round 4
+
+This commit only corrects the archived notes. No code reader changes. Search: the same TODO search as round 3, plus a read of the final open items against the shared rule.
+
+Adversarial pass. The overlap-test dismissal now uses an allowed reason. The search records name the files and the issue numbers. The Not covered dismissals in the notes still match the remaining code.
+
+## Review round 4, commit 0da22ba1d
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: approve. Not posted.
+
+No blocking findings. The change is archived, every task is checked, the eleven known issues are open with their fields set, and each TODO sits on the site its issue names.
+
+Below the bar. The PR title still follows `tasks.md`. #1076's issue text is unchanged. The round-3 notes paragraph now records the findings rather than the later corrections. The archive bar now includes a TODO that changes behaviour.

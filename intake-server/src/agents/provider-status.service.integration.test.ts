@@ -222,7 +222,7 @@ describe('provider-status', () => {
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const requests = await eavesdrop(fixture, STATUS_REQUEST_CHANNEL)
       own(() => requests.close())
@@ -347,7 +347,7 @@ describe('provider-status', () => {
     { timeout: 90000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const alones: boolean[] = []
       // Holds the worker's answers when a test step needs a read to stay in flight.
@@ -446,7 +446,7 @@ describe('provider-status', () => {
     'without an answering worker, nothing reads as signed out',
     { timeout: 90000 },
     async (t) => {
-      const vm = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const vm = await processingFixture({ profileId: 'shared-vm-agent/4' })
       testCleanup(t).after(() => vm.dispose())
       const silent = await readProviderStatus(
         vm.api.pool,

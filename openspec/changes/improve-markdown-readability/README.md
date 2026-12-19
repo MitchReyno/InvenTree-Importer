@@ -1,3 +1,3 @@
 # improve-markdown-readability
 
-Improve Markdown readability and structure across the repository without changing meaning. Placeholder only, no proposal or implementation planned yet.
+[BI-074](../../../docs/PLANNED_FUNCTIONALITY.md#bi-074--keep-documentation-focused) supersedes this placeholder. Follow [guide-documentation](../guide-documentation/) for the readability pass and ongoing documentation checks.

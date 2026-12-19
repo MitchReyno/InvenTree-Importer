@@ -331,7 +331,7 @@ describe('stage-profile', () => {
     )
     assert.strictEqual(
       earlier.rows[0].digest,
-      sessionProfiles['shared-vm-agent/3'].instructionDigest,
+      '047abcc81e994911bb12d8856a84fee863e8c553c79c252f49acafda6329b9f2',
     )
   })
 

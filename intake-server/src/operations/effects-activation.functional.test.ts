@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { execFile } from 'node:child_process'
 import {
   chmod,
   copyFile,
@@ -15,7 +14,6 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError } from '#/execution/cutover.service.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
@@ -30,9 +28,7 @@ import {
 import { bindManualClaimLocation, requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { PACKAGE_ROOT } from '#test/support/paths.ts'
 import { approved, dispatch, prepared, recover, run, start } from '#test/support/effects-cutover.ts'
-import { lotSession } from '#test/support/sessions.ts'
 
 useSystemClock()
 
@@ -139,7 +135,7 @@ describe('effects-activation', () => {
   }
 
   test(
-    'the shipped operator command refuses activation during drain and with retained work before it changes anything',
+    'a build with activation disabled refuses before it changes anything',
     {
       timeout: 120000,
     },
@@ -147,71 +143,8 @@ describe('effects-activation', () => {
       assert.strictEqual(EFFECTS_ACTIVATION_ENABLED, true)
       const fixture = await manualFixture({ records: true })
       try {
-        const { capture } = await settledRun(fixture)
-        await lotSession(fixture, { batch: capture.batch, packetA: capture.a }, capture.b, {
-          state: 'queued',
-          profile: {
-            id: 'shared-vm-agent/3',
-            settingsRevision: '1',
-            agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          },
-        })
-        const otherActor = randomUUID()
-        await fixture.db.pool.query(
-          "INSERT INTO operator(id,identity_kind,subject_key) VALUES($1,'development',$2)",
-          [otherActor, otherActor],
-        )
+        await settledRun(fixture)
         const before = await activationState(fixture)
-        // The public command, as an operator runs it from the workspace root.
-        for (const [drain, profile, refusal, actor = fixture.identity.actor] of [
-          ['true', 'shared-vm-agent/3', 'effects_activation_during_drain'],
-          ['false', 'shared-vm-agent/3', 'effects_activation_before_switch'],
-          ['false', 'shared-vm-agent/4', 'vm_agent_drain_incomplete'],
-          ['false', 'shared-vm-agent/4', 'vm_agent_drain_incomplete', otherActor],
-        ]) {
-          const command = await promisify(execFile)(
-            'pnpm',
-            [
-              '--silent',
-              'apply:activate-effects',
-              `--runner-config=${fixture.runnerConfigPath}`,
-              `--actor=${actor}`,
-            ],
-            {
-              cwd: join(PACKAGE_ROOT, '..'),
-              env: {
-                ...process.env,
-                INTAKE_OP_DATABASE_URL: fixture.db.url,
-                INTAKE_VM_AGENT_DRAIN: drain,
-                INTAKE_PROCESSING_PROFILE: profile,
-              },
-            },
-          ).then(
-            () => assert.fail('the shipped command activated'),
-            (error: { stdout: string; stderr: string }) => `${error.stdout}${error.stderr}`,
-          )
-          const lines = command
-            .split('\n')
-            .filter((line) => line.startsWith('{'))
-            .map((line) => JSON.parse(line))
-          const refused = lines.find((line) => line.event === 'effects_activation_refused')
-          if (refusal === 'vm_agent_drain_incomplete') {
-            // The work that remains, and the setting that drains it.
-            const { running, queued, held_slots, held_lanes, ...rest } = refused
-            assert.deepEqual(rest, {
-              event: 'effects_activation_refused',
-              code: refusal,
-              setting: 'INTAKE_VM_AGENT_DRAIN',
-            })
-            for (const count of [running, queued, held_slots, held_lanes]) {
-              assert.strictEqual(typeof count, 'number')
-            }
-          } else {
-            assert.deepEqual(refused, { event: 'effects_activation_refused', code: refusal })
-          }
-          assert.ok(!command.includes(fixture.root), 'no configuration path in the output')
-          assert.deepEqual(await activationState(fixture), before)
-        }
         assert.strictEqual(
           await refusalCode(
             activateEffectsDeployment(fixture.db.pool, activationInput(fixture), {

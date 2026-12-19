@@ -30,18 +30,7 @@ import {
   relax,
   restoreIdleExpiry,
 } from '#/db/database.ts'
-import { cutoverPhase, devConfig, processingConfig } from '#/config.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { VM_AGENT_DRAIN_ENABLED } from '#/agents/drain-build.ts'
-import {
-  DRAINED_PROFILE,
-  drainFenceSet,
-  drainProgressReporter,
-  enterDrain,
-  refuseFenceWithoutDrain,
-  parkStrandedAttempts,
-  admitSwitchedChild,
-} from '#/agents/vm-drain.service.ts'
+import { devConfig, processingConfig } from '#/config.ts'
 import { compatibleSchema } from '#/operations/compatibility.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
@@ -101,7 +90,7 @@ import {
   type ModelCatalogWorker,
 } from '#/agents/model-catalog/worker.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import { failureRun, type FailureRun } from '#/events/failure-run.ts'
+import { failureRun } from '#/events/failure-run.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 import { log } from '#/events/log.ts'
 
@@ -187,30 +176,10 @@ function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
   }
 }
 
-/** While the actor's fence is set: parks stranded `/3` attempts and reports the drain's progress. */
-async function drainPass(
-  pool: Pool,
-  config: ProcessingConfig,
-  report: ReturnType<typeof drainProgressReporter>,
-  run: FailureRun,
-) {
-  try {
-    if (await drainFenceSet(pool, config.actorId)) {
-      await parkStrandedAttempts(pool, config)
-      await report()
-    }
-    run.succeeded()
-  } catch (error) {
-    run.failed({ error })
-  }
-}
-
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main() {
   rawOutputEvents.enable()
-  // First: the drain setting on a build without the drain refuses before anything opens.
-  const phase = cutoverPhase(process.env, VM_AGENT_DRAIN_ENABLED)
-  // Recover-only mode (`pnpm agents:reap`) only checks held capacity: it never sets a fence.
+  // Recover-only mode (`pnpm agents:reap`) only checks held capacity.
   const recoverOnly = process.env.INTAKE_AGENT_RECOVER_ONLY === '1'
   const config = processingConfig(devConfig(process.env), process.env)
   if (!config.channelSecret) {
@@ -281,20 +250,15 @@ async function main() {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
     }
-    // Before the state root, the lock and any recovery: nothing is admitted or written.
-    await refuseFenceWithoutDrain(db.pool, config.actorId, VM_AGENT_DRAIN_ENABLED)
     await privateDirectory(host.stateRoot)
     const lock = await lockAgentSupervisor(db.pool, config)
-    // Owned first, so a failed fence write below still releases the lock's connection.
+    // Owned first, so a failure below still releases the lock's connection.
     owner = lock.owner
     owner.on('error', (error) => {
       ownerLost = true
       ownerError = error
       shutdown.abort()
     })
-    if (phase === 'drain' && !recoverOnly) {
-      await enterDrain(db.pool, config.actorId, 'worker')
-    }
     // Pairing files and the listener are checked before recovery changes any retained session.
     if (vmBridge) {
       // Reserve a distinct range for every worker lifetime, including after restarts.
@@ -308,12 +272,6 @@ async function main() {
           return (fact) => observeDefault(db.pool, { provider, authentication }, fact, requested)
         },
         selectVersion: (kind) => dispatchVersion(db.pool, kind),
-        confirmEvidence: (job, version, delivered) => {
-          if (!tools) {
-            throw new Error('session_tools_unavailable')
-          }
-          tools.confirmEvidence(job, version, delivered)
-        },
       })
     }
     // Held slots are checked through the bridge, so it starts first; nothing has run yet.
@@ -377,10 +335,6 @@ async function main() {
     await schedulerReachable(schedulerUrl)
     // This process now owns the actor, so no other worker can be running these turns.
     await interruptRunningSessions(db.pool, config, lock.fence)
-    // A switched start admits only once no `/3` work is left; crash-left turns are settled above.
-    if (phase === 'switched') {
-      await admitSwitchedChild(db.pool, config.actorId, 'worker')
-    }
     const store = process.env.INTAKE_BLOB_ROOT
       ? await BlobStore.initialize(
           process.env.INTAKE_BLOB_ROOT,
@@ -388,7 +342,6 @@ async function main() {
         )
       : undefined
     tools = await startSessionToolServer({
-      evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
       writerPool: writer?.pool,
@@ -508,7 +461,6 @@ async function main() {
             ? bridge.driver
             : syntheticSessionDriver,
         'shared-vm-agent/1': bridge?.driver,
-        'shared-vm-agent/3': bridge?.driver,
         'shared-vm-agent/4': bridge?.driver,
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
@@ -622,11 +574,6 @@ async function main() {
         })
     }
 
-    const reportDrain = drainProgressReporter(db.pool, config.actorId)
-    const drainRuns = failureRun({
-      failed: 'vm_agent_drain_pass_retrying',
-      recovered: 'vm_agent_drain_pass_recovered',
-    })
     const relayRuns = failureRun({
       failed: 'instruction_relay_retrying',
       recovered: 'instruction_relay_recovered',
@@ -650,9 +597,6 @@ async function main() {
         () => relayRuns.succeeded(),
         (error: unknown) => relayRuns.failed({ error }),
       )
-      if (config.profileId === DRAINED_PROFILE) {
-        await drainPass(db.pool, config, reportDrain, drainRuns)
-      }
       await wakePendingSessions(db.pool, config, scheduler)
       // Starts any read that is due and returns; reads run beside the pass, one per provider.
       catalogPass()
@@ -809,11 +753,6 @@ function sessionStopCode(error: unknown) {
     'agent_supervisor_lock_lost',
     'agent_supervisor_writes_in_flight',
     'invalid_log_level',
-    'vm_agent_drain_disabled',
-    'invalid_vm_agent_drain',
-    'unsupported_vm_agent_drain',
-    'vm_agent_drain_incomplete',
-    'vm_agent_drain_fence_unsupported',
   ]
   let code =
     error instanceof Error && safeCodes.includes(error.message)

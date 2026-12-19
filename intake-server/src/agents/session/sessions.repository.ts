@@ -106,19 +106,6 @@ export function updateTurnCount(client: PoolClient, turnCount: bigint, attemptId
   )
 }
 
-export function lockSessionForTurn(client: PoolClient, attemptId: string) {
-  return client.query<{
-    session_state: SessionStateDto
-    turn_count: string
-    startup_timeouts: number
-    native_session_id: string | null
-  }>(
-    `SELECT session_state, turn_count::text, startup_timeouts, native_session_id
-           FROM public.agent_session WHERE attempt_id=$1 FOR UPDATE`,
-    [attemptId],
-  )
-}
-
 export function updateSentEffort(client: PoolClient, sentEffort: string, attemptId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)

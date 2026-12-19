@@ -197,7 +197,7 @@ describe('model-catalog', () => {
 
   test('a good read is stored with its time, CLI version and sign-in generation', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -246,7 +246,7 @@ describe('model-catalog', () => {
 
   test('a failed read keeps the last list and records a fixed code; it is retried after 5 minutes', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -297,7 +297,7 @@ describe('model-catalog', () => {
 
   test("a provider's own answer opens no failure run, so the next real failure is still logged", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -372,7 +372,7 @@ describe('model-catalog', () => {
 
   test("a guest read from the models endpoint is stored with the read's own source and exact models", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const page = {
@@ -427,7 +427,7 @@ describe('model-catalog', () => {
 
   test("a guest setup token's alias-only reply is the built-in list with its reason, read again on the 12-hour schedule", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const reply = { current: 'claude-initialize-offline-2.1.319.json' }
@@ -477,7 +477,7 @@ describe('model-catalog', () => {
 
   test('an alias-only guest reply after a stored list shows the built-in list and keeps the row', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const reply = { current: 'claude-initialize-2.1.319.json' }
@@ -512,7 +512,7 @@ describe('model-catalog', () => {
 
   test('Check again after a not-listed answer, with no sign-in change, shows the built-in list reading', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     clock(t)
@@ -538,7 +538,7 @@ describe('model-catalog', () => {
 
   test('a not-listed answer sets the first sign-in baseline when the first poll failed', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -560,7 +560,7 @@ describe('model-catalog', () => {
 
   test('a not-listed answer passes the sign-in fence: one from an old token is read again', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -607,7 +607,7 @@ describe('model-catalog', () => {
 
   test('the API may only read the table and call the refresh function', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { reader } = fakeReader('rev-a')
@@ -654,7 +654,7 @@ describe('model-catalog', () => {
 
   test('a refresh request is read and cleared, and one made during the read stays', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
@@ -689,7 +689,7 @@ describe('model-catalog', () => {
 
   test('a reply read before a guest sign-in change is discarded by the generation check and read again', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
@@ -716,7 +716,7 @@ describe('model-catalog', () => {
 
   test('a sign-in found by the generation poll marks the list stale and asks for a read', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -758,7 +758,7 @@ describe('model-catalog', () => {
 
   test('a CLI version a turn reports that differs from the stored list asks for a read', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { state, reader } = fakeReader('rev-a')
@@ -777,7 +777,7 @@ describe('model-catalog', () => {
 
   test('a mode with no route to its key keeps the built-in list and clears its requests', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture, 'api_key')
     clock(t)
@@ -907,7 +907,7 @@ describe('model-catalog', () => {
   })
 
   test('the routes answer each provider and accept a refresh through CSRF', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     testCleanup(t).after(() => fixture.dispose())
     await claudeOnly(fixture)
     const read = await fixture.http('/agents/models')
@@ -943,7 +943,7 @@ describe('model-catalog', () => {
   test('a list read on another route is never served, in either direction, even when the new read fails', async (t) => {
     const own = ownedResources(t)
     for (const [profileId, storedIn] of [
-      ['shared-vm-agent/3', 'host'],
+      ['shared-vm-agent/4', 'host'],
       ['native-agent/2', 'vm'],
     ] as const) {
       const fixture = await processingFixture({ profileId })
@@ -993,7 +993,7 @@ describe('model-catalog', () => {
 
   test('the generation poll runs while a read of the same provider is still in flight', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -1026,7 +1026,7 @@ describe('model-catalog', () => {
 
   test('a disabled provider with a stored list is still polled for sign-in changes', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -1139,7 +1139,7 @@ describe('model-catalog', () => {
 
   test('a read that sampled a sign-in before a poll observed another never makes it current', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -1171,7 +1171,7 @@ describe('model-catalog', () => {
 
   test('a CLI version whose refresh request failed is asked for again by the next admission', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { reader } = fakeReader('rev-a')
@@ -1268,7 +1268,7 @@ describe('model-catalog', () => {
 
   test("a poll's first observation, landing while the first read is out, fences that read too", async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -1374,7 +1374,7 @@ describe('model-catalog', () => {
   })
 
   test('an observation waiting on the row lock compares with the generation committed ahead of it', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     testCleanup(t).after(() => fixture.dispose())
     await claudeOnly(fixture)
     const time = clock(t)
@@ -1437,7 +1437,7 @@ describe('model-catalog', () => {
 
   test('overlapping admissions of one new CLI version write one refresh request', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
     own(() => fixture.dispose())
     await claudeOnly(fixture)
     const { reader } = fakeReader('rev-a')

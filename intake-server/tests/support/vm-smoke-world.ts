@@ -7,16 +7,12 @@ import { performance } from 'node:perf_hooks'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestHooks } from '@invimport/test-kit'
-import { processingFixture } from './processing.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { freePort } from '@invimport/test-kit/io'
 import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { relayLaunches, type Launch } from './relay-launches.ts'
-import { lotSession } from './sessions.ts'
-import { singleProvider } from './agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { formedLotSessions, type LotSession } from './lot-sessions.ts'
 import { startRawOutputWriter } from '../../src/agents/raw-output/storage.service.ts'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
 import {
   runSessionTurn,
   type SessionDriver,
@@ -33,11 +29,7 @@ export const DEFAULT_TURN_TIMING: TurnTiming = {
   startedIdleMs: 30_000,
 }
 
-export interface SmokeSession {
-  job: string
-  attempt: string
-  batch: string
-}
+export type SmokeSession = LotSession
 
 export interface SmokeWorldOptions {
   sessions: number
@@ -182,8 +174,9 @@ async function claimWitness(pool: Pool) {
 }
 
 /**
- * A processing fixture, the real tool server and the bridge to the paired relays, with
- * `sessions` queued lot sessions on the Claude subscription tool route (`shared-vm-agent/3`).
+ * A formed batch's fixture, its real tool server and the bridge to the paired relays, with
+ * `sessions` queued Research sessions of that one batch on the subscription tool route
+ * (`shared-vm-agent/4`).
  * Records when each turn's driver is entered and counts each call of its real `recordChild`, and
  * sees the route's open lane offers through a pass-through in front of the bridge.
  */
@@ -193,33 +186,25 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
   const own = ownedResources(t, { continuePastFailure: true })
   const root = await mkdtemp(join(tmpdir(), 'vm-smoke-'))
   own(() => rm(root, { recursive: true, force: true }))
-  const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  own(() => fixture.dispose())
   const selection =
     options.provider === 'codex'
       ? ({ provider: 'codex', authentication: 'subscription', model: 'gpt-6.1-sol' } as const)
       : ({ provider: 'claude', authentication: 'subscription', model: 'haiku' } as const)
-  await saveAgentSettings(
-    fixture.api.pool,
-    fixture.config,
-    singleProvider({
-      selection,
-      expected_revision: '0',
-      session_concurrency: options.sessionLimit,
-    }),
-  )
-  const server = await startSessionToolServer({
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    statusIntervalMs: 0,
+  // After `own`, so everything it holds is released before the batch's fixture and tool server.
+  const {
+    formed: { fixture, server },
+    sessions,
+  } = await formedLotSessions(t, {
+    count: options.sessions,
+    selection,
+    sessionConcurrency: options.sessionLimit,
   })
-  own(() => server.close())
   const bridgePort = await freePort()
   const bridge = await startSessionBridge(
     process.env.INTAKE_VM_PAIR!,
     bridgePort,
     // The smoke turns reach no deployment, so nothing needs protecting.
-    { protectedHosts: [], confirmEvidence: server.confirmEvidence },
+    { protectedHosts: [] },
     undefined,
     undefined,
     { ...DEFAULT_TURN_TIMING, ...options.timing },
@@ -231,18 +216,6 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
   // Launches logged before this world are other steps'; only later ones can be this world's.
   const launchBase = (await loggedLaunches()).length
   const worldLaunches = async () => (await loggedLaunches()).slice(launchBase)
-  const sessions: SmokeSession[] = []
-  const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
-  while (sessions.length < options.sessions) {
-    const capture = await fixture.seedCapture()
-    for (const lot of [capture.packetA, capture.packetB].slice(
-      0,
-      options.sessions - sessions.length,
-    )) {
-      const { job, attempt } = await lotSession(fixture, capture, lot, { state: 'queued', profile })
-      sessions.push({ job, attempt, batch: capture.batch.id })
-    }
-  }
   /** When each attempt's turn entered the driver, on the monotonic clock (`performance.now()`). */
   const entered = new Map<string, number>()
   /** Calls of the real `recordChild` by attempt, counted before each runs. */
@@ -309,7 +282,7 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
     config: fixture.config,
     host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
     toolUrl: server.url,
-    drivers: { 'shared-vm-agent/3': driver },
+    drivers: { 'shared-vm-agent/4': driver },
     turnCapacity: options.turnCapacity ?? bridge.turnCapacity,
   }
   if (options.rawOutput) {

@@ -5,12 +5,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
-import { lotSession } from '../support/sessions.ts'
+import { formedLotSessions } from '../support/lot-sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
 
@@ -26,23 +23,17 @@ describe('shared-vm-cancellation', () => {
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'vm-lifecycle-'))
       t.after(() => rm(root, { recursive: true, force: true }))
+      // Before the batch, so the turns are joined before its fixture is released.
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-      own(() => fixture.dispose())
-      const selection = {
-        provider: 'claude',
-        authentication: 'subscription',
-        model: 'haiku',
-      } as const
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          selection,
-          expected_revision: '0',
-          session_concurrency: 2,
-        }),
-      )
+      // Two lots' Research sessions of one batch, so cancelling one must leave its sibling.
+      const {
+        fixture,
+        sessions: [first, second],
+      } = await formedLotSessions(t, {
+        count: 2,
+        selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        sessionConcurrency: 2,
+      })
       const bridge = await startSessionBridge(
         process.env.INTAKE_VM_PAIR!,
         Number(process.env.INTAKE_VM_PORT),
@@ -50,13 +41,6 @@ describe('shared-vm-cancellation', () => {
         { protectedHosts: [] },
       )
       t.after(() => bridge.close())
-      const capture = await fixture.seedCapture()
-      const options = {
-        state: 'queued',
-        profile: { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' },
-      } as const
-      const first = await lotSession(fixture, capture, capture.packetA, options)
-      const second = await lotSession(fixture, capture, capture.packetB, options)
       let finishSibling = false
       const driver: SessionDriver = (turn, context) =>
         bridge.driver(
@@ -76,7 +60,7 @@ describe('shared-vm-cancellation', () => {
         config: fixture.config,
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: 'http://127.0.0.1:1',
-        drivers: { 'shared-vm-agent/3': driver },
+        drivers: { 'shared-vm-agent/4': driver },
       }
       const control = new AbortController()
       const cancelled = runSessionTurn(deps, first.attempt, control.signal)
@@ -106,7 +90,7 @@ describe('shared-vm-cancellation', () => {
         [first.job],
       )
       const response = await fixture.http(
-        '/batches/' + capture.batch.id + '/processing/' + first.job + '/cancellation',
+        '/batches/' + first.batch + '/processing/' + first.job + '/cancellation',
         { expected_revision: job.rows[0].revision, attempt_id: first.attempt },
       )
       assert.equal(response.status, 200, JSON.stringify(response.value))

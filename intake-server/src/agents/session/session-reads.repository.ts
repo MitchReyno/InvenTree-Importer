@@ -1,6 +1,6 @@
 import type { ProcessingStateDto, SessionStateDto } from '@invimport/contracts'
 import { commandInScope } from '#/db/command.repository.ts'
-import { and, asc, eq, gt, inArray, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, notExists, notInArray, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import {
   agentBatchPauses,
@@ -22,8 +22,6 @@ import {
   processingProfileRecords,
 } from '#/processing/schema.ts'
 import type { Scope } from '#/agents/model.ts'
-import { notParked } from '#/agents/vm-drain.repository.ts'
-import { claimOrder } from './slots.repository.ts'
 
 export function selectRunningSessions(
   pool: Pool,
@@ -110,12 +108,9 @@ export function selectResumeCandidate(client: PoolClient, sessionLineageId: stri
         attemptId: agentSessions.attemptId,
         state: agentSessions.sessionState,
         batchId: processingAttempts.batchId,
-        profileId: processingAttempts.profileId,
-        actorId: commands.actorId,
       })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
       .where(eq(agentSessions.sessionLineageId, sessionLineageId))
       .orderBy(sql`${processingAttempts.number} DESC`)
       .limit(1),
@@ -142,7 +137,6 @@ export function selectTurnSession(client: PoolClient, attemptId: string) {
         targetId: commands.targetId,
         targetContextId: commands.targetContextId,
         archived: captureBatches.archived,
-        profileId: processingAttempts.profileId,
       })
       .from(agentSessions)
       .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
@@ -406,8 +400,6 @@ export function selectWakeCandidates(
   actorId: string,
   targetId: string,
   targetContextId: string,
-  drainOnly: SQL | undefined,
-  inClaimOrder: boolean,
   limit: number,
 ) {
   const db = queryDatabase(pool)
@@ -439,19 +431,12 @@ export function selectWakeCandidates(
           eq(commands.targetContextId, targetContextId),
           eq(agentSessions.sessionState, 'queued'),
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
-          // A parked attempt never runs again.
-          notParked(agentSessions.attemptId),
-          drainOnly,
           // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
           // A lot group takes one while any of its lots is not held.
           attemptNotHeld(db),
         ),
       )
-      .orderBy(
-        ...(inClaimOrder
-          ? claimOrder()
-          : [asc(agentSessions.queuedSince), asc(agentSessions.attemptId)]),
-      )
+      .orderBy(asc(agentSessions.queuedSince), asc(agentSessions.attemptId))
       .limit(limit),
   )
 }

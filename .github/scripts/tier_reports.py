@@ -186,6 +186,8 @@ def scripts_from_package(text: str) -> set[str]:
 
 def workflow_can_measure(workflow: str, package: str) -> bool:
     """Whether that workflow can run the measured checkout's scripts."""
+    # TODO(#1070): a workflow with no shard scripts is treated as able to measure.
+    # TODO(#1078): the check ignores whether the shard step runs the fallback.
     have = scripts_from_package(package)
     for script in WORKFLOW_SCRIPT.findall(workflow):
         if script in have:
@@ -259,6 +261,7 @@ class GithubCli:
             [self.workflow_ref] if self.workflow_ref else self.candidate_refs(sha)
         )
         for ref in candidates:
+            # TODO(#1071): a deleted closed-PR head branch fails this contents read.
             workflow = self._raw(
                 "repos/{owner}/{repo}/contents/.github/workflows/"
                 f"intake-tests.yml?ref={ref}"

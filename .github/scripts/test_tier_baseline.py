@@ -158,6 +158,7 @@ class TierBaselineTests(unittest.TestCase):
         )
         self.assertEqual(checkouts, ["", "", "${{ inputs.ref }}", "", ""])
         self.assertIn("steps: *intake-shard-steps", workflow)
+        # TODO(#1077): this only checks that the old script names appear.
         self.assertIn("test:process:parallel", workflow)
         self.assertIn("test:process:serial", workflow)
 

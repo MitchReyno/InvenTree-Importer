@@ -400,6 +400,31 @@ test('input /6 separates the batch-level lead session from per-lot sessions', ()
   )
 })
 
+test('input /6 names only the profiles that seal it', () => {
+  const lead = {
+    ...inputBase,
+    stage: 'examine',
+    subject_id: null,
+    subject: null,
+    linked_part: null,
+  }
+  const sealedBy = (profile: string, tools = 'native-session-tools/1') => ({
+    ...lead,
+    profile_id: profile,
+    instruction_version: profile,
+    tool_profile_version: tools,
+  })
+  validate('ProcessingInputV6', sealedBy('shared-vm-agent/1'))
+  for (const input of [
+    sealedBy('shared-vm-agent/2'),
+    sealedBy('shared-vm-agent/3', 'native-session-web-tools/1'),
+    sealedBy('shared-vm-agent/3'),
+    sealedBy('shared-vm-agent/4', 'native-session-stage-tools/1'),
+  ]) {
+    assert.throws(() => validate('ProcessingInputV6', input), /invalid_contract/, input.profile_id)
+  }
+})
+
 test('a /6 input seals both web settings, for every profile', () => {
   const lead = {
     ...inputBase,
@@ -447,6 +472,14 @@ test('command /5 binds the session handler', () => {
   }
   validate('ProcessingCommandV5', command)
   validate('ProcessingCommandV5', { ...command, profile_id: 'synthetic-session/1' })
+  validate('ProcessingCommandV5', { ...command, profile_id: 'shared-vm-agent/4' })
+  for (const profile of ['shared-vm-agent/2', 'shared-vm-agent/3']) {
+    assert.throws(
+      () => validate('ProcessingCommandV5', { ...command, profile_id: profile }),
+      /invalid_contract/,
+      profile,
+    )
+  }
   assert.throws(() =>
     validate('ProcessingCommandV5', { ...command, handler_version: 'processing/4' }),
   )
@@ -730,7 +763,7 @@ const historyAttempt = {
   queued_at: '2026-11-06T01:02:03.004Z',
   ended: { at: '2026-11-06T01:12:03.004Z', source: 'transition' },
   started_because: 'first',
-  profile_id: 'shared-vm-agent/3',
+  profile_id: 'shared-vm-agent/4',
   runs_on: 'agent_vm',
   selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
   actual_model: null,
