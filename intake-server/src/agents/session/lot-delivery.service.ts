@@ -16,7 +16,7 @@ import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
-import { memberRunnable, memberWork } from './group/group-turn.service.ts'
+import { memberRunnable, memberWork, type MemberWork } from './group/group-turn.service.ts'
 import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
 import {
   selectLaneItems,
@@ -27,6 +27,12 @@ import {
 } from './group/group-lanes.repository.ts'
 import { lockLineageBatch } from '#/agents/tools/inbox.repository.ts'
 
+/** Precomputed group facts reused within one read transaction. */
+export interface PreparedGroupDelivery {
+  work?: readonly MemberWork[]
+  lineages?: readonly string[]
+}
+
 /**
  * Delivery to a lot group's session (Mitch's decision, 2026-12-01): which lineages its turns read
  * and in what order, what is pending for it, how a turn's live steering and `read_inbox` hand items
@@ -34,9 +40,14 @@ import { lockLineageBatch } from '#/agents/tools/inbox.repository.ts'
  * The group's own lineage comes first; each runnable lot's own lineage follows, so a released
  * lot's items move with it; a lot Match holds gives nothing until its `match` item ends the wait.
  */
-export async function deliveryLineages(client: PoolClient, group: LotGroup, started: boolean) {
+export async function deliveryLineages(
+  client: PoolClient,
+  group: LotGroup,
+  started: boolean,
+  work?: readonly MemberWork[],
+) {
   const lineages = [group.lineageId]
-  for (const member of await memberWork(client, group.attemptId)) {
+  for (const member of work ?? (await memberWork(client, group.attemptId))) {
     if (await memberRunnable(client, group.attemptId, member, { started })) {
       lineages.push(member.jobId)
     }
@@ -44,8 +55,14 @@ export async function deliveryLineages(client: PoolClient, group: LotGroup, star
   return lineages
 }
 
-export async function groupPendingInbox(client: PoolClient, group: LotGroup, activeTurn = false) {
-  const lineages = await deliveryLineages(client, group, true)
+export async function groupPendingInbox(
+  client: PoolClient,
+  group: LotGroup,
+  activeTurn = false,
+  prepared?: PreparedGroupDelivery,
+) {
+  const lineages =
+    prepared?.lineages ?? (await deliveryLineages(client, group, true, prepared?.work))
   // The group lineage alone cannot wake a parked conversation.
   if (lineages.length === 1 && !activeTurn) {
     return 0
@@ -65,13 +82,16 @@ export async function groupPendingInbox(client: PoolClient, group: LotGroup, act
  * Pending work may need a claim just to repair an identity. Once the claim has recorded
  * the stale basis, that lot's unread chat stays parked until it gets a fresh identity.
  */
-export async function groupNeedsWake(client: PoolClient, group: LotGroup) {
-  if ((await groupPendingInbox(client, group)) > 0) {
+export async function groupNeedsWake(
+  client: PoolClient,
+  group: LotGroup,
+  prepared?: PreparedGroupDelivery,
+) {
+  if ((await groupPendingInbox(client, group, false, prepared)) > 0) {
     return true
   }
-  const pins = (await memberWork(client, group.attemptId)).flatMap(
-    (member) => member.manifest.pinned_proposal_ids,
-  )
+  const work = prepared?.work ?? (await memberWork(client, group.attemptId))
+  const pins = work.flatMap((member) => member.manifest.pinned_proposal_ids)
   const broken = pins.length ? await brokenBases(client, pins) : []
   if (!broken.length) {
     return false
@@ -92,11 +112,12 @@ export async function resumeOwed(
   attemptId: string,
   lineageId: string,
   group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
 ) {
   const pending = group
-    ? await groupNeedsWake(client, group)
+    ? await groupNeedsWake(client, group, prepared)
     : (await pendingSessionInbox(client, lineageId)) > 0
-  return pending || (await turnOwed(client, attemptId, group))
+  return pending || (await turnOwed(client, attemptId, group, prepared))
 }
 
 /**
@@ -116,15 +137,16 @@ export async function resumeWithdrawn(
     providerSessionId: string | null
   },
   group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
 ) {
   const openingOwed = session.startupTimeouts > 0 && session.providerSessionId === null
   return (
     session.turnCount > 0n &&
     !openingOwed &&
     (group
-      ? (await groupPendingInbox(client, group)) === 0
+      ? (await groupPendingInbox(client, group, false, prepared)) === 0
       : await withdrawnOnly(client, session.jobId)) &&
-    !(await turnOwed(client, session.attemptId, group))
+    !(await turnOwed(client, session.attemptId, group, prepared))
   )
 }
 
@@ -265,14 +287,20 @@ async function lotOfJob(client: PoolClient, jobId: string) {
  * Whether the session is owed a turn in a mode it acknowledged. A lot group is owed one only for a
  * lot it can work on now: a held lot's debt waits for its hold to end, so it never spins the group.
  */
-export async function turnOwed(client: PoolClient, attemptId: string, group: LotGroup | undefined) {
+export async function turnOwed(
+  client: PoolClient,
+  attemptId: string,
+  group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
+) {
   if (!group) {
     return continuationOwed(client, attemptId)
   }
-  const runnable = new Set(await deliveryLineages(client, group, true))
-  const lots = (await memberWork(client, attemptId))
-    .filter((lot) => runnable.has(lot.jobId))
-    .map((lot) => lot.lotId)
+  const work = prepared?.work ?? (await memberWork(client, attemptId))
+  const runnable = new Set(
+    prepared?.lineages ?? (await deliveryLineages(client, group, true, work)),
+  )
+  const lots = work.filter((lot) => runnable.has(lot.jobId)).map((lot) => lot.lotId)
   return (await owedModes(client, attemptId, lots)).length > 0
 }
 

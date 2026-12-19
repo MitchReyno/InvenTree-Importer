@@ -1,10 +1,10 @@
 # Implementation notes
 
-The plan is in review. Task 1's investigation has started; no code has changed.
+The plan merged on `main` (#1087). Task 1 (PR-A) is in progress.
 
 ## Changes to the plan
 
-None.
+- **2026-12-19T19:08+11:00, task 1 (PR-A):** Both measured per-case costs turned out to live in production code rather than test support (`startSessionToolServer` and `readContinuations`/`startFreshEligibility`). Per design D8, the two small behavior-preserving production fixes (`startSessionToolServer`'s `preClose` socket cleanup and `readGates` skipping unread wake/idle checks plus reusing group delivery lookups) land in PR-A with regressions, and the remaining `startFreshEligibility` brief-sealing and per-view `readGates` SQL cost is filed as #1097.
 
 ## Unexpected challenges
 
@@ -13,7 +13,8 @@ None.
 
 ## Decisions made during implementation
 
-None.
+- **2026-12-19T19:08+11:00, task 1 (PR-A):** Chose destroying zero-request, zero-byte sockets in `startSessionToolServer`'s Fastify `preClose` hook over wiring custom undici dispatchers into every `StreamableHTTPClientTransport` caller. Closing at the server needs no new dependency, protects every test and production caller (including worker shutdown), and preserves graceful drain for sockets with received bytes or in-flight requests.
+- **2026-12-19T19:08+11:00, task 1 (PR-A):** Fixed the redundant `readGates` SQL in `continuation.service.ts` and `lot-delivery.service.ts` (skipping unread `resumeOwed` on queued actions and unread `resumeWithdrawn` on idle/blocked actions, and reusing `memberWork`/`deliveryLineages` within the read transaction) because the fix is small, behavior-preserving, and covered by `read.query-counts.integration` and `session-continuation*.integration`. Left `startFreshEligibility`'s per-job `prepareSessionAttempt`/`assembleBrief` sealing and remaining per-view `readGates` batching to #1097 because changing them is larger production optimization work.
 
 ## Plan review
 
@@ -163,6 +164,35 @@ Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-r
   - Calling `closeIdleConnections()` first left it open, so Node does not count it as idle.
   - The socket left open had carried no request: the client opened it about 2 s before close and never used it. Node counts a socket waiting for its first request as active, not idle, so `app.close()` waits until the client drops it at about 4 s old, which matches undici's default keep-alive timeout. The likely fixes are closing the client's dispatcher before the server, or closing such sockets at shutdown; task 1 chooses.
 
+### Breakdown and ownership (2026-12-19T19:08+11:00, task 1, PR-A)
+
+Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles on `operator-retirement.integration.test.ts` (CI 22.8 s: 11.34 s / 5.53 s / 5.92 s; local 22.2 s: 10.02 s / 5.88 s / 6.32 s) and `stage-outputs-publication.integration.test.ts` (CI 24.1 s, with case 5's single Processing + history read at 1.74 s vs 0.30–0.47 s for read-free cloned cases; local 33.5 s):
+
+- **Processing read (`GET /api/v1/batches/:id/processing`, 836–1721 ms locally for 5 jobs on a 2-lot `/7` batch):**
+  - Fastify route serialization (`installContracts` serializer compiler): 0.2–0.8 ms (ruled out).
+  - First call vs later calls on one app: `validate('ProcessingSnapshot', snapshot)` pays 48–68 ms once per process for Ajv compile, then 0.2–2.9 ms; repeated calls on one app stay 868–1735 ms (no per-app warm-up).
+  - `readContinuations` (`readGates`): 394–1303 ms (47–75% of total). For every grouped view, `readGates` ran `resumeOwed` (56–146 ms, unused when `action === 'queued'`), `resumeWithdrawn` (49–81 ms when `turnCount > 0`, unused when `action === 'message'`), and repeated `memberWork` + `deliveryLineages` 3–5× per view in the same transaction. Owner: small behavior-preserving production fix in PR-A (`continuation.service.ts`, `lot-delivery.service.ts`) for the redundant wake/idle and delivery queries; remaining per-view SQL batching tracked in #1097.
+  - `startFreshEligibility`: 293–564 ms (25–41% of total). `replaceableSession` treats every active grouped lot job as replaceable, so `jobEligibility` calls `prepareSessionAttempt` → `sealStageInput` → `assembleBrief` (89–176 ms per job, 80–90% of `jobEligibility`) on every Processing read. Together with `readContinuations`, these two account for 81–96% of snapshot time. Owner: production optimization tracked in #1097.
+- **Tool server `close()` (0.6–3.9 s whenever `< 4 s` elapsed after an MCP turn):**
+  - Exact client: `StreamableHTTPClientTransport` (`syntheticSessionDriver` and other `fetch`-based MCP clients). After `POST /mcp` (`notifications/initialized`) returns `202`, it opens a background `GET /mcp` SSE stream via global undici `fetch`. When `client.close()` aborts that stream, undici destroys the SSE socket and immediately opens a replacement TCP socket (`reqCount = 0`, `bytesRead = 0`) held for its 4000 ms `keepAliveTimeout`. `closeMs + socketAgeMs === 4000 ms` on every slow close (e.g. `2833 + 1169`, `2921 + 1079`, `3905 + 96`).
+  - Owner: small behavior-preserving production fix in PR-A (`startSessionToolServer` `preClose` hook destroys zero-request, zero-byte sockets).
+- **Post-fix local re-measurement (solo runs):**
+  - `operator-retirement.integration.test.ts`: 22.2 s → 12.5 s (-44%; cases 10.02 / 5.88 / 6.32 s → 5.16 / 4.12 / 3.22 s).
+  - `stage-outputs-publication.integration.test.ts`: 33.5 s → 22.1 s (-34%; case 1: 9.80 → 6.26 s, case 3: 6.13 → 4.15 s, case 4: 11.67 → 6.75 s, case 5: 2.89 → 1.89 s).
+
 ## Open items
 
-None yet.
+- \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
+
+## PR-A review
+
+### Pre-review impact check and self-pass (2026-12-19T19:28+11:00)
+
+- **Readers & siblings:** Checked all 8 direct importers of `continuation.service.ts`, all 4 direct importers of `lot-delivery.service.ts`, all 26 importers of `startSessionToolServer`, and searched `intake-server/src` for `Fastify(` (only `src/agents/tools/server.ts` and `src/api/server.ts`; `api/server.ts` does not serve `/mcp` or hold open MCP SSE streams). All existing callers of `lot-delivery.service.ts` omit the new optional `prepared` parameter and keep fresh reads. `start-fresh-eligibility.service.ts` gained only a `TODO(#1097)` comment.
+- **Order & state:** `unusedSockets` in `server.ts` is populated on `connection`, cleared on `request` and `close`, and inspected in Fastify's `preClose` hook right before `server.close()`. `readGates` passes `work` and `deliveredLineages` (both read with `started = true` in the same read transaction) to `resumeOwed` / `resumeWithdrawn`, matching the exact arguments those helpers pass internally.
+- **Inputs and edge cases checked:**
+  - Zero-request, zero-byte socket left open when `close()` runs: destroyed in `preClose`; verified in `server.test.ts`.
+  - Socket with an in-flight request or received bytes (`bytesRead > 0` before `request`): left intact until the request finishes; verified in `server.test.ts` (and `server.refusal.integration.test.ts` kept-alive reuse).
+  - Every `SessionStateDto` and claim-wait combination in `decideContinuation`: confirmed `wakes` is unread when `action === 'queued'` and `idles` is unread when `action === 'message'` or `claim` is non-empty (`continuation.service.decisions.test.ts`, `session-continuation.integration.test.ts`, `session-continuation-groups.integration.test.ts`).
+  - Partial `PreparedGroupDelivery` (`{ work }`, `{ lineages }`, `{ work, lineages }`, empty `work: []`, omitted): each helper falls back cleanly only for missing fields.
+  - Caught and removed a leftover `async` on the new sync unit test in `continuation.service.decisions.test.ts`.

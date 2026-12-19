@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { createConnection } from 'node:net'
+import { deferred, testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -83,5 +84,83 @@ describe('session tool server', () => {
       'the failing lookup was not called',
     )
     assert.strictEqual(processRedactor().redact('tool_request_failed'), 'tool_request_failed')
+  })
+
+  test('close destroys an unused socket that never sent a request without waiting for the peer', async (t) => {
+    const { server } = await failingServer(t)
+    const { hostname, port } = new URL(server.url)
+    const socket = createConnection({ host: hostname, port: Number(port) })
+    testCleanup(t).after(() => {
+      socket.destroy()
+    })
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', resolve)
+      socket.once('error', reject)
+    })
+    // Let the loopback server accept the connection before close() runs.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25)
+    })
+    const peerClosed = new Promise<void>((resolve) => {
+      socket.once('close', resolve)
+    })
+    const closing = server.close()
+    const closeResult = await Promise.race([
+      closing.then(() => 'closed' as const),
+      new Promise<'timed_out'>((resolve) => {
+        setTimeout(() => {
+          resolve('timed_out')
+        }, 500)
+      }),
+    ])
+    if (closeResult === 'timed_out') {
+      socket.destroy()
+      await closing
+    }
+    assert.strictEqual(closeResult, 'closed', 'close should not wait on a zero-request socket')
+    await peerClosed
+  })
+
+  test('close waits for an in-flight request to finish before shutting down', async (t) => {
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const { pool } = fakePool([
+      {
+        match: /./,
+        reply: async () => {
+          started.resolve()
+          await release.promise
+          return { rows: [], rowCount: 0 }
+        },
+      },
+    ])
+    const server = await startSessionToolServer({
+      pool,
+      config: {} as ProcessingConfig,
+      statusIntervalMs: 0,
+    })
+    testCleanup(t).after(async () => {
+      release.resolve()
+      await server.close()
+    })
+    const responsePromise = post(server.url, {
+      authorization: `Bearer ${token}`,
+      connection: 'close',
+    })
+    await started.promise
+    let closed = false
+    const closing = server.close().then(() => {
+      closed = true
+    })
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50)
+    })
+    assert.strictEqual(closed, false, 'close must wait while a request is in flight')
+    release.resolve()
+    const response = await responsePromise
+    assert.strictEqual(response.status, 401)
+    await response.text()
+    await closing
+    assert.strictEqual(closed, true)
   })
 })

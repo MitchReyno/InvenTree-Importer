@@ -1,5 +1,6 @@
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
+import type { Socket } from 'node:net'
 import type { Pool } from 'pg'
 import type { DeliveredMedia } from './handlers.service.ts'
 import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
@@ -352,6 +353,26 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
       await transport.handleRequest(req, res, request.body)
     }
   }
+
+  // Node counts a socket that never sent a request as active, so closeIdleConnections() leaves it
+  // open until the peer drops it (e.g. undici's 4 s keep-alive after an aborted SSE GET).
+  const unusedSockets = new Set<Socket>()
+  app.server.on('connection', (socket) => {
+    unusedSockets.add(socket)
+    socket.once('close', () => {
+      unusedSockets.delete(socket)
+    })
+  })
+  app.server.on('request', (request) => {
+    unusedSockets.delete(request.socket)
+  })
+  app.addHook('preClose', () => {
+    for (const socket of unusedSockets) {
+      if (socket.bytesRead === 0) {
+        socket.destroy()
+      }
+    }
+  })
 
   app.post('/mcp', handle)
   app.get('/mcp', handle)

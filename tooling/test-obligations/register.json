@@ -67,6 +67,11 @@
       "test": "contracts/src/client.integration.test.ts"
     },
     {
+      "file": "intake-server/src/agents/session/lot-delivery.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/session-continuation-groups.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/session/session-list.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"

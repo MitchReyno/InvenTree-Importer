@@ -3,6 +3,10 @@ import { assert, test, describe } from 'vitest'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
 import {
   decideContinuation,
+  gateAction,
+  readsGates,
+  readsIdleGate,
+  readsWakeGate,
   type ContinuationFacts,
   type ContinuationGates,
   type LotGate,
@@ -77,6 +81,55 @@ describe('session-continuation', () => {
       )
     }
     assert.deepEqual(decideContinuation(facts(null)), { action: 'none', needs: [] })
+  })
+
+  test('unread gate flags do not affect decideContinuation', () => {
+    for (const state of STATES) {
+      const action = ACTION[state]
+      const gated = action === 'message' || action === 'queued' ? action : null
+      assert.strictEqual(gateAction(facts(state)), gated, state)
+      assert.strictEqual(readsGates(facts(state)), gated !== null, state)
+    }
+    assert.strictEqual(readsWakeGate('message'), true)
+    assert.strictEqual(readsWakeGate('queued'), false)
+    assert.strictEqual(readsIdleGate('queued', []), true)
+    assert.strictEqual(readsIdleGate('queued', ['match']), false)
+    assert.strictEqual(readsIdleGate('message', []), false)
+    for (const state of ['queued', 'waiting_for_capacity'] as const) {
+      for (const claim of [[], ['match'], ['identity']] as const) {
+        for (const idles of [false, true]) {
+          assert.deepEqual(
+            decideContinuation(
+              facts(state, { gates: { ...OPEN, claim: [...claim], wakes: true, idles } }),
+            ),
+            decideContinuation(
+              facts(state, { gates: { ...OPEN, claim: [...claim], wakes: false, idles } }),
+            ),
+            `${state} claim=${claim.join(',')} idles=${idles}: wakes is unused`,
+          )
+        }
+      }
+      for (const claim of [['match'], ['identity']] as const) {
+        assert.deepEqual(
+          decideContinuation(
+            facts(state, { gates: { ...OPEN, claim: [...claim], wakes: false, idles: true } }),
+          ),
+          decideContinuation(
+            facts(state, { gates: { ...OPEN, claim: [...claim], wakes: false, idles: false } }),
+          ),
+          `${state} blocked claim=${claim.join(',')}: idles is unused`,
+        )
+      }
+    }
+    for (const state of ['waiting_input', 'finished', 'interrupted'] as const) {
+      for (const wakes of [false, true]) {
+        assert.deepEqual(
+          decideContinuation(facts(state, { gates: { ...OPEN, wakes, idles: true } })),
+          decideContinuation(facts(state, { gates: { ...OPEN, wakes, idles: false } })),
+          `${state} wakes=${wakes}: idles is unused`,
+        )
+      }
+    }
   })
 
   test('pause gates what the wake sweep or claim does, archive also gates Start fresh, in order', () => {
