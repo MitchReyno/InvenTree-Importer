@@ -3450,6 +3450,10 @@ During task 11.2 on the real VM, Mitch pasted a new Claude Console API key start
 
 **A limit found beside it.** Anthropic answers 400 to an organisation-scoped key that sends no `anthropic-workspace-id`, and the app never sends one, so such a key cannot be used and its check reads as unavailable. Filed as #1065 (Medium, Missing Functionality), with `TODO(#1065)` at the header in `model-catalog/readers.ts`. The design artifact's copy of the setup steps is not edited; it changes only when Mitch asks.
 
+### Key-shape fix: review round 1 (GPT-6.2 Sol, 60d2b260c)
+
+Bar: a current Console key of an ordinary type refused, a setup token or Admin API key accepted as an API key, a token or OpenAI key regression, or the guest failing to load the contract import. Two earlier attempts at the round made no tool calls and reviewed nothing; the third ran. No blocking finding. One Low finding, fixed: an Admin API key pasted as a subscription token was told to switch to API key authentication, which refuses it. The other-method guess now leaves out `admin` as well as `oat`, and the dialog test pastes an Admin API key into the token field (it fails with the old guess). Pre-review impact check for the fix: the guess has one reader (`credentialProblem` in the same module); no sibling guess sets Admin API keys apart.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

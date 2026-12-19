@@ -290,6 +290,9 @@ test('an API key pasted as a subscription token is told apart before it is sent'
       'That looks like an API key, not a subscription token.',
     )
   }
+  paste(`sk-ant-admin01-${'e'.repeat(24)}`, 'Subscription token')
+  press('Check token')
+  expect(screen.getByRole('alert')).toHaveTextContent('That doesn’t look like a token.')
   expect(send).not.toHaveBeenCalled()
 })
 
