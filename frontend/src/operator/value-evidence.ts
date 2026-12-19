@@ -1,4 +1,4 @@
-import type { CaptureSnapshotDto, SourceAgreementDto, SourceKindDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, ConfidenceDto, SourceKindDto } from '@invimport/contracts'
 import { type SourceTone } from '#/components/ui'
 
 const KIND_WORDS: Record<SourceKindDto, string> = {
@@ -8,34 +8,45 @@ const KIND_WORDS: Record<SourceKindDto, string> = {
   distributor_page: 'Distributor page',
 }
 
-const AGREEMENT: Record<SourceAgreementDto, { certainty: string; tone: SourceTone }> = {
-  read: { certainty: 'Read', tone: 'default' },
-  likely: { certainty: 'Likely', tone: 'likely' },
-  disagree: { certainty: 'Sources disagree', tone: 'conflict' },
+const CONFIDENCE: Record<ConfidenceDto, { certainty: string; tone: SourceTone }> = {
+  high: { certainty: 'Sure', tone: 'default' },
+  medium: { certainty: 'Likely', tone: 'likely' },
+  low: { certainty: 'Unsure', tone: 'likely' },
 }
 
-/** A value's source kind and agreement in words, so uncertainty reads without a score. */
+const DISAGREE = { certainty: 'Sources disagree', tone: 'conflict' as const }
+
+/**
+ * A value's source kind and level in words, so uncertainty reads without a score; sources that
+ * give other values outrank the level.
+ */
 export function evidenceWords(said: {
   source_kind?: SourceKindDto
-  agreement?: SourceAgreementDto
+  confidence?: ConfidenceDto
+  sources?: { conflict: boolean }
 }): {
   kind?: string
   certainty?: string
   tone: SourceTone
 } {
+  const level = said.sources?.conflict
+    ? DISAGREE
+    : said.confidence
+      ? CONFIDENCE[said.confidence]
+      : undefined
   return {
     ...(said.source_kind ? { kind: KIND_WORDS[said.source_kind] } : {}),
-    ...(said.agreement ? { certainty: AGREEMENT[said.agreement].certainty } : {}),
-    tone: said.agreement ? AGREEMENT[said.agreement].tone : 'default',
+    ...(level ? { certainty: level.certainty } : {}),
+    tone: level?.tone ?? 'default',
   }
 }
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
 
-const AGREEMENT_WHY: Record<SourceAgreementDto, string> = {
-  read: 'Examine read it plainly from the evidence.',
-  likely: 'Examine read it, but part of it was unclear; check it against the evidence.',
-  disagree: 'The sources Examine read give different values.',
+const CONFIDENCE_WHY: Record<ConfidenceDto, string> = {
+  high: 'Examine read it plainly from the evidence.',
+  medium: 'Examine read it, but part of it was unclear; check it against the evidence.',
+  low: 'Examine was unsure of this reading; check it against the evidence.',
 }
 
 /** Who a reading comes from, the Examine step or the operator, and why it is as certain as it is. */
@@ -55,8 +66,8 @@ export function readingSource(observation: Observation) {
     source: said.kind ? `Examine · ${said.kind}` : 'Examine',
     certainty: said.certainty ?? (document ? 'Read from the document' : 'Read from the photo'),
     tone: said.tone,
-    why: observation.readings.agreement
-      ? AGREEMENT_WHY[observation.readings.agreement]
+    why: observation.readings.confidence
+      ? CONFIDENCE_WHY[observation.readings.confidence]
       : `Examine read it from the ${document ? 'document' : 'photo'}.`,
   }
 }

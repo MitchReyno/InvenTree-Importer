@@ -1238,9 +1238,10 @@ describe('match', () => {
       [identity.id],
     )
     // Examine names the MPN and maker, which InvenTree holds as RES-0144.
+    const [read] = value.rows[0].value.candidates as { sources: unknown[] }[]
     const withMpn = {
       ...value.rows[0].value,
-      candidates: [{ mpn: MPN, manufacturer: 'Yageo', confidence: 'high' }],
+      candidates: [{ mpn: MPN, manufacturer: 'Yageo', confidence: 'high', sources: read.sources }],
     }
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))

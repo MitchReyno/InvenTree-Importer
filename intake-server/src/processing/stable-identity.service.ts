@@ -27,6 +27,7 @@ import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
 import {
   insertBrokenPinsStale,
+  insertCorrectedStale,
   insertRegroupedStale,
   insertSuccessorStale,
 } from './proposal-staleness.repository.ts'
@@ -36,10 +37,11 @@ import {
   selectProposalsBuiltOn,
   advisoryLockIdentityBasis,
   selectOtherLotIdentities,
+  selectOtherLotFacts,
   selectFreshJobProposals,
   selectStableLotIdentity,
 } from './attempts/attempt-currentness.repository.ts'
-import { selectProposalAttemptId } from './proposals.repository.ts'
+import { selectProposalAttemptId, selectProposalKinds } from './proposals.repository.ts'
 import { selectFreshSuccessorStages } from './jobs/jobs.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
@@ -380,6 +382,40 @@ export async function earlierIdentities(
 ) {
   const earlier = await selectOtherLotIdentities(client, batchId, lotId, proposalId)
   return earlier.rows.map((row) => row.id)
+}
+
+/**
+ * A lot has one current facts record: publishing one marks the lot's earlier ones stale as
+ * superseded. Nothing rests on a facts record, so nothing cascades. Caller holds the capture lock.
+ */
+export async function supersedeEarlierFacts(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  proposalId: string,
+) {
+  const earlier = (await selectOtherLotFacts(client, batchId, lotId, proposalId)).rows.map(
+    (row) => row.id,
+  )
+  if (earlier.length) {
+    await insertCorrectedStale(client, earlier, 'source_superseded')
+  }
+  return earlier
+}
+
+/** The lot's current facts record from the lead, if any: at most one is current. */
+export async function currentLotFacts(client: PoolClient, batchId: string, lotId: string) {
+  const rows = await selectOtherLotFacts(client, batchId, lotId, null)
+  return rows.rows[0]?.id
+}
+
+/** Each proposal's kind, by id. */
+export async function proposalKinds(client: PoolClient, ids: readonly string[]) {
+  if (!ids.length) {
+    return new Map<string, string>()
+  }
+  const rows = await selectProposalKinds(client, ids)
+  return new Map(rows.rows.map((row) => [row.id, row.kind]))
 }
 
 /** The attempt that published a proposal. */

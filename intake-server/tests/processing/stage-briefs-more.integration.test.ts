@@ -109,7 +109,7 @@ describe('stage-briefs', () => {
     )
     // Each identity carries the proposal as Examine published it, not only its id.
     assert.strictEqual(identities[0].proposal.summary, 'Identity from the label: led 0603 red.')
-    assert.strictEqual(identities[0].proposal.schema_version, 'examine-identity/1')
+    assert.strictEqual(identities[0].proposal.schema_version, 'examine-identity/2')
     assert.deepEqual(identities[0].proposal.relies_on.fields, ['markings', 'identity'])
     const [note] = ofKind(entries, 'note').filter((entry) => entry.text.includes('16 MHz'))
     assert.strictEqual(note.source, 'human')
@@ -520,7 +520,7 @@ describe('stage-briefs', () => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, leadAttempt))
       const published = await call(lead, 'propose', {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'The crystal, read beside the LED reel.',
           sources: value.rows[0].value.sources,

@@ -86,7 +86,7 @@ describe('parameterMatrix', () => {
               step: 'research',
               proposal_id: 'p',
               source_kind: 'label',
-              agreement: 'disagree',
+              confidence: 'medium',
               alternatives: [{ value: '4.75k', source_kind: 'distributor_page' }],
               chosen_because: 'Using the label.',
             },

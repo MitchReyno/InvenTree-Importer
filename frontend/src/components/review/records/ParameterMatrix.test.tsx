@@ -77,7 +77,7 @@ const records = [
           step: 'research',
           proposal_id: 'p',
           source_kind: 'label',
-          agreement: 'disagree',
+          confidence: 'medium',
           alternatives: [{ value: '35 V', source_kind: 'distributor_page' }],
           chosen_because: 'Using the label.',
         },

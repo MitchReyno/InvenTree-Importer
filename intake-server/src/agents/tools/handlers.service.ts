@@ -52,7 +52,9 @@ import {
   lotRetired,
   onLeadIdentity,
   pinnedIdentityCurrent,
+  proposalKinds,
   reliedObservationSet,
+  supersedeEarlierFacts,
 } from '#/processing/stable-identity.service.ts'
 import { appendEvent } from '#/db/authority.ts'
 import {
@@ -70,8 +72,13 @@ import {
 } from '#/capture/evidence-observations.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError, sealed } from '#/processing/model.ts'
-import { MAX_JOB_RESULTS, MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
-import { deliveredSourceCheck, proposalCitations } from '#/processing/provenance.ts'
+import { MAX_JOB_RESULTS, SESSION_RESULT_BUDGET_BYTES } from '#/processing/limits.ts'
+import {
+  deliveredSourceCheck,
+  examineReferences,
+  proposalCitations,
+  referenceRelied,
+} from '#/processing/provenance.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { lockProcessingAttempt } from '#/processing/state.service.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
@@ -84,7 +91,7 @@ import {
   type SessionPrincipal,
 } from './capability.service.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
-import { stageOutputRefusal } from './stage-outputs.ts'
+import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
@@ -1188,6 +1195,11 @@ function publishedProposal(
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
     return validated<{ proposal: SessionProposalDto }>('SessionProposeArgs', args).proposal
   }
+  const given = args !== null && typeof args === 'object' ? (args as { proposal?: unknown }) : {}
+  const foreign = foreignFieldRefusal(given.proposal)
+  if (foreign) {
+    throw foreign
+  }
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
@@ -1433,7 +1445,7 @@ async function refuseRelyingOnRetired(
 ) {
   const identity =
     principal.manifest.schema_version === 'bench-intake-input/7' &&
-    proposal.schema_version === 'examine-identity/1' &&
+    proposal.schema_version === 'examine-identity/2' &&
     proposal.relies_on.fields.includes('identity')
   if (!identity) {
     return
@@ -1491,12 +1503,15 @@ function refuseUnstorableText(value: unknown, path: string): void {
   }
 }
 
-/** The quantity estimate a `/7` lead's identity carries, which becomes the lot's estimate. */
+/** The quantity a `/7` lead's facts record gives, which becomes the lot's estimate. */
 function leadEstimate(principal: SessionPrincipal, proposal: RetainedSessionProposalDto) {
-  if (principal.subjectId !== null || proposal.schema_version !== 'examine-identity/1') {
+  if (principal.subjectId !== null || proposal.schema_version !== 'examine-facts/1') {
     return undefined
   }
-  return proposal.quantity
+  const quantity = proposal.quantity
+  return quantity && 'value' in quantity
+    ? { value: quantity.value, basis: quantity.basis }
+    : undefined
 }
 
 /** Under `/7` a lot's estimate is Examine's typed output's, so `propose_lot` takes none. */
@@ -1510,10 +1525,10 @@ function refuseStageEstimate(principal: SessionPrincipal, input: ProposeLotArgsD
   if (!given.length) {
     return
   }
-  const reason = 'Give the estimate in the lot’s examine-identity/1 quantity.'
+  const reason = 'Give the estimate as the quantity of the lot’s examine-facts/1.'
   throw new ToolRefusal(
     'validation_failed',
-    `propose_lot takes no ${given.join(' or ')} in this session. Retry without it, then publish the estimate as the quantity of the lot's examine-identity/1.`,
+    `propose_lot takes no ${given.join(' or ')} in this session. Retry without it, then publish the estimate as the quantity of the lot's examine-facts/1.`,
     given.map((field) => ({ path: `/${field}`, rule: 'not_allowed', reason })),
   )
 }
@@ -1766,21 +1781,20 @@ async function requireCurrentReliance(
   }
 }
 
-/** Whether an Examine output says what the item is: anything beyond its markings and estimate. */
+/** Whether an Examine identity says what the item is: anything beyond its markings. */
 function carriesIdentity(
-  proposal: Extract<RetainedSessionProposalDto, { schema_version: 'examine-identity/1' }>,
+  proposal: Extract<RetainedSessionProposalDto, { schema_version: 'examine-identity/2' }>,
 ) {
   return (
     proposal.candidates.length > 0 ||
-    [
-      proposal.maker,
-      proposal.packaging,
-      proposal.date_code,
-      proposal.condition,
-      proposal.nos_signals,
-      proposal.nsn,
-      proposal.match_notes,
-    ].some((value) => value !== undefined)
+    [proposal.maker, proposal.nsn, proposal.match_notes].some((value) => value !== undefined)
+  )
+}
+
+/** Whether a proposal relies on its own lot's observation set. */
+function reliesOnOwnSet(proposal: RetainedSessionProposalDto) {
+  return proposal.relies_on.sources.some(
+    (source) => source.kind === 'observation_set' && source.lot_id === proposal.subject_id,
   )
 }
 
@@ -1795,8 +1809,8 @@ function requireOwnObservationSet(
 ) {
   if (
     principal.manifest.schema_version === 'bench-intake-input/7' &&
-    proposal.schema_version === 'examine-identity/1' &&
-    // Anything but markings (and an estimate) says what the item is, whatever fields it names.
+    proposal.schema_version === 'examine-identity/2' &&
+    // Anything but markings says what the item is, whatever fields it names.
     (proposal.relies_on.fields.includes('identity') || carriesIdentity(proposal)) &&
     reliedObservationSet(proposal) === null
   ) {
@@ -1805,11 +1819,181 @@ function requireOwnObservationSet(
       'An identity relies on identity and on its lot’s observation set: name identity in relies_on.fields and cite the current observation set from your brief.',
     )
   }
+  if (
+    principal.manifest.schema_version === 'bench-intake-input/7' &&
+    proposal.schema_version === 'examine-facts/1' &&
+    !reliesOnOwnSet(proposal)
+  ) {
+    refuse(
+      'validation_failed',
+      'A lot’s facts rely on its observation set: cite the current observation set from your brief.',
+    )
+  }
+}
+
+function relianceRefusal(message: string, path: string, reason: string): never {
+  throw new ToolRefusal('validation_failed', `${message} ${reason}`, [
+    { path, rule: 'not_allowed', reason },
+  ])
+}
+
+/**
+ * The reliance rules between a lot's identity and its facts (design D3): facts rely on `quantity`
+ * and evidence only, and an identity never on `quantity` or on a facts record, so a quantity
+ * question or correction never reaches the identity and nothing rests on a facts record. Each
+ * relied-on observation is of the lot the output is about.
+ */
+async function refuseExamineReliance(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  proposal: RetainedSessionProposalDto,
+) {
+  const facts = proposal.schema_version === 'examine-facts/1'
+  const identity = proposal.schema_version === 'examine-identity/2'
+  if (!facts && !identity) {
+    return
+  }
+  const { fields, sources } = proposal.relies_on
+  if (facts) {
+    const field = fields.findIndex((name) => name !== 'quantity')
+    if (field >= 0) {
+      relianceRefusal(
+        'A lot’s facts rely on quantity alone.',
+        `/proposal/relies_on/fields/${field}`,
+        'Name only quantity in relies_on.fields.',
+      )
+    }
+    if (!fields.includes('quantity')) {
+      relianceRefusal(
+        'A lot’s facts rely on quantity.',
+        '/proposal/relies_on/fields',
+        'Name quantity in relies_on.fields.',
+      )
+    }
+    const index = sources.findIndex((source) => source.kind === 'proposal')
+    if (index >= 0) {
+      relianceRefusal(
+        'A lot’s facts rest on evidence, not on another proposal.',
+        `/proposal/relies_on/sources/${index}`,
+        'Rely on the observations, photos and notes the values name.',
+      )
+    }
+  } else {
+    const field = fields.indexOf('quantity')
+    if (field >= 0) {
+      relianceRefusal(
+        'An identity does not rely on quantity; the lot’s facts do.',
+        `/proposal/relies_on/fields/${field}`,
+        'Remove quantity from relies_on.fields.',
+      )
+    }
+    const relied = sources.flatMap((source, index) =>
+      source.kind === 'proposal' ? [{ id: source.proposal_id, index }] : [],
+    )
+    const kinds = await proposalKinds(
+      client,
+      relied.map((item) => item.id),
+    )
+    const onFacts = relied.find((item) => kinds.get(item.id) === 'examine-facts/1')
+    if (onFacts) {
+      relianceRefusal(
+        'An identity does not rest on the lot’s facts.',
+        `/proposal/relies_on/sources/${onFacts.index}`,
+        'Rely on the evidence instead.',
+      )
+    }
+  }
+  if (principal.manifest.schema_version !== 'bench-intake-input/7') {
+    return
+  }
+  const observations = sources.flatMap((source, index) =>
+    source.kind === 'evidence_observation' ? [{ id: source.evidence_observation_id, index }] : [],
+  )
+  if (!observations.length) {
+    return
+  }
+  const members = await activeNamedMembers(
+    client,
+    principal.batchId,
+    proposal.subject_id,
+    observations.map((item) => item.id),
+  )
+  const own = new Set(members.rows.map((row) => row.id))
+  const outside = observations.find((item) => !own.has(item.id))
+  if (outside) {
+    relianceRefusal(
+      'A relied-on observation is not of this lot.',
+      `/proposal/relies_on/sources/${outside.index}`,
+      'Rely on observations of the lot the output is about.',
+    )
+  }
+}
+
+/** An Examine value names its sources among what its output relies on (design D4). */
+function refuseUnreliedReferences(proposal: RetainedSessionProposalDto) {
+  if (
+    proposal.schema_version !== 'examine-identity/2' &&
+    proposal.schema_version !== 'examine-facts/1'
+  ) {
+    return
+  }
+  const unrelied = examineReferences(proposal).find(
+    (item) => !referenceRelied(item.reference, proposal.relies_on.sources),
+  )
+  if (unrelied) {
+    const reason = 'List the source in relies_on.sources, or name one listed there.'
+    throw new ToolRefusal(
+      'validation_failed',
+      `A value names a source this output does not rely on. ${reason}`,
+      [{ path: unrelied.path, rule: 'not_allowed', reason }],
+    )
+  }
+}
+
+/** Every web page a Research value cites, with its path; the output's own sources excluded. */
+function valuePages(value: unknown, path: string): { url: string; path: string }[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => valuePages(item, `${path}/${index}`))
+  }
+  if (value === null || typeof value !== 'object') {
+    return []
+  }
+  const record = value as Record<string, unknown>
+  if (record.kind === 'web_page' && typeof record.url === 'string') {
+    return [{ url: record.url, path }]
+  }
+  return Object.entries(record).flatMap(([key, item]) =>
+    path === '/proposal' && (key === 'sources' || key === 'relies_on')
+      ? []
+      : valuePages(item, `${path}/${key}`),
+  )
+}
+
+/** A web page behind a Research value is one the output lists among its own sources (CS-5). */
+function refuseUnlistedValuePages(proposal: RetainedSessionProposalDto) {
+  if (
+    proposal.schema_version !== 'research/1' &&
+    proposal.schema_version !== 'research-identity/1'
+  ) {
+    return
+  }
+  const listed = new Set(
+    proposal.sources.flatMap((source) => (source.kind === 'web_page' ? [source.url] : [])),
+  )
+  const unlisted = valuePages(proposal, '/proposal').find((page) => !listed.has(page.url))
+  if (unlisted) {
+    const reason = 'List the page in the proposal’s sources, or cite one listed there.'
+    throw new ToolRefusal(
+      'validation_failed',
+      `A value cites a web page the proposal does not list. ${reason}`,
+      [{ path: unlisted.path, rule: 'not_allowed', reason }],
+    )
+  }
 }
 
 /** Examine's markings rest on their observations, as a relied-on observation does. */
 function markedObservations(proposal: RetainedSessionProposalDto) {
-  if (proposal.schema_version !== 'examine-identity/1') {
+  if (proposal.schema_version !== 'examine-identity/2') {
     return []
   }
   return proposal.markings.map((marking) => ({
@@ -1828,7 +2012,7 @@ async function requireOwnMarkings(
   batchId: string,
   proposal: RetainedSessionProposalDto,
 ) {
-  if (proposal.schema_version !== 'examine-identity/1') {
+  if (proposal.schema_version !== 'examine-identity/2') {
     return
   }
   const named = proposal.markings.map((marking) => marking.observation_id)
@@ -1844,10 +2028,6 @@ async function requireOwnMarkings(
     )
   }
 }
-
-/** The Processing snapshot reads at most this many proposals and questions per attempt. */
-/** Half the snapshot budget, leaving room for JSON framing and the rest of the snapshot. */
-const SESSION_RESULT_BUDGET_BYTES = MAX_PROCESSING_SNAPSHOT_BYTES / 2
 
 async function requireRoom(
   client: PoolClient,
@@ -1867,7 +2047,7 @@ async function requireRoom(
       `This session has published its limit of ${MAX_JOB_RESULTS} ${label}.`,
     )
   }
-  // The whole batch snapshot has a byte budget too; keep retained results within half of it.
+  // The whole batch snapshot has a byte budget too; retained results keep within their share.
   // Retained bytes plus a per-item allowance for the projection around each result (IDs,
   // digests, states), so many small results cannot overflow the snapshot either.
   const retained = await batchResultBytes(client, principal.batchId)
@@ -2828,6 +3008,9 @@ export function sessionTools(context: SessionToolContext) {
     await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
+    await refuseExamineReliance(client, principal, proposal)
+    refuseUnreliedReferences(proposal)
+    refuseUnlistedValuePages(proposal)
     await refuseRemovedSources(client, principal.batchId, [
       ...proposalCitations(proposal),
       ...proposal.relies_on.sources,
@@ -2843,10 +3026,14 @@ export function sessionTools(context: SessionToolContext) {
       !onWriter &&
       principal.subjectId === null &&
       principal.manifest.schema_version === 'bench-intake-input/7' &&
-      proposal.schema_version === 'examine-identity/1' &&
+      proposal.schema_version === 'examine-identity/2' &&
       reliedObservationSet(proposal) !== null
     ) {
       refuse('tool_not_allowed', 'This worker cannot publish the lot’s identity.')
+    }
+    // Replacing the lot's earlier facts record is the writer's, as the estimate is.
+    if (!onWriter && proposal.schema_version === 'examine-facts/1') {
+      refuse('tool_not_allowed', 'This worker cannot publish the lot’s facts.')
     }
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
     await requireRoom(client, principal, 'proposals', sealed(proposal).bytes.length)
@@ -2895,7 +3082,7 @@ export function sessionTools(context: SessionToolContext) {
     // Every `/7` identity keeps its lot as it saw it, stable or not, for the claim and Review
     // gate to compare: an identity built on it rests on that lot too.
     if (
-      proposal.schema_version === 'examine-identity/1' &&
+      proposal.schema_version === 'examine-identity/2' &&
       principal.manifest.schema_version === 'bench-intake-input/7'
     ) {
       await recordIdentityBasis(
@@ -2910,14 +3097,17 @@ export function sessionTools(context: SessionToolContext) {
     }
     // A stable identity from the lead session starts the lot's Research and Images. It
     // takes the media and job locks, so it runs before the estimate publishes to the stream.
-    if (onWriter && principal.subjectId === null) {
+    // A `/7` facts record replaces the lot's earlier one and starts nothing.
+    if (proposal.schema_version === 'examine-facts/1') {
+      await supersedeEarlierFacts(client, principal.batchId, proposal.subject_id, id)
+    } else if (onWriter && principal.subjectId === null) {
       await refuseRelyingOnRetired(client, principal, proposal, id)
       await queueSuccessors(() =>
         onLeadIdentity(client, context.config, capture.snapshot, proposal, id),
       )
     }
     // Examine's estimate reaches Review as the lot's estimated quantity, unless the
-    // identity it came with is already stale (it relied on an older observation set).
+    // facts record it came with is already stale.
     if (estimate && !(await proposalStale(client, id))) {
       await recordLotEstimate(client, writer(principal), proposal.subject_id, estimate)
     }

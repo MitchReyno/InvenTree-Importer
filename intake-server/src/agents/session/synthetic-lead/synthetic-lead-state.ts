@@ -109,7 +109,8 @@ export type LeadEvent =
   | { kind: 'proposalOwned'; lotId: string; proposalId?: string }
   /** `/6`: the lot's identity is stated; its estimate may follow. */
   | { kind: 'identityStated'; lotId: string; key: string; selectedFrom: string }
-  /** `/7`: a successful identity proposal, which also settles the lot. */
+  /** `/7`: a successful identity proposal, which also settles the lot; `held` keeps it pending
+   * until its facts record is sent. */
   | {
       kind: 'identityPublished'
       lotId: string
@@ -117,6 +118,7 @@ export type LeadEvent =
       key: string
       selectedFrom: string
       hidden: string[]
+      held: boolean
     }
   | { kind: 'estimateSent'; lotId: string; from: string; key: string }
 
@@ -282,7 +284,7 @@ export function applyLeadEvent(state: LeadState, event: LeadEvent): void {
       forgetStated(state, event.lotId)
       state.identityPublished.push(event.key)
       state.selectedFrom[event.lotId] = event.selectedFrom
-      settle(state, event.lotId, event.hidden, false)
+      settle(state, event.lotId, event.hidden, event.held)
       return
     case 'estimateSent':
       state.estimateSent[event.lotId] = { from: event.from, key: event.key }

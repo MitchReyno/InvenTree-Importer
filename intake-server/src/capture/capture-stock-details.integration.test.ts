@@ -1047,34 +1047,42 @@ describe('capture-stock-details', () => {
   ): ProcessingSnapshotDto {
     const source = { kind: 'note', note_id: pinned(900), text_sha256: 'a'.repeat(64) }
     const jobs = active.map((lotId, index) => {
-      const value = {
-        schema_version: 'examine-identity/1',
+      const said = { confidence: 'high', sources: [{ kind: 'note', note_id: pinned(900) }] }
+      const base = {
         subject_id: lotId,
         summary: 'Examine read the label.',
         sources: [source],
+      }
+      const identity = {
+        schema_version: 'examine-identity/2',
+        ...base,
         relies_on: { fields: ['identity'], sources: [source] },
         markings: [{ observation_id: pinned(901), text: ['RES-0144', '8231'] }],
         candidates: [],
-        date_code: index % 2 ? '7701' : '8231',
-        packaging: { kind: 'Tube', seal: 'sealed' },
-        condition: 'Factory sealed',
-        nos_signals: ['Faded label'],
-        nsn: '5961-00-123-4567',
+        nsn: { value: '5961-00-123-4567', ...said },
       }
-      validate('ExamineIdentityV1', value)
+      const facts = {
+        schema_version: 'examine-facts/1',
+        ...base,
+        relies_on: { fields: ['quantity'], sources: [source] },
+        date_code: { value: index % 2 ? '7701' : '8231', ...said },
+        packaging: { value: { kind: 'Tube', seal: 'sealed' }, ...said },
+        condition: { value: 'Factory sealed', ...said },
+        nos_signals: { value: ['Faded label'], ...said },
+      }
+      validate('ExamineIdentityV2', identity)
+      validate('ExamineFactsV1', facts)
       return {
         id: pinned(1000 + index),
         subject_id: lotId,
         stage: 'examine',
         state: 'ready',
-        proposals: [
-          {
-            id: pinned(2000 + index),
-            message_id: pinned(3000 + index),
-            value,
-            currentness: { state: 'current' },
-          },
-        ],
+        proposals: [identity, facts].map((value, n) => ({
+          id: pinned(2000 + 2 * index + n),
+          message_id: pinned(3000 + 2 * index + n),
+          value,
+          currentness: { state: 'current' },
+        })),
         questions: [],
       }
     })

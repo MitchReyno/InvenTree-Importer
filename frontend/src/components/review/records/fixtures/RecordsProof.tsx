@@ -73,6 +73,13 @@ const resistorsPower = mapping('306', 'Resistors · Power', '81', '204')
 const crystals = observe('category', '84', 'Crystals', { kind: 'category' })
 const frequency = observe('parameter_template', '205', 'Frequency', template)
 const crystalsFrequency = mapping('307', 'Crystals · Frequency', '84', '205')
+// Examine's reading of the crystal tray, which its identity and its facts rely on.
+const trayReading = {
+  kind: 'evidence_observation',
+  evidence_observation_id: id('b', 1),
+  revision: '1',
+} as const
+const trayReference = { kind: 'evidence_observation', evidence_observation_id: id('b', 1) } as const
 
 const company = (pk: string, label: string, manufacturer: boolean, supplier: boolean) =>
   observe('company', pk, label, { kind: 'company', manufacturer, supplier })
@@ -206,10 +213,15 @@ const processing = {
                   value: '10 kΩ',
                   sources: [],
                   source_kind: 'label',
-                  agreement: 'disagree',
+                  confidence: 'high',
                   // The packet and a distributor page disagree; Research kept both.
                   alternatives: [
-                    { value: '10.2 kΩ', sources: [], source_kind: 'distributor_page' },
+                    {
+                      value: '10.2 kΩ',
+                      sources: [],
+                      source_kind: 'distributor_page',
+                      confidence: 'medium',
+                    },
                   ],
                   chosen_because: 'Using the label.',
                 },
@@ -302,14 +314,31 @@ const processing = {
           message_id: id('8', 4),
           currentness: { state: 'current' },
           value: {
-            schema_version: 'examine-identity/1',
+            schema_version: 'examine-identity/2',
             subject_id: id('5', 6),
             summary: 'HC-49/S crystals marked 16.000.',
             sources: [],
-            relies_on: { fields: ['identity'], sources: [] },
+            relies_on: { fields: ['identity'], sources: [trayReading] },
             markings: [{ observation_id: id('b', 1), text: ['16.000', 'KDS 3K'] }],
-            candidates: [{ type: 'HC-49/S', confidence: 'medium' }],
-            quantity: { value: '40', basis: 'Two rows of 20 in the tray.' },
+            candidates: [{ type: 'HC-49/S', confidence: 'medium', sources: [trayReference] }],
+          },
+        },
+        {
+          id: id('8', 7),
+          message_id: id('8', 8),
+          currentness: { state: 'current' },
+          value: {
+            schema_version: 'examine-facts/1',
+            subject_id: id('5', 6),
+            summary: 'Forty crystals in the tray.',
+            sources: [],
+            relies_on: { fields: ['quantity'], sources: [trayReading] },
+            quantity: {
+              value: '40',
+              basis: 'Two rows of 20 in the tray.',
+              confidence: 'medium',
+              sources: [trayReference],
+            },
           },
         },
       ],
@@ -341,7 +370,7 @@ const processing = {
                 category_mapping: crystalsFrequency,
                 sources: [],
                 source_kind: 'distributor_page',
-                agreement: 'read',
+                confidence: 'high',
                 pages: [1],
               },
             ],

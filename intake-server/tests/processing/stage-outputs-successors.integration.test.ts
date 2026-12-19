@@ -39,7 +39,7 @@ describe('stage-outputs-successors', () => {
     const onLed = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'A crystal, beside the LEDs.',
           sources: [note],
@@ -188,7 +188,7 @@ describe('stage-outputs-successors', () => {
     const markingsOnly = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs, by their markings.',
           sources: [note],
@@ -202,7 +202,7 @@ describe('stage-outputs-successors', () => {
     const onIt = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'A crystal, beside the LEDs.',
           sources: [note],

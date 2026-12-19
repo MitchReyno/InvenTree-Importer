@@ -423,7 +423,12 @@ export function ExamineView({
               {candidates.map((proposal) => (
                 <Candidate key={proposal.id}>
                   <span>
-                    <strong>Candidate:</strong> {proposal.value.summary}{' '}
+                    <strong>
+                      {proposal.value.schema_version === 'examine-facts/1'
+                        ? 'Facts:'
+                        : 'Candidate:'}
+                    </strong>{' '}
+                    {proposal.value.summary}{' '}
                     {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
                     {proposal.currentness?.state === 'provisional' && (
                       <Pill tone="neutral">Provisional</Pill>

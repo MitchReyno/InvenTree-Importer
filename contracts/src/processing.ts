@@ -330,12 +330,17 @@ const catalogueSources = Type.Array(ProcessingSource, {
 })
 const catalogueText = Type.String({ minLength: 1, maxLength: 256 })
 
-const catalogueChoice = <M extends 'category' | 'company'>(model: M) =>
+type ValueSources = typeof catalogueSources | typeof researchValueSources
+
+const catalogueChoice = <M extends 'category' | 'company', S extends ValueSources>(
+  model: M,
+  sources: S,
+) =>
   Type.Union([
     object({
       choice: Type.Literal('existing'),
       reference: mappedReference(model),
-      sources: catalogueSources,
+      sources,
       ...valueEvidence,
       /** Why this one, and the other choice the step considered. */
       reason: Type.Optional(text),
@@ -345,38 +350,47 @@ const catalogueChoice = <M extends 'category' | 'company'>(model: M) =>
       choice: Type.Literal('proposed_new'),
       name: catalogueText,
       reason: text,
-      sources: catalogueSources,
+      sources,
       ...valueEvidence,
     }),
   ])
+
+/** Other values a value's sources gave, each with its own level and sources. */
+const valueAlternatives = <T extends TSchema, S extends ValueSources>(value: T, sources: S) =>
+  Type.Optional(
+    Type.Array(object({ value, sources, ...valueEvidence }), { minItems: 1, maxItems: 4 }),
+  )
+
+const catalogueParameterOf = <S extends ValueSources>(sources: S) =>
+  object({
+    name: catalogueText,
+    value: catalogueText,
+    /** Null proposes a new template, or a template not yet mapped to the category. */
+    template: Type.Union([mappedReference('parameter_template'), Type.Null()]),
+    category_mapping: Type.Union([mappedReference('category_parameter'), Type.Null()]),
+    sources,
+    ...valueEvidence,
+    /** Other values the sources gave for it, each with its own sources. */
+    alternatives: valueAlternatives(catalogueText, sources),
+    /** Why this value was used over its alternatives. */
+    chosen_because: Type.Optional(text),
+  })
+
+const catalogueManufacturerOf = <S extends ValueSources>(sources: S) =>
+  object({
+    company: catalogueChoice('company', sources),
+    mpn: catalogueText,
+    sources,
+    ...valueEvidence,
+  })
 
 /**
  * Catalogue values with their sources. Whether a value can enter a Part spec is assessed
  * against target observations; unsupported values stay here and are shown with a reason.
  */
 export const CatalogueProposal = object({
-  category: Type.Union([catalogueChoice('category'), Type.Null()]),
-  parameters: Type.Array(
-    object({
-      name: catalogueText,
-      value: catalogueText,
-      /** Null proposes a new template, or a template not yet mapped to the category. */
-      template: Type.Union([mappedReference('parameter_template'), Type.Null()]),
-      category_mapping: Type.Union([mappedReference('category_parameter'), Type.Null()]),
-      sources: catalogueSources,
-      ...valueEvidence,
-      /** Other values the sources gave for it, each with its own sources. */
-      alternatives: Type.Optional(
-        Type.Array(object({ value: catalogueText, sources: catalogueSources, ...valueEvidence }), {
-          minItems: 1,
-          maxItems: 4,
-        }),
-      ),
-      /** Why this value was used over its alternatives. */
-      chosen_because: Type.Optional(text),
-    }),
-    { maxItems: 32 },
-  ),
+  category: Type.Union([catalogueChoice('category', catalogueSources), Type.Null()]),
+  parameters: Type.Array(catalogueParameterOf(catalogueSources), { maxItems: 32 }),
   /** The nearest existing Part the step chose not to reuse, and why. */
   not_reused: Type.Optional(
     object({ part: mappedReference('part'), label: catalogueText, reason: text }),
@@ -393,18 +407,10 @@ export const CatalogueProposal = object({
       { maxItems: 32 },
     ),
   ),
-  manufacturer: Type.Union([
-    object({
-      company: catalogueChoice('company'),
-      mpn: catalogueText,
-      sources: catalogueSources,
-      ...valueEvidence,
-    }),
-    Type.Null(),
-  ]),
+  manufacturer: Type.Union([catalogueManufacturerOf(catalogueSources), Type.Null()]),
   supplier: Type.Union([
     object({
-      company: catalogueChoice('company'),
+      company: catalogueChoice('company', catalogueSources),
       sku: Type.Union([catalogueText, Type.Null()]),
       price: Type.Union([
         object({ amount: Quantity, currency: Type.String({ pattern: '^[A-Z]{3}$' }) }),
@@ -493,6 +499,16 @@ export const ProcessingProposalV6 = object({
 /** The proposal versions a session may publish. */
 export const SessionProposal = Type.Union([ProcessingProposalV5, ProcessingProposalV6])
 
+/**
+ * A Research value's sources: delivered evidence, or a web page its own proposal lists among its
+ * top-level sources, which the publish check holds it to (CS-5).
+ */
+const researchValueSources = Type.Array(Type.Union([...ProcessingSource.anyOf, WebPageSource]), {
+  minItems: 1,
+  maxItems: 32,
+  uniqueItems: true,
+})
+
 const stageText = Type.String({ minLength: 1, maxLength: 256 })
 const stageNote = Type.String({ minLength: 1, maxLength: 512 })
 /** A stage output's top-level citations; Research may add agent-reported web pages. */
@@ -567,36 +583,6 @@ const packagingFound = object({
 })
 const nosSignals = Type.Array(stageText, { minItems: 1, maxItems: 8 })
 const nsnText = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$' })
-
-/**
- * Examine's finding for one lot: each observation's markings verbatim, ranked identity
- * candidates, the maker, packaging, date code, condition, NOS signals, a visible NSN and the
- * quantity estimate, the only route for one under `/7`.
- */
-export const ExamineIdentityV1 = object({
-  schema_version: Type.Literal('examine-identity/1'),
-  ...stageBase,
-  sources: stageSources,
-  markings: examineMarkings,
-  /** Most likely first. */
-  candidates: Type.Array(
-    object({
-      ...candidateNames,
-      confidence: Type.Union([Type.Literal('high'), Type.Literal('medium'), Type.Literal('low')]),
-      reason: Type.Optional(stageNote),
-    }),
-    { maxItems: 8 },
-  ),
-  maker: Type.Optional(object(makerFound)),
-  packaging: Type.Optional(packagingFound),
-  date_code: Type.Optional(stageText),
-  condition: Type.Optional(stageText),
-  nos_signals: Type.Optional(nosSignals),
-  nsn: Type.Optional(nsnText),
-  /** An estimate for the operator to accept or replace, never a count. */
-  quantity: Type.Optional(object({ value: Quantity, basis: stageNote })),
-  match_notes: matchNotes,
-})
 
 /** A value's own sources: entries of its proposal's `relies_on.sources`, named by reference. */
 const valueSources = Type.Array(ValueSourceReference, {
@@ -694,18 +680,30 @@ export const ExamineFactsV1 = Type.Object(
  * Research's identity amendment: the canonical MPN, the manufacturer and every alias it sourced,
  * in identify mode or any later one. An unresolved amendment says what it tried.
  */
-export const ResearchIdentityV1 = object({
+/** An identity value's level and sources, beside the value Match reads as text. */
+const identityEvidence = object({ confidence: Confidence, sources: researchValueSources })
+
+const researchIdentityProperties = {
   schema_version: Type.Literal('research-identity/1'),
   ...stageBase,
   sources: researchSources,
   resolution: Type.Union([Type.Literal('resolved'), Type.Literal('unresolved')]),
   mpn: Type.Optional(stageText),
+  /** The MPN's level and sources; present exactly when the MPN is. */
+  mpn_evidence: Type.Optional(identityEvidence),
   manufacturer: Type.Optional(stageText),
+  /** The manufacturer's level and sources; present exactly when the manufacturer is. */
+  manufacturer_evidence: Type.Optional(identityEvidence),
   aliases: Type.Optional(
-    Type.Array(object({ value: stageText, kind: IdentifierKind, sources: catalogueSources }), {
-      minItems: 1,
-      maxItems: 32,
-    }),
+    Type.Array(
+      object({
+        value: stageText,
+        kind: IdentifierKind,
+        sources: catalogueSources,
+        confidence: Confidence,
+      }),
+      { minItems: 1, maxItems: 32 },
+    ),
   ),
   cross_references: Type.Optional(
     Type.Array(
@@ -718,30 +716,59 @@ export const ResearchIdentityV1 = object({
           Type.Literal('similar'),
         ]),
         sources: catalogueSources,
+        confidence: Confidence,
       }),
       { minItems: 1, maxItems: 16 },
     ),
   ),
   tried: Type.Optional(Type.Array(stageNote, { minItems: 1, maxItems: 16 })),
   match_notes: matchNotes,
+}
+/** Research's identity amendment, with each value's evidence required beside it. */
+export const ResearchIdentityV1 = Type.Object(researchIdentityProperties, {
+  additionalProperties: false,
+  dependentRequired: {
+    mpn: ['mpn_evidence'],
+    mpn_evidence: ['mpn'],
+    manufacturer: ['manufacturer_evidence'],
+    manufacturer_evidence: ['manufacturer'],
+  },
 })
 
-const sourcedText = object({ text: stageText, sources: catalogueSources, ...valueEvidence })
-const catalogueParameter = CatalogueProposal.properties.parameters.items
+const sourcedText = object({
+  text: stageText,
+  sources: researchValueSources,
+  ...valueEvidence,
+  alternatives: valueAlternatives(stageText, researchValueSources),
+})
+const catalogueParameter = catalogueParameterOf(researchValueSources)
 
 /**
- * Research's Part values, each with its sources: what a new Part needs in full mode, or only the
- * fields gaps mode names. A web page may be a top-level source only.
+ * Research's Part values, each with its level and sources: what a new Part needs in full mode, or
+ * only the fields gaps mode names. A value may cite a web page the proposal lists.
  */
 export const ResearchV1 = object({
   schema_version: Type.Literal('research/1'),
   ...stageBase,
   sources: researchSources,
-  category: Type.Optional(catalogueChoice('category')),
+  category: Type.Optional(catalogueChoice('category', researchValueSources)),
   name: Type.Optional(sourcedText),
   type: Type.Optional(sourcedText),
-  manufacturer: Type.Optional(CatalogueProposal.properties.manufacturer.anyOf[0]),
-  description: Type.Optional(object({ text, sources: catalogueSources, ...valueEvidence })),
+  manufacturer: Type.Optional(
+    object({
+      ...catalogueManufacturerOf(researchValueSources).properties,
+      /** Other part numbers its sources gave. */
+      alternatives: valueAlternatives(catalogueText, researchValueSources),
+    }),
+  ),
+  description: Type.Optional(
+    object({
+      text,
+      sources: researchValueSources,
+      ...valueEvidence,
+      alternatives: valueAlternatives(text, researchValueSources),
+    }),
+  ),
   parameters: Type.Optional(
     Type.Array(
       object({
@@ -825,14 +852,16 @@ export const ImagesV1 = object({
 
 /** The typed outputs of `/7` stage sessions. */
 export const StageProposal = Type.Union([
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
   ImagesV1,
 ])
 /** What `propose` publishes in a `/7` session; Images publishes with its own tool. */
 export const StagePublishedProposal = Type.Union([
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
 ])
@@ -1150,7 +1179,8 @@ export const processingSchemas = {
   ProcessingProposalV5,
   ProcessingProposalV6,
   SessionProposal,
-  ExamineIdentityV1,
+  ExamineIdentityV2,
+  ExamineFactsV1,
   ResearchIdentityV1,
   ResearchV1,
   ImagesV1,
@@ -1218,7 +1248,6 @@ export type ProcessingFieldDto = Static<typeof ProcessingField>
 export type ProcessingRelianceDto = Static<typeof ProcessingReliance>
 export type CatalogueProposalDto = Static<typeof CatalogueProposal>
 export type ProcessingProposalV5Dto = Static<typeof ProcessingProposalV5>
-export type ExamineIdentityV1Dto = Static<typeof ExamineIdentityV1>
 export type ExamineIdentityV2Dto = Static<typeof ExamineIdentityV2>
 export type ExamineFactsV1Dto = Static<typeof ExamineFactsV1>
 export type ResearchIdentityV1Dto = Static<typeof ResearchIdentityV1>

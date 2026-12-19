@@ -122,12 +122,12 @@ const STAGE_TOOLS = {
   propose_lot: {
     schema: 'ProposeLotStageArgs',
     description:
-      'Examine lead session only. Form a draft lot from observations of the same physical thing, or extend one of your lots. Give its quantity estimate, with its basis, in the lot’s examine-identity/1, not here; never add up the same items twice. When it looks like another lot, say in separation_reason why it is kept apart.',
+      'Examine lead session only. Form a draft lot from observations of the same physical thing, or extend one of your lots. Give its quantity estimate, with its basis, in the lot’s examine-facts/1, not here; never add up the same items twice. When it looks like another lot, say in separation_reason why it is kept apart.',
   },
   propose: {
     schema: 'SessionStageProposeArgs',
     description:
-      'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes examine-identity/1 for any live lot of its batch, with the quantity estimate there; Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. Research may add {"kind":"web_page","url":...} to top-level sources for a page it read; a web page cannot appear in relies_on or value sources. A refused kind or field is named in the result; correct it and retry.',
+      'Publish your stage’s typed output for a lot, citing only delivered evidence and notes: Examine publishes, for any live lot of its batch, examine-identity/2 (markings, candidates, maker, NSN, match notes; relies on identity) and examine-facts/1 (quantity with its basis, packaging, date code, condition, NOS signals; relies on quantity, and replaces the lot’s earlier facts, so repeat every field). Every value carries a confidence of high, medium or low; Examine’s value sources name entries of the proposal’s relies_on.sources; Research publishes research-identity/1 and, outside identify mode, research/1, in gaps mode only the fields it names. Research may add {"kind":"web_page","url":...} to top-level sources for a page it read; a web page cannot appear in relies_on, and a value may cite only a web page listed in the proposal’s own sources. A refused kind or field is named in the result; correct it and retry.',
   },
   ask: {
     schema: 'SessionStageAskArgs',

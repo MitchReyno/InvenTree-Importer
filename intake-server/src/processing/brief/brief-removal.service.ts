@@ -76,6 +76,7 @@ function deliverable(entry: BriefEntryDto, removed: Removed): BriefEntryDto | nu
     case 'correction':
       return removed.observations.has(entry.observation_id) ? null : entry
     case 'identity':
+    case 'facts':
       // A pinned proposal citing or relying on removed evidence is withheld whole.
       return namesRemoved(entry.proposal, removed) ? null : entry
     case 'lot':

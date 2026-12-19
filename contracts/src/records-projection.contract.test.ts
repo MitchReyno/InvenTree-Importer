@@ -6,6 +6,7 @@ import {
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
+  type RecordSourcesDto,
 } from './index.ts'
 
 const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
@@ -465,7 +466,13 @@ test('a field still matching the latest proposal shows the step that proposed it
   const result = projectRecords({ capture, processing, lotGroups: null })
   const part = of(result.records, 'part')[0]
   const origin = (name: string) => part.fields.find((field) => field.name === name)?.origin
-  assert.deepEqual(origin('category'), { kind: 'step', step: 'research', proposal_id: id(710) })
+  // The category's proposal gave no level and no sources, so it shows none and no sources.
+  assert.deepEqual(origin('category'), {
+    kind: 'step',
+    step: 'research',
+    proposal_id: id(710),
+    sources: { count: 0, kinds: [], entries: [], conflict: false, conflicting: 0, others: [] },
+  })
   assert.deepEqual(origin('tags'), { kind: 'step', step: 'research', proposal_id: id(710) })
   assert.deepEqual(origin('name'), { kind: 'operator' })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
@@ -1059,13 +1066,22 @@ test('a stale catalogue gives way to the current one from the same job', () => {
   )
 })
 
-test('a field credited to a proposal says what kind of source it came from and how well it agrees', () => {
+test('a field credited to a proposal carries its level, its medium and its sources summary', () => {
   const said = structuredClone(processing) as unknown as {
     jobs: { proposals: { value: { catalogue: Record<string, Record<string, unknown>> } }[] }[]
   }
   const catalogue = said.jobs[0].proposals[0].value.catalogue
-  Object.assign(catalogue.category, { source_kind: 'label', agreement: 'read' })
-  Object.assign(catalogue.manufacturer, { source_kind: 'distributor_page', agreement: 'disagree' })
+  Object.assign(catalogue.category, {
+    source_kind: 'label',
+    confidence: 'high',
+    sources: [noteSource],
+  })
+  Object.assign(catalogue.manufacturer, {
+    source_kind: 'distributor_page',
+    confidence: 'low',
+    sources: [noteSource],
+  })
+  Object.assign(catalogue.manufacturer.company as object, { confidence: 'medium' })
   const result = projectRecords({
     capture,
     processing: said as unknown as ProcessingSnapshotDto,
@@ -1073,12 +1089,29 @@ test('a field credited to a proposal says what kind of source it came from and h
   })
   validate('BatchRecords', result)
   const part = of(result.records, 'part')[0]
+  const oneNote = {
+    count: 1,
+    kinds: [{ kind: 'note', count: 1 }],
+    entries: [{ kind: 'note', note_id: id(800) }],
+    conflict: false,
+    conflicting: 0,
+    others: [],
+  } satisfies RecordSourcesDto
+  const none: RecordSourcesDto = {
+    count: 0,
+    kinds: [],
+    entries: [],
+    conflict: false,
+    conflicting: 0,
+    others: [],
+  }
   assert.deepEqual(part.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'research',
     proposal_id: id(710),
     source_kind: 'label',
-    agreement: 'read',
+    confidence: 'high',
+    sources: oneNote,
   })
   // Tags were not given a kind, so their origin names the step alone.
   assert.deepEqual(part.fields.find((field) => field.name === 'tags')?.origin, {
@@ -1090,19 +1123,22 @@ test('a field credited to a proposal says what kind of source it came from and h
   assert.deepEqual(
     manufacturer.fields.map((field) => field.origin),
     [
+      // The company choice has its own level and no sources; its medium is the value's.
       {
         kind: 'step',
         step: 'research',
         proposal_id: id(710),
         source_kind: 'distributor_page',
-        agreement: 'disagree',
+        confidence: 'medium',
+        sources: none,
       },
       {
         kind: 'step',
         step: 'research',
         proposal_id: id(710),
         source_kind: 'distributor_page',
-        agreement: 'disagree',
+        confidence: 'low',
+        sources: oneNote,
       },
     ],
   )
@@ -1180,8 +1216,15 @@ test('a parameter keeps the values it was not given and why, and a Part names th
       category_mapping: ref(905, 'category_parameter'),
       sources: [],
       source_kind: 'label',
-      agreement: 'disagree',
-      alternatives: [{ value: '4.75 kΩ', sources: [], source_kind: 'distributor_page' }],
+      confidence: 'high',
+      alternatives: [
+        {
+          value: '4.75 kΩ',
+          sources: [noteSource],
+          source_kind: 'distributor_page',
+          confidence: 'medium',
+        },
+      ],
       chosen_because: 'Using the label.',
     },
   ]
@@ -1223,8 +1266,30 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     step: 'research',
     proposal_id: id(710),
     source_kind: 'label',
-    agreement: 'disagree',
-    alternatives: [{ value: '4.75 kΩ', source_kind: 'distributor_page' }],
+    confidence: 'high',
+    // Sure of a value whose sources conflict: the level stays High, the conflict is worked out.
+    sources: {
+      count: 0,
+      kinds: [],
+      entries: [],
+      conflict: true,
+      conflicting: 2,
+      others: [
+        {
+          value: '4.75 kΩ',
+          from: [
+            {
+              step: 'research',
+              proposal_id: id(710),
+              alternative: true,
+              confidence: 'medium',
+              sources: [{ kind: 'note', note_id: id(800) }],
+            },
+          ],
+        },
+      ],
+    },
+    alternatives: [{ value: '4.75 kΩ', confidence: 'medium', source_kind: 'distributor_page' }],
     chosen_because: 'Using the label.',
   })
   const part = result.records.find((record) => record.key === `part:${partA}`)
@@ -1266,6 +1331,7 @@ test("a proposal may keep a value's alternatives and the templates its category 
     template: null,
     category_mapping: null,
     sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
+    confidence: 'high',
   }
   const base = {
     category: null,
@@ -1281,7 +1347,12 @@ test("a proposal may keep a value's alternatives and the templates its category 
       {
         ...parameter,
         alternatives: [
-          { value: '35 V', sources: parameter.sources, source_kind: 'distributor_page' },
+          {
+            value: '35 V',
+            sources: parameter.sources,
+            source_kind: 'distributor_page',
+            confidence: 'low',
+          },
         ],
         chosen_because: 'Using the label.',
       },
@@ -1301,6 +1372,9 @@ test("a proposal may keep a value's alternatives and the templates its category 
       parameters: [{ ...parameter, alternatives: [] }],
     }),
   )
+  // Every value and alternative carries a level.
+  const { confidence: _level, ...unlevelled } = parameter
+  assert.throws(() => validate('CatalogueProposal', { ...base, parameters: [unlevelled] }))
 })
 
 test('a new Part says which existing Part it did not reuse and why its category was chosen', () => {

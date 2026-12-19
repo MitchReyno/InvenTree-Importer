@@ -80,11 +80,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the cross-stage rule compares Research's amended identity fields with Examine's under identifier normalisation, with the extension rule of design D2; any field with no normalisation is compared as trimmed text and the limit is recorded in `notes.md`.
 
-- [ ] 2.1 RED: projection tests for the summary on each value, a declared conflict, a cross-stage conflict, an operator value and an undetermined field.
+- [x] 2.1 RED: projection tests for the summary on each value, a declared conflict, a cross-stage conflict, an operator value and an undetermined field.
 
-- [ ] 2.2 GREEN: the registrations, the required level and the projections.
+- [x] 2.2 GREEN: the registrations, the required level and the projections.
 
-- [ ] 2.3 Run the checks above.
+- [x] 2.3 Run the checks above.
 
 ## 3. Publishing, currentness and readers
 
@@ -106,19 +106,19 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit. It did not fit; design D10 was revised to raise the limits.
 
-- [ ] 3.1a Raise the limits as design D10 now says (snapshot 512 KiB, retained results 384 KiB, the input's own 240 KiB constant), add the 33-lot measurement as an integration test against the new budget, and resize the tests that fill a batch to it.
+- [x] 3.1a Raise the limits as design D10 now says (snapshot 512 KiB, retained results 384 KiB, the input's own 240 KiB constant), add the 33-lot measurement as an integration test against the new budget, and resize the tests that fill a batch to it.
 
-- [ ] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
+- [x] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
 
-- [ ] 3.3 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
+- [x] 3.3 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
 
-- [ ] 3.4 RED: integration tests for the acceptance scenarios above.
+- [x] 3.4 RED: integration tests for the acceptance scenarios above.
 
-- [ ] 3.5 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
+- [x] 3.5 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
 
-- [ ] 3.6 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
+- [x] 3.6 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
 
-- [ ] 3.7 Run the checks above.
+- [x] 3.7 Run the checks above.
 
 ## 4. Packs, old kinds and the cutover
 

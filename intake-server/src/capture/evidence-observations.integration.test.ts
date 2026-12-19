@@ -30,7 +30,7 @@ describe('evidence-observations', () => {
     source_width: 768,
     source_height: 512,
   })
-  const readings = (marking: string) => ({ markings: [marking] })
+  const readings = (marking: string) => ({ markings: [marking], confidence: 'high' as const })
 
   async function withLead(
     run: (context: {
@@ -891,7 +891,7 @@ describe('evidence-observations', () => {
               base_revision: base,
               evidence_version_id: photo.version,
               region: region(0),
-              readings: { markings: ['y'], text },
+              readings: { markings: ['y'], text, confidence: 'high' },
             }),
           )
         } catch (error) {
@@ -1601,7 +1601,7 @@ describe('evidence-observations', () => {
     })
   })
 
-  test('a reading keeps what kind of source it came from and how well it agrees', async () => {
+  test('a reading keeps what kind of source it came from and its level', async () => {
     await withLead(async ({ writer, photo, write, read }) => {
       const start = await read()
       const seen = await write((client) =>
@@ -1609,7 +1609,7 @@ describe('evidence-observations', () => {
           base_revision: start.revision,
           evidence_version_id: photo.version,
           region: region(0),
-          readings: { markings: ['BC547'], source_kind: 'label', agreement: 'likely' },
+          readings: { markings: ['BC547'], source_kind: 'label', confidence: 'medium' },
         }),
       )
       assert.ok(seen.ok)
@@ -1618,7 +1618,7 @@ describe('evidence-observations', () => {
       assert.deepEqual(kept?.readings, {
         markings: ['BC547'],
         source_kind: 'label',
-        agreement: 'likely',
+        confidence: 'medium',
       })
     })
   })

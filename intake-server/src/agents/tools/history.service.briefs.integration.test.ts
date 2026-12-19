@@ -152,7 +152,7 @@ describe('session-history-brief', () => {
       figurePreviewWaitMs: 0,
     }).propose(lead, {
       proposal: {
-        schema_version: 'examine-identity/1',
+        schema_version: 'examine-identity/2',
         subject_id: lotId,
         summary: 'Red 0603 LEDs, read again.',
         sources: [source],

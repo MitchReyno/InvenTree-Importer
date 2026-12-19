@@ -6,6 +6,7 @@ import {
   type BatchRecordsDto,
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
+  type RecordSourcesDto,
 } from './index.ts'
 import { UNDECIDED } from './records-stock.ts'
 
@@ -75,16 +76,61 @@ function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto 
 
 const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
 
-const examine = (values: object) => ({
-  schema_version: 'examine-identity/1',
-  subject_id: lot,
-  summary: 'Examine read the label.',
-  sources: [note],
-  relies_on: { fields: ['identity'], sources: [note] },
-  markings: [{ observation_id: id(500), text: ['RES-0144', '8231'] }],
-  candidates: [],
-  ...values,
-})
+const noteReference = { kind: 'note', note_id: id(800) }
+
+/** Examine's outputs from the fields it found: the identity's NSN, and the rest as facts. */
+interface Found {
+  date_code?: string
+  packaging?: { kind: string; seal: string }
+  condition?: string
+  nos_signals?: string[]
+  nsn?: string
+  quantity?: { value: string; basis: string }
+}
+
+const fact = (value: unknown) => ({ value, confidence: 'medium', sources: [noteReference] })
+
+function examineIdentity(found: Found) {
+  return {
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    summary: 'Examine read the label.',
+    sources: [note],
+    relies_on: { fields: ['identity'], sources: [note] },
+    markings: [{ observation_id: id(500), text: ['RES-0144', '8231'] }],
+    candidates: [],
+    ...(found.nsn
+      ? { nsn: { value: found.nsn, confidence: 'high', sources: [noteReference] } }
+      : {}),
+  }
+}
+
+function examineFacts(found: Found) {
+  const { nsn: _nsn, quantity, ...rest } = found
+  return {
+    schema_version: 'examine-facts/1',
+    subject_id: lot,
+    summary: 'Examine read the stock details.',
+    sources: [note],
+    relies_on: { fields: ['quantity'], sources: [note] },
+    ...Object.fromEntries(Object.entries(rest).map(([field, value]) => [field, fact(value)])),
+    ...(quantity
+      ? { quantity: { ...quantity, confidence: 'high', sources: [noteReference] } }
+      : {}),
+  }
+}
+
+/** The facts record as proposal `n` and the identity as `n + 4`, in the given state. */
+const examined = (n: number, found: Found, state: 'current' | 'stale' = 'current') => {
+  const facts = examineFacts(found)
+  const factsGiven = Object.keys(facts).some((key) =>
+    ['date_code', 'packaging', 'condition', 'nos_signals', 'quantity'].includes(key),
+  )
+  return [
+    ...(factsGiven ? [proposal(n, facts, state)] : []),
+    proposal(n + 4, examineIdentity(found), state),
+  ]
+}
 
 const research = (values: object) => ({
   schema_version: 'research/1',
@@ -131,18 +177,18 @@ const INHERIT = { mode: 'inherit' } as const
 const stockOf = (confirm: BatchRecordDto['confirm_all'] | null) =>
   confirm && 'stock' in confirm ? confirm.stock : undefined
 
-const identity = examine({
+const identity: Found = {
   date_code: '8231',
   packaging: { kind: 'Tube', seal: 'sealed' },
   condition: 'Factory sealed, unused',
   nos_signals: ['Faded 1980s label'],
   nsn: '5961-00-123-4567',
-})
+}
 
 test('Examine’s stock details appear as proposed values with their source, and nothing is confirmed', () => {
   const record = stockRecord({
     capture: capture(),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   const proposed = record.proposed_values ?? []
   const byField = (field: string) => proposed.filter((value) => value.field === field)
@@ -174,7 +220,7 @@ test('Examine’s stock details appear as proposed values with their source, and
 })
 
 test('Confirm all sets each proposed detail as the operator’s, and the batch then reads as Examine’s', () => {
-  const run = processing([job(702, 'examine', [proposal(740, identity)])])
+  const run = processing([job(702, 'examine', examined(740, identity))])
   const record = stockRecord({ capture: capture(), processing: run })
   assert.deepEqual(record.confirm_all, {
     kind: 'lot',
@@ -217,10 +263,25 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
     processing: run,
   })
   const field = (name: string) => confirmed.fields.find((item) => item.name === name)
+  // The date code's level and its one note, counted as one source of that kind.
+  const fromNote = {
+    count: 1,
+    kinds: [{ kind: 'note', count: 1 }],
+    entries: [{ kind: 'note', note_id: id(800) }],
+    conflict: false,
+    conflicting: 0,
+    others: [],
+  } satisfies RecordSourcesDto
   assert.deepEqual(field('batch'), {
     name: 'batch',
     value: '8231',
-    origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
+    origin: {
+      kind: 'step',
+      step: 'examine',
+      proposal_id: id(740),
+      confidence: 'medium',
+      sources: fromNote,
+    },
   })
   assert.strictEqual(field('tags')?.value, 'NOS, nsn:5961-00-123-4567')
   assert.strictEqual(field('tags')?.origin.kind, 'step')
@@ -228,7 +289,13 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
   assert.deepEqual(field('condition'), {
     name: 'condition',
     value: 'Unopened',
-    origin: { kind: 'step', step: 'examine', proposal_id: id(740) },
+    origin: {
+      kind: 'step',
+      step: 'examine',
+      proposal_id: id(740),
+      confidence: 'medium',
+      sources: fromNote,
+    },
   })
   assert.strictEqual(field('status')?.value, 'Attention needed (50)')
   // Only the notes remain proposed.
@@ -243,7 +310,7 @@ test('Confirm all leaves out a proposal that differs from a value the operator s
     capture: capture({
       stock: { defaults: {}, lots: [{ lot_id: lot, batch: { mode: 'set', value: '9001' } }] },
     }),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   const batch = record.proposed_values?.find((value) => value.field === 'batch')
   assert.strictEqual(batch?.state, 'suggestion')
@@ -320,7 +387,7 @@ test('context tags and the lot’s notes are proposed, never effective until con
 })
 
 test('the approximate mark is proposed with Examine’s estimate, and Confirm all keeps both', () => {
-  const estimate = examine({ quantity: { value: '40', basis: 'two rows of 20' } })
+  const estimate: Found = { quantity: { value: '40', basis: 'two rows of 20' } }
   const record = stockRecord({
     capture: capture(
       {},
@@ -332,7 +399,7 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
         evidence_observation_ids: [id(420)],
       },
     ),
-    processing: processing([job(702, 'examine', [proposal(740, estimate)])]),
+    processing: processing([job(702, 'examine', examined(740, estimate))]),
   })
   assert.deepEqual(
     record.proposed_values?.map((value) => value.field),
@@ -363,7 +430,7 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
 test('a stale Examine output proposes no stock detail', () => {
   const record = stockRecord({
     capture: capture(),
-    processing: processing([job(702, 'examine', [proposal(740, identity, 'stale')])]),
+    processing: processing([job(702, 'examine', examined(740, identity, 'stale'))]),
   })
   assert.strictEqual(record.proposed_values, undefined)
   assert.strictEqual(record.confirm_all, undefined)
@@ -375,7 +442,7 @@ test('once the lot’s own tags are set, proposed tags are suggestions that Conf
     capture: capture({
       stock: { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: ['spares'] } }] },
     }),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   const tags = record.proposed_values?.filter((value) => value.field === 'stock_tags') ?? []
   assert.deepEqual(
@@ -400,7 +467,7 @@ test('tags past the 32 a lot holds are blocked by name, never dropped from Confi
     capture: capture({
       stock: { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: full } }] },
     }),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   const nos = record.proposed_values?.find((value) => value.value === 'NOS')
   assert.strictEqual(nos?.confirm, null)
@@ -422,7 +489,7 @@ test('tags past the 32 a lot holds are blocked by name, never dropped from Confi
         created_at: '2026-11-30T00:00:00.000Z',
       },
     }),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   const added = stockOf(crowded.confirm_all ?? null)?.add_tags ?? []
   assert.deepEqual(added.slice(0, 3), ['NOS', 'nsn:5961-00-123-4567', 'c0'])
@@ -446,7 +513,7 @@ test('a batch or tags inherited from defaults equal to Examine’s are the opera
         lots: [],
       },
     }),
-    processing: processing([job(702, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, 'examine', examined(740, identity))]),
   })
   for (const name of ['batch', 'tags']) {
     assert.deepEqual(record.fields.find((field) => field.name === name)?.origin, {
@@ -463,9 +530,7 @@ test('a condition Examine wrote that reads like a label but names none is not th
         lots: [{ lot_id: lot, condition: { mode: 'set', value: 'attention' } }],
       },
     }),
-    processing: processing([
-      job(702, 'examine', [proposal(740, examine({ condition: 'Needs attention' }))]),
-    ]),
+    processing: processing([job(702, 'examine', examined(740, { condition: 'Needs attention' }))]),
   })
   const proposed = record.proposed_values?.find((value) => value.field === 'condition')
   assert.strictEqual(proposed?.value, 'Needs attention')
@@ -479,9 +544,7 @@ test('a condition Examine wrote that reads like a label but names none is not th
 test('a date code with a control character is refused as such, not as too long', () => {
   const record = stockRecord({
     capture: capture(),
-    processing: processing([
-      job(702, 'examine', [proposal(740, examine({ date_code: '82\t31' }))]),
-    ]),
+    processing: processing([job(702, 'examine', examined(740, { date_code: '82\t31' }))]),
   })
   const batch = record.proposed_values?.find((value) => value.field === 'batch')
   assert.strictEqual(batch?.confirm, null)

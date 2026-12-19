@@ -21,8 +21,15 @@ import {
   type LotStockSelections,
   type StockPackagingDto,
 } from './capture-stock.ts'
-import type { ExamineIdentityV1Dto, ResearchV1Dto } from './processing.ts'
+import type { ExamineFactsV1Dto, ExamineIdentityV2Dto, ResearchV1Dto } from './processing.ts'
 import type { RecordFieldDto, RecordOriginDto, RecordProposedValueDto } from './records.ts'
+import {
+  recordSources,
+  referencedEntries,
+  said,
+  type MediaKinds,
+  type OtherValue,
+} from './records-sources.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type ProposingStep = 'examine' | 'research' | 'context'
@@ -39,6 +46,8 @@ export interface StockRecordInput {
   proposals: ReadonlyMap<string, readonly Retained[]>
   /** Examine's current quantity estimate for the lot, which makes its count approximate. */
   estimate: string | null
+  /** Whether each evidence version is a photo or a document, for counting a value's sources. */
+  media: MediaKinds
 }
 
 export interface StockRecordView {
@@ -120,6 +129,8 @@ interface Candidate {
   original?: string
   steps: ProposingStep[]
   proposalId?: string
+  /** The agent's level and sources summary; a value combining several steps has none. */
+  evidence?: Pick<RecordProposedValueDto, 'confidence' | 'sources'>
   /** The selection that confirms it alone, or why it can't be confirmed as it stands. */
   confirm: StockChange | { blocked: string }
   /** The quantity its confirm also accepts: the approximate mark is the estimate's. */
@@ -140,22 +151,77 @@ function hasControl(text: string) {
   return /[\x00-\x1f\x7f]/u.test(text)
 }
 
+type Facts = Output<ExamineFactsV1Dto>
+type Identity = Output<ExamineIdentityV2Dto>
+type Packaging = Extract<NonNullable<ExamineFactsV1Dto['packaging']>, { value: unknown }>['value']
+
+/** A fact Examine gave a value for; one it could not determine, or left out, gives none. */
+function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_signals'>(
+  facts: Facts,
+  field: K,
+) {
+  const fact = facts.value[field]
+  return fact && 'value' in fact
+    ? (fact as Extract<NonNullable<ExamineFactsV1Dto[K]>, { value: unknown }>)
+    : undefined
+}
+
+/** A fact's level and sources summary, its alternatives compared exactly (design D2). */
+function factEvidence(
+  input: StockRecordInput,
+  facts: Facts,
+  fact: {
+    value: unknown
+    confidence: RecordProposedValueDto['confidence']
+    sources?: Parameters<typeof referencedEntries>[0]
+    alternatives?: {
+      value: unknown
+      confidence: NonNullable<RecordProposedValueDto['confidence']>
+      sources: Parameters<typeof referencedEntries>[0]
+    }[]
+  },
+  text: (value: never) => string,
+) {
+  const reliance = facts.value.relies_on
+  const alternatives = (fact.alternatives ?? []).map((other): OtherValue => ({
+    value: other.value,
+    text: text(other.value as never),
+    from: {
+      step: 'examine',
+      proposal_id: facts.id,
+      alternative: true,
+      confidence: other.confidence,
+      sources: referencedEntries(other.sources, reliance, input.media),
+    },
+  }))
+  return said(
+    fact.confidence,
+    recordSources({
+      value: fact.value,
+      compare: 'exact',
+      entries: referencedEntries(fact.sources, reliance, input.media),
+      alternatives,
+    }),
+  )
+}
+
 /** Examine's packaging; a seal it couldn't read is left off. */
-function examinePackaging(
-  value: NonNullable<ExamineIdentityV1Dto['packaging']>,
-): StockPackagingDto {
+function examinePackaging(value: Packaging): StockPackagingDto {
   const kind = value.kind.trim()
   return value.seal === 'unknown' ? { kind } : { kind, seal: value.seal }
 }
 
-function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV1Dto>) {
+const packagingWords = (value: Packaging) => packagingText(examinePackaging(value))
+
+function examineCandidates(input: StockRecordInput, facts: Facts) {
   const own = lotStockSelections(input.capture.stock, input.lot.id)
   const defaults = stockDefaults(input.capture.stock)
-  const from = { steps: ['examine' as const], proposalId: examine.id }
+  const from = { steps: ['examine' as const], proposalId: facts.id }
   const candidates: Candidate[] = []
 
-  const dateCode = examine.value.date_code?.trim()
-  if (dateCode) {
+  const dateFact = given(facts, 'date_code')
+  const dateCode = dateFact?.value.trim()
+  if (dateFact && dateCode) {
     const blocked = hasControl(dateCode)
       ? 'This date code has a control character, so it can’t be a stock batch; set the batch on the lot.'
       : [...dateCode].length > STOCK_BATCH_MAX_CHARACTERS
@@ -166,19 +232,27 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
       label: 'Stock batch',
       value: clip(dateCode),
       ...from,
+      evidence: factEvidence(input, facts, dateFact, same as (value: never) => string),
       confirm: blocked ? { blocked } : { batch: { mode: 'set', value: dateCode } },
       state: stateAgainst(decided(own.batch, defaults.batch, same), dateCode),
     })
   }
-  const packagingKind = examine.value.packaging?.kind.trim()
-  if (examine.value.packaging && packagingKind && !hasControl(packagingKind)) {
-    const packaging = examinePackaging(examine.value.packaging)
+  const packagingFact = given(facts, 'packaging')
+  const packagingKind = packagingFact?.value.kind.trim()
+  if (packagingFact && packagingKind && !hasControl(packagingKind)) {
+    const packaging = examinePackaging(packagingFact.value)
     const text = packagingText(packaging)
     candidates.push({
       field: 'packaging',
       label: 'Packaging',
       value: clip(text),
       ...from,
+      evidence: factEvidence(
+        input,
+        facts,
+        packagingFact,
+        packagingWords as (value: never) => string,
+      ),
       confirm: packagingFits(packaging)
         ? { packaging: { mode: 'set', value: packaging } }
         : {
@@ -188,8 +262,9 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
       state: stateAgainst(decided(own.packaging, defaults.packaging, packagingText), text),
     })
   }
-  const written = examine.value.condition?.trim()
-  if (written) {
+  const conditionFact = given(facts, 'condition')
+  const written = conditionFact?.value.trim()
+  if (conditionFact && written) {
     const condition = conditionFromText(written)
     candidates.push({
       field: 'condition',
@@ -197,6 +272,7 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
       value: clip(condition ? STOCK_CONDITION_LABELS[condition] : written),
       ...(condition ? { original: clip(written) } : {}),
       ...from,
+      evidence: factEvidence(input, facts, conditionFact, same as (value: never) => string),
       confirm: condition
         ? { condition: { mode: 'set', value: condition } }
         : { blocked: 'This doesn’t name one of the five conditions; choose one on the lot.' },
@@ -208,12 +284,46 @@ function examineCandidates(input: StockRecordInput, examine: Output<ExamineIdent
   return candidates
 }
 
-/** The tags Examine read: NOS when it saw signs of new old stock, and the NSN it read. */
-function examineTags(examine: Output<ExamineIdentityV1Dto> | undefined) {
-  return [
-    ...(examine?.value.nos_signals?.length ? ['NOS'] : []),
-    ...(examine?.value.nsn ? [`nsn:${examine.value.nsn}`] : []),
-  ]
+/** A tag Examine read, with the record that gave it and that value's level and sources. */
+interface ReadTag {
+  tag: string
+  proposalId: string
+  evidence: Pick<RecordProposedValueDto, 'confidence' | 'sources'>
+}
+
+/** The tags Examine read: NOS when its facts saw signs of new old stock, and its identity's NSN. */
+function examineTags(
+  input: StockRecordInput,
+  facts: Facts | undefined,
+  identity: Identity | undefined,
+): ReadTag[] {
+  const tags: ReadTag[] = []
+  const nos = facts ? given(facts, 'nos_signals') : undefined
+  if (facts && nos) {
+    const words = (value: string[]) => value.join(', ')
+
+    tags.push({
+      tag: 'NOS',
+      proposalId: facts.id,
+      evidence: factEvidence(input, facts, nos, words as (value: never) => string),
+    })
+  }
+  const nsn = identity?.value.nsn
+  if (identity && nsn) {
+    tags.push({
+      tag: `nsn:${nsn.value}`,
+      proposalId: identity.id,
+      evidence: said(
+        nsn.confidence,
+        recordSources({
+          value: nsn.value,
+          compare: 'exact',
+          entries: referencedEntries(nsn.sources, identity.value.relies_on, input.media),
+        }),
+      ),
+    })
+  }
+  return tags
 }
 
 /** A tag's comparison key once stored, or none when it can't be stored as read. */
@@ -236,16 +346,17 @@ const TAGS_NO_ROOM = `The proposed tags before this one fill the ${STOCK_TAGS_MA
  * holds when it applies, so it can't drop one added since the record was read. Tags past the
  * room the lot's own tags leave are blocked, so Confirm all never leaves one out unseen.
  */
-function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV1Dto> | undefined) {
+function tagCandidates(input: StockRecordInput, read: readonly ReadTag[]) {
   const own = lotStockSelections(input.capture.stock, input.lot.id).tags
   const ownTags = own.mode === 'set' ? own.value : []
   const effective = new Set(effectiveLotStock(input.capture.stock, input.lot.id).tags.map(tagKey))
-  const sources: { tag: string; step: ProposingStep; proposalId?: string }[] = [
-    ...examineTags(examine).map((tag) => ({
-      tag,
-      step: 'examine' as const,
-      proposalId: examine?.id,
-    })),
+  const sources: {
+    tag: string
+    step: ProposingStep
+    proposalId?: string
+    evidence?: ReadTag['evidence']
+  }[] = [
+    ...read.map((item) => ({ ...item, step: 'examine' as const })),
     ...contextTags(input.capture, input.lot.id).map((tag) => ({ tag, step: 'context' as const })),
   ]
   // Tags the operator set, cleared or doesn't know are decided; more are only suggested.
@@ -260,6 +371,7 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
       label: 'Tag',
       steps: [source.step],
       ...(source.proposalId ? { proposalId: source.proposalId } : {}),
+      ...(source.evidence ? { evidence: source.evidence } : {}),
     }
     let tag: string
     try {
@@ -297,7 +409,7 @@ function tagCandidates(input: StockRecordInput, examine: Output<ExamineIdentityV
 /** The lot's notes and Research's stock notes, then Examine's markings, as one stock note. */
 function notesCandidate(
   input: StockRecordInput,
-  examine: Output<ExamineIdentityV1Dto> | undefined,
+  examine: Identity | undefined,
   research: Output<ResearchV1Dto> | undefined,
 ): Candidate | undefined {
   // The lot's notes, then the batch's.
@@ -342,7 +454,7 @@ function notesCandidate(
 
 function approximateCandidate(
   input: StockRecordInput,
-  examine: Output<ExamineIdentityV1Dto> | undefined,
+  examine: Facts | undefined,
 ): Candidate | undefined {
   if (input.estimate === null || !examine) {
     return undefined
@@ -392,6 +504,7 @@ function proposedValue(
     step: candidate.steps[0],
     ...(candidate.steps.length > 1 ? { steps: candidate.steps } : {}),
     ...(candidate.proposalId ? { proposal_id: candidate.proposalId } : {}),
+    ...candidate.evidence,
     state: candidate.state === 'suggestion' ? 'suggestion' : 'proposed',
     confirm:
       blocked === undefined
@@ -434,14 +547,27 @@ function confirmAllOf(candidates: readonly Candidate[], own: LotStockSelections)
 function stockFields(
   input: StockRecordInput,
   candidates: readonly Candidate[],
-  examine: Output<ExamineIdentityV1Dto> | undefined,
+  read: readonly ReadTag[],
 ): RecordFieldDto[] {
   const effective = effectiveLotStock(input.capture.stock, input.lot.id)
   const own = lotStockSelections(input.capture.stock, input.lot.id)
 
+  // The record behind Examine's candidate for a field, with that value's level and sources.
+  const examined = (field: StockField) =>
+    candidates.find((candidate) => candidate.field === field && candidate.steps[0] === 'examine')
+
   // Only the lot's own value can be Examine's; one inherited from a default is the operator's.
-  const fromExamine = (matches: boolean): RecordOriginDto =>
-    matches && examine ? { kind: 'step', step: 'examine', proposal_id: examine.id } : OPERATOR
+  const fromExamine = (matches: boolean, field?: StockField): RecordOriginDto => {
+    const candidate = field ? examined(field) : undefined
+    return matches && candidate?.proposalId
+      ? {
+          kind: 'step',
+          step: 'examine',
+          proposal_id: candidate.proposalId,
+          ...candidate.evidence,
+        }
+      : OPERATOR
+  }
 
   const proposed = (field: StockField) =>
     candidates.find((candidate) => candidate.field === field && candidate.steps[0] === 'examine')
@@ -469,16 +595,20 @@ function stockFields(
   }
 
   if (effective.batch !== null) {
-    const examined = own.batch.mode === 'set' && proposed('batch') === effective.batch
-    push('batch', effective.batch, fromExamine(examined))
+    const fromBatch = own.batch.mode === 'set' && proposed('batch') === effective.batch
+    push('batch', effective.batch, fromExamine(fromBatch, 'batch'))
   }
   unknown('batch', 'batch')
   if (effective.tags.length) {
-    const read = new Set(examineTags(examine).flatMap(normalisedKey))
+    const keys = new Set(read.flatMap((item) => normalisedKey(item.tag)))
+    const allRead = own.tags.mode === 'set' && effective.tags.every((tag) => keys.has(tagKey(tag)))
+    // The NOS tag is the facts record's and the NSN the identity's; the field names the first.
     push(
       'tags',
       effective.tags.join(', '),
-      fromExamine(own.tags.mode === 'set' && effective.tags.every((tag) => read.has(tagKey(tag)))),
+      allRead && read[0]
+        ? { kind: 'step', step: 'examine', proposal_id: read[0].proposalId }
+        : OPERATOR,
     )
   }
   unknown('tags', 'tags')
@@ -487,13 +617,13 @@ function stockFields(
     push(
       'packaging',
       text,
-      fromExamine(own.packaging.mode === 'set' && proposed('packaging') === text),
+      fromExamine(own.packaging.mode === 'set' && proposed('packaging') === text, 'packaging'),
     )
   }
   unknown('packaging', 'packaging')
   if (effective.condition) {
     const status = STOCK_CONDITION_STATUS[effective.condition]
-    const origin = fromExamine(examinedCondition === effective.condition)
+    const origin = fromExamine(examinedCondition === effective.condition, 'condition')
     push('condition', STOCK_CONDITION_LABELS[effective.condition], origin)
     push('status', `${status.label} (${status.code})`, origin)
   }
@@ -521,18 +651,20 @@ function stockFields(
 export function stockRecordView(input: StockRecordInput): StockRecordView {
   const lotId = input.lot.id
   const subjects = input.lot.part_subject_id ? [lotId, input.lot.part_subject_id] : [lotId]
-  const examine = currentOutput<ExamineIdentityV1Dto>(input, [lotId], 'examine-identity/1')
+  const identity = currentOutput<ExamineIdentityV2Dto>(input, [lotId], 'examine-identity/2')
+  const facts = currentOutput<ExamineFactsV1Dto>(input, [lotId], 'examine-facts/1')
   const research = currentOutput<ResearchV1Dto>(input, subjects, 'research/1')
 
-  const examined = examine ? examineCandidates(input, examine) : []
+  const examined = facts ? examineCandidates(input, facts) : []
+  const read = examineTags(input, facts, identity)
 
   const ofField = (field: StockField) => examined.filter((candidate) => candidate.field === field)
 
-  const notes = notesCandidate(input, examine, research)
-  const approximate = approximateCandidate(input, examine)
+  const notes = notesCandidate(input, identity, research)
+  const approximate = approximateCandidate(input, facts)
   const candidates = [
     ...ofField('batch'),
-    ...tagCandidates(input, examine),
+    ...tagCandidates(input, read),
     ...ofField('packaging'),
     ...ofField('condition'),
     ...(approximate ? [approximate] : []),
@@ -542,7 +674,7 @@ export function stockRecordView(input: StockRecordInput): StockRecordView {
   const own = lotStockSelections(input.capture.stock, lotId)
   const confirmAll = confirmAllOf(shown, own)
   return {
-    fields: stockFields(input, candidates, examine),
+    fields: stockFields(input, candidates, read),
     values: shown.map((candidate) => proposedValue(candidate, lotId, own)),
     ...(confirmAll ? { confirmAll } : {}),
   }

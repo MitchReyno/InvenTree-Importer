@@ -193,18 +193,17 @@ describe('synthetic-lead.removal', () => {
         { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [kept] },
         { kind: 'observation', observation: { id: kept, revision: '2' } },
       ])
-      const { call: scripts, proposals } = scripted(
-        [partial, LOT_PAGE, LOT_PAGE],
-        [EMPTY_BATCH],
-        [],
-        {
-          recordReplies: [
-            { ok: true, id: kept, revision: '2' },
-            { ok: true, id: hidden, revision: '2' },
-          ],
-          notes: { [first.versionId]: first.note, [second.versionId]: second.note },
-        },
-      )
+      const {
+        call: scripts,
+        proposals,
+        facts,
+      } = scripted([partial, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
+        recordReplies: [
+          { ok: true, id: kept, revision: '2' },
+          { ok: true, id: hidden, revision: '2' },
+        ],
+        notes: { [first.versionId]: first.note, [second.versionId]: second.note },
+      })
       let removed = false
       const call = removing(
         async (tool, args) => {
@@ -228,9 +227,14 @@ describe('synthetic-lead.removal', () => {
       assert.deepEqual(citedIn(proposals[1]).sort(), [kept, hidden].sort())
       const notes = (proposals[1].sources as { note_id: string }[]).map((source) => source.note_id)
       assert.deepEqual(notes.sort(), [noteIdOf(first), noteIdOf(second)].sort())
-      assert.deepEqual(proposals[1].quantity, {
+      assert.deepEqual(facts.at(-1)!.quantity, {
         value: '7',
         basis: 'label · same item in 2 photos',
+        confidence: 'medium',
+        sources: (proposals[1].sources as { note_id: string }[]).map((source) => ({
+          kind: 'note',
+          note_id: source.note_id,
+        })),
       })
       assert.deepEqual((await saved(cwd)).pending, [])
     })
@@ -719,7 +723,7 @@ describe('synthetic-lead.removal', () => {
             {
               kind: 'proposal',
               proposal_id: identityId,
-              proposal_kind: 'examine-identity/1',
+              proposal_kind: 'examine-identity/2',
               state: 'stale',
               reason: 'evidence_removed',
             },
@@ -753,7 +757,7 @@ describe('synthetic-lead.removal', () => {
         ...staleIds.map((proposalId) => ({
           kind: 'proposal',
           proposal_id: proposalId,
-          proposal_kind: 'examine-identity/1',
+          proposal_kind: 'examine-identity/2',
           state: 'stale',
           reason: 'evidence_removed',
         })),

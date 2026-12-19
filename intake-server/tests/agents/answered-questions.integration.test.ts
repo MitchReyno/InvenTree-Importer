@@ -429,16 +429,20 @@ describe('answered-questions', () => {
       )
       const [acknowledged] = await ackLog(fixture, a.job)
       const readAt = acknowledged.acked_at.toISOString()
-      // Open questions stored without the per-question allowance fill the rest of the budget.
-      const filler = (length: number) =>
-        storedSessionQuestion(fixture, b, {
+      // Open questions stored without the per-question allowance fill the rest of the budget,
+      // alternating jobs so neither passes the read's 100 questions per job.
+      let filled = 0
+      const filler = (length: number) => {
+        const onA = filled++ % 2 === 1
+        return storedSessionQuestion(fixture, onA ? a : b, {
           kind: 'clarification',
-          subject_id: capture.packetB.id,
+          subject_id: onA ? capture.packetA.id : capture.packetB.id,
           prompt: 'Filler?',
           reason: 'r'.repeat(length),
           fields: ['identity'],
           assumption: 'a'.repeat(2000),
         })
+      }
       const readAll = async () => {
         const result = await fixture.http(`/batches/${capture.batch.id}/processing`)
         assert.strictEqual(result.status, 200, JSON.stringify(result.value))

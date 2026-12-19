@@ -3,6 +3,7 @@ import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/
 import type { Pool, PoolClient } from 'pg'
 import {
   lotLocationGroups,
+  mediaKindsOf,
   projectRecords,
   type BatchRecordsDto,
   type CaptureSnapshotDto,
@@ -87,6 +88,8 @@ export function recordsReader(
         capture: snapshot,
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
+        // Which cited versions are photos; without media every version counts as a document.
+        ...(media ? { mediaKinds: mediaKindsOf(media.snapshot.evidence) } : {}),
         ...(match ? { match } : {}),
         partImages: media
           ? media.images.flatMap((selection) =>

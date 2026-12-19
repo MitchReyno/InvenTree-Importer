@@ -157,19 +157,19 @@ const crystalResearch = research(crystalLot, {
       template: ref(903, 'parameter_template'),
       category_mapping: ref(905, 'category_parameter'),
       sources: [note],
+      confidence: 'high',
       source_kind: 'distributor_page',
       pages: [1],
     },
   ],
 })
-const examine = (subject: string, values: object) => ({
-  schema_version: 'examine-identity/1',
+/** Examine's facts record for a lot, each value naming the batch note it read. */
+const examineFacts = (subject: string, values: object) => ({
+  schema_version: 'examine-facts/1',
   subject_id: subject,
-  summary: 'Examine read the label.',
+  summary: 'Examine counted the lot.',
   sources: [note],
-  relies_on: { fields: ['identity'], sources: [note] },
-  markings: [{ observation_id: id(500), text: ['16.000'] }],
-  candidates: [],
+  relies_on: { fields: ['quantity'], sources: [note] },
   ...values,
 })
 
@@ -364,6 +364,15 @@ test('confirming makes a proposed value the Part’s own, still credited to the 
     step: 'research',
     proposal_id: id(710),
     source_kind: 'distributor_page',
+    confidence: 'high',
+    sources: {
+      count: 1,
+      kinds: [{ kind: 'note', count: 1 }],
+      entries: [{ kind: 'note', note_id: id(800) }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    },
   })
   assert.strictEqual(
     byKey(result, `part:${crystalPart}`).fields.find((f) => f.name === 'category')?.origin.kind,
@@ -503,10 +512,17 @@ test('a stale proposal and a retained /6 proposal fill no proposed value', () =>
   }
 })
 
-test('Examine’s estimate is a proposed quantity tied to its identity, withdrawn once that goes stale', () => {
-  const identity = examine(crystalLot, { quantity: { value: '40', basis: 'two rows of 20' } })
+test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn once they go stale', () => {
+  const facts = examineFacts(crystalLot, {
+    quantity: {
+      value: '40',
+      basis: 'two rows of 20',
+      confidence: 'medium',
+      sources: [{ kind: 'note', note_id: id(800) }],
+    },
+  })
   const current = project({
-    processing: processing([job(702, crystalLot, 'examine', [proposal(740, identity)])]),
+    processing: processing([job(702, crystalLot, 'examine', [proposal(740, facts)])]),
   })
   const stock = byKey(current, `stock_item:${crystalLot}`)
   assert.deepEqual(stock.fields[0], {
@@ -516,6 +532,8 @@ test('Examine’s estimate is a proposed quantity tied to its identity, withdraw
   })
   const proposed = stock.proposed_values?.find((value) => value.field === 'quantity')
   assert.strictEqual(proposed?.step, 'examine')
+  assert.strictEqual(proposed?.confidence, 'medium')
+  assert.deepEqual(proposed?.sources?.entries, [{ kind: 'note', note_id: id(800) }])
   assert.deepEqual(proposed?.confirm, {
     kind: 'lot',
     id: crystalLot,
@@ -523,7 +541,7 @@ test('Examine’s estimate is a proposed quantity tied to its identity, withdraw
   })
 
   const stale = project({
-    processing: processing([job(702, crystalLot, 'examine', [proposal(740, identity, 'stale')])]),
+    processing: processing([job(702, crystalLot, 'examine', [proposal(740, facts, 'stale')])]),
   })
   const withdrawn = byKey(stale, `stock_item:${crystalLot}`)
   assert.deepEqual(withdrawn.fields[0], {

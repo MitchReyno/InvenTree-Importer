@@ -12,25 +12,15 @@ type StageKind = StageProposalDto['schema_version']
 
 /** The kinds each `/7` stage publishes; Images publishes its recipes with its own tool. */
 const STAGE_KINDS: Record<BriefStageDto, readonly StageKind[]> = {
-  examine: ['examine-identity/1'],
+  examine: ['examine-identity/2', 'examine-facts/1'],
   research: ['research-identity/1', 'research/1'],
   images: ['images/1'],
 }
 
 /** Every kind's value fields: what a stage proposes, as opposed to what each output carries. */
 const VALUE_FIELDS: Record<StageKind, readonly string[]> = {
-  'examine-identity/1': [
-    'markings',
-    'candidates',
-    'maker',
-    'packaging',
-    'date_code',
-    'condition',
-    'nos_signals',
-    'nsn',
-    'quantity',
-    'match_notes',
-  ],
+  'examine-identity/2': ['markings', 'candidates', 'maker', 'nsn', 'match_notes'],
+  'examine-facts/1': ['quantity', 'packaging', 'date_code', 'condition', 'nos_signals'],
   'research-identity/1': [
     'resolution',
     'mpn',
@@ -54,6 +44,34 @@ const VALUE_FIELDS: Record<StageKind, readonly string[]> = {
     'match_notes',
   ],
   'images/1': ['images'],
+}
+
+/** What every typed output carries besides its value fields. */
+const ENVELOPE_FIELDS = ['schema_version', 'subject_id', 'summary', 'sources', 'relies_on']
+
+/**
+ * Another kind's value fields on a stage output, named before the schema refuses them, since the
+ * schema reports an unsupported field at its parent. Null when there is none, or the kind is unknown.
+ */
+export function foreignFieldRefusal(proposal: unknown): ToolRefusal | null {
+  if (proposal === null || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    return null
+  }
+  const kind = (proposal as { schema_version?: unknown }).schema_version
+  if (typeof kind !== 'string' || !Object.hasOwn(VALUE_FIELDS, kind)) {
+    return null
+  }
+  const own = new Set([...ENVELOPE_FIELDS, ...VALUE_FIELDS[kind as StageKind]])
+  const others = new Set(Object.values(VALUE_FIELDS).flat())
+  const foreign = Object.keys(proposal).filter((field) => !own.has(field) && others.has(field))
+  if (!foreign.length) {
+    return null
+  }
+  return new ToolRefusal(
+    'validation_failed',
+    `${kind} does not carry ${foreign.join(', ')}; remove ${foreign.length > 1 ? 'them' : 'it'} or publish the kind that does.`,
+    fieldIssues(foreign, `${kind} does not carry this field.`),
+  )
 }
 
 /** `research/1`'s Part values, which gaps mode limits to the fields Match named. */

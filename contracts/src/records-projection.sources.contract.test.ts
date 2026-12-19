@@ -1,0 +1,479 @@
+import { assert, test } from 'vitest'
+import {
+  projectRecords,
+  validate,
+  type BatchMatchDto,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
+  type RecordsInput,
+} from './index.ts'
+
+const context = '2b7e1c40-5d2a-4e8b-9c11-7a6b5c4d3e02'
+const id = (n: number) => `2b7e1c40-5d2a-4e8b-9c11-${n.toString(16).padStart(12, '0')}`
+
+const part = id(10)
+const lot = id(110)
+
+const observation = (n: number, model: string, pk: string, label: string, mapping?: object) => ({
+  id: id(n),
+  model,
+  pk,
+  ...(mapping ? { mapping } : {}),
+  target_context_id: context,
+  label,
+  observed_at: '2026-12-01T00:00:00.000Z',
+})
+const observations = [
+  observation(901, 'category', '81', 'Crystals', { kind: 'category' }),
+  observation(903, 'parameter_template', '201', 'Frequency', {
+    kind: 'parameter_template',
+    model_type: 'part.part',
+    enabled: true,
+  }),
+  observation(905, 'category_parameter', '301', 'Crystals · Frequency', {
+    kind: 'category_parameter',
+    category_id: '81',
+    template_id: '201',
+  }),
+  observation(909, 'company', '12', 'National Semiconductor', {
+    kind: 'company',
+    manufacturer: true,
+    supplier: false,
+  }),
+  observation(913, 'location', '43', 'Bin 43'),
+]
+const ref = (n: number) => {
+  const found = observations.find((item) => item.id === id(n))!
+  return { observation_id: found.id, target_context_id: context, model: found.model, pk: found.pk }
+}
+
+function capture(lotExtra: object = {}): CaptureSnapshotDto {
+  return {
+    id: id(1),
+    revision: '9',
+    target_context_id: context,
+    defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(913) } },
+    parts: [{ id: part, label: 'Regulator', revision: '1', choice: { mode: 'unset' } }],
+    lots: [
+      {
+        id: lot,
+        label: 'Regulator tube',
+        revision: '1',
+        contribution_key: id(410),
+        part_subject_id: part,
+        quantity: { mode: 'inherit' },
+        location: { mode: 'inherit' },
+        origin: 'agent',
+        evidence_observation_ids: [id(420)],
+        ...lotExtra,
+      },
+    ],
+    notes: [],
+    observations,
+  } as unknown as CaptureSnapshotDto
+}
+
+/** The lot's photo and the datasheet page Research read. */
+const photo = {
+  kind: 'media_version',
+  evidence_id: id(800),
+  version_id: id(801),
+  sha256: 'b'.repeat(64),
+}
+const photoReference = { kind: 'media_version', version_id: id(801) }
+const datasheet = {
+  kind: 'web_page',
+  url: 'https://example.com/lm337.pdf',
+  title: 'LM337 datasheet',
+}
+const observationSet = { kind: 'observation_set', lot_id: lot, version: '1' }
+const mediaKinds = new Map([[id(801), 'photo' as const]])
+
+/** Each output is checked against its contract, so no fixture is one the server could not hold. */
+function checked<T extends object>(value: T): T {
+  validate('StageProposal', value)
+  return value
+}
+
+const examineIdentity = (values: object) =>
+  checked({
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    summary: 'Examine read the label.',
+    sources: [photo],
+    relies_on: { fields: ['identity'], sources: [photo, observationSet] },
+    markings: [{ observation_id: id(500), text: ['LM317T'] }],
+    candidates: [],
+    ...values,
+  })
+
+const examineFacts = (values: object) =>
+  checked({
+    schema_version: 'examine-facts/1',
+    subject_id: lot,
+    summary: 'Examine read the stock details.',
+    sources: [photo],
+    relies_on: { fields: ['quantity'], sources: [photo, observationSet] },
+    ...values,
+  })
+
+const researchIdentity = (values: object) =>
+  checked({
+    schema_version: 'research-identity/1',
+    subject_id: lot,
+    summary: 'Research identified the part.',
+    sources: [photo, datasheet],
+    relies_on: { fields: ['identity'], sources: [photo] },
+    resolution: 'resolved',
+    ...values,
+  })
+
+const research = (values: object) =>
+  checked({
+    schema_version: 'research/1',
+    subject_id: lot,
+    summary: 'Research read the datasheet.',
+    sources: [photo, datasheet],
+    relies_on: { fields: ['research'], sources: [photo] },
+    ...values,
+  })
+
+const proposal = (n: number, value: object) => ({
+  id: id(n),
+  message_id: id(n + 1),
+  value,
+  currentness: { state: 'current' },
+})
+const job = (n: number, stage: string, proposals: object[]) => ({
+  id: id(n),
+  subject_id: lot,
+  stage,
+  state: 'ready',
+  proposals,
+  questions: [],
+})
+const processing = (jobs: object[]) =>
+  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+
+/** Match's lot, first merged from Examine's identity, with the fields merged now. */
+const match = (merged: object[]) =>
+  ({
+    batch_id: id(1),
+    capture_revision: '9',
+    pipeline: 'match',
+    lots: [
+      {
+        lot_id: lot,
+        identity: { kind: 'examine', proposal_id: id(600) },
+        identity_revision: '2',
+        state: 'clear',
+        generation: '1',
+        settled_generation: '1',
+        keys: [],
+        searchable: true,
+        candidates: [],
+        waits: [],
+        merged,
+      },
+    ],
+    questions: [],
+  }) as unknown as BatchMatchDto
+
+function records(input: Partial<RecordsInput>) {
+  const result = projectRecords({
+    capture: capture(),
+    processing: undefined,
+    lotGroups: null,
+    stageEffects: true,
+    mediaKinds,
+    ...input,
+  })
+  validate('BatchRecords', result)
+  return result.records
+}
+const byKey = (all: BatchRecordDto[], key: string) =>
+  all.find((record) => record.key === key) as BatchRecordDto
+const proposedOf = (record: BatchRecordDto, field: string) =>
+  record.proposed_values?.find((value) => value.field === field)
+
+const photoEntry = { kind: 'photo' as const, evidence_id: id(800), version_id: id(801) }
+const NO_CONFLICT = { conflict: false, conflicting: 0, others: [] }
+
+test('a value with no sources shows its level and counts no source', () => {
+  const facts = examineFacts({ condition: { value: 'new, unused', confidence: 'medium' } })
+  const stock = byKey(
+    records({ processing: processing([job(700, 'examine', [proposal(740, facts)])]) }),
+    `stock_item:${lot}`,
+  )
+  const condition = proposedOf(stock, 'condition')
+  assert.strictEqual(condition?.step, 'examine')
+  assert.strictEqual(condition?.confidence, 'medium')
+  assert.deepEqual(condition?.sources, { count: 0, kinds: [], entries: [], ...NO_CONFLICT })
+})
+
+test('a value whose own sources gave another value declares a conflict', () => {
+  const facts = examineFacts({
+    date_code: {
+      value: '8231',
+      confidence: 'medium',
+      sources: [photoReference],
+      alternatives: [{ value: '8281', confidence: 'low', sources: [photoReference] }],
+    },
+  })
+  const stock = byKey(
+    records({ processing: processing([job(700, 'examine', [proposal(740, facts)])]) }),
+    `stock_item:${lot}`,
+  )
+  assert.deepEqual(proposedOf(stock, 'batch')?.sources, {
+    count: 1,
+    kinds: [{ kind: 'photo', count: 1 }],
+    entries: [photoEntry],
+    conflict: true,
+    conflicting: 2,
+    others: [
+      {
+        value: '8281',
+        from: [
+          {
+            step: 'examine',
+            proposal_id: id(740),
+            alternative: true,
+            confidence: 'low',
+            sources: [photoEntry],
+          },
+        ],
+      },
+    ],
+  })
+})
+
+test('two stages that disagree on the manufacturer show both values with their stages', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'MC7805CT', confidence: 'high', sources: [photoReference] }],
+    maker: {
+      name: 'Texas Instruments',
+      method: 'logo_match',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  })
+  const amendment = researchIdentity({
+    mpn: 'MC7805CT',
+    mpn_evidence: { confidence: 'high', sources: [datasheet] },
+    manufacturer: 'Motorola',
+    manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+  })
+  const record = byKey(
+    records({
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(730, amendment)]),
+      ]),
+      match: match([
+        { field: 'mpn', value: 'MC7805CT', stage: 'research', proposal_id: id(730) },
+        { field: 'manufacturer', value: 'Motorola', stage: 'research', proposal_id: id(730) },
+      ]),
+    }),
+    `part:${part}`,
+  )
+  const mpn = proposedOf(record, 'mpn')
+  assert.deepEqual(mpn?.manufacturer, {
+    value: 'Motorola',
+    confidence: 'high',
+    sources: {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }],
+      conflict: true,
+      conflicting: 2,
+      others: [
+        {
+          value: 'Texas Instruments',
+          from: [
+            {
+              step: 'examine',
+              proposal_id: id(600),
+              alternative: false,
+              confidence: 'medium',
+              sources: [photoEntry],
+            },
+          ],
+        },
+      ],
+    },
+  })
+  // Both stages gave the same MPN, so it is in no conflict.
+  assert.deepEqual(mpn?.sources, {
+    count: 1,
+    kinds: [{ kind: 'web_page', count: 1 }],
+    entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }],
+    ...NO_CONFLICT,
+  })
+})
+
+test('Research’s catalogue MPN replacing Examine’s shows the conflict and Examine’s value', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'LM317T', confidence: 'high', sources: [photoReference] }],
+  })
+  const output = research({
+    manufacturer: {
+      company: {
+        choice: 'existing',
+        reference: ref(909),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      mpn: 'LM337T',
+      sources: [datasheet],
+      confidence: 'high',
+    },
+  })
+  const record = byKey(
+    records({
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(720, output)]),
+      ]),
+      match: match([{ field: 'mpn', value: 'LM317T', stage: 'examine', proposal_id: id(600) }]),
+    }),
+    `part:${part}`,
+  )
+  const mpn = proposedOf(record, 'mpn')
+  assert.strictEqual(mpn?.value, 'LM337T')
+  assert.strictEqual(mpn?.step, 'research')
+  assert.deepEqual(mpn?.sources, {
+    count: 1,
+    kinds: [{ kind: 'web_page', count: 1 }],
+    entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }],
+    conflict: true,
+    conflicting: 2,
+    others: [
+      {
+        value: 'LM317T',
+        from: [
+          {
+            step: 'examine',
+            proposal_id: id(600),
+            alternative: false,
+            confidence: 'high',
+            sources: [photoEntry],
+          },
+        ],
+      },
+    ],
+  })
+})
+
+test('a part number that only extends the earlier one is not a conflict', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: '1N4148W', confidence: 'medium', sources: [photoReference] }],
+  })
+  const amendment = researchIdentity({
+    mpn: '1N4148W-7-F',
+    mpn_evidence: { confidence: 'high', sources: [photo, datasheet] },
+  })
+  const record = byKey(
+    records({
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(730, amendment)]),
+      ]),
+      match: match([
+        { field: 'mpn', value: '1N4148W-7-F', stage: 'research', proposal_id: id(730) },
+      ]),
+    }),
+    `part:${part}`,
+  )
+  assert.deepEqual(proposedOf(record, 'mpn')?.sources, {
+    count: 2,
+    kinds: [
+      { kind: 'photo', count: 1 },
+      { kind: 'web_page', count: 1 },
+    ],
+    entries: [photoEntry, { kind: 'web_page', url: datasheet.url, title: datasheet.title }],
+    ...NO_CONFLICT,
+  })
+})
+
+test('sources are counted by kind, a reported web page and a photo', () => {
+  const output = research({
+    category: { choice: 'existing', reference: ref(901), sources: [photo], confidence: 'high' },
+    parameters: [
+      {
+        name: 'Frequency',
+        value: '16 MHz',
+        template: ref(903),
+        category_mapping: ref(905),
+        sources: [datasheet, photo],
+        confidence: 'high',
+      },
+    ],
+  })
+  const record = byKey(
+    records({ processing: processing([job(701, 'research', [proposal(720, output)])]) }),
+    `part:${part}`,
+  )
+  const frequency = record.proposed_values?.find((value) => value.label === 'Frequency')
+  assert.strictEqual(frequency?.confidence, 'high')
+  assert.deepEqual(frequency?.sources, {
+    count: 2,
+    kinds: [
+      { kind: 'photo', count: 1 },
+      { kind: 'web_page', count: 1 },
+    ],
+    entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }, photoEntry],
+    ...NO_CONFLICT,
+  })
+})
+
+test('a value the operator entered shows no level and no sources', () => {
+  const facts = examineFacts({
+    quantity: {
+      value: '40',
+      basis: 'Two rows of 20.',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  })
+  const stock = byKey(
+    records({
+      capture: capture({ quantity: { mode: 'set', value: '38' } }),
+      processing: processing([job(700, 'examine', [proposal(740, facts)])]),
+    }),
+    `stock_item:${lot}`,
+  )
+  assert.deepEqual(
+    stock.fields.find((field) => field.name === 'quantity'),
+    {
+      name: 'quantity',
+      value: '38',
+      origin: { kind: 'operator' },
+    },
+  )
+})
+
+test('a quantity Examine could not determine says so, with why', () => {
+  const facts = examineFacts({
+    quantity: { determined: false, why: 'The tube is opaque.' },
+    condition: { value: 'new, unused', confidence: 'medium' },
+  })
+  const stock = byKey(
+    records({ processing: processing([job(700, 'examine', [proposal(740, facts)])]) }),
+    `stock_item:${lot}`,
+  )
+  assert.deepEqual(
+    stock.fields.find((field) => field.name === 'quantity'),
+    {
+      name: 'quantity',
+      value: null,
+      origin: {
+        kind: 'undetermined',
+        step: 'examine',
+        proposal_id: id(740),
+        why: 'The tube is opaque.',
+      },
+    },
+  )
+  assert.strictEqual(proposedOf(stock, 'quantity'), undefined)
+})
