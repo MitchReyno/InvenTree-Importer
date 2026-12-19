@@ -418,6 +418,7 @@ export async function cloneFormedTemplate(templateName: string) {
   const parsed = testAdminUrl()
   const name = `intake_test_${randomUUID().replaceAll('-', '')}`
   const admin = adminPool(parsed)
+  logDatabase(name)
   try {
     await statementWithoutOtherSessions(
       admin,
@@ -437,8 +438,6 @@ export async function cloneFormedTemplate(templateName: string) {
       statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`),
     )
   }
-
-  logDatabase(name)
 
   function retainAsTemplate(_templateName: string, _roleNames: readonly string[]): Promise<void> {
     throw new Error('formed_clone_cannot_be_retained')
@@ -641,6 +640,7 @@ export async function isolatedDatabase(
   const provisioning = provisioningFor(options)
 
   const admin = adminPool(parsed)
+  logDatabase(name)
   try {
     if (provisioning === 'cloned') {
       await cloneMigratedTemplate(admin, parsed, name)
@@ -688,7 +688,6 @@ export async function isolatedDatabase(
   }
 
   try {
-    logDatabase(name)
     if (provisioning === 'migrated') {
       await migrate(db.pool)
     } else if (provisioning === 'cloned') {

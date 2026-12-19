@@ -44,11 +44,11 @@ async function finish(code, signal) {
   } catch (error) {
     leftoverProblem = error instanceof Error ? error.message : String(error)
   }
-  rmSync(scratch, { recursive: true, force: true })
   if (leftoverProblem) {
     console.error(`e2e journeys: leftover fixture data was not dropped (${leftoverProblem})`)
     process.exit(1)
   }
+  rmSync(scratch, { recursive: true, force: true })
   if (signal || code !== 0) {
     process.exit(code ?? 1)
   }
@@ -99,23 +99,50 @@ async function dropLeftovers(logPath) {
 }
 
 async function dropDatabase(client, name) {
-  const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
-  if (!found.rowCount) {
-    return
+  // Detached children can still reconnect while they drain after the fixture is killed.
+  const deadline = Date.now() + 15_000
+  while (true) {
+    const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
+    if (!found.rowCount) {
+      return
+    }
+    await client.query(
+      'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+      [name],
+    )
+    try {
+      await client.query(`DROP DATABASE ${quoteIdent(name)}`)
+      return
+    } catch (error) {
+      if (Date.now() >= deadline) {
+        throw error
+      }
+      await delay(200)
+    }
   }
-  await client.query(
-    'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
-    [name],
-  )
-  await client.query(`DROP DATABASE ${quoteIdent(name)}`)
 }
 
 async function dropRole(client, name) {
-  const found = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name])
-  if (!found.rowCount) {
-    return
+  const deadline = Date.now() + 15_000
+  while (true) {
+    const found = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name])
+    if (!found.rowCount) {
+      return
+    }
+    try {
+      await client.query(`DROP ROLE ${quoteIdent(name)}`)
+      return
+    } catch (error) {
+      if (Date.now() >= deadline) {
+        throw error
+      }
+      await delay(200)
+    }
   }
-  await client.query(`DROP ROLE ${quoteIdent(name)}`)
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function ownedAdminUrl() {
