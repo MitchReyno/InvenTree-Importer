@@ -14,7 +14,7 @@ The checkout-independent direct development owner uses the same dispatcher. A ke
 Each decoder still publishes against its own retained version under the existing batch lock. Browser uploads continue to use the last acknowledged revision.
 
 The supervised media drain gives its primary worker a turn for figures and backfill between photos, and an optional second worker handles only photos.
-Stop signals finish active work before closing the database pool. See [host media deployment](../tooling/deployment/README.md#packaged-media-decoding) and the [qualification workload](tests/qualification/README.md).
+Stop signals finish active work before closing the database pool. See [host media deployment](../tooling/deployment/release.md#packaged-media-decoding) and the [qualification workload](tests/qualification/README.md).
 
 Capture accepts optional retained JPEG/PNG/PDF evidence. An explicitly configured private root
 binds to an immutable DB store UUID. Wrong DB/root identity or an unmarked nonempty root

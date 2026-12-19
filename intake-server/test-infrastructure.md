@@ -46,7 +46,7 @@ An enclosing test or suite can still cancel its descendants when its own deadlin
 | Real worker process        | `pnpm db:intake test:functional`                   | Same isolated database setup; actual pinned DBOS public API, killed/reaped child, version rejection and recovery. Includes bounded DBOS qualification plus T03/T04 supervised persistent-fake effects, ownership, ACK-loss and restart cases; no actual InvenTree mutation qualification |
 
 The real-VM smoke functional tests (`tests/agents/shared-vm-capacity.functional.test.ts`, `-admission`, `-gate-cancel` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the functional tier reports them as skipped; a skip is not VM qualification.
-`tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/README.md#turn-lifecycle-scenarios) describes.
+`tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/qualification.md#turn-lifecycle-scenarios) describes.
 
 CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in four shards, the parallel functional files (`test:functional:parallel`) in four and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
 `INTAKE_TEST_SHARD=<index>/<total>` selects one duration shard of `test:pg` and `test:functional:parallel`; unset, they run every file.

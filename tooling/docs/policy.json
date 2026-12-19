@@ -23,5 +23,5 @@
     "reference": 5000
   },
   "exceptions": {},
-  "rollout": "regressions"
+  "rollout": "strict"
 }

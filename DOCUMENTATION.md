@@ -67,7 +67,7 @@ Before finishing, ask who needs this, what it enables, whether it belongs here, 
 Run `pnpm docs:check` for tracked working files against HEAD. Use `--add path/to/guide.md` for a new guide or `--staged` to check the index alone. Use `pnpm docs:report` for all findings and reading paths. Add `--base main --head HEAD` to compare commits or `--json` for structured output.
 
 Check the [policy](tooling/docs/policy.json) before expanding a guide. New guides must meet their word budgets. Existing excess can shrink. Further growth above budget fails. A reviewed size exception names one exact path with a higher `max`, a `reason` and a `review` trigger.
-Module size and editorial signals are advisory. During rollout, fix new scope and local link problems. Existing ones remain visible in the report.
+Module size and editorial signals are advisory. Missing scope statements and broken local links or anchors fail the check even in unchanged guides.
 
 Under “Required reading”, start each bullet with a bold trigger such as **Always**, **Documentation**, **Frontend** or **Frontend tests**, then link directly to the required files. Check the resulting paths against what readers actually need.
 Keep specialist lookups conditional, such as reading the prototype before changing layout.

@@ -348,3 +348,31 @@ Check the guest tool exception to bare mode against host and subscription turns.
 
 Sol approved ee40ca38b. Before merge, #1094 split the frontend test jobs. Keep the updated runner and coverage owners in both guides. Link to the current budgets and live branch rules.
 Checked the failed-child and skipped-draft paths, request-target checks, artifact names and per-test versus scaled file limits. A workflow rollup does not establish branch protection. Keep upstream code and workflows unchanged.
+
+## PR-D scope and pre-review impact
+
+PR-C merged as #1098. Enforce scope, link and anchor checks across all maintained guides. Keep the word ratchet and advisory signals separate. Block review on lost safeguards, changed implementation obligations, misleading authority, broken commands, unreachable instructions or CI regressions.
+
+- Check the same old guide on either side of an unrelated push. Require each diagnostic until repaired. Leave the transition reader intact for comparisons with old policies. No runtime state or workflow selection changes.
+- Keep the active agent walkthrough aligned with the sealed input, Match and proposal owners. Preserve design evidence through a pinned comparison. Separate deployment and execution detail by decision, including target designation, lost acknowledgements and recovery before any retry.
+- Follow links from sibling guides, smoke output and active plans. Two plans need the migration heading and the reason concurrent branches can both pass. Retain that constraint and keep a direct route to manual smoke instructions. Keep PO creation checks visible to operators as well as implementers.
+- Review history warnings in context. Upgrade boundaries, issue references, restart behaviour and legal obligations still affect decisions. Remove delivery chronology. Keep long tables, commands and precise examples readable without enforcing a character limit.
+- Protect the frozen register and marker for lookup, archived decisions and evidence for provenance, main requirements and active plans for their owners, and generated or third-party material for regeneration and licensing. Phase guides retain their instructions and triggers.
+- Repository-wide strict validation includes unrelated incomplete plans and long requirements. Compare each diagnostic against the merged parent and keep those owners unchanged. Provider, VM and inventory procedures receive static review only.
+
+## PR-D round 1 and second impact check
+
+Accepted Sol’s findings on 74eb39189. Manual setup implied one turn per provider and subscription-only tools. Check the managed launch matrix against the relay parser, worker admission and credential management sockets.
+Document bounded concurrency and a separate relay per provider and authentication method. Keep the subscription relays for management. A key lane with a subscription flag is invalid and a missing key cannot fall back to another login.
+Check both entry points and the credential links for an operator starting only one route. These edits change no runtime settings or qualification claims.
+
+## PR-D round 2 and integration impact
+
+Sol approved b232a5a29. Integrating #1092 required reconciling the agent session walkthrough with the split between identity and facts. Keep the comparison available at the integrated main revision.
+Check the diagram against Research brief assembly and distinguish a quantity correction from a regroup. Facts alone cannot trigger Match or queue successors. Check per-value source restrictions without implying that web claims were verified.
+Keep all upstream code, tests and other change records intact.
+
+## PR-D round 3 and citation impact
+
+Accepted Sol’s finding on 80c38ba96. The walkthrough and its stage reference could be read as requiring a web citation for Research. Checked both against `researchValueSources` and the publication checks.
+Allow delivered evidence and require any cited web page to appear in the proposal’s top-level sources. A listed page remains an agent report. No change to the Examine restrictions or publication order.

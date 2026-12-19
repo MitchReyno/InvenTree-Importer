@@ -170,23 +170,23 @@ comparisons in place of application test changes.
 
 PR-D after C. Complete the inherited readability work before removing transitional allowances.
 
-- [ ] 5.1 Review remaining authored Markdown by class, including deployment, development, agent
+- [x] 5.1 Review remaining authored Markdown by class, including deployment, development, agent
   sessions, contributor guides and OpenSpec artifacts. Resolve misplaced prose and heading
   structure while preserving requirements, implementation records and historical references.
   Coordinate concurrent edits and record justification for protected exclusions.
-  - [ ] 5.1.1 Remove obsolete chronology across maintained guides, including module READMEs. Review
+  - [x] 5.1.1 Remove obsolete chronology across maintained guides, including module READMEs. Review
     warnings against current owners. Verify that enduring rationale, migration and recovery
     instructions, active issue links and legal obligations survive.
-  - [ ] 5.1.2 Wrap prose only where readability improves. Compare rendered output, anchors and
+  - [x] 5.1.2 Wrap prose only where readability improves. Compare rendered output, anchors and
     machine readers. Check Mermaid diagrams against current flows and verify portable examples
     with offline fixtures or record the manual verification limit.
-- [ ] 5.2 Reconcile every maintained scope statement and optional navigation route. Run
+- [x] 5.2 Reconcile every maintained scope statement and optional navigation route. Run
   `pnpm docs:report` against the original baseline. Review growth, size exceptions and warnings.
   Verify excluded generated files, archives and evidence remain unchanged.
-- [ ] 5.3 RED — prove the transition still admits an old missing statement or active broken link in
+- [x] 5.3 RED — prove the transition still admits an old missing statement or active broken link in
   fixtures. GREEN — enforce full coverage, retain the size ratchet and demonstrate ordinary
   unrelated changes pass.
-- [ ] 5.4 Run the task 2 checks, `pnpm lint:markdown`, `pnpm workflow-sync`,
+- [x] 5.4 Run the task 2 checks, `pnpm lint:markdown`, `pnpm workflow-sync`,
   `openspec validate --all --strict` and `pnpm test`. Verify CI failure messages, final reading
   totals and representative rendered pages. Review any overlapping spec edits before delivery.
 
