@@ -107,7 +107,7 @@ describe('batch-activity', () => {
           source_width: 768,
           source_height: 512,
         },
-        readings: { markings: ['S2CN1'] },
+        readings: { markings: ['S2CN1'], confidence: 'high' },
       })
       revision = observed.revision!
       await call('status', leadToken, { text: 'lot stable, examine complete' })

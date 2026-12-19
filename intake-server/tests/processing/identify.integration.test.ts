@@ -161,6 +161,24 @@ describe('identify', () => {
     }
   }
 
+  function evidenceFor(values: Record<string, unknown>, source: object) {
+    const evidence = { confidence: 'high', sources: [source] }
+    return {
+      ...(values.mpn && !values.mpn_evidence ? { mpn_evidence: evidence } : {}),
+      ...(values.manufacturer && !values.manufacturer_evidence
+        ? { manufacturer_evidence: evidence }
+        : {}),
+      ...(Array.isArray(values.aliases)
+        ? {
+            aliases: values.aliases.map((alias: Record<string, unknown>) => ({
+              confidence: 'high',
+              ...alias,
+            })),
+          }
+        : {}),
+    }
+  }
+
   /** A `research-identity/1` for the session's lot, relying on its note and pinned identity. */
   function amendment(input: ProcessingInputV7Dto, values: Record<string, unknown>) {
     const source = noteSource(input)
@@ -177,6 +195,8 @@ describe('identify', () => {
         ],
       },
       ...values,
+      // Each value carries its level and sources, as the contract requires.
+      ...evidenceFor(values, source),
     }
   }
 

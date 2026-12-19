@@ -823,6 +823,16 @@ async function applyNotices(turn: LeadTurn, inbox: readonly InboxItem[]) {
       if (change.kind === 'proposal' && change.state === 'stale' && lotId) {
         await store.apply({ kind: 'proposalStale', lotId })
       }
+      // A stale facts record is published again, even when its identity is restated unchanged.
+      const factsLot = Object.entries(turn.state.estimateSent).find(
+        ([, sent]) => sent.proposalId !== undefined && sent.proposalId === change.proposal_id,
+      )?.[0]
+      if (change.kind === 'proposal' && change.state === 'stale' && factsLot) {
+        await store.apply(
+          { kind: 'estimateWithdrawn', lotId: factsLot },
+          { kind: 'lotRequeued', lotId: factsLot },
+        )
+      }
     }
   }
   await store.apply({ kind: 'noticesApplied' })
@@ -1425,7 +1435,13 @@ async function publishIdentities(
           }
           return
         }
-        await store.apply({ kind: 'estimateSent', lotId, from: counted!.id, key: published })
+        await store.apply({
+          kind: 'estimateSent',
+          lotId,
+          from: counted!.id,
+          key: published,
+          proposalId: proposalIdOf(facts),
+        })
       }
       await settle(lotId, hiddenNow())
       return

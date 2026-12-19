@@ -71,10 +71,11 @@ export interface LeadState {
   /** Whether each photo version's items were read from its note rather than its label. */
   itemFromNote: Record<string, boolean>
   /**
-   * `/6`: the lot's current estimate, until a removal makes it stale: the reading whose count it
-   * uses and what it relies on, keyed as `identityPublished` is.
+   * The lot's current estimate, until a removal makes it stale: the reading whose count it uses
+   * and what it relies on, keyed as `identityPublished` is. A `/7` facts record also keeps its
+   * proposal, so a stale notice naming it withdraws the estimate.
    */
-  estimateSent: Record<string, { from: string; key: string }>
+  estimateSent: Record<string, { from: string; key: string; proposalId?: string }>
   /** The readings each lot's stated identity was selected from, so the selection can be kept. */
   selectedFrom: Record<string, string>
   /** The lot each of the lead's proposals is for, so a stale notice can name the lot. */
@@ -120,7 +121,7 @@ export type LeadEvent =
       hidden: string[]
       held: boolean
     }
-  | { kind: 'estimateSent'; lotId: string; from: string; key: string }
+  | { kind: 'estimateSent'; lotId: string; from: string; key: string; proposalId?: string }
 
 /**
  * Whether an event is written as soon as it is applied. The rest are written by the next save,
@@ -287,7 +288,11 @@ export function applyLeadEvent(state: LeadState, event: LeadEvent): void {
       settle(state, event.lotId, event.hidden, event.held)
       return
     case 'estimateSent':
-      state.estimateSent[event.lotId] = { from: event.from, key: event.key }
+      state.estimateSent[event.lotId] = {
+        from: event.from,
+        key: event.key,
+        ...(event.proposalId ? { proposalId: event.proposalId } : {}),
+      }
       return
   }
 }

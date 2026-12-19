@@ -350,7 +350,7 @@ describe('media-removal-processing', () => {
         source_width: 32,
         source_height: 24,
       },
-      readings: { markings: ['0603'] },
+      readings: { markings: ['0603'], confidence: 'high' },
     })
     assert.deepEqual(
       [recorded.result.ok, !recorded.result.ok && recorded.result.error],
@@ -497,6 +497,7 @@ describe('media-removal-processing', () => {
                     template: null,
                     category_mapping: null,
                     sources: [photoSource],
+                    confidence: 'high',
                   },
                 ],
                 manufacturer: null,

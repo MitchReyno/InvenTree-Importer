@@ -686,7 +686,7 @@ describe('session-photo-views', () => {
           parameters: [],
           manufacturer: null,
           supplier: null,
-          description: { text: 'Thick film resistor', sources: [source] },
+          description: { text: 'Thick film resistor', sources: [source], confidence: 'high' },
         },
       })
       validate('SessionProposeArgs', v6([noteSource], catalogue(noteSource)))

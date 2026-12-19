@@ -769,6 +769,18 @@ describe('synthetic-lead.sequence', () => {
     await runSequence(197, 8, 6, true)
     // An estimate resting on a fallback note was not made stale when that note's photo was removed.
     await runSequence(1195, 16)
+    // A /7 facts record made stale by a removal mid-turn was not sent again after Undo.
+    await runWorld(
+      taped([
+        0, 0, 0, 2863311531, 0, 0, 1288490189, 2863311863, 818749816, 2895344214, 734367854,
+        3886993862, 1162949982,
+      ]),
+      taped([]),
+      'tape',
+      2,
+      7,
+      true,
+    )
   })
 
   /** The sequence world driven by hand: sealed photos, delivered label photos and lead turns. */
