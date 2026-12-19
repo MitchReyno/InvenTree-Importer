@@ -228,7 +228,9 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 20** (GPT-6.2 Sol on `1b244421b`): 1 blocking, the same class a third time. Research's stock notes have no confidence either. The claim is now the round's exhaustive table, checked field by field against `contracts/src/processing.ts`. Free text and lists (markings, match notes, notes, conflict lists, the datasheet link, `visible_count`, image recipes) are named as having no level.
 
-- **Round 21** (GPT-6.2 Sol on `71135cb1f`): 1 blocking, the same class a fourth time (a catalogue choice's alternative has no confidence), and lot notes were missing from D1. **Not converging, so the approach changed.** Rounds 18–21 each found one more field that a hand-written list of confidence-bearing fields got wrong. The guide and D1 no longer restate the list. They point at the contract (`Confidence` and `valueEvidence` in `contracts/src/processing.ts`) as its only source, and give the fields without one as examples, not a list.
+- **Round 21** (GPT-6.2 Sol on `71135cb1f`): 1 blocking, the same class a fourth time (a catalogue choice's alternative has no confidence), and lot notes were missing from D1. **Not converging, so the approach changed.** Rounds 18–21 each found one more field that a hand-written list of confidence-bearing fields got wrong. The guide and D1 no longer restate the list. They point at the contracts as its only source (`Confidence` and `valueEvidence` in `contracts/src/processing.ts` for stage outputs, and `contracts/src/evidence-observations.ts` for an agent's readings), and give the fields without one as examples, not a list.
+
+- **Round 22** (GPT-6.2 Sol on `057c31f47`): the contract-reference approach holds. Every confidence field in `processing.ts` gets its level from `Confidence` or `valueEvidence`, and every named exception has none. Its one finding: D1 and these notes named only `processing.ts`, but readings take their level from `evidence-observations.ts`. Both now name it. This is a wording fix to a reviewed approach, so it ships without another round under the doc-drift bar.
 
 ## Open items
 
