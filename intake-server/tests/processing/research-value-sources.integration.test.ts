@@ -100,4 +100,41 @@ describe('research-value-sources', () => {
     // Reported by the agent: the page is named as it gave it.
     assert.deepEqual(description.sources?.entries, [{ kind: 'web_page', url: DATASHEET.url }])
   })
+
+  test('an identity amendment’s alias may cite a listed web page, and not an unlisted one', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture } = batch
+    const session = tools(batch)
+    const research = await stageJob(batch, '16 mhz crystal', 'research')
+    const { manifest } = await inputOf(fixture, research.attemptId)
+    const { note, reliesOn } = citations(manifest)
+    const researcher = await running(fixture, research.attemptId)
+    const amendment = (sources: object[]) => ({
+      proposal: {
+        schema_version: 'research-identity/1',
+        subject_id: research.lot.id,
+        summary: 'A 16 MHz HC-49 crystal.',
+        sources: [note, ...sources],
+        relies_on: reliesOn,
+        resolution: 'resolved',
+        aliases: [
+          {
+            value: 'HC49-16M',
+            kind: 'distributor_code',
+            sources: [DISTRIBUTOR],
+            confidence: 'medium',
+          },
+        ],
+      },
+    })
+
+    const unlisted = await result(session.propose(researcher, amendment([])))
+    assert.strictEqual(unlisted.error, 'validation_failed', JSON.stringify(unlisted))
+    assert.deepEqual(
+      (unlisted.issues ?? []).map((issue) => issue.path),
+      ['/proposal/aliases/0/sources/0'],
+    )
+    const listed = await result(session.propose(researcher, amendment([DISTRIBUTOR])))
+    assert.strictEqual(listed.ok, true, JSON.stringify(listed))
+  })
 })

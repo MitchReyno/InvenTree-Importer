@@ -683,7 +683,7 @@ const researchIdentityProperties = {
       object({
         value: stageText,
         kind: IdentifierKind,
-        sources: catalogueSources,
+        sources: researchValueSources,
         confidence: Confidence,
       }),
       { minItems: 1, maxItems: 32 },
@@ -699,7 +699,7 @@ const researchIdentityProperties = {
           Type.Literal('replacement'),
           Type.Literal('similar'),
         ]),
-        sources: catalogueSources,
+        sources: researchValueSources,
         confidence: Confidence,
       }),
       { minItems: 1, maxItems: 16 },
@@ -773,7 +773,7 @@ export const ResearchV1 = object({
       pages: Type.Optional(
         Type.Array(Type.Integer({ minimum: 1, maximum: 10000 }), { minItems: 1, maxItems: 32 }),
       ),
-      sources: catalogueSources,
+      sources: researchValueSources,
     }),
   ),
   notes: Type.Optional(
@@ -791,7 +791,7 @@ export const ResearchV1 = object({
         field: stageText,
         values: Type.Array(stageText, { minItems: 2, maxItems: 4 }),
         note: Type.Optional(stageNote),
-        sources: catalogueSources,
+        sources: researchValueSources,
       }),
       { minItems: 1, maxItems: 16 },
     ),

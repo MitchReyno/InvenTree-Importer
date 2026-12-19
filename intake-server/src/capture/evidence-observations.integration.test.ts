@@ -1215,7 +1215,8 @@ describe('evidence-observations', () => {
         observation_id: first.id,
         evidence_version_id: photo.version,
         region: region(0),
-        readings: readings('BC548'),
+        // The operator's reading carries no level.
+        readings: { markings: ['BC548'] },
       })
       assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
       const after = await read()

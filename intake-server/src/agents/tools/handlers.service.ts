@@ -1847,7 +1847,18 @@ async function refuseExamineReliance(
         'Rely on the observations, photos and notes the values name.',
       )
     }
+    const foreign = sources.findIndex(
+      (source) => source.kind === 'observation_set' && source.lot_id !== proposal.subject_id,
+    )
+    if (foreign >= 0) {
+      relianceRefusal(
+        'A lot’s facts rest on its own observation set, not another lot’s.',
+        `/proposal/relies_on/sources/${foreign}`,
+        'Cite only this lot’s observation set.',
+      )
+    }
   } else {
+    // TODO(#1093): an identity may still cite another lot's observation set beside its own.
     const field = fields.indexOf('quantity')
     if (field >= 0) {
       relianceRefusal(

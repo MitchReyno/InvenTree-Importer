@@ -262,6 +262,18 @@ describe('examine-facts', () => {
     )
     assert.strictEqual(foreign.error, 'validation_failed', JSON.stringify(foreign))
     assert.deepEqual(pathsOf(foreign), ['/proposal/relies_on/sources/3'])
+
+    // Lot A's facts citing lot B's observation set beside its own.
+    const otherSet = await result(
+      session.propose(
+        lead,
+        facts(led, { quantity: counted(led) }, [
+          { kind: 'observation_set', lot_id: crystal.id, version: crystal.observation_set_version },
+        ]),
+      ),
+    )
+    assert.strictEqual(otherSet.error, 'validation_failed', JSON.stringify(otherSet))
+    assert.deepEqual(pathsOf(otherSet), ['/proposal/relies_on/sources/3'])
   })
 
   test('an operator’s quantity, or a quantity question, stales the facts and leaves the identity', async (t) => {

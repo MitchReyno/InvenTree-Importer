@@ -43,6 +43,9 @@ export const EvidenceReadings = object({
   confidence: Type.Optional(Confidence),
 })
 
+/** The operator's readings in an edit: what they read, with no level. */
+export const OperatorEvidenceReadings = object(readingProperties)
+
 /** An agent's readings, which must say how sure it is of them. */
 export const AgentEvidenceReadings = object({ ...readingProperties, confidence: Confidence })
 

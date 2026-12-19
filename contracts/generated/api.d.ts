@@ -9780,8 +9780,6 @@ export interface components {
                     text?: string;
                     /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
                     source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
-                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
-                    confidence?: "high" | "medium" | "low";
                 };
                 visible_count?: number | null;
                 lot_id?: string | null;
@@ -22524,6 +22522,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -22543,6 +22547,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -23049,6 +23059,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             };
             notes?: {
@@ -23070,6 +23086,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             }[];
             config_gaps?: {
@@ -23751,6 +23773,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -23770,6 +23798,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -24275,6 +24309,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             };
             notes?: {
@@ -24296,6 +24336,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             }[];
             config_gaps?: {
@@ -24976,6 +25022,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -24995,6 +25047,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -25500,6 +25558,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             };
             notes?: {
@@ -25521,6 +25585,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             }[];
             config_gaps?: {
@@ -26868,6 +26938,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -26887,6 +26963,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -27392,6 +27474,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             };
             notes?: {
@@ -27413,6 +27501,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             }[];
             config_gaps?: {
@@ -29012,6 +29106,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -29031,6 +29131,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence: "high" | "medium" | "low";
@@ -29536,6 +29642,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             };
             notes?: {
@@ -29557,6 +29669,12 @@ export interface components {
                     evidence_id: string;
                     version_id: string;
                     sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "web_page";
+                    url: string;
+                    title?: string;
+                    read_at?: string;
                 })[];
             }[];
             config_gaps?: {
@@ -31334,6 +31452,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -31353,6 +31477,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -31858,6 +31988,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -31879,6 +32015,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -33507,6 +33649,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -33526,6 +33674,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -34031,6 +34185,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -34052,6 +34212,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -37558,6 +37724,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -37577,6 +37749,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -38082,6 +38260,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -38103,6 +38287,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -39911,6 +40101,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -39930,6 +40126,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -40435,6 +40637,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -40456,6 +40664,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -42398,6 +42612,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -42417,6 +42637,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -42922,6 +43148,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -42943,6 +43175,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -44751,6 +44989,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -44770,6 +45014,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -45275,6 +45525,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -45296,6 +45552,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -47245,6 +47507,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -47264,6 +47532,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -47769,6 +48043,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -47790,6 +48070,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -49223,6 +49509,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -49242,6 +49534,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -49747,6 +50045,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -49768,6 +50072,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -51577,6 +51887,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                     /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                     confidence: "high" | "medium" | "low";
@@ -51596,6 +51912,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                     /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                     confidence: "high" | "medium" | "low";
@@ -52101,6 +52423,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                 };
                 notes?: {
@@ -52122,6 +52450,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                 }[];
                 config_gaps?: {
@@ -53809,6 +54143,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                     /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                     confidence: "high" | "medium" | "low";
@@ -53828,6 +54168,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                     /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                     confidence: "high" | "medium" | "low";
@@ -54333,6 +54679,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                 };
                 notes?: {
@@ -54354,6 +54706,12 @@ export interface components {
                         evidence_id: string;
                         version_id: string;
                         sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "web_page";
+                        url: string;
+                        title?: string;
+                        read_at?: string;
                     })[];
                 }[];
                 config_gaps?: {
@@ -57059,6 +57417,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -57078,6 +57442,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -57583,6 +57953,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -57604,6 +57980,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -59037,6 +59419,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -59056,6 +59444,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -59561,6 +59955,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -59582,6 +59982,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -62652,6 +63058,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -62671,6 +63083,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -63176,6 +63594,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -63197,6 +63621,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -64630,6 +65060,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -64649,6 +65085,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -65154,6 +65596,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -65175,6 +65623,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -67252,6 +67706,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -67271,6 +67731,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -67776,6 +68242,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -67797,6 +68269,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -69230,6 +69708,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -69249,6 +69733,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                             /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                             confidence: "high" | "medium" | "low";
@@ -69754,6 +70244,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         };
                         notes?: {
@@ -69775,6 +70271,12 @@ export interface components {
                                 evidence_id: string;
                                 version_id: string;
                                 sha256: string;
+                            } | {
+                                /** @constant */
+                                kind: "web_page";
+                                url: string;
+                                title?: string;
+                                read_at?: string;
                             })[];
                         }[];
                         config_gaps?: {
@@ -71841,6 +72343,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -71860,6 +72368,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -72365,6 +72879,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -72386,6 +72906,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -73819,6 +74345,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -73838,6 +74370,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -74343,6 +74881,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -74364,6 +74908,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -76438,6 +76988,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -76457,6 +77013,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -76962,6 +77524,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -76983,6 +77551,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -78416,6 +78990,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -78435,6 +79015,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence: "high" | "medium" | "low";
@@ -78940,6 +79526,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     };
                     notes?: {
@@ -78961,6 +79553,12 @@ export interface components {
                             evidence_id: string;
                             version_id: string;
                             sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "web_page";
+                            url: string;
+                            title?: string;
+                            read_at?: string;
                         })[];
                     }[];
                     config_gaps?: {
@@ -81173,6 +81771,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -81192,6 +81796,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -81697,6 +82307,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -81718,6 +82334,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -83151,6 +83773,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -83170,6 +83798,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -83675,6 +84309,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -83696,6 +84336,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -85890,6 +86536,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -85909,6 +86561,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -86414,6 +87072,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -86435,6 +87099,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -87868,6 +88538,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -87887,6 +88563,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -88392,6 +89074,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -88413,6 +89101,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -90959,6 +91653,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -90978,6 +91678,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -91483,6 +92189,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -91504,6 +92216,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -92937,6 +93655,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -92956,6 +93680,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -93461,6 +94191,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -93482,6 +94218,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -95682,6 +96424,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -95701,6 +96449,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -96206,6 +96960,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -96227,6 +96987,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {
@@ -97660,6 +98426,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -97679,6 +98451,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                                 confidence: "high" | "medium" | "low";
@@ -98184,6 +98962,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             };
                             notes?: {
@@ -98205,6 +98989,12 @@ export interface components {
                                     evidence_id: string;
                                     version_id: string;
                                     sha256: string;
+                                } | {
+                                    /** @constant */
+                                    kind: "web_page";
+                                    url: string;
+                                    title?: string;
+                                    read_at?: string;
                                 })[];
                             }[];
                             config_gaps?: {

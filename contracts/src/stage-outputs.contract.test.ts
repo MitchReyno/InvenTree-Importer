@@ -172,6 +172,20 @@ test('every agent value carries a level, and Research’s identity values their 
   validate('StageProposal', neither)
   const { confidence: _alias, ...alias } = researchIdentity.aliases[0]
   assert.throws(() => validate('StageProposal', { ...researchIdentity, aliases: [alias] }))
+  // An alias or a cross-reference found on a web page cites it, as an MPN may.
+  validate('StageProposal', {
+    ...researchIdentity,
+    aliases: [{ ...researchIdentity.aliases[0], sources: [web] }],
+    cross_references: [
+      { mpn: '1N4148WS', relation: 'similar', sources: [web], confidence: 'medium' },
+    ],
+  })
+  // So do a datasheet found through a page and a conflict between pages.
+  validate('StageProposal', {
+    ...research,
+    datasheet: { ...research.datasheet, sources: [web] },
+    conflicts: [{ ...research.conflicts[0], sources: [note, web] }],
+  })
 })
 
 test('an image recipe carries no marks', () => {
