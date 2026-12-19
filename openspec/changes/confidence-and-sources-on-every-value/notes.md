@@ -14,6 +14,16 @@ Three options were drawn on the design canvas (Proposals page, board "Confidence
 
 Departures from the plan as first written, now folded into [design D9](design.md#d9-the-display-extends-the-source-chip) and the `ui-design-system` delta: an agent's value no longer names its source on the chip, since the sources half gives their number and the popover lists them; and Medium or Low confidence shows on the level mark, not as a `?` glyph. The chip is still a button that opens the popover, and no state relies on colour alone.
 
+### CS-2 continued: the rest of the display (2026-12-20)
+
+Task 6.3's drawings are on the same board, under "Where else values show", in both themes. Mitch approved them on 2026-12-20.
+
+- **Examine's field list.** For each lot, its identity and its facts as two groups. Each agent value has the joined chip; an operator's value has "You".
+- **Could not determine.** The words "Could not determine" with Examine's reason under them, and no chip, since the field has no level and no sources. In a table cell it is a dash whose tooltip and popover give the reason; the popover lists what Examine looked at and offers "Open evidence" and "Enter value".
+- **A stale record** keeps its values, dimmed, under a "Stale" tag, until Examine publishes again.
+- **Observation readings** show only the confidence mark and word: a reading is read from its own crop, so it has no sources half. A reading the operator corrected shows "You".
+- **Session history** uses the same pieces: the reading's mark on an observation entry, and compact chips on a proposal's values.
+
 ## Implementation
 
 ### PR-A: the types, the Examine schemas and the sources summary (task 1)
@@ -232,7 +242,96 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 22** (GPT-6.2 Sol on `057c31f47`): the contract-reference approach holds. Every confidence field in `processing.ts` gets its level from `Confidence` or `valueEvidence`, and every named exception has none. Its one finding: D1 and these notes named only `processing.ts`, but readings take their level from `evidence-observations.ts`. Both now name it. This is a wording fix to a reviewed approach, so it ships without another round under the doc-drift bar.
 
+### PR-C: the display (tasks 6.3 and 7)
+
+Started 2026-12-20 on `feat/confidence-and-sources-on-every-value-interface`, off `main` at `ea54e3f2b`. Task 6.3 is recorded under CS-2 above.
+
+Decisions and departures:
+
+- **One joined chip replaces the source chip for an agent's value that has a level and a sources summary** (`ValueChip`, `AgentValueChip`). A retained value without them, an estimate and the operator's own value keep the attribution chip.
+- **A key-parameter fill carries Research's level and sources** (`RecordFill.proposed`, from `citingEvidence` as the proposed values do), carried from PR-B's round 7.
+- **An answer source is plain text.** An inbox item is an answer or a reply, and no page shows one alone, so it doesn't link to a question.
+- **Examine's field list shows Examine's values.** The drawing's "You" row is Review's: an operator's value lives in Capture, not in Examine's records. A field the record leaves out has no row, rather than the drawing's "None given". The field list offers no "Enter value"; Review does.
+- **The field list shows each lot's newest identity and facts record.** Older records are superseded; the session history keeps them. A stale one stays, dimmed, under its tag and the reason it went stale; a provisional one is tagged while a question about it is open. A record with nothing to show keeps its summary line instead. The reasons' words moved from the job card to `processing/examine-fields.ts`, which both use.
+- **Readings show the mark and word, with the source and why in the tooltip** (`ReadingMark`). A correction saves readings without a level, so a corrected reading keeps the "You" chip.
+- **Session history lists a facts or identity record's values with compact chips.** The history's links name each source; they don't say photo or document, which the compact chip doesn't show.
+
+Deferred, filed as known issues:
+
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. `TODO(#1105)` at `factEvidence`.
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. `TODO(#1106)` in `ObservationReading`.
+- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record. Older than this change. `TODO(#1108)` in `ProposalDetails`.
+- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". `TODO(#1109)` at `entrySource`.
+- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. `TODO(#1110)` in `SourceEntry`.
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. `TODO(#1111)` at `versionKind`.
+
+Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
+
+Review round 1 (GPT-6.2 Sol on `3feb66b3f`): 5 blocking, all fixed.
+
+1. The processing proof's and the test fixtures' Examine records relied on both identity and quantity, which the server refuses (`refuseExamineReliance`). Facts now rely on quantity, identity on identity.
+2. The five-lot limit hid the field lists of later lots. "Show N more lots" lists the rest.
+3. A source resolved an observation by id alone, so a corrected or moved reading showed as what a stale record relied on, with its new crop. A cited revision that differs from the reading's now shows "Changed since; now reads …" without the crop (`KnownSources` carries the revision).
+4. The By lot lens showed readings without their level. Both lenses share one reading-mark helper.
+5. Session history's conflict list named the values without their sources. Each value now lists its own.
+
+Impact check of the fixes: the only site resolving a cited observation is `SourceList` (search: `known.observations`, `evidence_observation_id ===`). Every `KnownSources` fixture gained a revision; the processing proof's readings lacked one and the batch was never validated, so its batch is now validated as `CaptureSnapshot` in every variant. `allLots` is view state, reset on remount. Each new test fails with its fix removed.
+
+Review round 2 (GPT-6.2 Sol on `4adbb68e5`): 4 blocking, all fixed.
+
+1. A lot that lost its last observation dropped out of Examine with its now-stale records. A lot stays listed while it has an Examine record, until it is retired (a move doesn't retire it).
+2. A candidate showed only its part number, and one giving only its maker was dropped. A candidate now shows every name it gives (maker, part number, type, description).
+3. A reading the operator moved showed "You", as moves set `operator_edited`. A correction saves readings without a level, so a reading keeps Examine's level unless the operator made it (`operatorReading`).
+4. The Examine fixtures still broke server rules: no own-lot observation set, a note the batch lacks, empty top-level sources. Fixtures failed server rules in rounds 1 and 2, so the rule is now tested directly: `test/examine-server-rules.ts` mirrors the server's checks for an Examine record (each citing its server function), and every Examine fixture (the shared test records, both proof pages) is checked against its batch. Each check fails with the observation set removed.
+
+Impact check of the fixes: `formed` feeds the lot count, the list and "Show N more lots"; an emptied lot adds to all three, as it is still a lot of the batch. `operatorReading` replaces the "You" test at both `ReadingMark` callers that passed it (`ExamineView`, `LotObservations`); `ObservationReading` passes `false`. The candidate's compare is now exact, as the joined name is no part number; candidates have no alternatives, so nothing compares them. Adding the tray lot's observation ids to the records proof changes no record test.
+
+Review round 3 (GPT-6.2 Sol on `b6bad4af2`): 2 blocking, 2 non-blocking.
+
+1. Fixed: removing the evidence a lot's records came from left no observations, and Examine rendered nothing, hiding the now-stale records. Examine now renders while any lot has records, without the empty photo list. The older "renders nothing" test's lot listed observation ids it didn't hold, which the server never sends (it lists only active members); its fixture now omits them.
+2. Filed, not fixed: session history lists no values of a Research record. The gap is older than this change, and task 7 changes how values already shown look, so listing new ones is a follow-up: [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium), `TODO(#1108)` in `ProposalDetails`.
+3. Filed: in session history each observation source reads "an observation", with no reading or link: [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low), `TODO(#1109)` at `entrySource`.
+4. Fixed: the rules helper now checks a relied observation set is its lot's current version (`requireCurrentReliance`'s `movedLot`).
+
+\#1106's direction now follows round 2's rule: show "You" for a reading the operator made, not for any edited one.
+
+Impact check of the fixes: the early return now follows `formed`; nothing between them is a hook. The regions card hides with no photos; the lens control and counts still render. `ExamineBatch` gained `lots`; both proof batches and `examinedBatch` carry them.
+
+Review round 4 (GPT-6.2 Sol on `d45b87e35`): 1 blocking, fixed. A proposed MPN's manufacturer, which the record carries with its own level and sources summary, wasn't shown, so the `review-records` scenario "Two stages disagree" had no display. `ProposedValues` now shows it under the MPN with its own chip and conflict. Impact check: `ProposedValues` is the only renderer of proposed values (search: `proposed_values`, `RecordProposedValueDto`); a maker without a level shows its name alone.
+
+Review round 5 (GPT-6.2 Sol on `59d60621d`): 1 blocking, 1 non-blocking, both fixed.
+
+1. The manufacturer's chip took the MPN's stage, so a manufacturer Research corrected under Examine's MPN was credited to Examine. `RecordProposedValue.manufacturer` now carries its own `step` (the projection had it as `maker.step`), and the chip uses it. The generated API client is regenerated.
+2. The rules helper didn't model the refusal of an identity resting on the lot's facts (`refuseExamineReliance`). It does now, given the proposals' kinds, with its own tests.
+
+Impact check: `manufacturer.step` is required; its one producer is the MPN candidate in `records-proposed.ts`, and its readers are `ProposedValues` and the contract tests. The intake server serves it unchanged through the records route, whose response schema is the regenerated one.
+
+Review round 6 (GPT-6.2 Sol on `d09900119`): 1 blocking, 2 non-blocking.
+
+1. Fixed: a newer markings-only identity hid the lot's stable identity, as the field list took the newest identity record. It now takes the newest that says what the lot is, by the server's rule (`carriesIdentity`, or relying on `identity`).
+2. Filed: two versions of one file read alike in a popover: [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low), `TODO(#1110)` in `SourceEntry`.
+3. Fixed: the rules helper's proposal kinds were optional and no proof check passed them. They are required, and every call site fills them from its fixture's proposals.
+
+Impact check: `examineRecords` also decides which lots Examine lists (`examined` in `ExamineView`) and which summary lines it hides; a lot whose only identity is markings-only is listed only for its facts, and its summary line still shows.
+
+Review round 7 (GPT-6.2 Sol on `b0743668a`; the first six tries read nothing until the prompt was cut to one instruction): 1 blocking as reported, 1 non-blocking.
+
+1. Filed, judged non-blocking: a removed photo's source reads "Document", as the media read leaves out removed files and `versionKind` counts an unseen version as a document. The source, its count and its link are right; only the kind's word is wrong, on a stale record, and changing it needs a new kind in the record contract that PR-A set. [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low), `TODO(#1111)` at `versionKind`.
+2. Fixed: the rules helper now checks notes an identity's match notes cite, as `proposalCitations` does.
+
 ## Open items
+
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
+
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's; `TODO(#1106)` in `ObservationReading`.
+
+- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record; `TODO(#1108)` in `ProposalDetails`.
+
+- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation"; `TODO(#1109)` at `entrySource`.
+
+- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; `TODO(#1110)` in `SourceEntry`.
+
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; `TODO(#1111)` at `versionKind`.
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 
@@ -245,7 +344,5 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 - [#1085](https://github.com/MitchReyno/InvenTree-Importer/issues/1085) (Testing, Low): "Mode changed by a new decision" and "Unchanged lot passes the gate" have no test of their THEN; found by task 3.2, older than this change.
 
 - [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
-
-- Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
 
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.

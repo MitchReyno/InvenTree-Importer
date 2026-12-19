@@ -80,6 +80,14 @@ const trayReading = {
   revision: '1',
 } as const
 const trayReference = { kind: 'evidence_observation', evidence_observation_id: id('b', 1) } as const
+// The tray photo Examine read, and the lot's observation set, which its records rely on.
+const trayPhoto = {
+  kind: 'media_version',
+  evidence_id: id('b', 3),
+  version_id: id('b', 2),
+  sha256: 'b'.repeat(64),
+} as const
+const traySet = { kind: 'observation_set', lot_id: id('5', 6), version: '1' } as const
 
 const company = (pk: string, label: string, manufacturer: boolean, supplier: boolean) =>
   observe('company', pk, label, { kind: 'company', manufacturer, supplier })
@@ -168,10 +176,35 @@ let current: CaptureSnapshotDto = {
       origin: 'agent' as const,
       estimated_quantity: '40',
       quantity_basis: 'Two rows of 20 in the tray.',
+      evidence_observation_ids: [id('b', 1)],
+      observation_set_version: '1',
     },
   ],
   notes: [],
   observations,
+  // The tray reading Examine's records cite, from the tray photo's label lines.
+  evidence_observations: [
+    {
+      id: id('b', 1),
+      revision: '1',
+      supersedes_observation_id: null,
+      agent_session_id: null,
+      evidence_version_id: id('b', 2),
+      page: 1,
+      region: { kind: 'lines' as const, from_line: 1, to_line: 2 },
+      readings: {
+        markings: ['16.000', 'KDS 3K'],
+        source_kind: 'label' as const,
+        confidence: 'high' as const,
+      },
+      visible_count: 40,
+      status: 'active' as const,
+      origin: 'agent' as const,
+      operator_edited: false,
+      lot_id: id('5', 6),
+      suggested_lot_ids: [],
+    },
+  ],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 }
 
@@ -317,8 +350,8 @@ const processing = {
             schema_version: 'examine-identity/2',
             subject_id: id('5', 6),
             summary: 'HC-49/S crystals marked 16.000.',
-            sources: [],
-            relies_on: { fields: ['identity'], sources: [trayReading] },
+            sources: [trayPhoto],
+            relies_on: { fields: ['identity'], sources: [traySet, trayReading] },
             markings: [{ observation_id: id('b', 1), text: ['16.000', 'KDS 3K'] }],
             candidates: [{ type: 'HC-49/S', confidence: 'medium', sources: [trayReference] }],
           },
@@ -331,8 +364,8 @@ const processing = {
             schema_version: 'examine-facts/1',
             subject_id: id('5', 6),
             summary: 'Forty crystals in the tray.',
-            sources: [],
-            relies_on: { fields: ['quantity'], sources: [trayReading] },
+            sources: [trayPhoto],
+            relies_on: { fields: ['quantity'], sources: [traySet, trayReading] },
             quantity: {
               value: '40',
               basis: 'Two rows of 20 in the tray.',
@@ -523,6 +556,14 @@ const processingClient = {
   read: async () => processing,
   session: async () => ({ outbox: [], inbox: [], truncated: false, session_state: 'running' }),
   chat: async () => ({ id: id('f', 1) }),
+}
+
+/** Examine's records for the tray and the batch they were published in, for the server's checks. */
+export function proofExamined() {
+  return {
+    batch: current,
+    proposals: processing.jobs.flatMap((job) => job.proposals),
+  }
 }
 
 export function RecordsProof() {

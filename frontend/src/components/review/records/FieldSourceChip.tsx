@@ -1,21 +1,14 @@
-import type { RecordFieldDto, RecordOriginDto } from '@invimport/contracts'
-import { SourceChip } from '#/components/ui'
+import type { CaptureSnapshotDto, RecordFieldDto, RecordOriginDto } from '@invimport/contracts'
+import { SourceChip, UndeterminedValue } from '#/components/ui'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
-import { evidenceWords } from '#/operator/value-evidence'
+import { evidenceWords, knownSources } from '#/operator/value-evidence'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 
-/** A step's value in words: what it came from and its level, when it said. */
-function stepSource(origin: Exclude<RecordOriginDto, { kind: 'operator' }>) {
+/** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
+function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
   const step = STEP_LABELS[origin.step]
-  if (origin.kind === 'undetermined') {
-    return {
-      source: step,
-      certainty: 'Not determined',
-      tone: 'likely' as const,
-      why: `${step} could not determine it: ${origin.why}`,
-    }
-  }
   if (origin.kind === 'estimate') {
     return {
       source: step,
@@ -49,21 +42,46 @@ function otherValues(origin: StepOrigin) {
   return `Other sources say ${values.join(', ')}.`
 }
 
-/** Who set a record's field, as a short chip whose details give the value and why. */
-export function FieldSourceChip({ label, field }: { label: string; field: RecordFieldDto }) {
-  const value = field.value ?? '—'
-  if (field.origin.kind === 'operator') {
-    return (
-      <SourceChip
-        source="You"
-        certainty="Your edit"
-        tone="user"
-        field={label}
-        value={value}
-        why="You set this value."
-      />
-    )
-  }
+type Props = { batch: CaptureSnapshotDto; label: string; field: RecordFieldDto }
 
-  return <SourceChip {...stepSource(field.origin)} field={label} value={value} />
+/**
+ * Who set a record's field. An agent's value with a level shows its level and sources; a field
+ * the agent could not determine shows why; the operator's own value shows "You".
+ */
+export function FieldSourceChip({ batch, label, field }: Props) {
+  const value = field.value ?? '—'
+  const origin = field.origin
+  switch (origin.kind) {
+    case 'operator':
+      return (
+        <SourceChip
+          source="You"
+          certainty="Your edit"
+          tone="user"
+          field={label}
+          value={value}
+          why="You set this value."
+        />
+      )
+    case 'undetermined':
+      return <UndeterminedValue field={label} why={origin.why} />
+    case 'estimate':
+      return <SourceChip {...attribution(origin)} field={label} value={value} />
+    case 'step':
+      if (origin.confidence && origin.sources) {
+        return (
+          <AgentValueChip
+            known={knownSources(batch)}
+            field={label}
+            value={value}
+            step={origin.step}
+            confidence={origin.confidence}
+            sources={origin.sources}
+            why={origin.chosen_because}
+          />
+        )
+      }
+
+      return <SourceChip {...attribution(origin)} field={label} value={value} />
+  }
 }

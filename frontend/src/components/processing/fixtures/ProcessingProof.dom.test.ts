@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { validationIssues } from '@invimport/contracts'
+import { examineRefusals } from '#/test/examine-server-rules'
 
-const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash'] as const
+const VARIANTS = ['', '?groups', '?images=interrupted', '?images=vm-crash', '?examined'] as const
 
 /** Fails with the contract's own issues, so a fixture drift names its field. */
 function validate(name: Parameters<typeof validationIssues>[0], value: unknown) {
@@ -24,6 +25,18 @@ describe.each(VARIANTS)('the proof fixture%s', (search) => {
     const proof = await proofUnder(search)
     const snapshot = proof.proofSnapshot()
     validate('ProcessingSnapshot', snapshot)
+    validate('CaptureSnapshot', proof.proofBatch())
+    const proposals = snapshot.jobs.flatMap((job) => job.proposals)
+    const examineBatch = {
+      ...proof.proofBatch(),
+      proposals: new Map(proposals.map((item) => [item.id, item.value.schema_version])),
+    }
+    for (const proposal of proposals) {
+      const value = proposal.value
+      if (value.schema_version === 'examine-identity/2' || value.schema_version === 'examine-facts/1') {
+        expect(examineRefusals(value, examineBatch), proposal.id).toEqual([])
+      }
+    }
     const list = proof.proofSessions()
     validate('AgentSessionList', list)
     const history = proof.proofHistory()

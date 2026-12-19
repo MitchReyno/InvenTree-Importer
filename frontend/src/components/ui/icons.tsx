@@ -45,6 +45,19 @@ export function InfoIcon(props: IconProps) {
   )
 }
 
+/** Stacked pages: a value's sources. */
+export function SourcesIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2} {...props}>
+      <path d="M9 6.5V3h6.5L19 6.5V17h-3" />
+      <path d="M5 6.5h6.5L15 10v11H5z" />
+      <path d="M11.5 6.5V10H15" />
+      <path d="M7.5 14h5" />
+      <path d="M7.5 17.5h5" />
+    </svg>
+  )
+}
+
 export function SettingsIcon(props: IconProps) {
   return (
     <svg {...outline} strokeWidth={1.8} {...props}>

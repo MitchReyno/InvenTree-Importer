@@ -18,6 +18,7 @@ const batch = {
   parts: [],
   lots: [],
   observations: [],
+  notes: [],
 } as unknown as CaptureSnapshotDto
 
 function target(fill: object): BatchRecordDto {
@@ -73,6 +74,36 @@ describe('ParameterFillEditor', () => {
       value: '32 KB',
       source: { kind: 'proposal', proposal_id: id(750) },
     })
+  })
+
+  it('shows Research’s value with its level and sources', () => {
+    render(
+      <RecordDetail
+        batch={batch}
+        record={target({
+          proposed: {
+            value: '32 KB',
+            proposal_id: id(750),
+            confidence: 'medium',
+            sources: {
+              count: 0,
+              kinds: [],
+              entries: [],
+              conflict: false,
+              conflicting: 0,
+              others: [],
+            },
+          },
+        })}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={() => vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('button', { name: 'Flash: Medium confidence, no sources. Show details.' }),
+    ).toBeTruthy()
   })
 
   it('confirms a typed value as the operator’s, and clears a confirmed one', async () => {

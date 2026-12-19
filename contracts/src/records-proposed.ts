@@ -607,6 +607,7 @@ function mpnCandidate(
     ? {
         manufacturer: {
           value: clip(maker.value),
+          step: maker.step,
           ...identitySaid(maker.value, 'company', maker, {
             earlier: earlierValues(input, lot, 'manufacturer', maker, mergedMaker),
           }),
@@ -939,6 +940,7 @@ export function existingPartFills(
     /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
     stageEffects: boolean
   },
+  media: MediaKinds,
 ): Fill[] {
   const fills: Fill[] = []
   if (!found.length) {
@@ -990,7 +992,7 @@ export function existingPartFills(
     })
   }
   for (const item of filling) {
-    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills))
+    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills, media))
   }
 
   // Retained confirmations remain reachable even when a failed recheck lists no gaps.
@@ -1008,6 +1010,7 @@ function parameterFills(
   found: ExistingTarget,
   current: ReturnType<ResearchOf>,
   confirmations: readonly FillConfirmation[],
+  media: MediaKinds,
 ): Fill[] {
   const research = current?.value
   const name = found.target.name
@@ -1063,7 +1066,13 @@ function parameterFills(
       part_pk: found.target.part_pk,
       template_pk: item.template,
       ...(value && current
-        ? { proposed: { value: clip(value.value), proposal_id: current.id } }
+        ? {
+            proposed: {
+              value: clip(value.value),
+              proposal_id: current.id,
+              ...citingEvidence(media, current.id, value, value.value),
+            },
+          }
         : {}),
       ...(confirmation
         ? { confirmed: { value: confirmation.value, source: confirmation.source } }

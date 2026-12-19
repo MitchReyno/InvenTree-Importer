@@ -15,7 +15,8 @@ import {
 } from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
-import { readingSource } from '#/operator/value-evidence'
+import { operatorReading, readingSource } from '#/operator/value-evidence'
+import { ReadingMark } from './ReadingMark'
 import { observationNames } from './observation-names'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -46,11 +47,17 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
       {said && (
         <>
           {' '}
-          <SourceChip
-            {...readingSource(observation)}
-            field="Reading"
-            value={markings || 'No markings read'}
-            evidence={evidence}
+          <ReadingMark
+            readings={observation.readings}
+            operator={operatorReading(observation)}
+            chip={
+              <SourceChip
+                {...readingSource(observation)}
+                field="Reading"
+                value={markings || 'No markings read'}
+                evidence={evidence}
+              />
+            }
           />
         </>
       )}

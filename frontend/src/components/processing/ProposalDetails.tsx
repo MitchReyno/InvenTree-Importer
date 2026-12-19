@@ -5,9 +5,17 @@ import type {
   SessionHistoryLinkDto,
   ConfidenceDto,
   SourceKindDto,
+  RecordSourceEntryDto,
 } from '@invimport/contracts'
-import { KeyValue, SourceChip, type KeyValueRow } from '#/components/ui'
-import { evidenceWords } from '#/operator/value-evidence'
+import {
+  KeyValue,
+  SourceChip,
+  UndeterminedValue,
+  ValueChip,
+  type KeyValueRow,
+} from '#/components/ui'
+import { evidenceWords, sourcesCount } from '#/operator/value-evidence'
+import { examineFields, type ExamineField } from '#/processing/examine-fields'
 import { DetailLabel, DetailList } from './history-styles'
 import { HistoryLink, type HistoryContext } from './history/HistoryLink'
 import { ProcessingSources } from './ProcessingSources'
@@ -78,6 +86,95 @@ function sourceList(
   )
 }
 
+/** A value's source as the history entry links it, or in words where it has no link. */
+function entrySource(
+  entry: RecordSourceEntryDto,
+  links: readonly SessionHistoryLinkDto[],
+  context: HistoryContext,
+): ReactNode {
+  switch (entry.kind) {
+    case 'photo':
+    case 'document':
+      return sourceView(
+        { kind: 'media_version', version_id: entry.version_id } as Reliance,
+        links,
+        context,
+      )
+    case 'note':
+      return sourceView({ kind: 'note', note_id: entry.note_id } as Reliance, links, context)
+    // TODO(#1109): every observation reads alike, with no reading or link.
+    case 'observation':
+      return RELIANCE_WORDS.evidence_observation
+    case 'answer':
+      return RELIANCE_WORDS.inbox_item
+    case 'web_page':
+      return entry.title ?? entry.url
+  }
+}
+
+/** An Examine value with a compact chip; a field it could not determine with its reason. */
+function examinedRow(
+  field: ExamineField,
+  links: readonly SessionHistoryLinkDto[],
+  context: HistoryContext,
+): KeyValueRow {
+  if (field.kind === 'undetermined') {
+    return {
+      label: field.label,
+      value: 'Could not determine',
+      content: <UndeterminedValue field={field.label} why={field.why} />,
+      state: 'plain',
+    }
+  }
+  const { sources } = field
+
+  const list = (entries: readonly RecordSourceEntryDto[]) =>
+    entries.length
+      ? entries.map((entry, index) => (
+          <span key={index}>
+            {index > 0 && ', '}
+            {entrySource(entry, links, context)}
+          </span>
+        ))
+      : 'no sources'
+
+  return {
+    label: field.label,
+    value: field.value,
+    state: 'plain',
+    source: (
+      <ValueChip
+        compact
+        field={field.label}
+        value={field.value}
+        confidence={field.confidence}
+        sources={sourcesCount(sources)}
+        why={field.why}
+        sourceList={
+          <DetailList aria-label="Sources">
+            {sources.entries.map((entry, index) => (
+              <li key={index}>{entrySource(entry, links, context)}</li>
+            ))}
+          </DetailList>
+        }
+        conflicts={
+          <DetailList aria-label="Values in conflict">
+            <li>
+              {field.value} · shown: {list(sources.entries)}
+            </li>
+            {sources.others.map((other) => (
+              <li key={other.value}>
+                {other.value} · the alternative:{' '}
+                {list(other.from.flatMap((giver) => giver.sources))}
+              </li>
+            ))}
+          </DetailList>
+        }
+      />
+    ),
+  }
+}
+
 /**
  * A proposal as retained: its summary and currentness, each structured value with a source chip
  * that lists its own sources, what it relies on, and its top-level sources (a web page among them
@@ -132,6 +229,11 @@ export function ProposalDetails({
   }
   for (const parameter of catalogue?.parameters ?? []) {
     rows.push(row(parameter.name, parameter.value, parameter))
+  }
+  // A photo or document's kind is not in the history; the compact chip shows only the count.
+  // TODO(#1108): a Research record's values are not listed.
+  for (const field of examineFields(proposal, details.proposal_id, new Map()) ?? []) {
+    rows.push(examinedRow(field, entry.links, context))
   }
 
   return (

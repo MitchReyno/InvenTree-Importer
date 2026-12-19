@@ -6,8 +6,9 @@ import type {
   RecordProposedValueDto,
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
-import { evidenceWords } from '#/operator/value-evidence'
+import { evidenceWords, knownSources, type KnownSources } from '#/operator/value-evidence'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { SaveRow, useRecordSave, type Save } from './draft'
 
@@ -36,11 +37,13 @@ function proposedBy(value: RecordProposedValueDto) {
 
 /** One proposed value with its source and what confirming it does. */
 function ProposedValue({
+  known,
   value,
   disabled,
   busy,
   onConfirm,
 }: {
+  known: KnownSources
   value: RecordProposedValueDto
   disabled: boolean
   busy: boolean
@@ -63,18 +66,47 @@ function ProposedValue({
           <Pill tone="info">Proposed</Pill>
         )}
       </Line>
-      <SourceChip
-        source={source}
-        certainty={said.certainty ?? 'Proposed'}
-        tone={said.tone}
-        field={value.label}
-        value={value.value}
-        why={
-          value.step === 'context' || value.steps
-            ? `Proposed from ${sources(value)}; it is not saved until you confirm it.`
-            : `Proposed by the ${stepLabel(value.step)} step; it is not saved until you confirm it.`
-        }
-      />
+      {value.confidence && value.sources ? (
+        <Said>
+          <AgentValueChip
+            known={known}
+            field={value.label}
+            value={value.value}
+            step={value.step}
+            confidence={value.confidence}
+            sources={value.sources}
+          />
+          <Small>From {source}</Small>
+        </Said>
+      ) : (
+        <SourceChip
+          source={source}
+          certainty={said.certainty ?? 'Proposed'}
+          tone={said.tone}
+          field={value.label}
+          value={value.value}
+          why={
+            value.step === 'context' || value.steps
+              ? `Proposed from ${sources(value)}; it is not saved until you confirm it.`
+              : `Proposed by the ${stepLabel(value.step)} step; it is not saved until you confirm it.`
+          }
+        />
+      )}
+      {value.manufacturer && (
+        <Said aria-label={`Manufacturer: ${value.manufacturer.value}`}>
+          <Small>Manufacturer {value.manufacturer.value}</Small>
+          {value.manufacturer.confidence && value.manufacturer.sources && (
+            <AgentValueChip
+              known={known}
+              field="Manufacturer"
+              value={value.manufacturer.value}
+              step={value.manufacturer.step}
+              confidence={value.manufacturer.confidence}
+              sources={value.manufacturer.sources}
+            />
+          )}
+        </Said>
+      )}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>
@@ -120,6 +152,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
     void send(change)
   }
 
+  const known = knownSources(batch)
   const proposedCount = values.filter((value) => value.state === 'proposed').length
   return (
     <Section aria-label="Proposed values">
@@ -131,6 +164,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
       <List>
         {values.map((value) => (
           <ProposedValue
+            known={known}
             key={`${value.field}:${value.template_pk ?? ''}:${value.value}`}
             value={value}
             disabled={disabled}
@@ -204,6 +238,13 @@ const Name = styled.span`
 
 const Value = styled.span`
   overflow-wrap: anywhere;
+`
+
+const Said = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[3]};
 `
 
 const Actions = styled.div`

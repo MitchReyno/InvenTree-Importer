@@ -65,7 +65,13 @@ export * from './scalars.ts'
 export * from './capture.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
-export { mediaKindsOf, type MediaKinds } from './records-sources.ts'
+export {
+  mediaKindsOf,
+  recordSources,
+  referencedEntries,
+  type MediaKinds,
+  type OtherValue,
+} from './records-sources.ts'
 export * from './catalogue-assessment.ts'
 export * from './capture-intent.ts'
 export * from './catalogue.ts'

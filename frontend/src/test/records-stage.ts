@@ -146,6 +146,7 @@ export const batch = {
     },
   },
   observations,
+  notes: [],
 } as unknown as CaptureSnapshotDto
 
 export const operatorOrigin = { kind: 'operator' as const }
