@@ -77,3 +77,18 @@ The root testing guide still names `Test / Frontend` as the job that sets `TEST_
 Fix since round 2: merge `origin/main`, restore the three over-budget guides, keep the CI job description in `frontend/TESTING.md`.
 
 Readers: `frontend/TESTING.md` is the guide that names the two jobs and the rollup. Root `TESTING.md` and `README.md` still name the required check `Test / Frontend`, which this change keeps. Search `Test / Frontend` in `TESTING.md`, `README.md`, `frontend/TESTING.md`, `.github/workflows/test.yml` and `.github/workflows/ci.yml`: the required check name is unchanged; Coverage still reads `jobs.frontend.result`; both children upload `coverage-part-frontend` and `coverage-part-frontend-component`. `test.yml` still has six `!inputs.draft` guards, matching `.github/scripts/test_changes_code.py`. The rollup still uses `always()` and fails unless both children succeeded. No defect found to fix before the next round.
+
+## 2026-12-19T19:42+11:00 — Review round 3 on `a0bb25e20`
+
+Codex `gpt-6.2-sol` reviewed `a0bb25e20aa5e11c10760df8d018e5ebfebce3ef` read-only. Try 1 read no files (`exec` 0). Try 2 read 12 execs and 59792 tokens and returned `BLOCKING: 0 | NON-BLOCKING: 2`. No tests were run.
+
+1. Medium, out of scope: each CI job now scales file budgets from its own files against the whole-suite reference median. Related to [#689](https://github.com/MitchReyno/InvenTree-Importer/issues/689). File budgets stay a non-goal.
+2. Low: `frontend/TESTING.md` still said a feature test fails over 4.9 s. `tooling/test-budgets/budgets.json` and root `TESTING.md` set 9.2 s. `origin/main` already has the stale 4.9 s figure. This change rewrites that paragraph, so the figure is corrected here to 9.2 s.
+
+**Lint / Markdown** passed on `a0bb25e20` (run 50465943219). The new frontend jobs still have not run on this draft.
+
+## 2026-12-19T19:45+11:00 — Pre-review pass after the 9.2 s correction
+
+Fix since round 3: `frontend/TESTING.md` now says a feature test fails over 9.2 s, matching `tooling/test-budgets/budgets.json` and root `TESTING.md`. `origin/main` moved to `3de013f25` and is merged as `126810e53`.
+
+Readers: search `4.9` and `9.2` in `frontend/TESTING.md`, `TESTING.md` and `tooling/test-budgets/budgets.json`. The frontend guide, the root guide and the configured budget now agree on 9.2 s. The CI job names in that paragraph are unchanged. `pnpm docs:check --base origin/main` reports 0 blocking findings. No other defect found to fix before the next round.
