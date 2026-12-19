@@ -1,4 +1,5 @@
 import { addAbortListener } from 'node:events'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Options for scheduling a timer through `Clock.after`. */
 export interface AfterOptions {
@@ -81,8 +82,8 @@ export interface SleepOptions extends AfterOptions {
   readonly signal?: AbortSignal
 }
 
-class AbortError extends Error {
-  public readonly code = 'ABORT_ERR'
+class AbortError extends IntakeError {
+  readonly code = 'ABORT_ERR'
 
   constructor(cause: unknown) {
     super('The operation was aborted', { cause })
