@@ -212,6 +212,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Found before ready: a stale pack digest.** Round 9's fix changed the Examine pack text in migration `0079` but not the pinned digest in `processing/stage-policy.service.ts`, so every `/4` Examine session would have been refused at claim. Its impact check searched for the wording but not for the pack's digest pin. Rounds 9 and 10 missed it too. The check for task 4.4 found it: the stage-profile and stage-briefs files failed. The pin is updated, and those files pass (30 tests), as do examine-lead, examine-facts, stage-outputs-publication and step-instructions (31 tests).
 
+- **Round 15** (GPT-6.2 Sol on `00ff163ec`): nothing found. It recomputed every pack, guide and profile digest against its pin and searched the fixtures for stale literals. The review loop ends here.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
