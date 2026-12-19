@@ -295,6 +295,8 @@ Review round 3 (GPT-6.2 Sol on `b6bad4af2`): 2 blocking, 2 non-blocking.
 
 Impact check of the fixes: the early return now follows `formed`; nothing between them is a hook. The regions card hides with no photos; the lens control and counts still render. `ExamineBatch` gained `lots`; both proof batches and `examinedBatch` carry them.
 
+Review round 4 (GPT-6.2 Sol on `d45b87e35`): 1 blocking, fixed. A proposed MPN's manufacturer, which the record carries with its own level and sources summary, wasn't shown, so the `review-records` scenario "Two stages disagree" had no display. `ProposedValues` now shows it under the MPN with its own chip and conflict. Impact check: `ProposedValues` is the only renderer of proposed values (search: `proposed_values`, `RecordProposedValueDto`); a maker without a level shows its name alone.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.

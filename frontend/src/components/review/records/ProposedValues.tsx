@@ -92,6 +92,21 @@ function ProposedValue({
           }
         />
       )}
+      {value.manufacturer && (
+        <Said aria-label={`Manufacturer: ${value.manufacturer.value}`}>
+          <Small>Manufacturer {value.manufacturer.value}</Small>
+          {value.manufacturer.confidence && value.manufacturer.sources && (
+            <AgentValueChip
+              known={known}
+              field="Manufacturer"
+              value={value.manufacturer.value}
+              step={value.step}
+              confidence={value.manufacturer.confidence}
+              sources={value.manufacturer.sources}
+            />
+          )}
+        </Said>
+      )}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>
