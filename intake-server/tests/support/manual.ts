@@ -38,7 +38,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { migrateBefore, isolatedDatabase, seedAuthority } from './database.ts'
+import { migrateBefore, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-fake.ts'
@@ -235,6 +235,7 @@ export async function manualFixture(
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     roles.push(name)
+    logTestRole(name)
     await db.pool.query(
       `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${purpose === 'api' ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT : 6}`,
     )

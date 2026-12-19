@@ -40,6 +40,7 @@ All nine tasks are done: PR-A to PR-H merged (#619, #652, #675, #733, #761, #767
     - real-VM and real-inventory qualification;
     - the domain fixes behind the sequence-oracle issues.
   - **Blocking bar.** A finding blocks if it would:
+
     - lose or silently skip a test, or lower CI coverage;
     - break a required check or a CI tier;
     - rest on a repository fact that is wrong;
@@ -63,80 +64,79 @@ Deferred limits and decisions:
 
 Known issues left in merged PR-A code, all Low:
 
-- #633: the placement guard misses files written from native code.
-- #634: the placement guard does not cover some less common Node built-ins.
-- #635: the static placement check misses some syntax forms.
-- #636: a stub set in a skipping `aroundEach` hook outlives its test.
-- #637: two kinds of frontend stub are not restored between tests.
-- #638: the speed report decodes a character reference written in a test name.
-- #639: a Vitest case that skips itself is left out of its file's time.
+- \#633: the placement guard misses files written from native code.
+- \#634: the placement guard does not cover some less common Node built-ins.
+- \#635: the static placement check misses some syntax forms.
+- \#636: a stub set in a skipping `aroundEach` hook outlives its test.
+- \#637: two kinds of frontend stub are not restored between tests.
+- \#638: the speed report decodes a character reference written in a test name.
+- \#639: a Vitest case that skips itself is left out of its file's time.
 
 Filed by PR-B:
 
-- #643 (Medium, Performance): unit test files that run near or over the unit time budget. Their exemptions are in `tooling/test-budgets/allow.json`.
-- #656 (Low): some intake tests that drive the server's own listeners are filed as integration, not functional.
-- #657 (Low): the raw-output connection deadline test fakes its only seam but cannot run as a unit test.
-- #658 (Low): the logo matcher unit test also audits the shipped assets, a policy check.
+- \#643 (Medium, Performance): unit test files that run near or over the unit time budget. Their exemptions are in `tooling/test-budgets/allow.json`.
+- \#656 (Low): some intake tests that drive the server's own listeners are filed as integration, not functional.
+- \#657 (Low): the raw-output connection deadline test fakes its only seam but cannot run as a unit test.
+- \#658 (Low): the logo matcher unit test also audits the shipped assets, a policy check.
 
 Filed by PR-C, all Low:
 
-- #671: frontend test files that run over or near their unit and component time budgets. Their exemptions are in `allow.json`.
-- #684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
-- #689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
-- #673: under load, a `relay-turns` case can leave a child behind, and the tooling suite then hangs.
+- \#671: frontend test files that run over or near their unit and component time budgets. Their exemptions are in `allow.json`.
+- \#684: the Vitest guard probes write to a fixed `/tmp` path that a guard regression would leave behind.
+- \#689: the frontend run-speed factor can stay low on a slow run, and lets report-only timings loosen budgets.
+- \#673: under load, a `relay-turns` case can leave a child behind, and the tooling suite then hangs.
 
 Filed by PR-D:
 
-- #721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
-- #723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
-- #726 (Low): unowned turns and teardowns outside #425's file list.
-- #727 (Low): a filtered groups-continuation run records how many cases started, not which.
-- #729 (Low): `check`'s replay after an `fc.pre` skip-budget failure is unusable.
-- #732 (Low): the `killedGroup` tests report a failed spawn twice.
-- #735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
+- \#721 (Low) and #722 (Medium): defects on `main` that `deep` finds.
+- \#723 (Medium): `HeaderStatus`'s quiet-channel tests time out at 5 s under heavy load.
+- \#726 (Low): unowned turns and teardowns outside #425's file list.
+- \#727 (Low): a filtered groups-continuation run records how many cases started, not which.
+- \#729 (Low): `check`'s replay after an `fc.pre` skip-budget failure is unusable.
+- \#732 (Low): the `killedGroup` tests report a failed spawn twice.
+- \#735 (Medium): under `deep` counts, the groups continuation harness cancels a requeued lot with its old attempt.
 
-#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with a reference to #721 in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
+\#721's cause is not yet traced, but PR-F marked the generator exclusion it forces with a reference to #721 in `synthetic-lead-sequence.test.ts`. #722 is not yet traced to one site, so the change that traces it adds its TODO. #726 spans 39 files. #721, #722 and #735 are the three `deep` jobs that failed on the last four pull requests it ran on, #782 included.
 
 Earlier issues this change did not close:
 
-- #419 (Low): full-`App` tests can time out under heavy load. Task 7 halved the App tests' time. In #773's loaded runs 3 to 5, at load averages of 36 to 47, the test it names still timed out each time, so its acceptance is unmet.
-- #715 (Medium): the `App.media` feature test can time out at 5 s in CI. It was filed from #712 and recurred during PR-E.
-- #414 (Medium): the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier measurement is a snapshot, not that comparison.
-- #390, #391, #392 and #505: flaky process and real-time tests. They moved into tiers that match what they start; their races are their own.
-- #398, #399, #400, #401, #467, #470, #482, #503, #536, #551 and #552: sequence-oracle gaps. The shared harness makes them cheaper to fix, but each needs a domain change. PR-F's review recorded further cases of #398 and #399 in the synthetic lead's sequence world.
-- #416, #421, #468, #499, #509, #524, #531 and #537: missing real-boundary tests, which the "one real test per seam" rule covers going forward.
-- #477 and #478: deployment smoke-script defects, which stay with VM qualification.
+- \#419 (Low): full-`App` tests can time out under heavy load. Task 7 halved the App tests' time. In #773's loaded runs 3 to 5, at load averages of 36 to 47, the test it names still timed out each time, so its acceptance is unmet.
+- \#715 (Medium): the `App.media` feature test can time out at 5 s in CI. It was filed from #712 and recurred during PR-E.
+- \#414 (Medium): the before-and-after timing of the full tiers around the host test decoder. Task 1's per-tier measurement is a snapshot, not that comparison.
+- \#390, #391, #392 and #505: flaky process and real-time tests. They moved into tiers that match what they start; their races are their own.
+- \#398, #399, #400, #401, #467, #470, #482, #503, #536, #551 and #552: sequence-oracle gaps. The shared harness makes them cheaper to fix, but each needs a domain change. PR-F's review recorded further cases of #398 and #399 in the synthetic lead's sequence world.
+- \#416, #421, #468, #499, #509, #524, #531 and #537: missing real-boundary tests, which the "one real test per seam" rule covers going forward.
+- \#477 and #478: deployment smoke-script defects, which stay with VM qualification.
 
 Earlier issues where PR-D added a new case or symptom:
 
-- #513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
-- #426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
-
+- \#513 (Medium): `child-differential`'s `cancelledAtExit` probe saw a real trace ending in `group EPERM`, an outcome its alternatives do not model.
+- \#426 (Medium): `provider-status`'s replay step, with a late warm-up reply.
 
 Filed by PR-E:
 
-- #742, #749, #750, #751, #752, #756, #757, #759 and #760 (Low, Bug): cases where a builder or the fake intake server allows a state or reply the server does not produce. Each issue names its builder rule or fake route.
+- \#742, #749, #750, #751, #752, #756, #757, #759 and #760 (Low, Bug): cases where a builder or the fake intake server allows a state or reply the server does not produce. Each issue names its builder rule or fake route.
 
 Filed by PR-F, both Low:
 
-- #762: no test catches the synthetic lead losing a photo found removed this turn from what it has seen removed.
-- #768: the synthetic-lead world returns one revision for every write and accepts stale citations.
+- \#762: no test catches the synthetic lead losing a photo found removed this turn from what it has seen removed.
+- \#768: the synthetic-lead world returns one revision for every write and accepts stale citations.
 
 Filed by PR-G, all Low:
 
-- #772: no test fails when the archived-batch guards or the configured-bootstrap history check are removed.
-- #774 (Performance): the ProcessingShell deep-link feature test sits at the 4.9 s per-test budget; its file is exempt in `allow.json`.
-- #776: two App feature fixture replies disagree with the intake server (run counts and a stock-conflict recovery).
-- #777: four raw-output tests failed together once under load.
-- #778: App-mounting frontend tests open real WebSockets to `localhost:3000`.
+- \#772: no test fails when the archived-batch guards or the configured-bootstrap history check are removed.
+- \#774 (Performance): the ProcessingShell deep-link feature test sits at the 4.9 s per-test budget; its file is exempt in `allow.json`.
+- \#776: two App feature fixture replies disagree with the intake server (run counts and a stock-conflict recovery).
+- \#777: four raw-output tests failed together once under load.
+- \#778: App-mounting frontend tests open real WebSockets to `localhost:3000`.
 
 Filed by PR-H:
 
-- #783 (Medium): the media PG runner loads the development `.env`.
-- #784 (Low): a CI cancel kills the e2e fixture without its shutdown.
-- #785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
-- #786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
-- #787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
+- \#783 (Medium): the media PG runner loads the development `.env`.
+- \#784 (Low): a CI cancel kills the e2e fixture without its shutdown.
+- \#785 (Low): a Ctrl-C during e2e teardown can kill the fixture before its database drop.
+- \#786 (Low, Testing): the request-target fake answers queries the server refuses (a session cursor it cannot decode, an unchecked provider-status query).
+- \#787 (Low, Testing): the Review journey cannot run twice in one end-to-end run.
 
 ## Review rounds
 
@@ -163,9 +163,9 @@ Nine blocking findings and one minor. All were accepted and fixed in the next co
 8. **PR-H needs PR-D, and CI path selection was missing for the new packages.**
    - Fixed: the PR-H prerequisite is added, with `ci_paths.py` rules and tests for the tooling, `test-kit/` and `e2e/`.
 9. **#414, #419 and #456 had weak acceptance.**
-   - #414 is no longer claimed: a current snapshot is not the before/after comparison it asks for. It was set back to Backlog.
-   - #419 gets an enforced feature budget and loaded runs.
-   - #456 asserts a draft made while the database was online, and a socket opened after adoption.
+   - \#414 is no longer claimed: a current snapshot is not the before/after comparison it asks for. It was set back to Backlog.
+   - \#419 gets an enforced feature budget and loaded runs.
+   - \#456 asserts a draft made while the database was online, and a socket opened after adoption.
 10. **Minor: stale task references and wording.** Fixed.
 
 Impact check of these fixes, before round 2:
@@ -502,7 +502,6 @@ Impact check of these fixes:
 - **The `uncollected-test` rule.** It reads each package's `package.json` scripts. The repository passes it, so every current test file is collected, and fixture packages without a manifest skip it.
 - **The stub cleanup.** It runs in the `unit`, `unit-dom`, `component`, `feature` and `policy` projects; the full frontend run is the check.
 
-
 ### PR-A round 4 (2026-12-11, GPT-6.2 Sol, reviewed `e6c1f43c`)
 
 The guard was reviewed under the narrowed bar. Four blocking findings, all fixed, and one below the bar:
@@ -625,7 +624,6 @@ Two blocking findings and one Low. No guard escape was found:
 2. **`contracts/TESTING.md` missed the `integration/local` target and overstated the deep move.** Fixed: the guide lists all four target locations and names the four listener suites. It names the one case that moves to a `*.deep.test.ts` file and says the required job still runs it.
 3. **Low, below the bar: `@napi-rs/canvas` `savePng` writes from native code.** The package does not declare it in its types. To be filed as a Low known issue after merge.
 
-
 ### PR-A round 13 (2026-12-11, GPT-6.2 Sol, reviewed `390f5b7d`)
 
 Four blocking findings and one non-blocking, all fixed:
@@ -640,7 +638,6 @@ Findings 2, 4 and 5 failed against `390f5b7d`.
 
 Impact check: the repository passes the per-script rule, since every package is still in the legacy layout. The report's comment stripping runs before case matching and changes nothing for a report without comments.
 
-
 ### PR-A round 14 (2026-12-11, GPT-6.2 Sol, reviewed `43aee66f`)
 
 Four blocking findings, all fixed:
@@ -653,7 +650,6 @@ Four blocking findings, all fixed:
 Each regression failed against `43aee66f`.
 
 Impact check: the toolchain change affects every guarded call. The full frontend run, the placement suites and `pnpm test:intake` are the check that no runner work is refused. Restoration before each test moved from Vitest's config to the runner and still covers every project. `restoreMocks` never reset standalone `vi.fn()` implementations, so dropping it changes nothing there.
-
 
 ### PR-A round 15 (2026-12-11, GPT-6.2 Sol, reviewed `24106cb1`)
 
@@ -668,7 +664,6 @@ Each regression failed against `24106cb1`.
 
 Impact check: the toolchain change affects every guarded call through Vite. The full frontend run and `pnpm test:intake` are the check that Vitest's own work still passes. Each `openFlags` entry now names its option, which the coverage test still checks against Node's exports.
 
-
 ### PR-A round 16 (2026-12-11, GPT-6.2 Sol, reviewed `1bdeac52`)
 
 Three blocking findings, all fixed:
@@ -678,7 +673,6 @@ Three blocking findings, all fixed:
 3. **The Python hook toolchain selected no Formatting run.** `backend/pyproject.toml`, `backend/uv.lock` and `backend/.python-version` install the Ruff and pre-commit hooks that `pnpm test:formatting` runs. Fixed: they select Formatting, each with a selector case. This is the same routing class as round 14's `.pre-commit-config.yaml`.
 
 Findings 1 and 2 failed against `1bdeac52`.
-
 
 ### PR-A round 17 (2026-12-11, GPT-6.2 Sol, reviewed `f6d462fc`, after merging `main`)
 
@@ -690,7 +684,6 @@ Two blocking findings, both fixed:
 The merge of `main` (`f6d462fc`) resolved one conflict, in `tooling/deployment/README.md`. Both sides had added a section, and both are kept. The full local checks passed on the merged tree; collection found main's new frontend files (unit 48, component 207).
 
 **Found by CI on `f6d462fc`, not by review: the smoke check parsed a sourced library with `dash`.** `tooling/deployment/tests/dispatch/witness.sh` has no shebang, because `smoke.sh` and `live-tools.sh` source it from bash. The check parsed any file without a shebang as `sh`. That is bash on macOS, where it passed, and `dash` on Ubuntu, where it failed on a `for ((…))` loop. Fixed: a file with no shebang is parsed with the shell of the scripts that source it, and `sh` when none do. The regressions assert the shell chosen, not a parse failure, since macOS's `sh` would hide one. The same CI run's `Intake PostgreSQL 3/4` failure was the known flaky #426 (`provider-status.test.ts`), unrelated to this change.
-
 
 ### PR-A round 18 (2026-12-11, GPT-6.2 Sol, reviewed `6625c13f`)
 
@@ -704,7 +697,6 @@ Both blocking fixes' regressions failed against `6625c13f`.
 
 Impact check: the capability map's interface is unchanged (`{ capabilities, scanned, supportImports }`), and every rule that reads it passes on the repository. A file's capabilities are now cached only as complete results. The new route only adds the Intake job for `tooling/tests/` paths that did not select it before.
 
-
 ### PR-A round 19 (2026-12-11, GPT-6.2 Sol, reviewed `c8ade067`)
 
 Two blocking findings: one fixed, one recorded below the bar.
@@ -713,7 +705,6 @@ Two blocking findings: one fixed, one recorded below the bar.
 2. **Decided, not fixed: Vite's and esbuild's build APIs write from native code past the guard.** No test in the repository calls either. This is the same class as `@napi-rs/canvas` `savePng` (round 13): a dependency writing natively. Under the 2026-12-11 bar, a native writer that no ordinary test reaches is a Low known issue, to be filed after merge with `savePng`. Sharp was fixed only because tests already use it.
 
 Impact check: `restore()` runs before each test, after it, and after a test skipped while running. Each now also restores the remembered globals. Only stubs made through `vi.stubGlobal`, and spies made through `vi.spyOn` on `globalThis` or `window`, are remembered. A stub made in a setup file is still undone before the first test, as before.
-
 
 ### PR-A round 20 (2026-12-11, GPT-6.2 Sol, reviewed `a32af14e`)
 
@@ -725,7 +716,6 @@ One blocking finding, fixed as a class. One non-blocking finding is recorded bel
 The reviewer agreed that round 19's Vite and esbuild decision fits the bar.
 
 Impact check: `restore()` runs at the same three points as before. A spy on an inherited method had no own property, so its own property is deleted, which leaves the object as it was. A test that assigns to a property it spied on now has that property reset after the test, which matches the rule. A stub made in a setup file is still undone before the first test.
-
 
 ### PR-A round 21 (2026-12-11, GPT-6.2 Sol, reviewed `d106a3ee`)
 
@@ -739,7 +729,6 @@ Three blocking findings, all in the restoration class, plus one out-of-scope Low
 `frontend/TESTING.md` now states the restoration rule and names limits 2 and 3, with guidance to avoid both. Vitest's own `restoreMocks` and `unstubGlobals` options, which this change replaced, behave the same in those cases. Items 2, 3 and 4 are to be filed as Low known issues after merge.
 
 Impact check: the key normalisation changes only how the runner records a property, not what Vitest is given.
-
 
 ### PR-A round 22 (2026-12-11, GPT-6.2 Sol, reviewed `1c845d0d`)
 
@@ -759,7 +748,6 @@ One blocking finding, fixed:
 
 Impact check: the change only adds the Intake job for one path. Every other file is unchanged from `1b6900ca`, whose full local run is recorded under round 22. The `.github/scripts` tests passed.
 
-
 ### PR-A round 24 (2026-12-11, GPT-6.2 Sol, reviewed `54e26e28`)
 
 Two blocking findings, both fixed:
@@ -768,7 +756,6 @@ Two blocking findings, both fixed:
 2. **A library sourced by both bash and `sh` scripts was parsed only as bash.** Fixed: a file with no shebang is parsed with every distinct shell among the scripts that source it, and with `sh` when nothing sources it. A failure names the shell. A mixed-caller regression was added, and the README says each caller's shell.
 
 Impact check: the placement check and the collection check still pass on the repository, so no dot directory holds a test today. The smoke check still parses all 11 scripts.
-
 
 ### PR-A round 25 (2026-12-11, GPT-6.2 Sol, reviewed `3078f587`)
 
@@ -780,7 +767,6 @@ Two blocking findings and one non-blocking, all fixed. All three were in round 2
 
 Impact check: `globPattern` is used for both quoted and unquoted globs, and both follow the dot rule. The placement check still passes on the repository, and the smoke check parses all 11 scripts.
 
-
 ### PR-A round 26 (2026-12-11, GPT-6.2 Sol, reviewed `f2ed42f4`)
 
 Three blocking findings. Two were in the smoke check's shell inference, and are closed by a design change. One was in the test inventories, and is fixed.
@@ -790,7 +776,6 @@ Three blocking findings. Two were in the smoke check's shell inference, and are 
 
 Impact check: the smoke check parses all 11 scripts. The placement and collection checks pass on the repository, so no nested `dist` or `coverage` directory holds a test today.
 
-
 ### PR-A round 27 (2026-12-11, GPT-6.2 Sol, reviewed `f08b47c0`)
 
 Two blocking findings, both fixed:
@@ -799,7 +784,6 @@ Two blocking findings, both fixed:
 2. **The static check missed two forms of `fs.promises`.** One was a helper re-exporting `promises` from `fs`. The other was a string-keyed `const { 'promises': io } = require('node:fs')`. Fixed: re-exporting `promises` passes every write on, because the helper's own code shows nothing about how the namespace is used. A string-keyed `promises` binds the namespace as the bare key does. A plain import of `promises` that only reads still stays clean, and a string-keyed read control confirms it. Both regressions failed against `f08b47c0`.
 
 Impact check: all 11 smoke scripts still declare a supported shell and parse. The placement check passes on the repository.
-
 
 ### PR-A round 28 (2026-12-11, GPT-6.2 Sol, reviewed `7b24a037`)
 
@@ -817,7 +801,6 @@ Impact check: the placement check passes on the repository, and all 11 smoke scr
 
 The round 28 full local run had five frontend timeouts and one intake timeout, all at their time limits. The frontend ones were four in `PersonalClaudeCredential.test.tsx` and one in `BatchRevision.test.tsx`. The intake one was `synthetic-lead.test.ts`'s seeded sequence test, at its 60-second limit. The machine's load average was about 125 at the time, from processes outside this run. Rerun alone, the two frontend files passed 45 of 45 and `synthetic-lead.test.ts` passed 135 of 135. Round 28 changed only the static check and the smoke checker, and neither runs in these tests.
 
-
 ### PR-A round 29 (2026-12-11, GPT-6.2 Sol, reviewed `540c4085`)
 
 Two blocking findings, both fixed, and one Low that was also fixed because the change was one line.
@@ -827,7 +810,6 @@ Two blocking findings, both fixed, and one Low that was also fixed because the c
 3. **Low, fixed: the import pre-pass missed a named `promises` import above its use.** The pre-pass now binds named `promises` imports, as the main scan does.
 
 Impact check: the placement check passes on the repository, and all 11 smoke scripts parse. `PACKAGES` is now exported for the regression; nothing else reads it.
-
 
 ### PR-A round 30 (2026-12-11, GPT-6.2 Sol, reviewed `20f02894`)
 
@@ -839,7 +821,6 @@ Two blocking findings: one closed by a design change and one fixed. One out-of-s
 
 Impact check: the placement check passes on the repository, and all 11 smoke scripts parse.
 
-
 ### PR-A round 31 (2026-12-11, GPT-6.2 Sol, reviewed `ac6c9a04`)
 
 Decision (Mitch, 2026-12-11): from this round, a finding blocks only if a file, script or workflow in the repository today, or a task planned for a later PR of this change, would hit it. Hypothetical layouts, syntax and flag combinations are Low known issues, filed after merge. The loop stops at the first round with no blocker under this bar. Every round is preceded by a recorded adversarial pass.
@@ -850,6 +831,7 @@ Two blocking findings under that bar, both fixed:
 2. **A guarded call made from inside a Vitest matcher was taken for runner work.** Vitest bundles its matchers with its runner. `expect(boundRemove).toThrow(expect.objectContaining(...))` therefore called `rmSync` with a Vitest frame nearest. Fixed: a Vitest frame exempts a call only when no project file is on the stack. Runner-owned work runs under no test frame; a matcher called from a test always has one. `tsx` keeps the nearest-frame rule, because its compile cache is written from inside a test file's `require`. A probe of three `toThrow` forms in both DOM and non-DOM projects found all six refused. The regression uses the form that slipped through. It failed against `ac6c9a04`.
 
 Adversarial pass before round 32:
+
 - Timer fix: no setup file (`test-setup.ts`, the guard setup) replaces a clock global, so none is reverted. The real globals are captured after the DOM environment is installed; the `unit-dom` run of the regression confirms this.
 - Guard fix: both runner files (`tooling/test-placement/vitest-runner.mjs`, `frontend/scripts/vitest-runner.mjs`) sit outside `node_modules`. Neither calls a guarded API. No frontend test uses snapshots, which Vitest writes during a run. The full frontend run below checks for any runner-owned call that is now refused.
 
@@ -1059,12 +1041,13 @@ The commits after `e42655b2` change only that file's line wrapping and this entr
   - `raw-output-startup-check`: 4.4 s. Two cases wait for real deadlines of about 2 s.
   - `raw-output`: 3.6 s, and `raw-output-property`: 2.6 s. `main`'s #601 added cases to both.
   - All three are now in `tooling/test-budgets/allow.json` under #643, whose body lists them. Rerun on that run's reports, the speed report passes, and no other unit file is within 0.8 s of the budget without an allow entry.
+
 - **PG and process tiers against the base**, compared with the `tier-baseline` reports for `740eff30` (run 48702237803) through the path map, shards summed:
 
-  | Tier | Base | Head (`ad23e6be`) | Test names |
-  | --- | --- | --- | --- |
-  | PG | 1,216 passed | 1,216 passed | identical |
-  | Process, including serial | 175 passed, 16 skipped | 175 passed, 16 skipped | identical |
+  | Tier                      | Base                   | Head (`ad23e6be`)      | Test names |
+  | ------------------------- | ---------------------- | ---------------------- | ---------- |
+  | PG                        | 1,216 passed           | 1,216 passed           | identical  |
+  | Process, including serial | 175 passed, 16 skipped | 175 passed, 16 skipped | identical  |
 
 - **Fast tiers:** compared at `15a859ca` before the merge of `main`; see "PR-B verification and adversarial pass". Since then, tests have only moved between kinds within the `local` tier, and the 11 tests `main` added were placed. The CI head ran 1,599 passing fast intake tests, 3 skipped and none failed.
 
@@ -1123,7 +1106,6 @@ Impact check: the fixes change only plan text. A search of `design.md`, `tasks.m
 - `ProcessingProof.dom.test.ts` stays near its budget even scaled (3.38 s against 3.51 s), so it joins #671.
 - Impact check: the factor feeds only the per-file check in `evaluate`. Per-test feature budgets and elapsed gates read their budgets directly, and are unchanged. `markdown` shows the factors. The tooling tests that build budgets without `runSpeed` get no scaling, as before.
 
-
 ### PR-C adversarial pass before round 2 (on `3932ee55`)
 
 - **A change that slows many files raises the median, and so loosens every file budget.** The unscaled elapsed gates still fail the unit, unit-dom, policy and `test:unit` runs. The component-and-feature gate reports only, so a slowdown across every component file would not fail CI. Before this PR, component files were not enforced at all, so this is a limit, not a regression.
@@ -1167,6 +1149,7 @@ Round 3's fixes are text only, in `TESTING.md`, the design and another change's 
 3. **The design named the built-in restoration options, not the custom runner PR-A built** (blocking: following it would clear stubs an `aroundEach` hook sets). The design and task 1's text now name the runner.
 
 **The loop was not converging.** Rounds 2 to 4 each found new doc drift, so instead of another round of one-at-a-time fixes, a read-only sweep checked every statement in the sections PR-C touches against the code: the placement, speed and command sections of `TESTING.md`, all of `frontend/TESTING.md`, the design's frontend, budgets and CI sections, and task 3. It found five more mismatches, all fixed here:
+
 - contracts' `test:unit` also runs its contract files;
 - the collection check runs `vitest list` once;
 - `policy` and `scripts` also run alone;
@@ -1178,6 +1161,7 @@ Tasks 3.1 to 3.5 are ticked. From round 5, drift in text PR-C did not write or e
 ### PR-C round 5 (2026-12-11, GPT-6.2 Sol, reviewed `6addcb1f`)
 
 Four blocking doc findings and one non-blocking, all fixed here:
+
 1. The design's CI section treated static-only selection as workflow-wide. It is per package group, and the section now says when the intake server's policy tests run once, twice or not at all.
 2. `TESTING.md`'s timing note now leaves out the deep contract file, which only `test:deep` runs.
 3. The design's adverse-wire example said the test delays `Response.clone()`. It defers the first clone's `.json()` read, and the design now says so, because task 7 must keep that race.
@@ -1189,7 +1173,6 @@ The loop is not converging on doc wording: rounds 2 to 5 each found new, accurat
 ### PR-C round 6 (2026-12-11, GPT-6.2 Sol, reviewed `a7a7268a`)
 
 No blocking finding, so the loop ended. One Low finding: the proposal's benchmark, recorded at `1f428c9f`, named the renamed `App.feature.test.tsx`. It now names `App.test.tsx`, and says what the file is called now. Fixed in PR-D's first commit, so PR-C merged at its reviewed head. [#675](https://github.com/MitchReyno/InvenTree-Importer/pull/675) merged as `74ca5c06` on `a7a7268a`, with CI green on that SHA.
-
 
 ## PR-D implementation
 
@@ -1387,6 +1370,7 @@ Four blocking findings and one non-blocking. Three repeat round 1's classes, so 
 - **Nothing new found.**
 
 **Round 2 fixes: PG and process files run one at a time.**
+
 - **Passed:**
   - `session-continuation` under `ci`; its tuple matches the baseline.
   - `shared-vm-terminal`, `shared-vm-policy`, `provider-status`, `concurrent-relay-turns`, `step-instructions` and `shared-vm-tools`: 63 passed in all, apart from `shared-vm-tools`' own skips.
@@ -1447,6 +1431,7 @@ Six blocking findings and one non-blocking. Five are more cases of the same thre
 - **Non-blocking, Low:** a filtered groups run records how many cases ran, not which. Filed as #727, with a TODO at the line.
 
 **The loop is not converging.** Each round finds further sites of the same rules (teardown, replay, reporting, doc drift) instead of new kinds of problem. Under the standing instruction, the recommendation was taken without asking:
+
 - fix this round's findings in full;
 - run one more round, round 5;
 - after that, cap the loop. A rare-path finding that a repo file, script or workflow doesn't hit becomes a known issue rather than another round, as the tooling bar already says.
@@ -1529,19 +1514,19 @@ No blocking findings, so the loop has converged. It made two Low findings:
 
 - **Round 8** (`bef85757`, docs only): no blocking findings.
 - **Round 9** (`5fad6d53`): two blocking findings, both fixed in `952ad9d2`.
-  - #735's cause was attributed to the wrong code. It is the fixture's `claimLotGroups` sweep after each POST.
-  - #735 was missing from the open items.
+  - \#735's cause was attributed to the wrong code. It is the fixture's `claimLotGroups` sweep after each POST.
+  - \#735 was missing from the open items.
 - **Round 10** (`952ad9d2`): two blocking findings, fixed in `9470717b`.
   - The open items said "all Low".
   - They left out #723, #513 and #426.
 - **Round 11** (`9470717b`): four blocking findings, fixed in `06784bad` and `64f763f0`, plus issue edits.
-  - #513's added probe was misnamed.
-  - #732 had no TODO.
-  - #722 is Medium.
-  - #723's headings were wrong.
+  - \#513's added probe was misnamed.
+  - \#732 had no TODO.
+  - \#722 is Medium.
+  - \#723's headings were wrong.
 - **Round 12** (`64f763f0`): six blocking findings.
-  - #723 and #735 are Medium, because they fail configured runs.
-  - #513 gets a TODO at the shared assertion, and its new trace is named `group EPERM`.
+  - \#723 and #735 are Medium, because they fail configured runs.
+  - \#513 gets a TODO at the shared assertion, and its new trace is named `group EPERM`.
   - The #723 comments gave the wrong fake-time durations.
   - The PR body overclaimed TODO coverage, replay and reporting.
   - These rounds were missing from this record.
@@ -1695,6 +1680,7 @@ Five blocking findings and one non-blocking. Four were fixed and #2 was filed; t
 - **#2 is filed as #742 (Low).** `BatchReload`'s answer receipt keeps the old attempt, and one attempt holds two questions. These facts come from before this PR, and the tests' reload and cancel behaviour doesn't read them. `TODO(#742)` marks the fixture.
 
 **The loop on class (b) is not converging.** Each round reaches further into fixtures written by hand before this PR. This PR owns:
+
 - the steps it wrote;
 - the baselines of the #522 and #523 fixtures;
 - the builders' own refusals.
@@ -1727,6 +1713,7 @@ Other hand-written fixture facts are known issues. Task 7 moves `App.feature`, `
 Six blocking findings and one non-blocking; all are fixed here.
 
 **Design change for the builders.** Rule (b) findings kept landing on the builders' own defaults. Instead of patching each default, the PostgreSQL parity test now checks the builder against the server's real reads:
+
 - the default read against a new batch's read;
 - a Part edit, alongside the existing steps.
 
@@ -1735,7 +1722,7 @@ Its first run found a gap the review had missed: `create` always writes a note, 
 - **#1, the fake's bootstrap.** `bootstrapProblem` refuses two bootstraps no server sends:
   - a token whose presence disagrees with the status (`createServer` in `api/server.ts`);
   - media enabled with no database (`configuredMediaStore` in `main.ts`).
-  `bootstrapReply` and the fake both apply it.
+    `bootstrapReply` and the fake both apply it.
 - **#2, the #523 poll.**
   - Its baseline is now built in steps from a new batch bound to `fixtureScope`.
   - It asserts revision 7 and that the lot is absent before the timer, then revision 8 and the lot after it.
@@ -1778,6 +1765,7 @@ Five blocking findings and one non-blocking; all are fixed here.
 - **Low, BatchReload's lot note.** Its baseline now holds its lot's `add_lot` note.
 
 **The loop is capped here.** Rounds 2 to 5 each found more fixture-fidelity cases. Each round, the rule behind them has moved into the builders or the fake as a refusal or a parity check, so later fixtures inherit it:
+
 - the event count per step;
 - the creation read;
 - note authorship and time;
@@ -1785,6 +1773,7 @@ Five blocking findings and one non-blocking; all are fixed here.
 - success statuses.
 
 From round 6 the bar is:
+
 - **Blocking:** defects in the builders, the fake or the parity test.
 - **Not blocking:** further unreachable details of hand-written fixtures. They are filed as known issues.
 
@@ -1847,11 +1836,13 @@ Five blocking findings and one Low, under the capped bar. All six are in the PR'
 Four blocking findings and one Low; all are fixed here. Two of the four repeat round 6's classes, so I changed the design instead of patching single cases:
 
 - **Processing step consistency (#3, #4).** Rounds 6 and 7 each found a field the step's post-`change` check left out. The rule they share: a Processing read is what the server builds from the Capture read in the same transaction. One function, `processingProblem(read, capture)`, now works the read out again, and both `processingSnapshot` and every step that takes a Capture read run it. It checks:
+
   - the batch, revision and cursor;
   - each job's subject;
   - that nothing can be cancelled on an archived batch.
 
   The step adds checks that need the previous read:
+
   - a newly queued job needs an event;
   - the Capture revision cannot fall, or rise without an event.
 
@@ -1882,6 +1873,7 @@ Three blocking findings and one Low; all are fixed here, each as a whole rule:
 
 - **#1, abort.** The server keeps handling a request the client aborted. The fake now keeps it in flight until its reply is checked, and the abort only rejects the client's fetch. A regression test aborts, checks (still in flight), then releases an invalid reply and sees it recorded.
 - **#2, the Processing projection.** `processingProblem` adds two rules:
+
   - an unclaimed job has no attempt fields and no proposals (`read.ts`, the `waiting` rows);
   - on an archived batch, every claimed job is `superseded` (`inputCurrency`, `job-state.ts`).
 
@@ -1892,6 +1884,7 @@ Three blocking findings and one Low; all are fixed here, each as a whole rule:
 Removing each of the five new checks failed a test.
 
 **The loop is not converging on one class.** Rounds 5 to 8 each found a server derivation the builders did not model. Making the builders a full model of the server is out of proportion to this PR. I decided (the user asked me to decide such points myself in this session):
+
 - **Blocking from round 9:** only a defect in a rule the builders or the fake claim to enforce, where it is wrong or can be got round on an ordinary path.
 - **Not blocking:** derivations they don't claim to model. These are a deferred limit, owned by task 7 (design.md, "Risks and open decisions"; the open items; the PR body).
 
@@ -1917,11 +1910,13 @@ Removing each of the five new checks failed a test.
 Three blocking findings and one Low, each a rule the tooling claimed and did not fully enforce. All are fixed here.
 
 - **#1, writes with no database.** A write without a database now meets the server's `onRequest` guards before the 404:
+
   - without the CSRF token from the phase's last bootstrap, 403 `access_denied` (every write, once bootstrap reports setup required);
   - then, without this client's level, `updateRequired()`, except on the read-only lookup and receipt replay.
 
   Three outcomes and the setup-required case are covered. Origin and Host, and the online guards, are added to task 7's limit.
 - **#2, the job shape.** `jobsProblem` holds the shape rules:
+
   - an unclaimed job carries only the fields the server's `waiting` rows have, with questions allowed and proposals empty;
   - a claimed job names its attempt.
 
@@ -1992,6 +1987,7 @@ Two blocking findings outside the classes being closed, and three Low findings i
 Removing each of the six checks failed a test.
 
 **Round 12 bar.** It is the same bar as round 11:
+
 - findings in the two closed classes are filed as Low known issues;
 - anything else is judged under the narrowed bar.
 
@@ -2051,11 +2047,13 @@ The full frontend run had one `App.media.feature.test.tsx` timeout (#715). That 
 **Convergence decision (my call, per the session instruction to decide and proceed).** Rounds 12 and 13 found new cases of one class: a builder accepts a state the server cannot produce. The shared rule is that a builder should check every server invariant. That set is open-ended, so patching one case per round does not converge.
 
 The design change is to scope the claim instead. `contracts/TESTING.md` now says:
+
 - the builders check only the rules it lists;
 - a fixture gets any other server fact right itself;
 - task 7 adds the rules its migrated tests need.
 
 Round 14 is the last round:
+
 - **Blocks:** a listed rule that is wrong or can be got round, a fake defect on an ordinary path, or anything outside fixture fidelity.
 - **Filed as Low known issues** (with TODOs) for task 7: an unlisted server fact a builder does not check, or another case in the counters or fake-edge classes.
 
@@ -2192,12 +2190,14 @@ Round 18 fixed field ordering in `captureSnapshot` only. Round 19 found the same
 The shared rule is that every builder checks the contract before any rule of its own reads the value. Searching `contracts/src/testing` for `checked(` and for reads that come before it gave the matches below.
 
 **Fixed:**
+
 - `nextProcessing` checks the callback's result first.
 - `bootstrapReply` checks the contract before its database rules.
 - `captureSnapshot` names a bad `updated_at` itself, rather than through the creation note built from it.
 - `nextCapture` and `checkedCapture` were already fixed in round 18.
 
 **Not changed:**
+
 - The part builders already check first, through `checkedPart`.
 - `processingSnapshot` runs `checkedCapture` first.
 
@@ -2237,12 +2237,14 @@ Every fix has a mutation that fails a test. One test first let a mutation surviv
 ### PR-E adversarial pass before round 21
 
 **Fake wrapper.**
+
 - An app abort still rejects with the abort reason. The race is outside the wrapper, and the served promise is still awaited inside it, so an abort records nothing.
 - `networkFailure` still has `name` `TypeError`.
 - A handler throw is already recorded, so the problem count changes and nothing is recorded twice.
 - An unrouted request is the same: its problem is already recorded.
 
 **Immutable rows.**
+
 - A note added in a step is new, so the rule does not apply to it.
 - Key order is ignored (`sortedJson`).
 - A reordered array of the same rows passes, because rows are matched by ID. The server orders both lists, but no listed rule covers order.
@@ -2313,6 +2315,7 @@ Removing each fix made a test fail.
 Three blocking findings and two Low findings, all fixed.
 
 **The class is closed by design.**
+
 - **The pattern.** Findings #2 and #3 were the sixth round in a row on one class: a builder reads an input before checking it. This time the inputs were option objects and step descriptions, where `null` or an empty key was read as absent.
 - **The fix.** Each round's search found a few more sites, so every builder input is now checked whole against a TypeBox schema at entry:
   - `CaptureStepInput` and `ProcessingStepInput` in `steps.ts`. Raise maps are keyed by the ID pattern; TypeBox's `Record` drops a key pattern, so the schema is written out.
@@ -2323,6 +2326,7 @@ Three blocking findings and two Low findings, all fixed.
 - **Coverage.** Every exported builder's parameters are now covered by a contract, part or input schema. `errorReply` and `healthReply` build fixed shapes; `errorReply`'s arguments go into the checked `ErrorDto`.
 
 **The fake.**
+
 - **#1.** The history is checked against the UUID pattern when the fake is set up or `setPhase` changes it.
 - **#4 (Low).** A URL the fake cannot parse fails inside the recorded path; the in-flight label falls back to the raw URL. A relative URL resolves against the page.
 
@@ -2687,17 +2691,17 @@ CI was green on `f33fe914e` after the failed jobs were rerun: a Docker Hub 504 p
 
 `synthetic-lead.test.ts` (5,638 lines, 133 tests) is now nine files in `tests/integration/local/agents/`. Their shared world is `tests/support/synthetic-lead-world.ts`.
 
-| File | Tests | Covers |
-| --- | --- | --- |
-| `synthetic-lead-retries` | 21 | failed reads and turns, and what a later turn picks up |
-| `synthetic-lead-checkpoints` | 6 | checkpoint loading and saving |
-| `synthetic-lead-stale` | 17 | stale replies and re-reads |
-| `synthetic-lead-counts` | 17 | counts and their ownership |
-| `synthetic-lead-notes` | 17 | sealed and fallback notes |
-| `synthetic-lead-removal` | 24 | removal and Undo |
-| `synthetic-lead-limits` | 9 | the envelope and citation limits |
-| `synthetic-lead-estimates` | 12 | `/6` estimates around a removed photo |
-| `synthetic-lead-sequence` | 32 under `ci`, three of them fast-check | the seeded corpus, the recorded sequences, the hand-driven regressions and the fast-check test |
+| File                         | Tests                                   | Covers                                                                                         |
+| ---------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `synthetic-lead-retries`     | 21                                      | failed reads and turns, and what a later turn picks up                                         |
+| `synthetic-lead-checkpoints` | 6                                       | checkpoint loading and saving                                                                  |
+| `synthetic-lead-stale`       | 17                                      | stale replies and re-reads                                                                     |
+| `synthetic-lead-counts`      | 17                                      | counts and their ownership                                                                     |
+| `synthetic-lead-notes`       | 17                                      | sealed and fallback notes                                                                      |
+| `synthetic-lead-removal`     | 24                                      | removal and Undo                                                                               |
+| `synthetic-lead-limits`      | 9                                       | the envelope and citation limits                                                               |
+| `synthetic-lead-estimates`   | 12                                      | `/6` estimates around a removed photo                                                          |
+| `synthetic-lead-sequence`    | 32 under `ci`, three of them fast-check | the seeded corpus, the recorded sequences, the hand-driven regressions and the fast-check test |
 
 - **Names.** Under `TEST_PROFILE=ci`, the original file and the split files ran 152 tests each, before the fast-check test was added. Their JUnit test-name multisets are equal.
 - **Executed tuples.** The three `intake/synthetic-lead` lines (`mode6`, `mode6-label-only`, `mode7-label-only`, 150 seeds of 8 steps each) are identical before and after the split, and again after the fast-check test was added.
@@ -2708,17 +2712,17 @@ CI was green on `f33fe914e` after the failed jobs were rerun: a Docker Hub 504 p
 
 Each mutation is applied from a backup and restored with `cp`, then checked with `cmp`.
 
-| File | Mutation | Failed |
-| --- | --- | --- |
-| retries | `BATCH_READ_TRIES` 3 → 2 | 2 tests |
-| checkpoints | an unreadable checkpoint treated as missing | 1 |
-| stale | a stale `propose_lot` extends a retired lot | 1 |
-| notes | sealed note text compared untrimmed | 1 |
-| counts | `ownsCount` ignores the operator's edit | 3 |
-| removal | `listed` ignores photos refused as removed | 2 |
-| limits | `CITATION_BUDGET_BYTES` doubled | 2, plus 1 new unit test |
-| estimates | the estimate never withdrawn by a removal | 2 |
-| sequence | the same, under `ci` | 15, including three corpus chunks, plus 2 fast-check variants |
+| File        | Mutation                                    | Failed                                                        |
+| ----------- | ------------------------------------------- | ------------------------------------------------------------- |
+| retries     | `BATCH_READ_TRIES` 3 → 2                    | 2 tests                                                       |
+| checkpoints | an unreadable checkpoint treated as missing | 1                                                             |
+| stale       | a stale `propose_lot` extends a retired lot | 1                                                             |
+| notes       | sealed note text compared untrimmed         | 1                                                             |
+| counts      | `ownsCount` ignores the operator's edit     | 3                                                             |
+| removal     | `listed` ignores photos refused as removed  | 2                                                             |
+| limits      | `CITATION_BUDGET_BYTES` doubled             | 2, plus 1 new unit test                                       |
+| estimates   | the estimate never withdrawn by a removal   | 2                                                             |
+| sequence    | the same, under `ci`                        | 15, including three corpus chunks, plus 2 fast-check variants |
 
 Four mutations survived every synthetic-lead file under `ci` (202 tests):
 
@@ -2739,15 +2743,15 @@ Task 4 adopted fast-check. `runSequence(seed, …)` now wraps `runWorld(rng, mid
 
 `pg/processing/stage-outputs.test.ts` (3,527 lines, 44 tests) is now seven files in `tests/functional/pg/processing/`. Their shared helpers are `tests/support/stage-outputs.ts`.
 
-| File | Tests | Covers |
-| --- | --- | --- |
-| `stage-outputs-publication` | 9 | what a stage may publish and the typed outputs it stores |
-| `stage-outputs-revisions` | 8 | revision notices and how they name changes |
-| `stage-outputs-asks` | 3 | repeat questions, replacements and earlier sessions' asks |
-| `stage-outputs-stale-edits` | 7 | Capture and Review edits to observations |
-| `stage-outputs-stale-photos` | 8 | photo removals and note changes |
-| `stage-outputs-stale-identities` | 5 | identity, lot and Part changes |
-| `stage-outputs-successors` | 4 | successors queued on an identity that has changed |
+| File                             | Tests | Covers                                                    |
+| -------------------------------- | ----- | --------------------------------------------------------- |
+| `stage-outputs-publication`      | 9     | what a stage may publish and the typed outputs it stores  |
+| `stage-outputs-revisions`        | 8     | revision notices and how they name changes                |
+| `stage-outputs-asks`             | 3     | repeat questions, replacements and earlier sessions' asks |
+| `stage-outputs-stale-edits`      | 7     | Capture and Review edits to observations                  |
+| `stage-outputs-stale-photos`     | 8     | photo removals and note changes                           |
+| `stage-outputs-stale-identities` | 5     | identity, lot and Part changes                            |
+| `stage-outputs-successors`       | 4     | successors queued on an identity that has changed         |
 
 - **Names.** The 44 test names are preserved; the multiset is equal.
 - **Tables.** The "X stales what relied on it" tests have one shape: arrange an identity Research relies on, make one change, then check the stale reason and that the Research turn is cancelled. Those tests are now one table per stage file, sharing `changeStales` in support. Test names are kept.
@@ -2761,17 +2765,18 @@ Task 4 adopted fast-check. `runSequence(seed, …)` now wraps `runWorld(rng, mid
 
 Each file ran alone against the local test database, with each mutation applied from a backup and restored with `cp`, then checked with `cmp`.
 
-| File | Mutation | Failed |
-| --- | --- | --- |
-| publication | `proposalCitations` lets an undelivered cited source through (`handlers.ts`) | "a /7 citation needs a released view…" |
-| revisions | an answer's revision change named `answer_received`, not `answer_in_brief` (`currentness.ts`) | 2 tests |
-| asks | a `/7` ask never checked for an earlier question (`handlers.ts`) | 1 |
-| stale-edits | every revision's stale reason `operator_correction` (`currentness.ts`) | 1 |
-| stale-photos | a broken identity no longer read as stale (`read.ts`) | 5, including all 4 table cases |
-| stale-identities | another Part choice stales with `source_superseded` (`capture/repository.ts`) | 1, the table case |
-| successors | the same `read.ts` mutation | 3 |
+| File             | Mutation                                                                                      | Failed                                 |
+| ---------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| publication      | `proposalCitations` lets an undelivered cited source through (`handlers.ts`)                  | "a /7 citation needs a released view…" |
+| revisions        | an answer's revision change named `answer_received`, not `answer_in_brief` (`currentness.ts`) | 2 tests                                |
+| asks             | a `/7` ask never checked for an earlier question (`handlers.ts`)                              | 1                                      |
+| stale-edits      | every revision's stale reason `operator_correction` (`currentness.ts`)                        | 1                                      |
+| stale-photos     | a broken identity no longer read as stale (`read.ts`)                                         | 5, including all 4 table cases         |
+| stale-identities | another Part choice stales with `source_superseded` (`capture/repository.ts`)                 | 1, the table case                      |
+| successors       | the same `read.ts` mutation                                                                   | 3                                      |
 
 Four first choices failed nothing in their target file, so they were replaced with the mutations above:
+
 - the `fieldsSuperseded` reason swaps, against stale-identities, successors and stale-photos;
 - removing the delivered-evidence check in `fetchEvidenceImage`, against publication;
 - skipping the target's revision bump when marking the same item, against stale-edits.
@@ -2797,7 +2802,7 @@ Those sites are covered by other files, not these.
   - the legacy executed tuples changed;
   - a fixture produces a state the real system cannot;
   - a check fails in CI.
-  Anything else becomes a Low known issue or a deferred note.
+    Anything else becomes a Low known issue or a deferred note.
 
 ### PR-F adversarial pass before round 1 (on `5088b25a2`)
 
@@ -2809,7 +2814,7 @@ Those sites are covered by other files, not these.
   - media grants and revision reads come just before the edit;
   - the group note is set up before Examine;
   - the relink happens after Research is claimed.
-  The only addition is the "current before the change" read, a read-only currentness query. Every table case passed on PostgreSQL with it.
+    The only addition is the "current before the change" read, a read-only currentness query. Every table case passed on PostgreSQL with it.
 - **The generator lift.** The legacy wrapper passes `seeded(seed)` and `seeded(seed + 1_000_003)`. The midway generator was created before the first turn and still is, so every draw happens in the same order. The three `intake/synthetic-lead` tuples matched under `ci` after the lift.
 - **Nothing found to fix.**
 
@@ -3028,11 +3033,11 @@ I checked the rest of the code this PR adds for fixtures beyond the contracts:
 
 The new wiring test, in `synthetic-lead-limits`, is "a lot of a hundred short readings from one note cites 99, paying for the note once". Its paired mutations:
 
-| Mutation | Tests failed |
-| --- | --- |
-| `m7` (the cap) | the new test |
-| `m10` (the note charged per reading) | the new test |
-| `m7b` (the budget) | the two existing wiring tests |
+| Mutation                             | Tests failed                  |
+| ------------------------------------ | ----------------------------- |
+| `m7` (the cap)                       | the new test                  |
+| `m10` (the note charged per reading) | the new test                  |
+| `m7b` (the budget)                   | the two existing wiring tests |
 
 So 6.3 stays ticked, as a rule check added at the lowest level whose inputs are reachable, not as a unit test. That is a departure from the plan's push-down wording.
 
@@ -3055,15 +3060,15 @@ No new blocking findings, so the review is clean. The commit that ticks 6.4 chan
 
 `ProcessingWorkspace.test.tsx` (2,835 lines) and `RecordsStage.test.tsx` (2,786 lines) are now seven component files, each next to its component, with shared support in `frontend/src/test/processing-workspace.tsx` and `frontend/src/test/records-stage.ts`.
 
-| File | Tests | Covers |
-| --- | --- | --- |
-| `components/processing/ProcessingWorkspace.commands` | 15 | command authority, paused and failed reads, the cached return visit, Pause and Resume |
-| `components/processing/ProcessingWorkspace.pages` | 13 | recent activity, the steps overview, focused step pages and their help |
-| `components/processing/ProcessingWorkspace.drawer` | 33 | Inventory drawer drafts, closing, focus and session links |
-| `components/processing/ProcessingWorkspace.sessions` | 14 | listed sessions and their routes, stepped questions and groups |
-| `components/review/records/RecordsStage.editing` | 37 | the `RecordsStage` describe |
-| `components/review/records/RecordsStage.descriptions` | 20 | descriptions on records |
-| `components/review/records/RecordsStage.reads` | 18 | live reads, saves that move the revision, `CompanyDecision` |
+| File                                                  | Tests | Covers                                                                                |
+| ----------------------------------------------------- | ----- | ------------------------------------------------------------------------------------- |
+| `components/processing/ProcessingWorkspace.commands`  | 15    | command authority, paused and failed reads, the cached return visit, Pause and Resume |
+| `components/processing/ProcessingWorkspace.pages`     | 13    | recent activity, the steps overview, focused step pages and their help                |
+| `components/processing/ProcessingWorkspace.drawer`    | 33    | Inventory drawer drafts, closing, focus and session links                             |
+| `components/processing/ProcessingWorkspace.sessions`  | 14    | listed sessions and their routes, stepped questions and groups                        |
+| `components/review/records/RecordsStage.editing`      | 37    | the `RecordsStage` describe                                                           |
+| `components/review/records/RecordsStage.descriptions` | 20    | descriptions on records                                                               |
+| `components/review/records/RecordsStage.reads`        | 18    | live reads, saves that move the revision, `CompanyDecision`                           |
 
 - **Departure: the ProcessingWorkspace files moved.** The original sat in `frontend/src/`; the design puts a component test next to its component, so the splits are in `components/processing/`.
 - **Verbatim.** Every non-import top-level statement of both originals appears unchanged in the new files. A helper used by one file stayed in it; a helper used by two or more went to the support module. One misplaced JSDoc now sits on the helper it describes.
@@ -3194,8 +3199,8 @@ Fixed:
 1. The session history and held-chat overrides ignored the job and batch IDs; the original matched both. Both now answer 404 `session_not_found` outside the test's session (`agents/tools/history.ts`, `agents/tools/inbox.ts`), after the chat's history guard.
 2. A socket authenticated against whichever server was current when it sent. Each socket now keeps the token and restart count of the server that took its upgrade, and a restart retires it: `open()` throws, and `send()` is ignored (`preClose` in `live/routes.ts`).
 3. The shared edits handler acknowledged any change. It now models only batch-level title saves (`batch`, `settings` and `batch_settings` carrying a title), and any other change, such as a lot edit, fails the test. The App's title field sends `batch_settings` with the form's other settings as they stand.
-5. The uncertain-save retry test lost the original's comparison of the serialized body. `clients()` now records each body as sent, and the test compares the text along with the parsed body and the key. It also checks that the text parses to the body.
-6. The feature-budget docs now say an `allow.json` entry exempts every test in its file, and task 7's outcome names the ProcessingShell exemption under #774.
+4. The uncertain-save retry test lost the original's comparison of the serialized body. `clients()` now records each body as sent, and the test compares the text along with the parsed body and the key. It also checks that the text parses to the body.
+5. The feature-budget docs now say an `allow.json` entry exempts every test in its file, and task 7's outcome names the ProcessingShell exemption under #774.
 
 Recorded:
 
@@ -3230,11 +3235,11 @@ Adversarial pass on the fixes:
 
 **The loaded runs and #419.** Runs 3 to 5 were rerun on `cedaccf1f`, with the tree clean. Load averages were 36 to 47 on 10 cores, from the paired suites and other work:
 
-| Run | Frontend | Intake |
-| --- | --- | --- |
-| 3 | 3,253 passed, 1 timed out | passed |
-| 4 | 3,250 passed, 4 timed out | 4 raw-output failures |
-| 5 | 3,252 passed, 2 timed out | passed |
+| Run | Frontend                  | Intake                |
+| --- | ------------------------- | --------------------- |
+| 3   | 3,253 passed, 1 timed out | passed                |
+| 4   | 3,250 passed, 4 timed out | 4 raw-output failures |
+| 5   | 3,252 passed, 2 timed out | passed                |
 
 - Each run timed out the test #419 names, "app-wide activity navigation preserves the dirty editor instance", at 5 s. Runs 4 and 5 also timed out full-App tests in the restore-handoff and settings files.
 - The intake failures were four raw-output cases. They passed 151 of 151 three times alone, and are filed as #777 (Low).
@@ -3258,6 +3263,7 @@ Impact check:
 Two blocking findings, both fixed, plus one non-blocking finding fixed with the first:
 
 1. `FakeSocket` accepted a live URL that a browser rejects, one with a fragment. The constructor now follows the WebSocket URL steps:
+
    - it resolves the URL against the page;
    - it maps `http(s):` to `ws(s):`, which also fixes the non-blocking finding about relative and `http:` URLs;
    - it throws a `SyntaxError` for any other scheme or any fragment, empty ones included;
@@ -3301,7 +3307,9 @@ What the change does: one lifecycle owner for the fixture; `own` threaded throug
 ### The request-target check mounts its routes (8.2, #497)
 
 - **How.** `check-request-targets.cjs` intercepts the page's `/api/v1` requests on its own origin through Chrome's `Fetch` domain and answers them from `src/test/request-targets-api.ts`, the contract-checked fake server with the home page's, Settings' and Agents' reads; Vite's `ssrLoadModule` loads it, so the fake runs unchanged in Node. The network events are still recorded, so the audit is the same. Each route must show an element only its own code renders (the home page's New batch heading, the Settings agent section's step heading, the Agents page's summary) before its requests are judged.
+
 - **RED.** A `fetch` to an outside host made while `Settings` renders: the old check passed (985 and 42 loads, none outside); the new one failed in both modes. A first attempt put the request at module level, which the old check already caught, because the Settings module loads even when the route stops at the bootstrap error; #497's gap is code that runs only once the route mounts.
+
 - **The synthetic API does not fail the check by itself.** A request it cannot answer is logged and failed in the browser; the route's own element then decides. A reply that breaks the contract is refused by the fake, as in the frontend tests.
 
 - **The commit hooks were not installed in this worktree.** Neither `pre-commit` nor `prek` is on this machine, so no hook ran on the 8.1 and 8.2 commits. The impact report was worked through for both. The 8.2 `pnpm impact ack` exited 1, most likely because `frontend/ARCHITECTURE.md` was staged after the report ran, and the commit went ahead without a recorded acknowledgement. Before the push, the hook's checks are run by hand (Prettier, the TypeScript lint, readability, unused code, Markdown) and the impact pass is recorded for the later commits.
@@ -3348,7 +3356,7 @@ What the change does since the 8.1 pass: the request-target check's synthetic AP
 ### Merging `main` with #779 (draft pull requests skip heavy CI)
 
 - `test.yml` gains #779's `draft` input beside `e2e`. `End-to-end` skips on a draft like the other suites (`inputs.e2e && !inputs.draft`), and so does its `deep.yml` copy, so a draft runs neither until it is marked ready. `test_changes_code.py` now counts four `!inputs.draft` guards in `test.yml`. The README's draft sentence names the end-to-end job among those skipped.
-- #779's process applies from here: PR-H is pushed and opened as a draft before review round 1, and marked ready after a round finds nothing new. The impact acknowledgement now records the adversarial pass too.
+- \#779's process applies from here: PR-H is pushed and opened as a draft before review round 1, and marked ready after a round finds nothing new. The impact acknowledgement now records the adversarial pass too.
 
 ### PR-H review round 1 (GPT-6.2 Sol, on `c65b3f76f`)
 
@@ -3358,7 +3366,7 @@ Five blocking and two non-blocking findings. All seven are fixed.
    - the fixture stops when the process that started it is gone (it polls `process.ppid`), and ignores write errors on a broken stdout or stderr, so cleanup still runs;
    - the driver writes each child's output to a file, so no child loses a pipe when the driver dies;
    - the nested Playwright run stays in the driver's process group, so Ctrl-C reaches it and it stops its server gracefully, as in a normal run.
-   A new case kills a fixture's parent outright and checks that the fixture leaves nothing; with the parent watch disabled it fails. Ctrl-C emulated mid-journey and while direct fixtures were starting now leaves no process and no database. A scratch directory under the OS temp folder is still left on Ctrl-C, because the `after` hook does not run.
+     A new case kills a fixture's parent outright and checks that the fixture leaves nothing; with the parent watch disabled it fails. Ctrl-C emulated mid-journey and while direct fixtures were starting now leaves no process and no database. A scratch directory under the OS temp folder is still left on Ctrl-C, because the `after` hook does not run.
 2. **`docs/InvenTree API.yaml` did not select End-to-end.** The intake inventory fake reads it, so a change to it now selects `intake` as well as `backend`, and `e2e` follows. This also closes the same gap for the intake job, whose unit tests read the file. The selection test and the deletion and rename test expect both.
 3. **The Settings marker also showed on the fallback.** "Provider and model per step" is a subsection heading, which renders while the settings read fails. Both checks now wait for the "Default provider" card, which only the loaded form renders. With the fake's settings route removed, `check:request-targets` failed with "the route's own page did not show at /?load=settings#settings/agents".
 4. **The routes journey skipped routed views.** It now also loads Processing's Examine, Research, Images and Inventory steps and Changes › Added, each with a marker only that view renders, making 18 routes. Processing's Match step is left out: it renders only for a batch on the `/7` pipeline, and the seeded batch is not one. Seeding a second pipeline is out of proportion here, so this is recorded under the PR's "Not covered". The Overview marker was the "Inventory" link, which every Processing step shows in its step navigation; it is now Overview's "Needs you" region. The journey passes alone, in 45 s.
@@ -3530,7 +3538,7 @@ Each round-5 case is a check that would miss a regression nobody has made yet: t
    - The journey now fails on any `/api/v1` `requestfailed`. The exception is `net::ERR_ABORTED`, which Chromium reports for a read cut off by the next navigation or by the app's own abort.
    - A subsection's explicit read counts only when it gets a successful response.
    - RED: `sign-in-failures` aborted with `connectionreset` fails with `net::ERR_CONNECTION_RESET`.
-4. **A Ctrl-C during teardown can kill the fixture before its database drop (non-blocking).** Filed as #785 (Low), with `TODO(#785)` at the forwarding in `journeys.mjs`.
+4. **A Ctrl-C during teardown can kill the fixture before its database drop (non-blocking).** Filed as #785 (Low).
 
 #### Impact check of the round 5 fixes
 
@@ -3742,7 +3750,7 @@ Two blocking findings and one non-blocking, all fixed:
    - the early-orphan case, which expects only the fixture's own record;
    - the app-port-squatter case, which reads `squatted`;
    - the parent-killed and driver-killed cases, which read `fixture`.
-   None of them reads `held` or depends on where it is written. Only the early-orphan case would notice it, and on that path it is never written.
+     None of them reads `held` or depends on where it is written. Only the early-orphan case would notice it, and on that path it is never written.
 
 Adversarial pass:
 
@@ -3792,18 +3800,18 @@ Adversarial pass:
 Six blocking findings, all fixed:
 
 1. Two relative links in the archived proposal and design lost a level in the move. Both are fixed. A check that resolves every relative link in the archive found no others.
-2. #673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carried a `TODO` naming #673 until the fix removed it.
-3. #715 was filed from #712, not by PR-E. It is listed as an earlier issue seen again.
+2. \#673, filed by PR-C, was missing from the open items. It is listed, and its case in `relay-turns.test.cjs` carried a `TODO` naming #673 until the fix removed it.
+3. \#715 was filed from #712, not by PR-E. It is listed as an earlier issue seen again.
 4. The design and task 8.3 said journey 5 visits every route, but it leaves out Match. Both now say so, and #790 owns the gap.
 5. BI-059 said both proofs use a stored baseline. Only the screenshot diff does: the masthead check samples frames on each run. The entry and the scaffold now describe each check and the assertions to keep.
-6. #664 is closed, so it is no longer in the open items.
+6. \#664 is closed, so it is no longer in the open items.
 
 ### PR-Z review round 2 (GPT-6.2 Sol, on `f65836201`)
 
 Four blocking findings and one Low, all fixed:
 
-1. #790 had no `TODO` at the journey's route-list comment, and the PR body did not list it. Both are added.
-2. #419's acceptance was unmet, but it was missing from the open items.
+1. \#790 had no `TODO` at the journey's route-list comment, and the PR body did not list it. Both are added.
+2. \#419's acceptance was unmet, but it was missing from the open items.
 3. The counts given for #643 and #671 were out of date. They now point to `allow.json`.
 4. BI-059 named making `End-to-end` required as both its scope and its prerequisite, and the notes did not link it. Mitch's decision is now the prerequisite, enabling the check is the first step, and the notes link the scaffold.
 5. (Low) The scaffold now keeps the masthead check's guard that the requested theme rendered.
@@ -3822,13 +3830,13 @@ The planned fixes were checked against GitHub, and all are closed except #419.
 Eight blocking findings and one Low. All are fixed in one batch:
 
 1. The open items now add the remaining 21 of the proposal's related issues that are still open. #408 has closed.
-2. #419 is set back to Backlog.
-3. #788 is rewritten as a rule. It gives a list found by search of the code, not PR-D's old list, and adds Deep's PostgreSQL matrix.
+2. \#419 is set back to Backlog.
+3. \#788 is rewritten as a rule. It gives a list found by search of the code, not PR-D's old list, and adds Deep's PostgreSQL matrix.
 4. The creation-note builder gap is #791, with a `TODO` at `captureSnapshot`.
 5. The PR body's "Not covered" now matches BI-059's prerequisite.
 6. The masthead description states its widths, its first-and-last-frame comparison and its threshold.
 7. BI-041's description and the notes' opening line now describe the delivered state.
-8. #721's existing `TODO` is recorded.
+8. \#721's existing `TODO` is recorded.
 9. (Low) #674 is cross-referenced from the 9.3 tier note.
 
 **Stopping decision.** Three rounds in a row have found records in the archive that drifted from GitHub or the code. Each round's fixes were right, but the inventory is large, and every pass finds older drift. None of it is code that runs. So, per the doc-drift rule, this batch ships after one delta check of these fixes, and further drift in the archived records is non-blocking.
@@ -3837,9 +3845,9 @@ Eight blocking findings and one Low. All are fixed in one batch:
 
 This check blocked only on a wrong fix. It found one important finding and three minor ones, all fixed:
 
-- #788 said Deep runs every listed harness at its fixed depth. In fact it never runs the four PG harnesses or the turn keeper test, and it runs on a pull request only when `deep.yml` or `test-kit/**` changes. The issue now groups the harnesses by how Deep treats them, and its fix adds the missing Deep steps.
+- \#788 said Deep runs every listed harness at its fixed depth. In fact it never runs the four PG harnesses or the turn keeper test, and it runs on a pull request only when `deep.yml` or `test-kit/**` changes. The issue now groups the harnesses by how Deep treats them, and its fix adds the missing Deep steps.
 - The other fixes:
   - the round 3 record says "the remaining 21";
   - the masthead details say per scenario, the wait before each frame, RGB channels and the threshold;
-  - #791 says the fixture exercises a path the server cannot produce;
+  - \#791 says the fixture exercises a path the server cannot produce;
   - the open items describe #788 by its new scope.

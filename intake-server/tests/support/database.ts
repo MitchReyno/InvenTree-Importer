@@ -418,6 +418,7 @@ export async function cloneFormedTemplate(templateName: string) {
   const parsed = testAdminUrl()
   const name = `intake_test_${randomUUID().replaceAll('-', '')}`
   const admin = adminPool(parsed)
+  logDatabase(name)
   try {
     await statementWithoutOtherSessions(
       admin,
@@ -437,8 +438,6 @@ export async function cloneFormedTemplate(templateName: string) {
       statementWithoutOtherSessions(admin, name, `DROP DATABASE ${escapeIdentifier(name)}`),
     )
   }
-
-  logDatabase(name)
 
   function retainAsTemplate(_templateName: string, _roleNames: readonly string[]): Promise<void> {
     throw new Error('formed_clone_cannot_be_retained')
@@ -615,6 +614,14 @@ function logDatabase(name: string) {
   }
 }
 
+/** Test-only: names a role before it is created, so a killed fixture can still drop it. */
+export function logTestRole(name: string) {
+  const log = process.env.INTAKE_TEST_DATABASE_LOG
+  if (log) {
+    appendFileSync(log, `role ${name}\n`)
+  }
+}
+
 /**
  * Clones migrated databases from one template per migrations digest instead of replaying every
  * migration per database. Historical-upgrade fixtures pass `migrate: false` for an empty database.
@@ -633,6 +640,7 @@ export async function isolatedDatabase(
   const provisioning = provisioningFor(options)
 
   const admin = adminPool(parsed)
+  logDatabase(name)
   try {
     if (provisioning === 'cloned') {
       await cloneMigratedTemplate(admin, parsed, name)
@@ -680,7 +688,6 @@ export async function isolatedDatabase(
   }
 
   try {
-    logDatabase(name)
     if (provisioning === 'migrated') {
       await migrate(db.pool)
     } else if (provisioning === 'cloned') {

@@ -15,7 +15,9 @@ import { startupOwner } from '../support/startup-owner.ts'
 
 // The end-to-end layer's server: the built UI and API on one origin, a real database, the owned
 // inventory fake, the manual runner and a media consumer on the host test decoder. Playwright's
-// `webServer` starts it fresh and stops it with SIGTERM to its process group. See e2e/README.md.
+// `webServer` starts it fresh and stops it with SIGTERM to its process group. The web and runner
+// children run in their own groups, so that signal reaches only this process, which then stops
+// them. See e2e/README.md.
 
 /** How long shutdown waits for the acquisition in flight before releasing what exists. */
 const ACQUISITION_DEADLINE_MS = 15_000
@@ -50,7 +52,7 @@ type Stop = NodeJS.Signals | 'parent-gone'
 // dies without signalling (a runner killed by Ctrl-C, or crashed) leaves the fixture reparented.
 const signalled = new Promise<Stop>((resolve) => {
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
-    process.once(signal, () => resolve(signal))
+    process.on(signal, () => resolve(signal))
   }
   const check = () => {
     if (process.ppid !== parent) {
@@ -147,7 +149,12 @@ async function start() {
       }
       first = false
     }
-    const made = await manualProcess(appPort, { media: true }, faulty, CHILD_GRACE_MS)
+    const made = await manualProcess(
+      appPort,
+      { media: true, separateGroup: true },
+      faulty,
+      CHILD_GRACE_MS,
+    )
     await holdFor('acquisition')
     return made
   })
@@ -268,9 +275,14 @@ async function main() {
     process.exitCode = 1
   }
   startup.catch(() => {})
+  // Test-only: hold the stop so a second interrupt can land while the database is still held.
+  if (fault === 'slow-stop') {
+    say('stopping slowly')
+    await delay(8000)
+  }
   const problems = await owner.shutdown(ACQUISITION_DEADLINE_MS)
-  // Playwright signals the whole process group and the release signals the runner again; a
-  // runner killed before it drained may leave its apply child using the dropped database.
+  // The release signals the runner; a runner killed before it drained may leave its apply child
+  // using the dropped database.
   if (runner && (runner.signalCode !== null || runner.exitCode !== 0)) {
     problems.push(new Error(`e2e_runner_not_drained:${runner.signalCode ?? runner.exitCode}`))
   }
