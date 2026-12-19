@@ -1,12 +1,20 @@
 # Sync, archive and post-merge checkout cleanup
 
+**Purpose** — Finish an implemented change and reconcile its requirements with the main specs.
+
+**Include** — Sync checks, archive delivery, merge verification and safe handling of branches and worktrees after merge.
+
+**Exclude** — Use the [implementation guide](apply.md) while delivery tasks are still open.
+
 Read and follow this guide when executing a change's final sync-and-archive task (`PR-Z`), when running `openspec-archive-change`, and after the sync-and-archive pull request has merged into `main`.
 
 Reconcile [current guidance](../../../../DOCUMENTATION.md) with the delivered boundaries. Repair active references and leave implementation history in the change.
 
 ## Final step: sync and archive
 
-Every change ends with a sync-and-archive task, delivered as its own final pull request (`PR-Z`) once every other task is complete and its pull requests have merged. The branch is `docs/<change-name>-archive` and the subject is `docs(<change-name>): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions.
+Every change ends with a sync-and-archive task, delivered as its own final pull request (`PR-Z`) once every other task is complete and its pull requests have merged.
+The branch is `docs/<change-name>-archive` and the subject is `docs(<change-name>): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it.
+The `openspec-archive-change` skill still asks its own sync and archive questions.
 
 Work through the final task in this exact order. The generated sync and archive skills do not check `tasks.md` themselves, so this order is the gate:
 
@@ -36,7 +44,8 @@ The change is fully archived only once every belonging checkout has been removed
 
 ### Which checkouts belong to the change
 
-- A local branch belongs to the change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change. For example, `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`.
+- A local branch belongs to the change when the longest canonical change name whose kebab-case segments appear in order in the branch name is this change.
+  For example, `feat/match-outcome-levels-validation` belongs to `match-outcome-levels`, not to `match`, and `catalog` does not belong to a change named `log`.
 - A worktree checked out on a branch belongs to that branch's change; its directory name does not count.
 - A detached worktree belongs by its own directory name, using the same rule.
 - If two change names of the same length both match, the checkout belongs to neither; leave it and report it.
@@ -45,7 +54,8 @@ The change is fully archived only once every belonging checkout has been removed
 ### Safety proof before removal
 
 - A worktree is safe to remove when it is unlocked and `git status --porcelain` is empty.
-- A local branch is safe to remove when every commit reachable from its tip and absent from an up-to-date `origin/<base>` is in the commit list of a merged pull request for that branch, where `<base>` is that pull request's base branch. A tip already contained in `origin/<base>` has nothing ahead of its base.
+- A local branch is safe to remove when every commit reachable from its tip and absent from an up-to-date `origin/<base>` is in the commit list of a merged pull request for that branch, where `<base>` is that pull request's base branch.
+  A tip already contained in `origin/<base>` has nothing ahead of its base.
 - Fetch that base before judging. This covers a squash, a rebase and a merge commit, because the pull request's commit list is the set that landed and stays fixed after the merge.
 
 ### Removal commands and unsafe checkouts
@@ -55,5 +65,6 @@ The change is fully archived only once every belonging checkout has been removed
 - Leave remote branches, the repository's integration branch (`main`), and another change's checkout.
 - Leave any checkout that has uncommitted or untracked files, commits outside its merged pull request, no merged pull request, a locked worktree, or a base that cannot be fetched. Report its path, its branch and which condition applies, and remove it only after the user says to.
 - If `gh` or the base cannot be checked, remove nothing.
-- Run the removals from a checkout that is not being removed: after the pull request has merged, remove every safe belonging worktree and local branch from the main checkout. If you are in one of those checkouts and it is safe, remove the others first, then from the main checkout remove that last worktree and its local branch.
+- Run the removals from a checkout that is not being removed: after the pull request has merged, remove every safe belonging worktree and local branch from the main checkout.
+  If you are in one of those checkouts and it is safe, remove the others first, then from the main checkout remove that last worktree and its local branch.
 - A belonging checkout that remains, or one left because its name is ambiguous, means the change is not fully archived until the user says to leave it.

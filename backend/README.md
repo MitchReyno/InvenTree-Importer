@@ -26,7 +26,7 @@ Read the [shared](../CODE_GUIDELINES.md) and [backend](CODE_GUIDELINES.md) guide
 ### Install
 
 ```bash
-git clone <this-repo>
+git clone https://github.com/MitchReyno/InvenTree-Importer.git
 cd InvenTree-Importer
 uv sync --project backend
 ```
@@ -259,7 +259,7 @@ That is why `.env` is yours to fill in and is gitignored.
 Three obligations the agreement places on you, which this project is built to respect:
 
 - **Attribute DigiKey as the source of its data** (§3.1.4, §5.1(c)). Where you publish or display anything retrieved through this tool, say where it came from. The `source` column in the parameter values CSV exists partly for this.
-- **Do not redistribute DigiKey data or documentation** (§3.2(iii), §3.2(iv), §4). The API specifications and the response cache are gitignored for this reason; see `docs/digikey-api/README.md`.
+- **Do not redistribute DigiKey data or documentation** (§3.2(iii), §3.2(iv), §4). The API specifications and the response cache are gitignored for this reason; see [API specifications](../docs/digikey-api/README.md).
 - **Do not imply endorsement or affiliation** (§5.1(f)).
 
 Worth reading §5.1(e) — which restricts using the API to create or update your own database of information — against §1(iii), which permits an internal application automating your own purchasing.

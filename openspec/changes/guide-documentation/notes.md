@@ -348,3 +348,14 @@ Check the guest tool exception to bare mode against host and subscription turns.
 
 Sol approved ee40ca38b. Before merge, #1094 split the frontend test jobs. Keep the updated runner and coverage owners in both guides. Link to the current budgets and live branch rules.
 Checked the failed-child and skipped-draft paths, request-target checks, artifact names and per-test versus scaled file limits. A workflow rollup does not establish branch protection. Keep upstream code and workflows unchanged.
+
+## PR-D scope and pre-review impact
+
+PR-C merged as #1098. Enforce scope, link and anchor checks across all maintained guides. Keep the word ratchet and advisory signals separate. Block review on lost safeguards, changed implementation obligations, misleading authority, broken commands, unreachable instructions or CI regressions.
+
+- Check the same old guide on either side of an unrelated push. Require each diagnostic until repaired. Leave the transition reader intact for comparisons with old policies. No runtime state or workflow selection changes.
+- Keep the active agent walkthrough aligned with the sealed input, Match and proposal owners. Preserve design evidence through a pinned comparison. Separate deployment and execution detail by decision, including target designation, lost acknowledgements and recovery before any retry.
+- Follow links from sibling guides, smoke output and active plans. Two plans need the migration heading and the reason concurrent branches can both pass. Retain that constraint and keep a direct route to manual smoke instructions. Keep PO creation checks visible to operators as well as implementers.
+- Review history warnings in context. Upgrade boundaries, issue references, restart behaviour and legal obligations still affect decisions. Remove delivery chronology. Keep long tables, commands and precise examples readable without enforcing a character limit.
+- Protect the frozen register and marker for lookup, archived decisions and evidence for provenance, main requirements and active plans for their owners, and generated or third-party material for regeneration and licensing. Phase guides retain their instructions and triggers.
+- Repository-wide strict validation includes unrelated incomplete plans and long requirements. Compare each diagnostic against the merged parent and keep those owners unchanged. Provider, VM and inventory procedures receive static review only.

@@ -6,6 +6,8 @@
 
 **Exclude** — [Processing](../processing/ARCHITECTURE.md) owns input currentness and job lineage. Use [worker setup](worker.md) before changing deployment.
 
+For a walkthrough, see [how agent sessions work](../../../docs/agent-sessions.md).
+
 Native agent sessions reuse Processing attempts, currentness, human questions and retained proposals. Native support is labelled `native_unverified`: deterministic protocol tests do not establish actual inference, account access or host containment.
 
 ## Defaults and session history

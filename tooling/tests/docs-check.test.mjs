@@ -224,3 +224,23 @@ test('initial transition includes the frontend root guide once and keeps layout 
     report.guides.filter((g) => route.files.includes(g.path)).reduce((n, g) => n + g.before, 0),
   )
 })
+
+test('unchanged scope, file and anchor errors block CI until repaired', (t) => {
+  const { write, run, commit, git, env } = repo(t)
+  env.GITHUB_EVENT_NAME = 'push'
+  write('docs/old.md', '# Old\n\n[missing](gone.md) and [section](../README.md#gone)\n')
+  commit()
+  env.DOCS_BEFORE = git('rev-parse', 'HEAD')
+  write('unrelated.txt', 'no Markdown changes')
+  commit()
+  const result = run(1, '--ci')
+  assert.match(result, /docs\/old.md:1 error \[scope\]/)
+  assert.match(result, /docs\/old.md:3 error \[link\].*gone.md/)
+  assert.match(result, /docs\/old.md:3 error \[anchor\].*#gone/)
+  write('docs/old.md', guide + '[section](../README.md#guide-1)\n')
+  commit()
+  env.DOCS_BEFORE = git('rev-parse', 'HEAD')
+  write('unrelated.txt', 'another edit')
+  commit()
+  run(0, '--ci')
+})
