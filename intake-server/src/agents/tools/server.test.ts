@@ -1,8 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { createServer, type Server } from 'node:http'
+import { createConnection, type Socket } from 'node:net'
+import { deferred, testCleanup } from '@invimport/test-kit'
 import { fakePool } from '@invimport/test-kit/fake-pool'
-import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { startSessionToolServer, trackUnusedSockets } from '#/agents/tools/server.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -83,5 +85,251 @@ describe('session tool server', () => {
       'the failing lookup was not called',
     )
     assert.strictEqual(processRedactor().redact('tool_request_failed'), 'tool_request_failed')
+  })
+
+  async function listenHttp(t: TestContext, server: Server) {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+    testCleanup(t).after(
+      () =>
+        new Promise<void>((resolve) => {
+          if (!server.listening) {
+            resolve()
+            return
+          }
+          server.close(() => {
+            resolve()
+          })
+          server.closeAllConnections()
+        }),
+    )
+    const address = server.address()
+    if (!address || typeof address === 'string') {
+      throw new Error('http_server_unbound')
+    }
+    return address.port
+  }
+
+  async function raceWithDeadline<T>(promise: Promise<T>, ms: number): Promise<T | 'timed_out'> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<'timed_out'>((resolve) => {
+          timer = setTimeout(() => {
+            resolve('timed_out')
+          }, ms)
+        }),
+      ])
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+      }
+    }
+  }
+
+  test('close destroys an unused socket that never sent a request without waiting for the peer', async (t) => {
+    const { server } = await failingServer(t)
+    let socket: Socket | undefined
+    testCleanup(t).after(async () => {
+      socket?.destroy()
+      await server.close()
+    })
+    const { hostname, port } = new URL(server.url)
+    socket = createConnection({ host: hostname, port: Number(port) })
+    const unused = socket
+    await new Promise<void>((resolve, reject) => {
+      unused.once('connect', resolve)
+      unused.once('error', reject)
+    })
+    // A subsequent HTTP request over a fresh connection guarantees the server has drained the
+    // listen accept queue containing the unused socket before close() runs.
+    const probe = await post(server.url, { connection: 'close' })
+    assert.strictEqual(probe.status, 401)
+    await probe.text()
+    const peerClosed = new Promise<void>((resolve) => {
+      unused.once('close', resolve)
+    })
+    const closing = server.close()
+    const closeResult = await raceWithDeadline(
+      closing.then(() => 'closed' as const),
+      2500,
+    )
+    if (closeResult === 'timed_out') {
+      unused.destroy()
+      await closing
+    }
+    assert.strictEqual(closeResult, 'closed', 'close should not wait on a zero-request socket')
+    await peerClosed
+  })
+
+  test('trackUnusedSockets preserves a socket with partially received HTTP bytes before request fires', async (t) => {
+    let requestsSeen = 0
+    const requestHandled = deferred<void>()
+    const httpServer = createServer((_req, res) => {
+      requestsSeen += 1
+      res.writeHead(200, { connection: 'close', 'content-length': '2' }).end('ok')
+      requestHandled.resolve()
+    })
+    const destroyUnused = trackUnusedSockets(httpServer)
+    const port = await listenHttp(t, httpServer)
+    const accepted = deferred<Socket>()
+    httpServer.once('connection', (serverSocket) => {
+      accepted.resolve(serverSocket)
+    })
+    const client = createConnection({ host: '127.0.0.1', port })
+    testCleanup(t).after(() => {
+      client.destroy()
+    })
+    await new Promise<void>((resolve, reject) => {
+      client.once('connect', resolve)
+      client.once('error', reject)
+    })
+    const serverSocket = await accepted.promise
+    const bytesReceived = deferred<void>()
+    serverSocket.once('data', () => {
+      bytesReceived.resolve()
+    })
+    client.write('POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n')
+    await bytesReceived.promise
+    assert.ok(serverSocket.bytesRead > 0, 'server has received partial request bytes')
+    assert.strictEqual(requestsSeen, 0, 'HTTP request event has not fired yet')
+
+    destroyUnused()
+    const closing = new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => {
+        if (error) {
+          reject(error)
+          return
+        }
+        resolve()
+      })
+    })
+    assert.strictEqual(
+      serverSocket.destroyed,
+      false,
+      'a socket with partial request bytes must not be destroyed before the request completes',
+    )
+
+    const responseText = new Promise<string>((resolve, reject) => {
+      const chunks: Buffer[] = []
+      client.on('data', (chunk: Buffer) => {
+        chunks.push(chunk)
+      })
+      client.once('end', () => {
+        resolve(Buffer.concat(chunks).toString('utf8'))
+      })
+      client.once('error', reject)
+    })
+    client.write('Connection: close\r\n\r\n')
+    await requestHandled.promise
+    const rawResponse = await responseText
+    assert.match(rawResponse, /^HTTP\/1\.1 200 OK/)
+    assert.match(rawResponse, /\r\n\r\nok$/)
+    assert.strictEqual(
+      await raceWithDeadline(
+        closing.then(() => 'closed' as const),
+        2500,
+      ),
+      'closed',
+    )
+  })
+
+  test('trackUnusedSockets destroys an accepted zero-byte socket immediately on shutdown', async (t) => {
+    const httpServer = createServer((_req, res) => {
+      res.writeHead(200, { connection: 'close', 'content-length': '2' }).end('ok')
+    })
+    const destroyUnused = trackUnusedSockets(httpServer)
+    const port = await listenHttp(t, httpServer)
+    const accepted = deferred<Socket>()
+    httpServer.once('connection', (serverSocket) => {
+      accepted.resolve(serverSocket)
+    })
+    const client = createConnection({ host: '127.0.0.1', port })
+    testCleanup(t).after(() => {
+      client.destroy()
+    })
+    await new Promise<void>((resolve, reject) => {
+      client.once('connect', resolve)
+      client.once('error', reject)
+    })
+    const serverSocket = await accepted.promise
+    assert.strictEqual(serverSocket.bytesRead, 0)
+
+    const peerClosed = new Promise<void>((resolve) => {
+      client.once('close', resolve)
+    })
+    destroyUnused()
+    const closing = new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => {
+        if (error) {
+          reject(error)
+          return
+        }
+        resolve()
+      })
+    })
+    const closeResult = await raceWithDeadline(
+      closing.then(() => 'closed' as const),
+      2500,
+    )
+    if (closeResult === 'timed_out') {
+      client.destroy()
+      await closing
+    }
+    assert.strictEqual(closeResult, 'closed')
+    assert.strictEqual(serverSocket.destroyed, true)
+    await peerClosed
+  })
+
+  test('close waits for an in-flight request to finish before shutting down', async (t) => {
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const { pool } = fakePool([
+      {
+        match: /./,
+        reply: async () => {
+          started.resolve()
+          await release.promise
+          return { rows: [], rowCount: 0 }
+        },
+      },
+    ])
+    const server = await startSessionToolServer({
+      pool,
+      config: {} as ProcessingConfig,
+      statusIntervalMs: 0,
+    })
+    testCleanup(t).after(async () => {
+      release.resolve()
+      await server.close()
+    })
+    const responsePromise = post(server.url, {
+      authorization: `Bearer ${token}`,
+      connection: 'close',
+    })
+    await started.promise
+    let closed = false
+    const closing = server.close().then(() => {
+      closed = true
+    })
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve)
+    })
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve)
+    })
+    assert.strictEqual(closed, false, 'close must wait while a request is in flight')
+    release.resolve()
+    const response = await responsePromise
+    assert.strictEqual(response.status, 401)
+    await response.text()
+    await closing
+    assert.strictEqual(closed, true)
   })
 })

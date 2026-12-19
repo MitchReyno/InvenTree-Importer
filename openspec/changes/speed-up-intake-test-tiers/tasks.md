@@ -83,15 +83,15 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: a production-code cause may be out of proportion; it is then filed as a known issue (Priority from its CI cost) and this task closes on the test-support part.
 
-- [ ] 1.1 Confirm the Processing read profile in design D8 on CI, and check route serialization and the first call versus later calls on one app.
+- [x] 1.1 Confirm the Processing read profile in design D8 on CI, and check route serialization and the first call versus later calls on one app.
 
-- [ ] 1.2 Find which client opens the unused tool server socket in design D8, and choose between closing that client's dispatcher first and closing such sockets at shutdown.
+- [x] 1.2 Find which client opens the unused tool server socket in design D8, and choose between closing that client's dispatcher first and closing such sockets at shutdown.
 
-- [ ] 1.3 Record the breakdown in `notes.md`, and decide each cause's owner (test support, small production fix, or known issue).
+- [x] 1.3 Record the breakdown in `notes.md`, and decide each cause's owner (test support, small production fix, or known issue).
 
-- [ ] 1.4 Fix the test-support causes, and any small behavior-preserving production cause with its regression.
+- [x] 1.4 Fix the test-support causes, and any small behavior-preserving production cause with its regression.
 
-- [ ] 1.5 Re-measure, and file known issues for the causes left.
+- [x] 1.5 Re-measure, and file known issues for the causes left.
 
 ## 2. Move cases that need no new stand-in
 

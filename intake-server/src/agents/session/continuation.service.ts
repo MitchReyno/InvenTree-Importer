@@ -235,10 +235,26 @@ function stateAction(facts: ContinuationFacts): Action {
   return BY_STATE[committedState({ ...facts, sessionState: facts.sessionState })]
 }
 
-/** Whether a view's decision reads the runner's gates: a message or the queue continues it. */
-export const readsGates = (facts: ContinuationFacts) => {
+/** The continuation action that reads the runner's gates, or null when gates are unread. */
+export function gateAction(facts: ContinuationFacts): 'message' | 'queued' | null {
   const action = stateAction(facts)
-  return action === 'message' || action === 'queued'
+  return action === 'message' || action === 'queued' ? action : null
+}
+
+/** Whether a view's decision reads the runner's gates: a message or the queue continues it. */
+export const readsGates = (facts: ContinuationFacts) => gateAction(facts) !== null
+
+/** Whether `decideContinuation` reads `gates.wakes` for this gated action. */
+export function readsWakeGate(action: 'message' | 'queued') {
+  return action === 'message'
+}
+
+/** Whether `decideContinuation` reads `gates.idles` for this gated action and claim waits. */
+export function readsIdleGate(
+  action: 'message' | 'queued',
+  claim: readonly SessionContinuationWait[],
+) {
+  return action === 'queued' && claim.length === 0
 }
 
 /** The one decision of how a session continues, from one job's view of it. */
@@ -403,6 +419,7 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
  * left to the claim.
  */
 async function readGates(client: PoolClient, fact: ViewFacts): Promise<ContinuationGates> {
+  const action = gateAction(fact)!
   const { attemptId } = fact.view
 
   const reads = async (jobId: string) =>
@@ -433,13 +450,18 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
     return {
       lots: [{ jobId: fact.view.jobId, lotId: null, reads: await reads(fact.view.jobId), waits }],
       claim: [...new Set(waits)],
-      wakes: await resumeOwed(client, attemptId, fact.view.jobId, undefined),
-      idles: await resumeWithdrawn(client, await resumeFacts(client, fact), undefined),
+      wakes: readsWakeGate(action)
+        ? await resumeOwed(client, attemptId, fact.view.jobId, undefined)
+        : false,
+      idles: readsIdleGate(action, waits)
+        ? await resumeWithdrawn(client, await resumeFacts(client, fact), undefined)
+        : false,
     }
   }
   const work = await memberWork(client, attemptId)
   // The lots whose items wake the group (`groupPendingInbox`), and why each other one doesn't.
-  const delivered = new Set(await deliveryLineages(client, group, true))
+  const deliveredLineages = await deliveryLineages(client, group, true, work)
+  const delivered = new Set(deliveredLineages)
   const lots: LotGate[] = []
   for (const member of fact.group?.members ?? []) {
     const lot = work.find((item) => item.jobId === member.jobId)
@@ -478,8 +500,18 @@ async function readGates(client: PoolClient, fact: ViewFacts): Promise<Continuat
   return {
     lots,
     claim: [...new Set(waits)],
-    wakes: await resumeOwed(client, attemptId, group.lineageId, group),
-    idles: await resumeWithdrawn(client, await resumeFacts(client, fact), group),
+    wakes: readsWakeGate(action)
+      ? await resumeOwed(client, attemptId, group.lineageId, group, {
+          work,
+          lineages: deliveredLineages,
+        })
+      : false,
+    idles: readsIdleGate(action, waits)
+      ? await resumeWithdrawn(client, await resumeFacts(client, fact), group, {
+          work,
+          lineages: deliveredLineages,
+        })
+      : false,
   }
 }
 

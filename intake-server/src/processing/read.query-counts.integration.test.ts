@@ -169,4 +169,49 @@ describe('server-read-optimizations', () => {
       figureQueries: 1,
     })
   })
+
+  test('processingSnapshot skips unread continuation wake/idle queries and reuses group delivery lookups', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture: f, batchId } = batch
+    const led = await batch.lot('led 0603 red')
+    const crystal = await batch.lot('16 mhz crystal')
+    await batch.successors(led.id)
+    await batch.successors(crystal.id)
+    await askResearchQuestion(batch, led.id)
+
+    await transaction(f.api.pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      const { snapshot: cap } = await captureInTransaction(client, f.config, batchId)
+      const spy = instrumentClient(client)
+      try {
+        const snapshot = await processingSnapshot(client, f.config, cap)
+        assert.strictEqual(snapshot.jobs.length, 5)
+        const byStage = snapshot.jobs.map((job) => ({
+          stage: job.stage,
+          session: job.session_state,
+          continuation: job.continuation,
+        }))
+        assert.strictEqual(byStage.filter((job) => job.continuation?.action === 'queued').length, 3)
+        assert.strictEqual(
+          byStage.filter((job) => job.continuation?.action === 'message').length,
+          2,
+        )
+        // Only the two idle sessions (lead + waiting_input) read owed modes; the 3 queued groups
+        // skip resumeOwed, and waiting_input skips resumeWithdrawn and reuses its delivery lineages.
+        const owedModeQueries = spy.statements.filter(
+          (sql) =>
+            sql.includes('FROM public.processing_attempt_mode') &&
+            (sql.includes('NOT continued') || sql.includes('NOT pm.continued')),
+        ).length
+        const memberQueries = spy.statements.filter((sql) =>
+          sql.includes('SELECT m.job_id, j.subject_id AS lot_id, m.input_id, m.state'),
+        ).length
+        assert.strictEqual(owedModeQueries, 2, `owedModeQueries=${owedModeQueries}`)
+        // 4 grouped views: each reads attemptMembers once (not 4-6x via deliveryLineages/needsWake/turnOwed).
+        assert.strictEqual(memberQueries, 4, `memberQueries=${memberQueries}`)
+      } finally {
+        spy.restore()
+      }
+    })
+  })
 })

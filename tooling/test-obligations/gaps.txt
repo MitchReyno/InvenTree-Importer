@@ -451,7 +451,6 @@ intake-server/src/agents/session/group/group-lanes.repository.ts integration-tes
 intake-server/src/agents/session/group/group-lanes.repository.ts unit-test
 intake-server/src/agents/session/group/group-members.service.ts unit-test
 intake-server/src/agents/session/group/group-turn.service.ts unit-test
-intake-server/src/agents/session/lot-delivery.service.ts integration-test
 intake-server/src/agents/session/lot-delivery.service.ts unit-test
 intake-server/src/agents/session/resumes.repository.ts integration-test
 intake-server/src/agents/session/resumes.repository.ts unit-test
