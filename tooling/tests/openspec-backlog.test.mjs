@@ -144,7 +144,7 @@ test('an archived implementation can have a distinct active qualification owner 
   update(record)
   assert.equal(select(inventory(root, [], legacy), 'BI-026')[0].name, 'idea')
   update({ ...record, priorChange: 'older' })
-  assert.throws(() => inventory(root, [], legacy), /reassignment/)
+  assert.throws(() => inventory(root, [], legacy), /prior change/)
   update(record)
   assert.throws(() => inventory(root, [], [{ ...legacy[0], closed: true }]), /reassignment/)
 })
@@ -204,4 +204,51 @@ test('archiving unfinished migrated work needs a live owner or explicit terminal
   assert.equal(select(inventory(root, [], legacy), 'BI-029')[0].decision, 'Done')
   update({ decision: 'Cancelled' })
   assert.equal(select(inventory(root, [], legacy), 'BI-029')[0].decision, 'Cancelled')
+})
+
+test('successive transfers must trace archived owners to the original identity without gaps or cycles', (t) => {
+  const { root, write } = fixture(t)
+  const legacy = [{ id: 'BI-010', name: 'old' }]
+  const first = 'openspec/changes/archive/2026-12-01-first'
+  const second = 'openspec/changes/archive/2026-12-02-second'
+  for (const dir of [first, second]) mkdirSync(join(root, dir))
+  const transfer = (dir, priorChange) =>
+    write(dir + '/planning.json', JSON.stringify({ priorChange }))
+  transfer(first, 'old')
+  transfer(second, 'first')
+  write(
+    'openspec/changes/idea/planning.json',
+    JSON.stringify({
+      priorChange: 'second',
+      legacyIds: ['BI-010'],
+      decision: 'Blocked',
+      blocker: 'Needs a decision',
+    }),
+  )
+  const lookup = () => select(inventory(root, [], legacy), 'BI-010')[0]
+  assert.equal(lookup().name, 'idea')
+  for (const broken of ['missing', 'first', 'second', 'idea']) {
+    transfer(first, broken)
+    assert.throws(lookup, /prior|reassignment|cycle/i)
+  }
+  transfer(first, 'old')
+  assert.equal(lookup().decision, 'Blocked')
+})
+
+test('archival rules also apply to decisions made after BI retirement', (t) => {
+  const { root, write } = fixture(t)
+  write(
+    'openspec/changes/idea/planning.json',
+    JSON.stringify({ decision: 'Blocked', blocker: 'Waiting for approval' }),
+  )
+  renameSync(
+    join(root, 'openspec/changes/idea'),
+    join(root, 'openspec/changes/archive/2026-12-19-idea'),
+  )
+  assert.throws(() => inventory(root, [], []), /unfinished/i)
+  write(
+    'openspec/changes/archive/2026-12-19-idea/planning.json',
+    JSON.stringify({ evidence: 'Partial delivery' }),
+  )
+  assert.equal(select(inventory(root, [], []), 'idea')[0].historical, true)
 })

@@ -314,3 +314,8 @@ Sol found three gaps at 7825d41cb. Accepted all three. Reserve BI-073 for read-p
 Require an explicit delivery record with merged implementation reference and acceptance. Narrative evidence about a plan merge cannot set Done.
 
 Rechecked lookup, CI validation, archive guidance and dependencies. Tried both merge orders, a different claimant, a real directory move with missing approval, cancellation, and narrative plan acceptance without implementation. Only an explicit terminal decision closes migrated work.
+
+## 2026-12-19T18:58+11:00 — PR-B round 2 and third impact check
+
+Sol confirmed the original fixes at d8c376bcd and identified two further instances of unfinished work losing its owner. Accepted both. The rule now covers every archived decision, independent of legacy IDs. Each transfer points to its immediate archived predecessor and legacy ownership must trace back to the original name.
+Checked archive instructions, both report modes, validation and CLI discovery. Tried multiple transfers, a missing or active predecessor, cycles, a moved blocked brief without an ID and an archive retaining evidence only.

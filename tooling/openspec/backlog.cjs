@@ -203,6 +203,37 @@ function change(root, location, progress) {
   return { ...location, title, artifacts, ...counts, ...data }
 }
 
+// Transfers are independent of dependency order. Keep every prior owner in
+// the archive so later follow-ups can prove the entire chain of custody.
+function ownership(rows) {
+  const archived = new Map(rows.filter((row) => row.historical).map((row) => [row.name, row]))
+  const origins = new Map()
+  for (const row of rows) {
+    if (
+      row.historical &&
+      (row.decision || row.legacyIds?.length) &&
+      !['Done', 'Cancelled'].includes(row.decision)
+    ) {
+      throw new Error('Unfinished ' + row.name + ' must retain an active owner')
+    }
+    const chain = new Set([row.name])
+    let current = row
+    while (current.priorChange !== undefined) {
+      const name = current.priorChange
+      if (chain.has(name)) {
+        throw new Error('Ownership cycle at ' + name)
+      }
+      current = archived.get(name)
+      if (!current) {
+        throw new Error('Missing archived prior change ' + name + ' for ' + row.name)
+      }
+      chain.add(name)
+    }
+    origins.set(row.name, chain)
+  }
+  return origins
+}
+
 function inventory(root, progress, history) {
   const tasks = new Map(progress.map((row) => [row.name, row]))
   const rows = changePaths(root).map((loc) =>
@@ -223,19 +254,15 @@ function inventory(root, progress, history) {
       }
     }
   }
+  const origins = ownership(rows)
   const missing = []
   for (const record of history) {
     const owner = rows.find((row) => row.legacyIds?.includes(record.id))
     if (owner) {
-      if (owner.historical && !['Done', 'Cancelled'].includes(owner.decision)) {
-        throw new Error('Unfinished ' + record.id + ' must retain an active owner')
-      }
       if (
         record.cancelled ||
-        (owner.name !== record.name &&
-          (owner.priorChange !== record.name ||
-            record.closed ||
-            !rows.some((r) => r.name === record.name && r.historical)))
+        (record.closed && owner.name !== record.name) ||
+        !origins.get(owner.name).has(record.name)
       ) {
         throw new Error('Check reassignment of ' + record.id)
       }
