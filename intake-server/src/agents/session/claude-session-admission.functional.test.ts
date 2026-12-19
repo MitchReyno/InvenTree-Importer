@@ -3,8 +3,6 @@ import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { AgentChild } from '#/agents/child/child.ts'
 import {
   admitClaudeSession,
@@ -15,6 +13,12 @@ import {
   SESSION_MCP_SERVER,
 } from '#/agents/session/session-adapters.ts'
 import { STAGE_RESEARCH_SESSION_TOOLS } from '#/agents/session/session-runner.service.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { transaction } from '#/db/database.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { lotSession } from '#test/support/sessions.ts'
+import { ownedResources } from '@invimport/test-kit/owned'
 
 useSystemClock()
 
@@ -66,30 +70,31 @@ describe('claude-session-admission', () => {
   }
 
   // The VM tests pin no tools, so a fake reporting a fixed list would refuse every stage session.
-  test("the fake CLI reports the tool server's tools/list, so a stage session is admitted", async () => {
-    const root = await mkdtemp(join(tmpdir(), 'claude-admission-'))
-    const path = join(root, 'provider.cjs')
-    const log = join(root, 'events')
-    // As `tools/server.ts` does: tools/list names only the tools the session's capability offers.
-    const listing = createServer((req, res) => {
-      let body = ''
-      req.on('data', (chunk: Buffer) => (body += chunk.toString()))
-      req.on('end', () => {
-        const { id, method } = JSON.parse(body) as { id: number; method: string }
-        assert.strictEqual(method, 'tools/list')
-        assert.strictEqual(req.headers.authorization, 'Bearer synthetic-capability')
-        res.setHeader('content-type', 'application/json')
-        res.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id,
-            result: { tools: STAGE_RESEARCH_SESSION_TOOLS.map((name) => ({ name })) },
-          }),
-        )
-      })
+  test("the fake CLI reports the tool server's tools/list, so a stage session is admitted", async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
+    own(() => fixture.dispose())
+    const server = await startSessionToolServer({
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      statusIntervalMs: 0,
     })
-    await new Promise<void>((resolve) => listing.listen(0, '127.0.0.1', resolve))
-    const { port } = listing.address() as AddressInfo
+    own(() => server.close())
+    const capture = await fixture.seedCapture()
+    // `/4` seals a `/7` Research input, whose tools are the Research stage's.
+    const session = await lotSession(fixture, capture, capture.packetA, {
+      profile: {
+        id: 'shared-vm-agent/4',
+        agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        settingsRevision: '1',
+      },
+    })
+    const token = await transaction(fixture.runner.pool, (client) =>
+      issueSessionCapability(client, session.attempt),
+    )
+    const root = await mkdtemp(join(tmpdir(), 'claude-admission-'))
+    own(() => rm(root, { recursive: true }))
+    const path = join(root, 'provider.cjs')
     const mcpConfig = join(root, 'mcp.json')
     // The shape `session-adapters.ts` writes for a Claude turn.
     await writeFile(
@@ -98,7 +103,7 @@ describe('claude-session-admission', () => {
         mcpServers: {
           [SESSION_MCP_SERVER]: {
             type: 'http',
-            url: `http://127.0.0.1:${port}/mcp`,
+            url: server.url,
             headers: { Authorization: `Bearer \${${SESSION_CAPABILITY_VARIABLE}}` },
           },
         },
@@ -108,13 +113,16 @@ describe('claude-session-admission', () => {
       path,
       await readFile(new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url)),
     )
-    await writeFile(join(root, 'fake-session.json'), JSON.stringify({ mode: 'normal', log }))
-    const signal = AbortSignal.timeout(5000)
+    await writeFile(
+      join(root, 'fake-session.json'),
+      JSON.stringify({ mode: 'normal', log: join(root, 'events') }),
+    )
+    const signal = AbortSignal.timeout(10000)
     const child = new AgentChild(
       process.execPath,
       [path, '--mcp-config', mcpConfig],
       root,
-      { [SESSION_CAPABILITY_VARIABLE]: 'synthetic-capability' },
+      { [SESSION_CAPABILITY_VARIABLE]: token },
       signal,
     )
     try {
@@ -122,8 +130,6 @@ describe('claude-session-admission', () => {
     } finally {
       child.endInput()
       await child.close()
-      listing.close()
-      await rm(root, { recursive: true })
     }
   })
 
