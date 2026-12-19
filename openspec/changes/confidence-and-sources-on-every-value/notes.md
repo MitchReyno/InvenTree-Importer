@@ -7,10 +7,10 @@
 Three options were drawn on the design canvas (Proposals page, board "Confidence and sources on every value"): A, two separate chips; B, one joined chip; C, a meter and a count. Mitch chose B and added the compact form.
 
 - **The chip.** One chip in two halves. The left half is the confidence: a three-bar meter and the word High, Medium or Low. The mark and the word are green for High, amber for Medium and red for Low, and the mark's bars differ too, so the level does not rely on colour. The half keeps the chip's plain background. The right half is the sources: "2 sources", "No sources" with a `!` glyph in the warning colour, or "Sources conflict" with a `×` glyph in the error colour. A warning fills only the sources half, so a filled half always means a sources warning.
-- **The compact form**, for tables and other tight rows. The confidence half is unchanged. The sources half is an icon and the number. A warning's glyph takes the icon's place: `! 0` for no sources, and `×` with the number of differing values for a conflict. The tooltip gives the words.
+- **The compact form**, for tables and other tight rows. The confidence half is unchanged. The sources half is an icon and the number. A warning's glyph takes the icon's place: `! 0` for no sources, and `×` with the number of different values for a conflict, the shown one included. The tooltip gives the words.
 - **Operator values** keep the "You" chip and show no confidence.
 - **Source kinds** are listed in the popover, not beside the count on the chip. This replaces the earlier wording "kinds shown beside the count" of 2026-12-18.
-- **The popover** is the same for both forms: the field and value, the confidence with the agent's one-line reason, then the sources by kind, or the no-sources warning, or the conflict warning followed by each stage's value with its own sources. "Open evidence" and "Edit value" stay.
+- **The popover** is the same for both forms: the field and value, the confidence with the agent's one-line reason, then the sources by kind, or the no-sources warning, or the conflict warning followed by each different value once, with every step that gave it and their sources (changed 2026-12-19 with option A below; the board shows it). "Open evidence" and "Edit value" stay.
 
 Departures from the plan as first written, now folded into [design D9](design.md#d9-the-display-extends-the-source-chip) and the `ui-design-system` delta: an agent's value no longer names its source on the chip, since the sources half gives their number and the popover lists them; and Medium or Low confidence shows on the level mark, not as a `?` glyph. The chip is still a button that opens the popover, and no state relies on colour alone.
 
@@ -27,7 +27,7 @@ Departures from the plan:
 - **A facts record must hold at least one field.** An empty record would supersede the lot's earlier one and leave no facts.
 - **The schema does not name a disallowed field.** Every contract reports an unsupported field at its parent's path. The server's stage-field check (`agents/tools/stage-outputs.ts`, `VALUE_FIELDS`) names it, and PR-B extends that check to the new kinds, so the scenario "An identity field among the facts" is met there.
 - **Match's identifier rules moved to `identifiers.ts`.** `partNumber` and `companiesAgree` were private to `records-proposed.ts`. The sources summary needs them, and PR-B makes `records-proposed.ts` import the summary, so they moved to a module both import, unchanged.
-- **The refinement rule, pinned (CS-6).** A part number refines an earlier one when, after normalisation, it begins with it; a later value that drops a suffix is a conflict. A manufacturer follows Match's company rule, which is symmetric. A declared alternative is always a conflict.
+- **The refinement rule, pinned (CS-6).** A part number refines an earlier one when, after normalisation, it begins with it; a later value that drops a suffix is a conflict. A manufacturer follows Match's company rule, which is symmetric. A declared alternative is a conflict unless it is the same value as the one shown.
 
 #### PR-A review
 
@@ -60,6 +60,20 @@ Rounds:
    - **`conflicting` left out the value itself.** The spec's compact chip shows `× 2` for a value two steps give differently. `conflicting` now counts every different value in the conflict, this one included, and is 0 when there is none.
 
    Impact check: only tests read `conflicting`, and `conflict` is unchanged. A mutation dropping the `+ 1` was caught.
+
+3. GPT-6.2 Sol on `a05b751bf`. One blocking finding: a value an earlier step gave and the winner listed as an alternative counted twice (`× 3` for two values). Rounds 2 and 3 both found the count wrong, so the loop stopped and Mitch chose option A on 2026-12-19:
+
+   - **Option A.** The summary groups the other values. It returns one entry per different value in `others`, each with everyone who gave it. Whether two values are the same follows the field's comparison: part number, company or exact. `conflicting` is the number of groups plus one.
+   - **Not chosen.** Option B, no number on the compact chip. Option C, counting every value given.
+   - **Effect on the display.** The board's conflict popover now lists one row per value (canvas v362), and the CS-2 wording above changed with it.
+   - **Tests.** A fast-check property (`contracts/sources-summary`, added to `CI_COUNTS` and the test kit as a dev dependency of `contracts`) draws random mixes of earlier values and alternatives from pools of near-duplicates. It checks four things: each giver is listed at most once, and exactly when its value differs; no group repeats another or the shown value; each giver is in the group of its own value; and the count. Five mutations were each caught: no grouping, the count without the shown value, no refinement, an alternative equal to the shown value kept, and raw string equality.
+   - **Non-blocking finding, fixed.** Calls to the builders shared source objects, so changing one record's source changed the next. Each builder now clones its result, and a regression checks it; a mutation removing the clone was caught.
+
+   Impact check:
+
+   - **Readers.** Only tests read `summariseSources`. The new input fields (`value`, `compare`, `earlier`) replace `replaced`, and PR-B's projection is the first real caller.
+   - **Siblings.** Searched for `conflict`, `differing` and `alternatives` in `contracts/src` outside the new files. Research's parameter alternatives in `records-projection.ts` are read only by today's display, which PR-B moves onto the summary.
+   - **Package changes.** The test kit is a new dev dependency of `contracts`. It does not depend on `contracts`, so there is no cycle.
 
 ## Open items
 

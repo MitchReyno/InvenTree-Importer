@@ -40,3 +40,14 @@ test('an Examine builder takes overrides and refuses one its kind does not hold'
     /ExamineIdentityV2 refuses the built value/u,
   )
 })
+
+test('each Examine builder call gives its own objects', () => {
+  const first = examineIdentity()
+  for (const source of [...first.sources, ...first.relies_on.sources]) {
+    Object.assign(source, { version_id: 'changed', version: '9' })
+  }
+  Object.assign(first.candidates[0]?.sources[0] ?? {}, { version_id: 'changed' })
+  const facts = examineFacts()
+  assert.deepStrictEqual(facts.relies_on.sources, examineFacts().relies_on.sources)
+  assert.notInclude(JSON.stringify([facts, examineIdentity()]), 'changed')
+})

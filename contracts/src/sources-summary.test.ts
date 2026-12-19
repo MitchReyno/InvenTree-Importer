@@ -1,5 +1,7 @@
+import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, describe, test } from 'vitest'
-import { summariseSources } from './sources-summary.ts'
+import { companiesAgree, partNumber } from './identifiers.ts'
+import { summariseSources, type GivenValue, type ValueComparison } from './sources-summary.ts'
 
 const photo = { kind: 'photo', label: 'Reel label' } as const
 const otherPhoto = { kind: 'photo', label: 'Reel side' } as const
@@ -7,21 +9,34 @@ const page = { kind: 'web_page', label: 'Datasheet' } as const
 const reading = { kind: 'observation', label: 'Label reading' } as const
 const answer = { kind: 'answer', label: 'Quantity answer' } as const
 
+const examine = (value: unknown) => ({ value, from: 'examine' })
+const alternative = (value: unknown) => ({ value, from: 'research alternative' })
+
+function partNumberSummary(value: string, earlier: string[], alternatives: string[] = []) {
+  return summariseSources({
+    value,
+    compare: 'part_number',
+    sources: [page],
+    earlier: earlier.map(examine),
+    alternatives: alternatives.map(alternative),
+  })
+}
+
 describe('summariseSources', () => {
-  test('no sources', () => {
-    assert.deepStrictEqual(summariseSources({ sources: [] }), {
+  test('no sources and nothing else given', () => {
+    assert.deepStrictEqual(summariseSources({ value: '10', compare: 'exact', sources: [] }), {
       count: 0,
       kinds: [],
       sources: [],
       conflict: false,
-      alternatives: [],
-      differing: [],
+      others: [],
       conflicting: 0,
     })
   })
 
   test('sources counted by kind, in the display order', () => {
-    const summary = summariseSources({ sources: [page, photo, answer, reading, otherPhoto] })
+    const sources = [page, photo, answer, reading, otherPhoto]
+    const summary = summariseSources({ value: '10', compare: 'exact', sources })
     assert.strictEqual(summary.count, 5)
     assert.deepStrictEqual(summary.kinds, [
       { kind: 'photo', count: 2 },
@@ -29,49 +44,38 @@ describe('summariseSources', () => {
       { kind: 'answer', count: 1 },
       { kind: 'web_page', count: 1 },
     ])
-    assert.deepStrictEqual(summary.sources, [page, photo, answer, reading, otherPhoto])
+    assert.deepStrictEqual(summary.sources, sources)
     assert.strictEqual(summary.conflict, false)
   })
 
-  test('a declared alternative is a conflict, kept with its sources', () => {
-    const alternative = { value: '12 MHz', sources: [photo] }
-    const summary = summariseSources({ sources: [page], alternatives: [alternative] })
+  test('a declared alternative is a conflict, kept with who gave it', () => {
+    const summary = partNumberSummary('LM337T', [], ['LM317T'])
     assert.strictEqual(summary.conflict, true)
-    assert.deepStrictEqual(summary.alternatives, [alternative])
-    assert.deepStrictEqual(summary.differing, [])
-    assert.strictEqual(summary.conflicting, 2)
-    const none = summariseSources({ sources: [page], alternatives: [] })
-    assert.strictEqual(none.conflict, false)
-    assert.strictEqual(none.conflicting, 0)
-  })
-
-  test('alternatives and a replaced earlier value both count', () => {
-    const examine = { value: 'LM317T', stage: 'examine' }
-    const alternative = { value: 'LM337', sources: [photo] }
-    const summary = summariseSources({
-      sources: [page],
-      alternatives: [alternative],
-      replaced: { identifier: 'part_number', value: 'LM337T', earlier: [examine] },
-    })
-    assert.strictEqual(summary.conflict, true)
-    assert.deepStrictEqual(summary.alternatives, [alternative])
-    assert.deepStrictEqual(summary.differing, [examine])
-    assert.strictEqual(summary.conflicting, 3)
-  })
-
-  test('a later stage replacing an earlier part number with a different one', () => {
-    const examine = { value: 'LM317T', stage: 'examine' }
-    const summary = summariseSources({
-      sources: [page],
-      replaced: { identifier: 'part_number', value: 'LM337T', earlier: [examine] },
-    })
-    assert.strictEqual(summary.conflict, true)
-    assert.deepStrictEqual(summary.differing, [examine])
-    // Two steps give it differently: the compact chip shows × 2.
+    assert.deepStrictEqual(summary.others, [{ value: 'LM317T', from: ['research alternative'] }])
     assert.strictEqual(summary.conflicting, 2)
   })
 
-  test('a refinement is not a conflict', () => {
+  test('two steps giving the value differently shows × 2', () => {
+    const summary = partNumberSummary('LM337T', ['LM317T'])
+    assert.deepStrictEqual(summary.others, [{ value: 'LM317T', from: ['examine'] }])
+    assert.strictEqual(summary.conflicting, 2)
+  })
+
+  test('a value given by an earlier step and as an alternative is one value', () => {
+    const summary = partNumberSummary('LM337T', ['LM317T'], ['lm317 t'])
+    assert.deepStrictEqual(summary.others, [
+      { value: 'LM317T', from: ['examine', 'research alternative'] },
+    ])
+    assert.strictEqual(summary.conflicting, 2)
+  })
+
+  test('an alternative the same as the shown value is no conflict', () => {
+    const summary = partNumberSummary('LM337T', [], ['lm337t'])
+    assert.strictEqual(summary.conflict, false)
+    assert.strictEqual(summary.conflicting, 0)
+  })
+
+  test('a refinement of an earlier value is not a conflict', () => {
     const cases: [earlier: string, later: string][] = [
       ['1N4148W', '1N4148W-7-F'],
       ['1n4148 w', '1N4148W-7-F'],
@@ -79,36 +83,19 @@ describe('summariseSources', () => {
       ['１Ｎ４１４８Ｗ', '1N4148W-7-F'],
     ]
     for (const [earlier, later] of cases) {
-      const summary = summariseSources({
-        sources: [page],
-        replaced: { identifier: 'part_number', value: later, earlier: [{ value: earlier }] },
-      })
+      const summary = partNumberSummary(later, [earlier])
       assert.strictEqual(summary.conflict, false, `${earlier} → ${later}`)
-      assert.deepStrictEqual(summary.differing, [], `${earlier} → ${later}`)
+      assert.deepStrictEqual(summary.others, [], `${earlier} → ${later}`)
     }
   })
 
   test('a later value that drops a suffix is a conflict', () => {
-    const summary = summariseSources({
-      sources: [page],
-      replaced: {
-        identifier: 'part_number',
-        value: '1N4148W',
-        earlier: [{ value: '1N4148W-7-F' }],
-      },
-    })
-    assert.strictEqual(summary.conflict, true)
+    assert.strictEqual(partNumberSummary('1N4148W', ['1N4148W-7-F']).conflict, true)
   })
 
   test('only the earlier values that differ are listed', () => {
-    const same = { value: '1N4148W', stage: 'examine' }
-    const different = { value: '1N914', stage: 'match' }
-    const summary = summariseSources({
-      sources: [page],
-      replaced: { identifier: 'part_number', value: '1N4148W-7-F', earlier: [same, different] },
-    })
-    assert.strictEqual(summary.conflict, true)
-    assert.deepStrictEqual(summary.differing, [different])
+    const summary = partNumberSummary('1N4148W-7-F', ['1N4148W', '1N914'])
+    assert.deepStrictEqual(summary.others, [{ value: '1N914', from: ['examine'] }])
   })
 
   test('manufacturers compare by Match’s company rule', () => {
@@ -117,21 +104,123 @@ describe('summariseSources', () => {
       ['texas instruments incorporated', 'Texas Instruments'],
       ['Diodes', 'Diodes Incorporated'],
     ]
-    for (const [earlier, later] of agreeing) {
-      const summary = summariseSources({
+    const company = (value: string, earlier: string[], alternatives: string[] = []) =>
+      summariseSources({
+        value,
+        compare: 'company',
         sources: [page],
-        replaced: { identifier: 'company', value: later, earlier: [{ value: earlier }] },
+        earlier: earlier.map(examine),
+        alternatives: alternatives.map(alternative),
       })
-      assert.strictEqual(summary.conflict, false, `${earlier} → ${later}`)
+    for (const [earlier, later] of agreeing) {
+      assert.strictEqual(company(later, [earlier]).conflict, false, `${earlier} → ${later}`)
     }
-    const summary = summariseSources({
-      sources: [page],
-      replaced: {
-        identifier: 'company',
-        value: 'Motorola',
-        earlier: [{ value: 'Texas Instruments' }],
-      },
-    })
-    assert.strictEqual(summary.conflict, true)
+    const summary = company('Motorola', ['Texas Instruments Inc.'], ['TEXAS INSTRUMENTS'])
+    assert.deepStrictEqual(summary.others, [
+      { value: 'Texas Instruments Inc.', from: ['examine', 'research alternative'] },
+    ])
+    assert.strictEqual(summary.conflicting, 2)
   })
+
+  test('facts compare exactly, ignoring only key order', () => {
+    const fact = (value: unknown, alternatives: unknown[]) =>
+      summariseSources({
+        value,
+        compare: 'exact',
+        sources: [photo],
+        alternatives: alternatives.map(alternative),
+      })
+    const quantity = fact('10', ['12', '12'])
+    assert.deepStrictEqual(quantity.others, [
+      { value: '12', from: ['research alternative', 'research alternative'] },
+    ])
+    assert.strictEqual(quantity.conflicting, 2)
+    const sealed = { kind: 'reel', seal: 'sealed' }
+    assert.strictEqual(fact(sealed, [{ seal: 'sealed', kind: 'reel' }]).conflict, false)
+    assert.strictEqual(fact(['a', 'b'], [['b', 'a']]).conflict, true)
+  })
+})
+
+const POOLS: Record<ValueComparison, unknown[]> = {
+  part_number: ['LM317T', 'lm317 t', 'ＬＭ３１７Ｔ', 'LM317', 'LM337T', 'LM337T-ND', 'LM337'],
+  company: [
+    'Texas Instruments',
+    'TEXAS INSTRUMENTS INC.',
+    'TI',
+    'Motorola',
+    'Vishay',
+    'Vishay Siliconix',
+    'Vishay Intertechnology',
+  ],
+  exact: ['10', '12', ['a', 'b'], ['b', 'a'], { kind: 'reel' }, { kind: 'bag' }],
+}
+
+/** The same value for the field, written out again here rather than taken from the code. */
+function same(compare: ValueComparison, a: unknown, b: unknown) {
+  if (compare === 'part_number') {
+    return partNumber(a as string) === partNumber(b as string)
+  }
+  if (compare === 'company') {
+    return companiesAgree(a as string, b as string)
+  }
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function draws(compare: ValueComparison) {
+  const pick = fc.integer({ min: 0, max: POOLS[compare].length - 1 })
+  const given = fc.array(pick, { maxLength: 6 })
+  return fc.tuple(pick, given, given)
+}
+
+describe('summariseSources over random values', () => {
+  for (const compare of ['part_number', 'company', 'exact'] as const) {
+    test(`${compare}: each different value once, and the count matches`, async () => {
+      await check(
+        'contracts/sources-summary',
+        compare,
+        [draws(compare)],
+        ([shown, before, alts]) => {
+          const pool = POOLS[compare]
+          const value = pool[shown]
+          const tag = (prefix: string) => (index: number, at: number) => ({
+            value: pool[index],
+            from: `${prefix}${at}`,
+          })
+          const earlier: GivenValue<string>[] = before.map(tag('earlier'))
+          const alternatives: GivenValue<string>[] = alts.map(tag('alternative'))
+          const summary = summariseSources({ value, compare, sources: [], earlier, alternatives })
+          const listed = summary.others.flatMap((other) => other.from)
+
+          assert.strictEqual(new Set(listed).size, listed.length, 'a giver is listed twice')
+          for (const given of [...earlier, ...alternatives]) {
+            const isEarlier = given.from.startsWith('earlier')
+            const refined =
+              compare === 'part_number' &&
+              partNumber(value as string).startsWith(partNumber(given.value as string))
+            const quiet = same(compare, given.value, value) || (isEarlier && refined)
+            assert.strictEqual(listed.includes(given.from), !quiet, `${given.from}: ${given.value}`)
+          }
+          for (const [index, other] of summary.others.entries()) {
+            assert.isFalse(same(compare, other.value, value), 'the shown value is listed')
+            for (const later of summary.others.slice(index + 1)) {
+              assert.isFalse(same(compare, other.value, later.value), 'one value is listed twice')
+            }
+            for (const from of other.from) {
+              const given = [...earlier, ...alternatives].find((entry) => entry.from === from)
+              assert.isTrue(
+                same(compare, given?.value, other.value),
+                `${from} is in the wrong group`,
+              )
+            }
+          }
+          assert.strictEqual(summary.conflict, summary.others.length > 0)
+          assert.strictEqual(summary.conflicting, summary.conflict ? summary.others.length + 1 : 0)
+          assert.deepStrictEqual(
+            summariseSources({ value, compare, sources: [], earlier, alternatives }),
+            summary,
+          )
+        },
+      )
+    })
+  }
 })

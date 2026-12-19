@@ -65,35 +65,39 @@ export function examineIdentity(
   overrides: Partial<ExamineIdentityV2Dto> = {},
 ): ExamineIdentityV2Dto {
   checkedArgument('ExamineIdentityV2', overrides)
-  return checkedPart('ExamineIdentityV2', ExamineIdentityV2, {
-    schema_version: 'examine-identity/2',
-    subject_id: TEST_IDS.lot,
-    summary: 'A bag of 1N4148 diodes.',
-    sources: [examinePhoto],
-    relies_on: { fields: ['identity'], sources: [examinePhoto, examineObservationSet] },
-    markings: [{ observation_id: TEST_IDS.observation, text: ['1N4148'] }],
-    candidates: [{ mpn: '1N4148', confidence: 'high', sources: [examinePhotoReference] }],
-    ...overrides,
-  })
+  return structuredClone(
+    checkedPart('ExamineIdentityV2', ExamineIdentityV2, {
+      schema_version: 'examine-identity/2',
+      subject_id: TEST_IDS.lot,
+      summary: 'A bag of 1N4148 diodes.',
+      sources: [examinePhoto],
+      relies_on: { fields: ['identity'], sources: [examinePhoto, examineObservationSet] },
+      markings: [{ observation_id: TEST_IDS.observation, text: ['1N4148'] }],
+      candidates: [{ mpn: '1N4148', confidence: 'high', sources: [examinePhotoReference] }],
+      ...overrides,
+    }),
+  )
 }
 
 /** Examine's facts for the default lot: a quantity counted in its photo. */
 export function examineFacts(overrides: Partial<ExamineFactsV1Dto> = {}): ExamineFactsV1Dto {
   checkedArgument('ExamineFactsV1', overrides)
-  return checkedPart('ExamineFactsV1', ExamineFactsV1, {
-    schema_version: 'examine-facts/1',
-    subject_id: TEST_IDS.lot,
-    summary: 'Ten diodes in a bag.',
-    sources: [examinePhoto],
-    relies_on: { fields: ['quantity'], sources: [examinePhoto, examineObservationSet] },
-    quantity: {
-      value: '10',
-      basis: 'Counted in the photo.',
-      confidence: 'high',
-      sources: [examinePhotoReference],
-    },
-    ...overrides,
-  })
+  return structuredClone(
+    checkedPart('ExamineFactsV1', ExamineFactsV1, {
+      schema_version: 'examine-facts/1',
+      subject_id: TEST_IDS.lot,
+      summary: 'Ten diodes in a bag.',
+      sources: [examinePhoto],
+      relies_on: { fields: ['quantity'], sources: [examinePhoto, examineObservationSet] },
+      quantity: {
+        value: '10',
+        basis: 'Counted in the photo.',
+        confidence: 'high',
+        sources: [examinePhotoReference],
+      },
+      ...overrides,
+    }),
+  )
 }
 
 const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']
