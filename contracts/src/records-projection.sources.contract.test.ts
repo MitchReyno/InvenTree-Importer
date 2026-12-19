@@ -614,3 +614,48 @@ test('a confirmed value shows the level and conflicts its proposed value showed'
     { kind: 'operator' },
   )
 })
+
+test('an MPN Match merged under a maker it could not resolve is not credited to a stage', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'LM317T', confidence: 'high', sources: [photoReference] }],
+    maker: {
+      name: 'Unknown Maker Co',
+      method: 'text',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  })
+  const confirmed = capture()
+  confirmed.parts = [
+    {
+      ...confirmed.parts[0],
+      choice: {
+        mode: 'create',
+        spec: {
+          name: 'Regulator',
+          category: ref(901),
+          parameters: [],
+          manufacturer: { company: ref(909), mpn: 'LM317T' },
+          supplier: null,
+          tags: [],
+        },
+      },
+    },
+  ] as never
+  const all = records({
+    capture: confirmed,
+    processing: processing([job(700, 'examine', [proposal(600, examine)])]),
+    match: match([
+      { field: 'mpn', value: 'LM317T', stage: 'examine', proposal_id: id(600) },
+      { field: 'manufacturer', value: 'Unknown Maker Co', stage: 'examine', proposal_id: id(600) },
+    ]),
+  })
+  const fields = byKey(all, `manufacturer_part:${part}`).fields
+  assert.deepEqual(
+    fields.map((field) => [field.name, field.origin]),
+    [
+      ['company', { kind: 'operator' }],
+      ['mpn', { kind: 'operator' }],
+    ],
+  )
+})

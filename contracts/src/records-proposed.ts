@@ -196,6 +196,8 @@ interface Candidate {
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
+  /** Whether a spec holding the value holds it as this candidate gave it; by value when absent. */
+  confirms?: (spec: CapturePartSpecDto) => boolean
   /** The stage and proposal behind an MPN's manufacturer, whose evidence is `evidence.manufacturer`. */
   maker?: { step: RecordProposedValueDto['step']; proposal_id: string }
 }
@@ -604,6 +606,9 @@ function mpnCandidate(
       ...makerSaid,
     },
     apply: (spec) => (company ? { ...spec, manufacturer: { company, mpn: chosen.value } } : spec),
+    // Credited only under the company it names; an unresolved maker names none.
+    confirms: (spec) =>
+      company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk,
     current: (spec) =>
       spec.manufacturer
         ? company && pkOf(spec.manufacturer.company) !== company.pk
@@ -676,7 +681,9 @@ export function partProposedValues(input: PartInput): {
     for (const candidate of candidates) {
       const own = candidate.current(spec)
       if (own === candidate.value) {
-        confirmed.push(confirmedValue(candidate))
+        if (candidate.confirms?.(spec) ?? true) {
+          confirmed.push(confirmedValue(candidate))
+        }
         continue
       }
       const state = own === undefined ? 'proposed' : 'suggestion'
