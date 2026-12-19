@@ -112,7 +112,7 @@ This change adds one proposal for each lot and one more for each correction of i
 - **The count limits stay at 100.** 99 proposals fit.
 - The other 240 KiB responses (the Capture snapshot, the manual workspace and the operator-review projection) are separate limits and do not change.
 
-Task 3.1 repeats the measurement as an integration test against the new budget. The tests that fill a batch to the budget are resized so they still reach it. Moving proposal values out of the batch snapshot into per-lot reads, so batch size no longer bounds results, is [BI-073](../../../docs/PLANNED_FUNCTIONALITY.md#bi-073--read-proposal-values-per-lot) (`read-proposals-per-lot`).
+Task 3.1 repeats the measurement as an integration test against the new budget. The tests that fill a batch to the budget are resized so they still reach it. Moving proposal values out of the batch snapshot into per-lot reads, so batch size no longer bounds results, is [BI-073](../read-proposals-per-lot/planning.json) (`read-proposals-per-lot`).
 
 Rejected: leaving superseded results out of the budget and the snapshot (current full-size values alone are about 217 KiB, so the limits would rise anyway), moving values out of the snapshot first (BI-073, larger than this change), and capping lots per batch.
 
