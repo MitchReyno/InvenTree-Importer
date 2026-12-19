@@ -212,7 +212,7 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
   - `stale-slots`: the 3 recheck cases via `recoverHeldCapacity` with a driving set. Keep the worker-timer case. Planned fix for part of #1001.
   - `session-worker-main.media-removal`: one case, in process via `triggerExamine` and `runSessionTurn`.
   - `vm-agent-drain-workers`: remove the two cases that duplicate `vm-agent-drain.integration` rules, after confirming the admit wiring is covered by the cases kept.
-  - `stop-report`: extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep its three process cases: the two that run the development decoder as a subprocess, and the local decoder owner case that checks the message channel.
+  - `stop-report`: extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep its five process cases: the two that run the development decoder as a subprocess, the local decoder owner case that checks the message channel, and the two owner-election cases that start a stale listener through `staleLauncher()`.
 
 - Prerequisites: None.
 
@@ -313,7 +313,7 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 
 - Outcome: Seeded harnesses take their CI count from the run profile, Deep runs at least today's corpus, and CI runs the lower counts in design D7.
 
-- Scope and approach: `test-kit/src/profile.ts`, the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and a step that comments a nightly failure on the "Nightly Deep failures" tracking issue), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
+- Scope and approach: `test-kit/src/profile.ts`, the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and the `report` job in design D7), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
 
 - Prerequisites: None.
 
@@ -321,7 +321,8 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
   - Each harness's env variable still overrides.
   - Deep runs each harness at no less than its CI count today times ten. A job that would outrun its timeout is split or given a longer timeout, never a lower count.
   - Deep runs every send-gate event pair nightly.
-  - A failed nightly Deep run comments on the "Nightly Deep failures" tracking issue, naming the run and its failed jobs; a deliberately failing manual dispatch run is checked to do the same.
+  - The `deep-nightly` label exists before the `report` job first runs.
+  - A failed, timed-out or cancelled Deep job leads the `report` job to comment on the open `deep-nightly` issue (or open one), naming the run and each failed job. Only the `report` job has `issues: write`. A manual dispatch with one deliberately failing matrix entry, run from the PR branch, is checked to do this.
   - The executed-tuples report names each harness.
 
 - TDD approach: `test-kit/src/profile.test.ts` covers the counts and any `deep` override; each harness runs locally at `quick`, `ci` and `deep`.
@@ -336,7 +337,7 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 
 - [ ] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [ ] 8.4 Add the Deep failure-recording step, and check it on a deliberately failing manual dispatch run.
+- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry.
 
 - [ ] 8.5 Run each harness at `deep` locally, then the shared verification.
 

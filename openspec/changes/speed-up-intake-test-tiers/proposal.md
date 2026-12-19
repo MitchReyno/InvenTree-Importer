@@ -52,7 +52,7 @@ In scope, all under `intake-server/` tests, its test support, `test-kit` profile
   - an in-process decoder for the stand-in dispatcher;
   - an in-process `SessionImageOperations` fake.
 - Replace real waits with the test clock, awaited events or a smaller configurable limit. Where a limit is hard-coded in production code (`createServer`'s timeouts, the relay's `STATUS_START_MS`, `TurnTiming` defaults), make it configurable with today's value as the default.
-- Move the four env-counted sequence tests and send-gate's event pairs onto the run profile and into Deep, then lower CI counts. A failed nightly Deep run comments on a "Nightly Deep failures" tracking issue, because nothing records a nightly failure today.
+- Move the four env-counted sequence tests and send-gate's event pairs onto the run profile and into Deep, then lower CI counts. A failed nightly Deep run is recorded on a `deep-nightly` tracking issue, because nothing records a nightly failure today.
 - Shrink arranges: share batch templates, seed fillers in bulk, hard-code fixed generated inputs.
 - Find the cause of the slow Processing read and tool-server close in tests, and fix it where the cause is in test support. A cause in production code is recorded as a known issue, or fixed in this change only when the fix is small and behavior-preserving.
 - Add the owed unit tests for the pure functions the moves expose (`validationFindings`, `briefPages`, `openingBrief`, `projectBrief`, `stop-report.ts`).
