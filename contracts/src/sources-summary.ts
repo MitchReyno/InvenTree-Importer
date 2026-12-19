@@ -38,7 +38,7 @@ export interface SourcesSummary<S, E, A = never> {
   alternatives: A[]
   /** The earlier stages' values it replaced with a different one. */
   differing: E[]
-  /** How many other values conflict with it: its alternatives and the earlier values it differs from. */
+  /** How many different values are in conflict, this one included; 0 when there is no conflict. */
   conflicting: number
 }
 
@@ -77,7 +77,8 @@ export function summariseSources<
       )
     : []
   const alternatives = [...(input.alternatives ?? [])]
-  const conflicting = alternatives.length + differing.length
+  const others = alternatives.length + differing.length
+  const conflicting = others > 0 ? others + 1 : 0
   return {
     count: input.sources.length,
     kinds: countKinds(input.sources),

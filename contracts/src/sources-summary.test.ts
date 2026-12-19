@@ -39,7 +39,7 @@ describe('summariseSources', () => {
     assert.strictEqual(summary.conflict, true)
     assert.deepStrictEqual(summary.alternatives, [alternative])
     assert.deepStrictEqual(summary.differing, [])
-    assert.strictEqual(summary.conflicting, 1)
+    assert.strictEqual(summary.conflicting, 2)
     const none = summariseSources({ sources: [page], alternatives: [] })
     assert.strictEqual(none.conflict, false)
     assert.strictEqual(none.conflicting, 0)
@@ -56,7 +56,7 @@ describe('summariseSources', () => {
     assert.strictEqual(summary.conflict, true)
     assert.deepStrictEqual(summary.alternatives, [alternative])
     assert.deepStrictEqual(summary.differing, [examine])
-    assert.strictEqual(summary.conflicting, 2)
+    assert.strictEqual(summary.conflicting, 3)
   })
 
   test('a later stage replacing an earlier part number with a different one', () => {
@@ -67,7 +67,8 @@ describe('summariseSources', () => {
     })
     assert.strictEqual(summary.conflict, true)
     assert.deepStrictEqual(summary.differing, [examine])
-    assert.strictEqual(summary.conflicting, 1)
+    // Two steps give it differently: the compact chip shows × 2.
+    assert.strictEqual(summary.conflicting, 2)
   })
 
   test('a refinement is not a conflict', () => {

@@ -55,6 +55,12 @@ Rounds:
    - **Moved code.** Nothing moved.
    - Mutations making an alternative's level optional, and leaving alternatives out of `conflicting`, were each caught.
 
+2. GPT-6.2 Sol on `4f9a6e8df`. The first two runs made no shell calls, because `codex exec` cannot answer the approval prompt; the third ran with approvals off. One blocking finding, fixed:
+
+   - **`conflicting` left out the value itself.** The spec's compact chip shows `× 2` for a value two steps give differently. `conflicting` now counts every different value in the conflict, this one included, and is 0 when there is none.
+
+   Impact check: only tests read `conflicting`, and `conflict` is unchanged. A mutation dropping the `+ 1` was caught.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
