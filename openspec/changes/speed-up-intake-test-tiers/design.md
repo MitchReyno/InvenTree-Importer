@@ -34,13 +34,13 @@ Cases that move go to a new sibling file of the lower kind, for example `stage-p
 
 ### D2. Committed VM pairing certificates
 
-A long-lived test CA plus coordinator and guest key/cert under `intake-server/tests/fixtures/vm-pairing/`. `pairedCertificates(root)` copies them instead of running `openssl`.
+Two independent pairings, `a` and `b`, each a long-lived test CA plus coordinator and guest key/cert, under `intake-server/tests/fixtures/vm-pairing/<name>/`. `pairedCertificates(root, pairing = 'a')` copies one instead of running `openssl`. The second pairing serves tests that need an identity from another pairing, such as the impostor-coordinator cases in `shared-vm-credential-command.functional` and `shared-vm-provider-status.functional`, which call `pairedCertificates` twice.
 
 - A script under `intake-server/scripts/` regenerates them with `openssl`, so the fixture is reproducible. It is never run by tests.
 - Validity runs to 2126, so expiry is not a practical concern.
 - The README beside the fixture says the keys are test-only and trusted nowhere else.
 - Rejected: a pure-JS generator (a new dependency, and key generation still costs time per use), and keeping `openssl` (keeps \~190 s in the slower tier). Approved by the maintainer on 2026-12-19.
-- Before switching, check whether any caller depends on a fresh CA per call (for example a test that pairs two distinct coordinators). If one does, it keeps calling `openssl` and stays functional.
+- Before switching, every caller that calls `pairedCertificates` more than once in a case is found by search and given pairing `b` for its second call, so no two pairings in a case share a CA. A caller needing a third distinct pairing would add fixture `c`; none is known.
 
 ### D3. An in-process apply for manual dispatch
 

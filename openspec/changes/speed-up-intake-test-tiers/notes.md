@@ -80,6 +80,12 @@ Four findings: three accepted and fixed, one rejected.
 
 Impact check before round 5: searched the change for `stop-report`, `deep.yml`, `kind` and `tier:reports`. Every match now agrees.
 
+### Round 5 (GPT-6.2 Sol via Codex, plan commit `580fba68`)
+
+One blocking finding, accepted: D2 let a caller needing a second CA keep `openssl`, which contradicted task 3's acceptance criterion that no test calls it. Two impostor cases need an identity from another pairing. The fixture is now two independent pairings, and the second call in a case uses pairing `b`.
+
+Impact check before round 6: searched the change for `openssl`, `fresh CA` and `pairedCertificates`. Every match now agrees; the proposal's reuse table still describes a committed fixture, which holds.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.

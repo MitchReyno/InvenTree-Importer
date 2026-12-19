@@ -156,9 +156,9 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Verification: shared rules; the secret scanner passes or has a documented allowlist entry.
 
-- Risks and decisions: a caller that needs a fresh CA keeps `openssl` and stays functional (design D2).
+- Risks and decisions: a case that calls `pairedCertificates` twice uses pairing `b` for its second call (design D2), and its impostor assertions must still fail the handshake.
 
-- [ ] 3.1 Check every `pairedCertificates` caller for reliance on a fresh CA.
+- [ ] 3.1 Find every case that calls `pairedCertificates` more than once, and give its second call pairing `b`.
 
 - [ ] 3.2 Add the fixture, its README, the regeneration script and the chain unit test.
 
