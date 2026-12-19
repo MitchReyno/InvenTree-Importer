@@ -14,13 +14,13 @@ An agent's value SHALL show one chip in two halves: its confidence (High, Medium
 
 - **GIVEN** an agent's value whose sources conflict
 - **WHEN** it renders in either theme
-- **THEN** the sources half of its chip shows `×` and how many values conflict, such as "2 values conflict", so the warning doesn't rely on colour
+- **THEN** the sources half of its full chip shows `×` and how many values conflict, such as "2 values conflict", so the warning doesn't rely on colour
 
 #### Scenario: No sources
 
 - **GIVEN** an agent's value with no sources
 - **WHEN** it renders in either theme
-- **THEN** the sources half of its chip shows `!` and "No sources", and its accessible name says the value has no sources
+- **THEN** the sources half of its full chip shows `!` and "No sources", and its accessible name says the value has no sources
 
 #### Scenario: A compact chip in a table
 
