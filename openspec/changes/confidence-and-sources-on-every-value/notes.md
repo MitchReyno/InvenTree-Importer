@@ -220,6 +220,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Merged with #1098, which shortened the guides.** The architecture guides this change edited now keep less detail. Their Records, typed-output and Match passages moved to `intake-server/records.md`, `intake-server/src/agents/stages.md` and `processing/match/README.md`, and this change's wording moved with them: confidence in place of agreement, the `/2` and facts kinds, the estimate from the facts record, `foreignFieldRefusal`, and own-lot reliance. The processing guide is back under its budget at 3,320 words, so its size exception and the tooling-test changes that supported it are removed, and the sentences trimmed only for size are back to `main`'s wording.
 
+- **Round 17** (GPT-6.2 Sol on `fce36c442`, the merge's ported docs): 3 blocking, all in `stages.md`. The ported line dropped the rule that a Research value may cite only a page its proposal lists (`refuseUnlistedValuePages`). It said both Examine kinds rely only on their own lot, when an identity still may rely on another lot's (#1093). And it said `propose` takes three kinds, not four. All three are fixed. Impact check: a search for "both Examine kinds", "other three" and "top-level sources" across the guides finds no other site.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
