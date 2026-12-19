@@ -46,12 +46,12 @@ The five names were then reduced to the one scale `confidence-and-sources-on-eve
 
 - **What the operator sees, by outcome.**
 
-  | Outcome     | Shown                                                                         |
-  | ----------- | ----------------------------------------------------------------------------- |
-  | Accepted    | Confidence and sources only; the agent's reason on demand                     |
-  | Provisional | A warning using the agent's reason, or the app's wording when there is none   |
-  | Asked       | The agent's prompt, alternatives and figures, plus the app's standard options |
-  | Holding     | The same question, plus which stages are waiting                              |
+  | Outcome     | Shown                                                                                                             |
+  | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+  | Accepted    | Confidence and sources only; the agent's reason on demand                                                         |
+  | Provisional | Marked unconfirmed on the value (see Decided); the reason is the agent's, or the app's wording when there is none |
+  | Asked       | The agent's prompt, alternatives and figures, plus the app's standard options                                     |
+  | Holding     | The same question, plus which stages are waiting                                                                  |
 
 - **A Low or undetermined field with no question material is refused** as correctable, so a question is well worded wherever one is expected.
 
@@ -102,6 +102,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - Whether BI-050 folds into this change.
 - How a field question relates to today's `ask` tool: a new argument naming the field, or question material carried on the fact itself.
 - Whether Needs you also lists provisional values. Where the value itself shows it is decided below.
+- Where a provisional value's reason is read: in the chip's popover beside the confidence reason, or in a tooltip on the unconfirmed value.
 
 ## Decided
 
