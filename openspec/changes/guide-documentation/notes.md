@@ -371,3 +371,8 @@ Check both entry points and the credential links for an operator starting only o
 Sol approved b232a5a29. Integrating #1092 required reconciling the agent session walkthrough with the split between identity and facts. Keep the comparison available at the integrated main revision.
 Check the diagram against Research brief assembly and distinguish a quantity correction from a regroup. Facts alone cannot trigger Match or queue successors. Check per-value source restrictions without implying that web claims were verified.
 Keep all upstream code, tests and other change records intact.
+
+## PR-D round 3 and citation impact
+
+Accepted Sol’s finding on 80c38ba96. The walkthrough and its stage reference could be read as requiring a web citation for Research. Checked both against `researchValueSources` and the publication checks.
+Allow delivered evidence and require any cited web page to appear in the proposal’s top-level sources. A listed page remains an agent report. No change to the Examine restrictions or publication order.

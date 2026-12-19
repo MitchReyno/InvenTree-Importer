@@ -41,7 +41,8 @@ A current facts record can supply the estimate for an unedited, agent-made lot. 
 The [stage contracts](../intake-server/src/agents/stages.md) define the sealed brief, instruction digest, evidence references, page limits and typed outputs. A session starts from that bounded view.
 Reading a current page after an edit does not rewrite the original input. Check the revision, subject, sources and dependencies when deciding whether a proposal still applies.
 
-Check confidence and sources on the individual value where the contract provides them. Markings and notes have no confidence level. Examine facts must rely on the lot’s own observation set and evidence. A Research value may cite only a web page listed in the proposal’s sources.
+Check confidence and sources on the individual value where the contract provides them. Markings and notes have no confidence level. Examine facts must rely on the lot’s own observation set and evidence.
+Research values can cite delivered evidence. Any web page they cite must also appear in the proposal’s top-level sources.
 
 A web citation is an agent report. It cannot establish that the app delivered or verified the page. Check the batch web policy before research and inspect claims before accepting them.
 
