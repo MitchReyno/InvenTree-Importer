@@ -1,0 +1,164 @@
+# Design assessment
+
+## Context and grounding
+
+See [proposal.md](proposal.md) for the measurements and evidence. This is test-only work across many files, built from a few reusable stand-ins. Each delivery is mechanical once its stand-in exists, but the change is nontrivial: it moves the proof of several core flows and touches four production seams (made configurable, defaults unchanged).
+
+Existing patterns this builds on:
+
+- **Tiers and placement.** A test's kind is its file suffix. The placement guard fails a unit or integration file that starts a process, and a functional file that starts none (`tooling/test-placement/intake-guard.mjs`). The obligations check reads `tooling/test-obligations/register.json` and `gaps.txt`.
+- **Duration shards.** `intake-server/scripts/run-duration-shard.cjs` balances files by `tests/shard-durations.json`, recorded from a CI speed report. A file with no recorded time takes the median.
+- **Run profiles.** `test-kit/src/profile.ts` pins each harness's `ci` count; `deep` is ten times that, and `quick` about a tenth. `.github/workflows/deep.yml` runs named PG files at `TEST_PROFILE=deep` nightly.
+- **Test clocks.** `useSystemClock`, `manualClock` and `withClock` (`intake-server/tests/support/clocks.ts`). The fast-clock preload starts a child on a sped-up clock (`tests/support/workers/fast-clock-preload.ts`).
+- **Formed batches.** `formedBatch` seals one template per option key per process and clones it for later cases (`intake-server/tests/support/lot-pipeline.ts:152-215`).
+- **In-process apply.** `executeRun` with an explicit gate claim and writer (`tests/support/fourth-effects.ts:127-157`, `tests/support/executor.ts:106`).
+
+The earlier archived change `reuse-formed-batches` kept the 64-version preparation, the large question-figure previews and the 16 fresh-batch-start orders as they were. This change revisits the last two under the maintainer's 2026-12-19 decision on seed counts and fixed generated inputs.
+
+## Goals and constraints
+
+- Every case keeps its assertions. A case moves only when its claim does not depend on the process or seam it leaves behind.
+- Every seam that production crosses keeps at least one test at its real boundary (`TESTING.md`, "Where does my test go"). Each PR names the test that keeps it.
+- Every core flow keeps a test of a kind that proves its side. A `process: true` flow keeps a functional test among its server tests (`TESTING.md`, "Core flows").
+- No new `tests/placement.json` allowance, and no change to the guard or the placement rules.
+- Production defaults do not change. A limit becomes configurable only where a test cannot reach it through the clock.
+
+## Decisions and alternatives
+
+### D1. Split a file; don't rename it, when it holds a flow's proof or a real seam
+
+Cases that move go to a new sibling file of the lower kind, for example `stage-preparation.integration.test.ts` beside `stage-preparation.functional.test.ts`. The original keeps the cases that need its tier. A file whose every case moves, and which proves no flow, is renamed instead.
+
+- Rejected: renaming whole files and moving the boundary cases elsewhere. That churns `register.json` flow entries and `deep.yml` names for no gain.
+- Trade-off: more files. The placement rules already allow several test files beside one subject.
+
+### D2. Committed VM pairing certificates
+
+A long-lived test CA plus coordinator and guest key/cert under `intake-server/tests/fixtures/vm-pairing/`. `pairedCertificates(root)` copies them instead of running `openssl`.
+
+- A script under `intake-server/scripts/` regenerates them with `openssl`, so the fixture is reproducible. It is never run by tests.
+- Validity runs to 2126, so expiry is not a practical concern.
+- The README beside the fixture says the keys are test-only and trusted nowhere else.
+- Rejected: a pure-JS generator (a new dependency, and key generation still costs time per use), and keeping `openssl` (keeps \~190 s in the slower tier). Approved by the maintainer on 2026-12-19.
+- Before switching, check whether any caller depends on a fresh CA per call (for example a test that pairs two distinct coordinators). If one does, it keeps calling `openssl` and stays functional.
+
+### D3. An in-process apply for manual dispatch
+
+`executeManualDispatch` takes an optional `apply` dependency, defaulting to today's `superviseApply`, which starts the child. Test support passes one that calls `executeRun` in process, with the same gate claim and writer the child would take.
+
+- The dispatch's locking, binding checks and settlement are unchanged.
+- The physical child stays proven by `manual-runner.functional` (separate web and runner processes), `executor-dbos.functional` (SIGKILL, connection loss, supervisor kill) and the effects-cutover cases that keep the child.
+- Rejected: calling `executeRun` directly from tests without going through `executeManualDispatch`. That skips the dispatch's authority and settlement rules, which several moved cases assert.
+
+### D4. An in-process decoder for the stand-in dispatcher
+
+A stand-in dispatcher mode that answers in process by calling media-decoder's `decode()` and `renderRetained()` (`media-decoder/src/decode.ts`), framing the reply as `decoder-main.ts` does.
+
+- It needs a new media-decoder package export; today only `./protocol` is exported. Its `fail` mode keeps the interruption paths.
+- The real container decoder stays proven by `decoder-runner.functional`, `decoder-runner.resources.functional.serial` and `media-busy-decoder.functional`.
+- Rejected: seeding ready versions by SQL everywhere. That works for cases that only need a decoded photo (`photoWithNote`, `stockAttachment` already do it) and is preferred there. It cannot serve backfill cases whose claim is what the decoder is asked for.
+
+### D5. A `SessionImageOperations` fake
+
+An in-process fake of `SessionImageOperations` that returns fixed images within budget and records calls, for the lot-groups shared-preview cases and the `image-tools.service` cases whose claim is tools, budgets and citations. `image-tools.dispatcher.functional` keeps the real decoder through the tools, and stays the functional proof of the `processing-images` flow.
+
+### D6. Real waits: clock first, then a configurable limit
+
+1. Where the waiting code already reads the injected clock (the live heartbeat's `every`, health polls, `TurnTiming`), the test uses `manualClock` or a short timing.
+2. Where the test waits for something it controls, it awaits that event instead of sleeping.
+3. Where the limit lives in a library or another process (Fastify's `requestTimeout`, pg's `statement_timeout`, the relay's `STATUS_START_MS`), the limit becomes an option with today's value as the default, and the test passes a small one. The claim (for example "a reply slower than the socket limit still arrives") is unchanged.
+
+Rejected: a global fast clock for integration processes. It would change every timer in the process, including ones a case relies on being real.
+
+### D7. Seed counts follow the run profile, and Deep runs the large corpus
+
+The four env-counted harnesses (`fourth-effects-sequence`, `vm-agent-drain-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) get `CI_COUNTS` entries and read `runs()`. Each env variable still overrides, for replay. Each joins the `intake-pg` matrix in `deep.yml` before its CI count drops.
+
+The proposed CI counts, which each PR confirms against its harness's run history:
+
+| Harness                        | CI now | CI after | Deep after (today's CI × 10) |
+| ------------------------------ | -----: | -------: | ---------------------------: |
+| continuation (one lot)         |     30 |       10 |                          300 |
+| continuation (groups)          |      4 |        2 |                           40 |
+| fresh-batch-start              |     16 |        5 |                          160 |
+| fourth-effects-sequence        |     12 |        4 |                          120 |
+| vm-agent-drain-sequence        |      8 |        3 |                           80 |
+| capture-stock-details steps    |    300 |      100 |                         3000 |
+| capture-catalogue-drafts steps |    300 |      100 |                         3000 |
+
+The profile's `deep` is ten times the `ci` count, which after the cut would shrink Deep. Each harness therefore takes a `deep` count of its own, set to today's CI count times ten, so Deep never runs less than it would have. If a Deep job's runtime grows past its timeout, its count is lowered in the same PR and the reason recorded in `notes.md`.
+
+### D8. Measure before fixing the per-case costs
+
+Measured locally: `GET /batches/:id/processing` takes 0.7–1.2 s per call, and the session tool server's `close()` takes 0.6–2.6 s. Neither cause is known.
+
+Task 1 profiles both before anything is chosen: timings inside `processingSnapshot`, Fastify's first-use serializer compile per app, and what `close()` waits for (keep-alive sockets, open sessions).
+
+- A cause in test support (for example a keep-alive connection the fixture leaves open) is fixed in this change.
+- A cause in production code is filed as a known issue with its measurement. It is fixed here only if the fix is small and behavior-preserving, and the read is already covered by `read.query-counts.integration`.
+
+### D9. Shard durations are re-recorded after moves
+
+A moved case shifts time between files and tiers, and a new sibling file takes the median until recorded. After each PR that moves more than about 30 s, the next PR re-records `tests/shard-durations.json` from the latest `main` speed report, using the same method as `reuse-formed-batches` task 4.
+
+## State, authority and failure behavior
+
+No persisted product state, stored shape or external effect changes, so no state table applies.
+
+The production touches are optional parameters whose defaults reproduce today's behavior exactly:
+
+- `createServer` timeouts;
+- the `apply` dependency of `executeManualDispatch`;
+- the relay's status-start wait;
+- `guestTurn` and bridge timings, which are test support only.
+
+Each gets a unit test showing the default is unchanged. Test-only overrides are named so a deployment cannot set them by accident; the relay override follows the existing `INTAKE_TEST_*` convention.
+
+## Verification strategy
+
+- **Per PR.**
+  - `pnpm test` (unit and policy), `pnpm test:obligations`, and the placement and collection checks.
+  - Each moved or new file run locally with `pnpm db:intake test:files <file>...`.
+  - The full Integration and Functional tiers run in CI.
+  - A tier-baseline comparison (`Tier baseline` workflow) showing every case still runs, once each, with the same outcome.
+  - The PR body lists each moved case's old and new file, and the seam test that remains.
+- **Speed evidence.** The PR body compares the Intake Tests speed reports of `main` before and the PR head after: tier sums, slowest shard and the critical-path job.
+- **Stand-ins.**
+  - Each fake (D3, D4, D5) gets a unit test of its own contract.
+  - Where it replaces a real process, one kept boundary test shows the real process and the fake agree on the outcome the moved cases assert.
+- **Seed counts.** Each changed harness runs once locally at `TEST_PROFILE=deep` before its PR is marked ready, and its first nightly Deep run after merge is checked.
+
+Core flows touched. No flow's behavior changes. Some flows' named server tests change: the moved cases leave the named functional file, and the register keeps naming a test that still proves each side.
+
+| Flow                                                                                                           | What changes                                                                    | Evidence after the change                                                                                                                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apply-attachments` (process)                                                                                  | Non-child cases of `stage-preparation` and `record-effects` move to integration | `manual-runner.functional` keeps the physical child; `stage-preparation.functional` and `record-effects.functional` keep their child cases                                                                                                     |
+| `approval-prepare`                                                                                             | Preparation cases of `stage-preparation` move to integration                    | `routes.preparation-tree.integration` and `manual.functional`; add the new `stage-preparation.integration`                                                                                                                                     |
+| `apply-run`, `apply-cancel-recover` (process)                                                                  | No-child cases of `manual.functional` move                                      | `manual-runner.functional`, `review-apply.spec.ts`; `manual.functional` keeps its dispatch cases                                                                                                                                               |
+| `target-protection`                                                                                            | No-child cases of `manual.functional` move                                      | `capture-catalogue.integration`; name the new `manual.integration` if the protected cases move                                                                                                                                                 |
+| `capture-archive-resume`                                                                                       | `inbox.functional` cases move to integration                                    | `capture.integration`; the register names the new `inbox.integration` in place of the functional file                                                                                                                                          |
+| `capture-media-pipeline` (process)                                                                             | `media-renditions` route and failure cases move with D4                         | `media-renditions.functional` keeps its `gc-main.ts` case; `media-busy-decoder.functional`, `media.spec.ts`                                                                                                                                    |
+| `capture-proposed-values` (process)                                                                            | Its only server test is `processing-suggestions.functional`                     | Stays functional unless another functional test proves the flow; the plan does not move it                                                                                                                                                     |
+| `processing-images` (process)                                                                                  | Most `image-tools.service` cases move with D5                                   | `image-tools.dispatcher.functional`                                                                                                                                                                                                            |
+| `processing-examine` (process)                                                                                 | `session-worker-main.media-removal` may move in process                         | `stage-briefs.functional` keeps the worker; the register names the new integration test beside it                                                                                                                                              |
+| `agent-turn`, `agent-web-tools`, `agent-cancel-recover`, `settings-agents`, `operations-maintenance` (process) | Files lose cases that start no process                                          | Each keeps at least one functional file that starts the process the flow crosses (`shared-vm.functional`, `shared-vm-tools.functional`, `sessions.service.functional`, `provider-status.service.functional`, `operations-recovery.functional`) |
+
+The obligations check enforces that each named test exists and is of a kind that can prove its side. Review checks that the kept test still exercises the flow.
+
+## Migration, rollout and recovery
+
+Not applicable to product state.
+
+- **Rollout** is per PR. Each PR is independently revertible, because a moved case lives in one file at a time and the stand-ins are additive.
+- **Interaction with other PRs.** A PR open while this change is in flight that adds a case to a file that is splitting may land in the wrong half. The tier-baseline comparison catches a case that disappears or runs twice.
+
+## Risks and open decisions
+
+- **A fake drifts from the real process.** Mitigated by D3–D5's kept boundary tests, which assert the same outcomes through the real process.
+- **Lower CI counts.** A rare ordering bug can show up nightly instead of on the pull request. This was accepted on 2026-12-19. Deep failures already open issues through the Deep workflow.
+- **Committed private keys.** They are test-only and trusted nowhere. Secret scanners may flag them, so the fixture README and a scanner allowlist entry, if one is needed, explain them.
+- **Unexplained per-case costs** (D8). If the cause is in production code and not small, the saving moves to a known issue's fix.
+- **Speed estimates are from reading code.** Each task confirms its candidates and reports what it actually saved. A candidate that turns out to need its tier stays, and `notes.md` records why.
+- Related known issues:
+  - [#1001](https://github.com/MitchReyno/InvenTree-Importer/issues/1001) (stale-slots takes about two minutes). Task 5 is a planned fix for part of it.
+  - [#956](https://github.com/MitchReyno/InvenTree-Importer/issues/956) (a media-backfill interruption on slow runners). Related to task 7; D4 changes what that file runs.
