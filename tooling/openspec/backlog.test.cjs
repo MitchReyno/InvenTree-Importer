@@ -56,3 +56,28 @@ test('the two cancelled legacy entries have different outcomes', () => {
 test('a dependency cannot be satisfied by a cancellation', () => {
   assert.throws(() => validate([{ ...one, decision: 'Cancelled' }, two]), /cancelled/)
 })
+
+test('a merged plan cannot establish delivery even when it mentions acceptance', () => {
+  const plan = {
+    name: 'plan-only',
+    decision: 'Done',
+    evidence: 'Plan accepted and merged in #587. Implementation remains.',
+  }
+  assert.throws(() => validate([plan]), /acceptance evidence/)
+  const delivery = {
+    mergedImplementation: '#123',
+    acceptance: 'Operator accepted the delivered workflow',
+  }
+  assert.equal(validate([{ ...plan, delivery }])[0].decision, 'Done')
+  for (const invalid of [
+    { ...delivery, acceptance: '' },
+    { ...delivery, mergedImplementation: 'pending' },
+    null,
+  ]) {
+    assert.throws(() => validate([{ ...plan, delivery: invalid }]), /acceptance evidence/)
+  }
+  assert.throws(
+    () => validate([{ name: 'awaiting', decision: 'Planned', delivery }]),
+    /acceptance evidence/,
+  )
+})

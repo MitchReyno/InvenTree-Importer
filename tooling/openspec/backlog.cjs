@@ -67,16 +67,19 @@ function validate(rows) {
     if ((row.decision === 'Blocked') !== Boolean(row.blocker)) {
       fail('blocked work requires a current blocker only while blocked')
     }
-    if (
-      row.decision === 'Done' &&
-      !(
-        /#\d+|\b[a-f0-9]{7,40}\b/.test(row.evidence ?? '') &&
-        /\baccepted\b/i.test(row.evidence) &&
-        /\bmerged\b/i.test(row.evidence) &&
-        !/\b(?:not|never|pending|unmerged|unaccepted)\b/i.test(row.evidence)
-      )
-    ) {
-      fail('supply merged acceptance evidence')
+    // Narrative evidence can describe a plan merge, partial delivery or a
+    // completed test run. Only an explicit delivery record can close a change.
+    if (row.decision === 'Done' || 'delivery' in row) {
+      const proof = row.delivery
+      if (
+        row.decision !== 'Done' ||
+        !text(proof?.acceptance) ||
+        !text(proof.mergedImplementation) ||
+        !/^(?:#[1-9]\d*|[a-f0-9]{7,40})$/.test(proof.mergedImplementation) ||
+        Object.keys(proof).some((k) => !['mergedImplementation', 'acceptance'].includes(k))
+      ) {
+        fail('supply merged implementation and acceptance evidence only for Done')
+      }
     }
     if (row.replacement && row.decision !== 'Cancelled') {
       fail('only cancelled work can have a replacement')
@@ -176,6 +179,7 @@ function change(root, location, progress) {
     'priority',
     'size',
     'decision',
+    'delivery',
     'prerequisites',
     'conditions',
     'replacement',
@@ -223,6 +227,9 @@ function inventory(root, progress, history) {
   for (const record of history) {
     const owner = rows.find((row) => row.legacyIds?.includes(record.id))
     if (owner) {
+      if (owner.historical && !['Done', 'Cancelled'].includes(owner.decision)) {
+        throw new Error('Unfinished ' + record.id + ' must retain an active owner')
+      }
       if (
         record.cancelled ||
         (owner.name !== record.name &&
@@ -232,6 +239,16 @@ function inventory(root, progress, history) {
       ) {
         throw new Error('Check reassignment of ' + record.id)
       }
+      continue
+    }
+    if (record.source && !rows.some((row) => row.name === record.name)) {
+      rows.push({
+        name: record.name,
+        title: record.title,
+        path: record.source,
+        historical: true,
+        legacyIds: [record.id],
+      })
       continue
     }
     if (record.cancelled) {
@@ -282,6 +299,22 @@ function records(source) {
       ...(header[1] === 'BI-012' ? { replacement: 'guide-documentation' } : {}),
     })
   }
+  // This ID was assigned on #1092 before cutover. Its source is evidence of
+  // identity only. No work or decision is inferred from an unmerged branch.
+  const pending = rows.find((row) => row.id === 'BI-073')
+  const name = 'read-proposals-per-lot'
+  if (pending && pending.name !== name) {
+    throw new Error('Conflicting historical owner for BI-073')
+  }
+  if (!pending) {
+    rows.push({
+      id: 'BI-073',
+      name,
+      title: 'Read proposal values per lot',
+      source:
+        'https://github.com/MitchReyno/InvenTree-Importer/blob/9336506bdbfe63f7a39048433d23b7fee86647c5/docs/PLANNED_FUNCTIONALITY.md#bi-073--read-proposal-values-per-lot',
+    })
+  }
   return rows
 }
 
@@ -295,11 +328,14 @@ function display(row) {
       row.decision ?? (row.historical ? 'Historical' : 'Unassessed'),
       progress,
     ].join(' | '),
-    '  ' + row.path + ' · ' + (row.artifacts ?? []).join(', '),
+    '  ' + [row.path, row.artifacts?.join(', ')].filter(Boolean).join(' · '),
     '  ' + [row.type ?? 'Unassessed', row.size ?? 'Unknown', ...(row.legacyIds ?? [])].join(' · '),
     '  Needs ' +
       ([...(row.prerequisites ?? []), row.conditions].filter(Boolean).join(', ') ||
         (row.prerequisites ? 'None' : 'Unknown')),
+    ...(row.delivery
+      ? ['  Implementation ' + row.delivery.mergedImplementation + ' · ' + row.delivery.acceptance]
+      : []),
     ...['blocker', 'replacement', 'evidence', 'estimate', 'priorChange', 'intent']
       .filter((k) => row[k])
       .map((k) => '  ' + k + ' ' + row[k]),

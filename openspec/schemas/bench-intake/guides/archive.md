@@ -13,7 +13,7 @@ Work through the final task in this exact order. The generated sync and archive 
 1. Reconcile `tasks.md` as described below.
 2. Run the overlap check: `pnpm openspec:overlap --change <change-name>`. Resolve every error, and confirm the intended sync order with the user for any warning.
 3. Sync the delta specs into the main specs and confirm none is left pending. A `skip_specs: true` change has none. Do not archive a change with pending delta specs without syncing them; if the sync is blocked or declined, stop and do not archive.
-4. Confirm `notes.md` records final open items. Preserve `planning.json` with the archived change and repair active links. Give unfinished work an active owner. Archive state alone cannot establish delivery.
+4. Confirm `notes.md` records final open items. Preserve `planning.json` with the archived change and repair active links. Before archiving unfinished work, move its outstanding decision and legacy IDs into an active follow-up and name the previous owner in `priorChange`. Keep the evidence of completed work with the archive. Archive state alone cannot establish delivery.
 5. Check the final task's own boxes as its steps complete, then commit and push the archive pull request. The pull request head must have no unchecked box in `tasks.md`. Do not remove worktrees or local branches in this pull request.
 6. After the pull request has merged into `main`, remove each safe worktree and local branch used by the change, following the post-merge cleanup rules below. Report any checkout that is not safe and leave it until the user says to remove it or to leave it.
 

@@ -24,7 +24,7 @@ Keep assessed facts in optional `planning.json` beside the brief. Omit unknown f
 - Use `type` (Feature, Fix, Improvement or Maintenance), `priority` (Critical, High, Medium, Low or Unassessed), `size` (XS, S, M, L, XL or Unknown) and optional `estimate` for sizing rationale.
 - List canonical names in `prerequisites`. An empty array means assessed and independent. Record external conditions, partial ordering and unresolved dependencies in `conditions`.
 - Record an explicit `decision` when known (Idea, Proposed, Planned, In progress, Blocked, In review, Done or Cancelled). Only Blocked requires a `blocker`. Clear it when work resumes.
-- Done requires `evidence` naming acceptance and merged delivery with PR or commit references. Task counts, approval of a plan and archival alone cannot establish delivery.
+- For Done only, set `delivery.mergedImplementation` to the implementing PR (such as `#123`) or commit SHA and describe verified acceptance in `delivery.acceptance`. Check both against the actual delivery. Keep other evidence in `evidence`. Task counts, approval of a plan and archival alone cannot establish delivery.
 - For cancellation preserve the decision and any `replacement` change name. Reconcile dependents. Keep migrated `legacyIds` stable. Use `priorChange` only to identify the archived implementation behind unfinished work. Preserve unique intent with its owner.
 
 ## Agent and CLI entry points

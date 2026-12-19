@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import '../openspec/backlog.test.cjs'
-import { inventory, select } from '../openspec/backlog.cjs'
+import { inventory, select, records } from '../openspec/backlog.cjs'
 import { verify, notice, marker, register } from '../openspec/retirement.cjs'
 
 function fixture(t) {
@@ -156,4 +156,52 @@ test('cancelled briefs stay available for lookup but cannot satisfy prerequisite
   assert.equal(select(rows).length, 0)
   assert.equal(select(rows, 'idea')[0].decision, 'Cancelled')
   assert.equal(select(rows, undefined, true).length, 2)
+})
+
+test('BI-073 remains a historical lookup until the exact owner from #1092 arrives', (t) => {
+  const { root, write } = fixture(t)
+  const history = records('## Features\n')
+  const reserved = select(inventory(root, [], history), 'BI-073')[0]
+  assert.equal(reserved.historical, true)
+  assert.match(reserved.path, /9336506bd/)
+  assert.equal(reserved.decision, undefined)
+  write('openspec/changes/idea/planning.json', '{"legacyIds":["BI-073"]}')
+  assert.throws(() => inventory(root, [], history), /reassignment/)
+  write('openspec/changes/idea/planning.json', '{}')
+  mkdirSync(join(root, 'openspec/changes/read-proposals-per-lot'))
+  write('openspec/changes/read-proposals-per-lot/README.md', '# Read proposals per lot')
+  write(
+    'openspec/changes/read-proposals-per-lot/planning.json',
+    '{"legacyIds":["BI-073"],"decision":"Proposed"}',
+  )
+  const owner = select(inventory(root, [], history), 'BI-073')[0]
+  assert.equal(owner.name, 'read-proposals-per-lot')
+  assert.equal(owner.historical, false)
+  assert.equal(owner.decision, 'Proposed')
+  const included = records(
+    '## Features\n#### BI-073 — Read proposal values per lot\n- Change: `read-proposals-per-lot`\n- Status: Proposed\n',
+  )
+  assert.deepEqual(select(inventory(root, [], included), 'BI-073'), [owner])
+})
+
+test('archiving unfinished migrated work needs a live owner or explicit terminal decision', (t) => {
+  const { root, write } = fixture(t)
+  const legacy = [{ id: 'BI-029', name: 'idea' }]
+  const dir = 'openspec/changes/archive/2026-12-19-idea'
+  const migrated = { legacyIds: ['BI-029'], decision: 'In progress' }
+  write('openspec/changes/idea/planning.json', JSON.stringify(migrated))
+  renameSync(join(root, 'openspec/changes/idea'), join(root, dir))
+  assert.throws(() => inventory(root, [], legacy), /unfinished/i)
+  const update = (data) => write(dir + '/planning.json', JSON.stringify({ ...migrated, ...data }))
+  update({ decision: 'Blocked', blocker: 'Waiting for approval' })
+  assert.throws(() => inventory(root, [], legacy), /unfinished/i)
+  update({ decision: 'Done' })
+  assert.throws(() => inventory(root, [], legacy), /acceptance evidence/)
+  update({
+    decision: 'Done',
+    delivery: { mergedImplementation: '#100', acceptance: 'Accepted by owner' },
+  })
+  assert.equal(select(inventory(root, [], legacy), 'BI-029')[0].decision, 'Done')
+  update({ decision: 'Cancelled' })
+  assert.equal(select(inventory(root, [], legacy), 'BI-029')[0].decision, 'Cancelled')
 })

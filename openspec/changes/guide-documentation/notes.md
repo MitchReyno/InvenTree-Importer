@@ -307,3 +307,10 @@ BI-073 remains with #1092 and its existing brief. If it follows this cutover, re
 
 Block on lost ownership, changed intent or authority, broken lookup, validation or CI, and any surviving instruction to write the register. Checked all three CLI consumers, both skill trees, schema output, active tasks, historical links and the planned-code filter.
 Tried inherited register damage, partial repairs, stale additions, missing history, false delivery, overlapping identities and cancelled dependencies. Replaced a loose text match with an exact prior change name and archive check.
+
+## 2026-12-19T18:56+11:00 — PR-B round 1 and second impact check
+
+Sol found three gaps at 7825d41cb. Accepted all three. Reserve BI-073 for read-proposals-per-lot using its original branch commit as historical evidence until the actual owner arrives. Reject an unfinished migrated record disappearing into archive.
+Require an explicit delivery record with merged implementation reference and acceptance. Narrative evidence about a plan merge cannot set Done.
+
+Rechecked lookup, CI validation, archive guidance and dependencies. Tried both merge orders, a different claimant, a real directory move with missing approval, cancellation, and narrative plan acceptance without implementation. Only an explicit terminal decision closes migrated work.
