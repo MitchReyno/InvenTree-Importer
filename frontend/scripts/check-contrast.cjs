@@ -31,6 +31,9 @@ const PAIRS = [
   ...pairs('warn', ['surface', 'warn-weak']),
   ...pairs('bad', ['surface', 'bad-weak']),
   ...pairs('info', ['surface', 'info-weak']),
+  ...pairs('confidence-high-text', ['bg', 'surface', 'surface-2']),
+  ...pairs('confidence-medium-text', ['bg', 'surface', 'surface-2']),
+  ...pairs('confidence-low-text', ['bg', 'surface', 'surface-2']),
   // Inverted chips: toast, selected segment and filter, bulk bar. Their focus rings also use
   // bg, so this pair covers the focus indicator on those grounds.
   ...pairs('bg', ['fg']),

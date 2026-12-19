@@ -3,7 +3,9 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type ConfidenceDto,
   type RecordOriginDto,
+  type RecordSourcesDto,
 } from '@invimport/contracts'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -42,6 +44,8 @@ export type MatrixCell = {
   /** Why the step found no value, when it said. */
   reason?: string | null
   conflict?: MatrixConflict
+  /** The step's level and sources summary, when it gave them. */
+  said?: { step: StepOrigin['step']; confidence: ConfidenceDto; sources: RecordSourcesDto }
 }
 
 export type MatrixGroup = {
@@ -98,6 +102,11 @@ export function parameterMatrix(
         added: record?.fields.some((field) => field.origin.kind === 'operator') ?? false,
         ...(origin?.kind === 'step' && origin.alternatives?.length
           ? { conflict: conflictOf(parameter, origin) }
+          : {}),
+        ...(origin?.kind === 'step' && origin.confidence && origin.sources
+          ? {
+              said: { step: origin.step, confidence: origin.confidence, sources: origin.sources },
+            }
           : {}),
       }
     }

@@ -51099,6 +51099,444 @@
                     "proposal_id": {
                       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                       "type": "string"
+                    },
+                    "confidence": {
+                      "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                      "anyOf": [
+                        {
+                          "const": "high",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "source_kind": {
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "anyOf": [
+                        {
+                          "const": "label",
+                          "type": "string"
+                        },
+                        {
+                          "const": "packing_slip",
+                          "type": "string"
+                        },
+                        {
+                          "const": "handwriting",
+                          "type": "string"
+                        },
+                        {
+                          "const": "distributor_page",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "sources": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "count",
+                        "kinds",
+                        "entries",
+                        "conflict",
+                        "conflicting",
+                        "others"
+                      ],
+                      "properties": {
+                        "count": {
+                          "minimum": 0,
+                          "maximum": 32,
+                          "type": "integer"
+                        },
+                        "kinds": {
+                          "maxItems": 6,
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "kind",
+                              "count"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "anyOf": [
+                                  {
+                                    "const": "photo",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "document",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "observation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "note",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "answer",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "web_page",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "count": {
+                                "minimum": 1,
+                                "maximum": 32,
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "entries": {
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "evidence_observation_id",
+                                  "revision"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "observation",
+                                    "type": "string"
+                                  },
+                                  "evidence_observation_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "evidence_id",
+                                  "version_id"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "anyOf": [
+                                      {
+                                        "const": "photo",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "document",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "evidence_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "version_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "note_id"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "note",
+                                    "type": "string"
+                                  },
+                                  "note_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "inbox_item_id"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "answer",
+                                    "type": "string"
+                                  },
+                                  "inbox_item_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "url"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "web_page",
+                                    "type": "string"
+                                  },
+                                  "url": {
+                                    "minLength": 1,
+                                    "maxLength": 2048,
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "minLength": 1,
+                                    "maxLength": 256,
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "conflict": {
+                          "type": "boolean"
+                        },
+                        "conflicting": {
+                          "minimum": 0,
+                          "maximum": 9,
+                          "type": "integer"
+                        },
+                        "others": {
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "value",
+                              "from"
+                            ],
+                            "properties": {
+                              "value": {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              "from": {
+                                "minItems": 1,
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "step",
+                                    "proposal_id",
+                                    "alternative",
+                                    "sources"
+                                  ],
+                                  "properties": {
+                                    "step": {
+                                      "anyOf": [
+                                        {
+                                          "const": "examine",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "research",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "images",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "inventory",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "proposal_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    },
+                                    "alternative": {
+                                      "type": "boolean"
+                                    },
+                                    "confidence": {
+                                      "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                                      "anyOf": [
+                                        {
+                                          "const": "high",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "medium",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "low",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "sources": {
+                                      "maxItems": 32,
+                                      "type": "array",
+                                      "items": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "kind",
+                                              "evidence_observation_id",
+                                              "revision"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "observation",
+                                                "type": "string"
+                                              },
+                                              "evidence_observation_id": {
+                                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                "type": "string"
+                                              },
+                                              "revision": {
+                                                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                                "format": "int64",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "kind",
+                                              "evidence_id",
+                                              "version_id"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "photo",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "document",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "evidence_id": {
+                                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                "type": "string"
+                                              },
+                                              "version_id": {
+                                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "kind",
+                                              "note_id"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "note",
+                                                "type": "string"
+                                              },
+                                              "note_id": {
+                                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "kind",
+                                              "inbox_item_id"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "answer",
+                                                "type": "string"
+                                              },
+                                              "inbox_item_id": {
+                                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "kind",
+                                              "url"
+                                            ],
+                                            "properties": {
+                                              "kind": {
+                                                "const": "web_page",
+                                                "type": "string"
+                                              },
+                                              "url": {
+                                                "minLength": 1,
+                                                "maxLength": 2048,
+                                                "type": "string"
+                                              },
+                                              "title": {
+                                                "minLength": 1,
+                                                "maxLength": 256,
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 },
@@ -60480,6 +60918,444 @@
                           "proposal_id": {
                             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                             "type": "string"
+                          },
+                          "confidence": {
+                            "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                            "anyOf": [
+                              {
+                                "const": "high",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medium",
+                                "type": "string"
+                              },
+                              {
+                                "const": "low",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "source_kind": {
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "anyOf": [
+                              {
+                                "const": "label",
+                                "type": "string"
+                              },
+                              {
+                                "const": "packing_slip",
+                                "type": "string"
+                              },
+                              {
+                                "const": "handwriting",
+                                "type": "string"
+                              },
+                              {
+                                "const": "distributor_page",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "sources": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "count",
+                              "kinds",
+                              "entries",
+                              "conflict",
+                              "conflicting",
+                              "others"
+                            ],
+                            "properties": {
+                              "count": {
+                                "minimum": 0,
+                                "maximum": 32,
+                                "type": "integer"
+                              },
+                              "kinds": {
+                                "maxItems": 6,
+                                "type": "array",
+                                "items": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "count"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "anyOf": [
+                                        {
+                                          "const": "photo",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "document",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "observation",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "note",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "answer",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "web_page",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "count": {
+                                      "minimum": 1,
+                                      "maximum": 32,
+                                      "type": "integer"
+                                    }
+                                  }
+                                }
+                              },
+                              "entries": {
+                                "maxItems": 32,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "evidence_observation_id",
+                                        "revision"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "observation",
+                                          "type": "string"
+                                        },
+                                        "evidence_observation_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "revision": {
+                                          "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                          "format": "int64",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "evidence_id",
+                                        "version_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "anyOf": [
+                                            {
+                                              "const": "photo",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "document",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "evidence_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        },
+                                        "version_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "note_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "note",
+                                          "type": "string"
+                                        },
+                                        "note_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "inbox_item_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "answer",
+                                          "type": "string"
+                                        },
+                                        "inbox_item_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "url"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "web_page",
+                                          "type": "string"
+                                        },
+                                        "url": {
+                                          "minLength": 1,
+                                          "maxLength": 2048,
+                                          "type": "string"
+                                        },
+                                        "title": {
+                                          "minLength": 1,
+                                          "maxLength": 256,
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              "conflict": {
+                                "type": "boolean"
+                              },
+                              "conflicting": {
+                                "minimum": 0,
+                                "maximum": 9,
+                                "type": "integer"
+                              },
+                              "others": {
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "value",
+                                    "from"
+                                  ],
+                                  "properties": {
+                                    "value": {
+                                      "minLength": 1,
+                                      "maxLength": 256,
+                                      "type": "string"
+                                    },
+                                    "from": {
+                                      "minItems": 1,
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "type": "object",
+                                        "required": [
+                                          "step",
+                                          "proposal_id",
+                                          "alternative",
+                                          "sources"
+                                        ],
+                                        "properties": {
+                                          "step": {
+                                            "anyOf": [
+                                              {
+                                                "const": "examine",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "research",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "images",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "inventory",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          },
+                                          "proposal_id": {
+                                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                            "type": "string"
+                                          },
+                                          "alternative": {
+                                            "type": "boolean"
+                                          },
+                                          "confidence": {
+                                            "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                                            "anyOf": [
+                                              {
+                                                "const": "high",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "medium",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "const": "low",
+                                                "type": "string"
+                                              }
+                                            ]
+                                          },
+                                          "sources": {
+                                            "maxItems": 32,
+                                            "type": "array",
+                                            "items": {
+                                              "anyOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "type": "object",
+                                                  "required": [
+                                                    "kind",
+                                                    "evidence_observation_id",
+                                                    "revision"
+                                                  ],
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "observation",
+                                                      "type": "string"
+                                                    },
+                                                    "evidence_observation_id": {
+                                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                      "type": "string"
+                                                    },
+                                                    "revision": {
+                                                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                                      "format": "int64",
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "type": "object",
+                                                  "required": [
+                                                    "kind",
+                                                    "evidence_id",
+                                                    "version_id"
+                                                  ],
+                                                  "properties": {
+                                                    "kind": {
+                                                      "anyOf": [
+                                                        {
+                                                          "const": "photo",
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "const": "document",
+                                                          "type": "string"
+                                                        }
+                                                      ]
+                                                    },
+                                                    "evidence_id": {
+                                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                      "type": "string"
+                                                    },
+                                                    "version_id": {
+                                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "type": "object",
+                                                  "required": [
+                                                    "kind",
+                                                    "note_id"
+                                                  ],
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "note",
+                                                      "type": "string"
+                                                    },
+                                                    "note_id": {
+                                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "type": "object",
+                                                  "required": [
+                                                    "kind",
+                                                    "inbox_item_id"
+                                                  ],
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "answer",
+                                                      "type": "string"
+                                                    },
+                                                    "inbox_item_id": {
+                                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "type": "object",
+                                                  "required": [
+                                                    "kind",
+                                                    "url"
+                                                  ],
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "web_page",
+                                                      "type": "string"
+                                                    },
+                                                    "url": {
+                                                      "minLength": 1,
+                                                      "maxLength": 2048,
+                                                      "type": "string"
+                                                    },
+                                                    "title": {
+                                                      "minLength": 1,
+                                                      "maxLength": 256,
+                                                      "type": "string"
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
                           }
                         }
                       },

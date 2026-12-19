@@ -722,6 +722,7 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
         value: '32 KB',
         template: ref(903, 'parameter_template'),
         category_mapping: ref(905, 'category_parameter'),
+        confidence: 'high',
         sources: [note],
       },
     ],
@@ -749,6 +750,12 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
       ['Flash', 'needs_confirmation', '201', '32 KB'],
       ['RAM', 'needs_confirmation', '202', null],
     ],
+  )
+  // Research's value carries its level and sources summary, as a proposed value does.
+  assert.strictEqual(waiting[0].proposed?.confidence, 'high')
+  assert.deepEqual(
+    [waiting[0].proposed?.sources?.count, waiting[0].proposed?.sources?.kinds],
+    [1, [{ kind: 'note', count: 1 }]],
   )
   const confirmed = byKey(
     project({

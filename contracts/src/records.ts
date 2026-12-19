@@ -462,8 +462,8 @@ export const RecordFill = object({
   lot_id: Type.Optional(Id),
   part_pk: Type.Optional(PositivePk),
   template_pk: Type.Optional(PositivePk),
-  /** Research's value for the template, when it proposed one. */
-  proposed: Type.Optional(object({ value: text, proposal_id: Id })),
+  /** Research's value for the template, when it proposed one, with its level and sources. */
+  proposed: Type.Optional(object({ value: text, proposal_id: Id, ...valueSaid })),
   /** The operator's confirmed value. */
   confirmed: Type.Optional(object({ value: text, source: FillSource })),
 })

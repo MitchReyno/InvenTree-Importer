@@ -4,6 +4,8 @@ import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { space } from '#/theme/generated/tokens'
+import { AgentValueChip } from '#/components/operator/AgentValueChip'
+import { knownSources } from '#/operator/value-evidence'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
@@ -74,6 +76,18 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
       {proposed && (
         <Small>
           Research proposes {proposed.value}.{' '}
+          {proposed.confidence && proposed.sources && (
+            <>
+              <AgentValueChip
+                known={knownSources(batch)}
+                field={fill.label}
+                value={proposed.value}
+                step="research"
+                confidence={proposed.confidence}
+                sources={proposed.sources}
+              />{' '}
+            </>
+          )}
           {text !== proposed.value && (
             <Button
               size="sm"

@@ -1,5 +1,10 @@
-import type { CaptureSnapshotDto, ConfidenceDto, SourceKindDto } from '@invimport/contracts'
-import { type SourceTone } from '#/components/ui'
+import type {
+  CaptureSnapshotDto,
+  ConfidenceDto,
+  RecordSourcesDto,
+  SourceKindDto,
+} from '@invimport/contracts'
+import type { SourcesCount, SourceTone } from '#/components/ui'
 
 const KIND_WORDS: Record<SourceKindDto, string> = {
   label: 'Label',
@@ -70,4 +75,35 @@ export function readingSource(observation: Observation) {
       ? CONFIDENCE_WHY[observation.readings.confidence]
       : `Examine read it from the ${document ? 'document' : 'photo'}.`,
   }
+}
+
+/** What a source list needs from the batch to name each source and link to it. */
+export type KnownSources = {
+  batchId: string
+  observations: { id: string; words: string; crop: boolean }[]
+  notes: { id: string; text: string }[]
+}
+
+/** An observation's reading in words: its text, or its markings when it has no text. */
+export function readingWords(readings: Observation['readings']) {
+  return readings.text ?? readings.markings.join(' · ')
+}
+
+/** The batch's observations and notes, as a value's sources name them. */
+export function knownSources(batch: CaptureSnapshotDto): KnownSources {
+  return {
+    batchId: batch.id,
+    observations: (batch.evidence_observations ?? []).map((observation) => ({
+      id: observation.id,
+      words: readingWords(observation.readings),
+      // Only a region of a photo has a crop; a document's lines do not.
+      crop: observation.region.kind === 'pixels',
+    })),
+    notes: batch.notes.map((note) => ({ id: note.id, text: note.text })),
+  }
+}
+
+/** The counts a value chip shows from a sources summary. */
+export function sourcesCount(sources: RecordSourcesDto): SourcesCount {
+  return { count: sources.count, conflicting: sources.conflicting }
 }

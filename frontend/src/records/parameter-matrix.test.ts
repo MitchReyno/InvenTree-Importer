@@ -124,4 +124,51 @@ describe('parameterMatrix', () => {
     })
     expect(group.rows[0].cells['1'].conflict).toBeUndefined()
   })
+
+  it('carries the step’s level and sources summary, and leaves a value without them bare', () => {
+    const sources = {
+      count: 1,
+      kinds: [],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    const said = [
+      record({
+        key: 'parameter:b:1',
+        type: 'parameter',
+        target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+        fields: [
+          {
+            name: 'value',
+            value: '4.7k',
+            origin: {
+              kind: 'step',
+              step: 'research',
+              proposal_id: 'p',
+              confidence: 'high',
+              sources,
+            },
+          },
+        ],
+      } as never),
+      record({
+        key: 'parameter:a:1',
+        type: 'parameter',
+        target: { kind: 'parameter', part_subject_id: 'a', template_pk: '1' },
+        fields: [
+          {
+            name: 'value',
+            value: '10k',
+            origin: { kind: 'step', step: 'research', proposal_id: 'p' },
+          },
+        ],
+      } as never),
+    ]
+    const [group] = parameterMatrix(batch, said)
+
+    expect(group.rows[1].cells['1'].said).toEqual({ step: 'research', confidence: 'high', sources })
+    expect(group.rows[0].cells['1'].said).toBeUndefined()
+  })
 })

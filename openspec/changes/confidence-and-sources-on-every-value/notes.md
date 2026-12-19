@@ -14,6 +14,16 @@ Three options were drawn on the design canvas (Proposals page, board "Confidence
 
 Departures from the plan as first written, now folded into [design D9](design.md#d9-the-display-extends-the-source-chip) and the `ui-design-system` delta: an agent's value no longer names its source on the chip, since the sources half gives their number and the popover lists them; and Medium or Low confidence shows on the level mark, not as a `?` glyph. The chip is still a button that opens the popover, and no state relies on colour alone.
 
+### CS-2 continued: the rest of the display (2026-12-20)
+
+Task 6.3's drawings are on the same board, under "Where else values show", in both themes. Mitch approved them on 2026-12-20.
+
+- **Examine's field list.** For each lot, its identity and its facts as two groups. Each agent value has the joined chip; an operator's value has "You".
+- **Could not determine.** The words "Could not determine" with Examine's reason under them, and no chip, since the field has no level and no sources. In a table cell it is a dash whose tooltip and popover give the reason; the popover lists what Examine looked at and offers "Open evidence" and "Enter value".
+- **A stale record** keeps its values, dimmed, under a "Stale" tag, until Examine publishes again.
+- **Observation readings** show only the confidence mark and word: a reading is read from its own crop, so it has no sources half. A reading the operator corrected shows "You".
+- **Session history** uses the same pieces: the reading's mark on an observation entry, and compact chips on a proposal's values.
+
 ## Implementation
 
 ### PR-A: the types, the Examine schemas and the sources summary (task 1)
@@ -245,7 +255,5 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 - [#1085](https://github.com/MitchReyno/InvenTree-Importer/issues/1085) (Testing, Low): "Mode changed by a new decision" and "Unchanged lot passes the gate" have no test of their THEN; found by task 3.2, older than this change.
 
 - [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
-
-- Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
 
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.

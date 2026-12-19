@@ -928,12 +928,18 @@ export function projectRecords({
     }
     const entry = currentResearch(part.id)
     // Every lot deciding for the Part adds its fills; they are grouped at the Part.
-    const fills = existingPartFills(targets, part.id, (lotId) => lotResearch(lotId, part.id), {
-      imageVersions: imageVersions.get(mappedPk) ?? [],
-      datasheetSubjects: new Set(datasheetSubjects),
-      fills: fillConfirmations,
-      stageEffects,
-    })
+    const fills = existingPartFills(
+      targets,
+      part.id,
+      (lotId) => lotResearch(lotId, part.id),
+      {
+        imageVersions: imageVersions.get(mappedPk) ?? [],
+        datasheetSubjects: new Set(datasheetSubjects),
+        fills: fillConfirmations,
+        stageEffects,
+      },
+      mediaKinds,
+    )
     const unsupported = existingPartUnsupported(
       entry?.proposal.value as ResearchV1Dto | undefined,
       found.target.name,
