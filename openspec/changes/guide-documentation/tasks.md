@@ -133,8 +133,10 @@ Preserve all historical identities and explicit acceptance evidence.
   anchors and redirect BI-012 to this change. Retire only the verified empty placeholder and
   retain BI-007's historical cancellation. Verify a new brief, proposal, review, cancellation
   and archive in disposable projects without index writes or new IDs.
-  - [ ] 3.5.1 Wire the target-side freeze into CI on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
+  - [ ] 3.5.1 Verify the initial transition, then enforce the original cutover pair on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
     Verify a concurrent pre-cutover addition is reconciled and a post-cutover write fails. Transfer valid changes to their owners and prove the restored snapshot passes without reviving cancelled work.
+  - [ ] 3.5.2 Test sequences against the same fixed reference. Vary stale edits, damaged main pushes, notice or marker removal, replacement markers, unrelated commits, and repairs.
+    Reject inherited damage and partial repairs. Accept exact restoration and subsequent clean changes. Confirm incomplete history or an invalid initial transition cannot silently establish a baseline.
 - [ ] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
   `openspec schema validate bench-intake --json`, `pnpm test:openspec`,
   `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/unused-code.test.mjs`,

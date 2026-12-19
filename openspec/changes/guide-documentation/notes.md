@@ -263,3 +263,9 @@ The pre-review pass checked the live base, index history and references to BI-01
 GPT-6.2 Sol requested two changes on `14d45cb09`. Both were accepted. A stale branch could edit the frozen register after cutover or conceal growth by comparing with an older, larger guide. The design and tasks now specify target-side checks and divergent-history regressions.
 
 The follow-up pass traced PR and push comparisons, refreshed merges, cutover ordering and old-ID recovery. Searches for “merge base”, “push predecessor”, “frozen” and “cutover” covered the design, notes and tasks. A clean text merge or earlier green run cannot establish that a later candidate preserves the snapshot.
+
+## 2026-12-19T17:08+11:00 — Plan review, round 2 and round 3 impact check
+
+GPT-6.2 Sol accepted the guide comparison on `fbf4601c4` and found that a damaged parent could become the reference for the frozen register. Accepted. Both rounds involved choosing the right comparison revision. The design now separates moving guide budgets from the fixed historical record.
+
+The pre-review pass searched for “snapshot”, “notice”, “freeze” and “recovery” across the plan. It traced initial retirement, stale edits, intervening pushes, marker loss and exact restoration. Task 3.5.2 tests the shared invariant across sequences instead of adding a repair bypass.

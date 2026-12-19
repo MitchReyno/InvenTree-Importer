@@ -234,14 +234,22 @@ rows. For BI-007 preserve the cancellation without creating work. For BI-012 pre
 and remove the superseded empty scaffold from active discovery after confirming it remains empty. Do
 not run the delivery archive process on a cancelled brief.
 
-Enforce the freeze from the target side. PR-B must reconcile the tested merge tree against the latest target, including any rows added during review.
-When the target already has the retirement notice, CI rejects any change to the snapshot, including removal, renaming or dropping the notice.
-Determine this from the comparison tree even if the incoming branch edits the policy. Run this check for every candidate merge and main push.
-Keep historical reference repairs outside the frozen file.
+Use one invariant after retirement. Every candidate tree must contain the exact regular file frozen at cutover.
+Budget comparisons use a moving target parent. Historical integrity uses a fixed reference.
+
+PR-B introduces a dedicated retirement marker and snapshot in the same commit. On the first transition, verify the mapping against the current target and require the snapshot to equal that parent’s register plus the prescribed retirement notice and historical link.
+Verify the result again on main. Bind the freeze to that first verified transition in the integration branch’s first-parent history.
+Fetch complete history and locate the original marker introduction from the trusted target lineage, including pushes through the tested main tip.
+Never select a new baseline from a later edit, a feature branch or the current presence of the notice.
+If history is incomplete or the first transition cannot be verified, stop and reconcile against the reviewed cutover and its parent before proceeding.
+
+For every subsequent PR merge tree and main push, compare the register and marker paths, file types and bytes directly with that original pair.
+Missing or altered content fails even when unchanged from a damaged parent. Restoring exactly the verified pair passes.
+Keep historical reference repairs outside the frozen file. Reversing retirement requires an explicit reviewed workflow change after reconciling any new work.
 
 At cutover, identify open branches touching the register. Require a fresh check against the post-cutover target before merging them, even if earlier checks passed.
-If the target advances, refresh the merge result and rerun the check. Transfer still-valid intent and evidence into the owning change, restore the target snapshot and recheck.
-Resolve uncertain or history-only IDs with the owner before creating work. A push-time failure requires restoring the snapshot and reconciling any missing facts.
+If the target advances, refresh the merge result and rerun the check. Transfer still-valid intent and evidence into the owning change, restore the verified cutover pair and recheck.
+Resolve uncertain or history-only IDs with the owner before creating work. A push-time failure requires restoring the verified pair and reconciling any missing facts.
 
 Update config, schema, templates, phase guides, skills, live references and pending task
 instructions together. Accept `@planned change-name reason` against known changes while preserving
