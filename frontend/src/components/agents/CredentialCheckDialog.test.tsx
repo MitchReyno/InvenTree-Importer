@@ -24,6 +24,7 @@ const send = vi.fn<typeof fetch>()
 
 const KEY = `sk-ant-api03-${'a'.repeat(24)}`
 const OTHER_KEY = `sk-ant-api03-${'b'.repeat(24)}`
+const PERSONAL_KEY = `sk-ant-usr-${'f'.repeat(24)}`
 const TOKEN = `sk-ant-oat01-${'c'.repeat(24)}`
 const OPENAI_KEY = `sk-proj-${'d'.repeat(24)}`
 
@@ -263,14 +264,32 @@ test('text of the wrong shape is refused in the browser, and the right shape is 
   expect(sent()).toEqual([{ path: HOLDS, provider: 'claude', authentication: 'api_key', key: KEY }])
 })
 
+test('a personal Console key is sent, and an Admin API key is refused in the browser', async () => {
+  open()
+  paste(`sk-ant-admin01-${'e'.repeat(24)}`)
+  press('Check key')
+  expect(screen.getByRole('alert')).toHaveTextContent('That doesn’t look like a key.')
+  expect(send).not.toHaveBeenCalled()
+
+  checks.push(held(1))
+  paste(PERSONAL_KEY)
+  press('Check key')
+  await screen.findByRole('button', { name: 'Use this key' })
+  expect(sent()).toEqual([
+    { path: HOLDS, provider: 'claude', authentication: 'api_key', key: PERSONAL_KEY },
+  ])
+})
+
 test('an API key pasted as a subscription token is told apart before it is sent', () => {
   open({ kind: { provider: 'claude', method: 'subscription' } })
-  paste(KEY, 'Subscription token')
-  press('Check token')
+  for (const key of [KEY, PERSONAL_KEY]) {
+    paste(key, 'Subscription token')
+    press('Check token')
 
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'That looks like an API key, not a subscription token.',
-  )
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That looks like an API key, not a subscription token.',
+    )
+  }
   expect(send).not.toHaveBeenCalled()
 })
 
