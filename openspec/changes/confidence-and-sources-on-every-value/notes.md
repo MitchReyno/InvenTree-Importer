@@ -86,6 +86,8 @@ Rounds:
 
    Impact check: the change is two assertions in a test; no reader.
 
+6. GPT-6.2 Sol on `9cf6e0c04`. The round 5 fix was verified. One finding: the property never checked `count`, since every case had no sources. Rounds 5 and 6 found the same class, an output the property left unchecked, so the property now checks every field of the summary rather than one more case. It draws random sources and checks `count`, `sources` and `kinds` against independently computed values. It also asserts the summary has exactly the fields it checks, so a new field cannot go unchecked. Mutations caught: `count` with the conflicts added, one source dropped, kinds with zero counts, and an extra field.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.

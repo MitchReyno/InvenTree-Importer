@@ -1,7 +1,12 @@
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, describe, test } from 'vitest'
 import { companiesAgree, partNumber } from './identifiers.ts'
-import { summariseSources, type GivenValue, type ValueComparison } from './sources-summary.ts'
+import {
+  SOURCE_SUMMARY_KINDS,
+  summariseSources,
+  type GivenValue,
+  type ValueComparison,
+} from './sources-summary.ts'
 
 const photo = { kind: 'photo', label: 'Reel label' } as const
 const otherPhoto = { kind: 'photo', label: 'Reel side' } as const
@@ -169,7 +174,8 @@ function same(compare: ValueComparison, a: unknown, b: unknown) {
 function draws(compare: ValueComparison) {
   const pick = fc.integer({ min: 0, max: POOLS[compare].length - 1 })
   const given = fc.array(pick, { maxLength: 6 })
-  return fc.tuple(pick, given, given)
+  const kinds = fc.array(fc.constantFrom(...SOURCE_SUMMARY_KINDS), { maxLength: 6 })
+  return fc.tuple(pick, given, given, kinds)
 }
 
 describe('summariseSources over random values', () => {
@@ -179,7 +185,7 @@ describe('summariseSources over random values', () => {
         'contracts/sources-summary',
         compare,
         [draws(compare)],
-        ([shown, before, alts]) => {
+        ([shown, before, alts, sourceKinds]) => {
           const pool = POOLS[compare]
           const value = pool[shown]
           const tag = (prefix: string) => (index: number, at: number) => ({
@@ -188,7 +194,9 @@ describe('summariseSources over random values', () => {
           })
           const earlier: GivenValue<string>[] = before.map(tag('earlier'))
           const alternatives: GivenValue<string>[] = alts.map(tag('alternative'))
-          const summary = summariseSources({ value, compare, sources: [], earlier, alternatives })
+          const sources = sourceKinds.map((kind, at) => ({ kind, label: `source${at}` }))
+          const input = { value, compare, sources, earlier, alternatives }
+          const summary = summariseSources(input)
           const listed = summary.others.flatMap((other) => other.from)
 
           assert.strictEqual(new Set(listed).size, listed.length, 'a giver is listed twice')
@@ -239,10 +247,19 @@ describe('summariseSources over random values', () => {
           }
           assert.strictEqual(summary.conflict, summary.others.length > 0)
           assert.strictEqual(summary.conflicting, summary.conflict ? summary.others.length + 1 : 0)
+          assert.strictEqual(summary.count, sources.length)
+          assert.deepStrictEqual(summary.sources, sources)
+          const expectedKinds = SOURCE_SUMMARY_KINDS.map((kind) => ({
+            kind,
+            count: sourceKinds.filter((drawn) => drawn === kind).length,
+          })).filter((entry) => entry.count > 0)
+          assert.deepStrictEqual(summary.kinds, expectedKinds)
           assert.deepStrictEqual(
-            summariseSources({ value, compare, sources: [], earlier, alternatives }),
-            summary,
+            Object.keys(summary).sort(),
+            ['conflict', 'conflicting', 'count', 'kinds', 'others', 'sources'],
+            'an output field is unchecked',
           )
+          assert.deepStrictEqual(summariseSources(input), summary)
         },
       )
     })
