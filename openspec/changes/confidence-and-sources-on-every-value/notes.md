@@ -75,6 +75,13 @@ Rounds:
    - **Siblings.** Searched for `conflict`, `differing` and `alternatives` in `contracts/src` outside the new files. Research's parameter alternatives in `records-projection.ts` are read only by today's display, which PR-B moves onto the summary.
    - **Package changes.** The test kit is a new dev dependency of `contracts`. It does not depend on `contracts`, so there is no cycle.
 
+4. GPT-6.2 Sol on `6e3bc5305` (the first run made no shell calls and was rerun). Clean, with two non-blocking findings, both fixed:
+
+   - The property did not pin the first-matching-group rule or the order of groups and givers. It now checks that each giver skips no earlier group it matches, that groups follow their first giver's input order, that givers keep input order, and that a group's value is its first giver's. Mutations taking the last matching group, reversing givers, reversing groups and letting a group take its last giver's value were each caught.
+   - `deep.yml` ran only the contracts `deep` project, so the new harness never ran at `deep`. The job now also runs the contracts unit level into its captured log, which keeps the executed tuples.
+
+   Impact check: the extra step reads the same `deep.log` that the tuple summary already parses. The test kit's own step keeps its separate log, as before. Nothing else names the step.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.

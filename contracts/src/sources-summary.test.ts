@@ -211,7 +211,29 @@ describe('summariseSources over random values', () => {
                 same(compare, given?.value, other.value),
                 `${from} is in the wrong group`,
               )
+              const earlierGroups = summary.others.slice(0, index)
+              assert.isFalse(
+                earlierGroups.some((group) => same(compare, group.value, given?.value)),
+                `${from} skipped an earlier group it matches`,
+              )
             }
+          }
+          const order = [...earlier, ...alternatives].map((given) => given.from)
+          const position = (from: string) => order.indexOf(from)
+          const heads = summary.others.map((other) => other.from[0] ?? '')
+          assert.deepStrictEqual(
+            heads,
+            [...heads].sort((a, b) => position(a) - position(b)),
+            'groups out of order',
+          )
+          for (const other of summary.others) {
+            const head = [...earlier, ...alternatives].find((given) => given.from === other.from[0])
+            assert.strictEqual(other.value, head?.value, 'a group is not its first giver’s value')
+            assert.deepStrictEqual(
+              other.from,
+              [...other.from].sort((a, b) => position(a) - position(b)),
+              'givers out of order',
+            )
           }
           assert.strictEqual(summary.conflict, summary.others.length > 0)
           assert.strictEqual(summary.conflicting, summary.conflict ? summary.others.length + 1 : 0)
