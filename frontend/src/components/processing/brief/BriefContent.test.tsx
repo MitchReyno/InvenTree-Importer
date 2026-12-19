@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import type { BriefEntryDto } from '@invimport/contracts'
 import { render } from '#/test/render'
-import { H, historyBrief } from '#/test/session-history'
+import { H, historyBrief, researchBriefEntries } from '#/test/session-history'
 import { BriefContent } from './BriefContent'
 
 const SECOND_VERSION = '64000000-0000-4000-8000-000000000006'
@@ -128,4 +128,33 @@ test('a brief’s Match entry says the lot’s result and what runs in which mod
   expect(screen.getByRole('list', { name: 'Match' })).toHaveTextContent(
     'This lot · Add stock to CAP-0210 · CL10B104KB8NNNC + SamsungResearch skipped · stock photo',
   )
+})
+
+test('a Research brief lists the lot’s facts record beside its identity, marked as facts', () => {
+  const reading = { kind: 'evidence_observation', evidence_observation_id: H.observation } as const
+  const facts: BriefEntryDto = {
+    kind: 'facts',
+    proposal_id: H.observation2,
+    stale: false,
+    proposal: {
+      schema_version: 'examine-facts/1',
+      subject_id: H.lot,
+      summary: 'Ten in the tube.',
+      sources: [],
+      relies_on: { fields: ['quantity'], sources: [{ ...reading, revision: '2' }] },
+      quantity: {
+        value: '10',
+        basis: 'Printed on the tube.',
+        confidence: 'medium',
+        sources: [reading],
+      },
+    },
+  }
+  render(<BriefContent item={historyBrief([...researchBriefEntries(), facts])} />)
+
+  const rows = within(screen.getByRole('list', { name: 'Examine’s identity' })).getAllByRole(
+    'listitem',
+  )
+  expect(rows.at(-1)).toHaveTextContent('Facts: Ten in the tube.')
+  expect(rows.length).toBe(2)
 })

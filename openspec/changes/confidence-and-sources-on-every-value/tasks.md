@@ -80,11 +80,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the cross-stage rule compares Research's amended identity fields with Examine's under identifier normalisation, with the extension rule of design D2; any field with no normalisation is compared as trimmed text and the limit is recorded in `notes.md`.
 
-- [ ] 2.1 RED: projection tests for the summary on each value, a declared conflict, a cross-stage conflict, an operator value and an undetermined field.
+- [x] 2.1 RED: projection tests for the summary on each value, a declared conflict, a cross-stage conflict, an operator value and an undetermined field.
 
-- [ ] 2.2 GREEN: the registrations, the required level and the projections.
+- [x] 2.2 GREEN: the registrations, the required level and the projections.
 
-- [ ] 2.3 Run the checks above.
+- [x] 2.3 Run the checks above.
 
 ## 3. Publishing, currentness and readers
 
@@ -104,19 +104,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: every read that assumed one Examine proposal per lot is found by search and listed in `notes.md` with whether it filters by kind or by `relies_on`.
 
-- [ ] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit.
+- [x] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit. It did not fit; design D10 was revised to raise the limits.
 
-- [ ] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
+- [x] 3.1a Raise the limits as design D10 now says (snapshot 512 KiB, retained results 384 KiB, the input's own 240 KiB constant), add the 33-lot measurement as an integration test against the new budget, and resize the tests that fill a batch to it.
 
-- [ ] 3.3 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
+- [x] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
 
-- [ ] 3.4 RED: integration tests for the acceptance scenarios above.
+- [x] 3.3 Repeat the search behind the [reader inventory](design.md#reader-inventory) and record any reader it does not list, with its change, in `notes.md`.
 
-- [ ] 3.5 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
+- [x] 3.4 RED: integration tests for the acceptance scenarios above.
 
-- [ ] 3.6 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
+- [x] 3.5 GREEN: the publish path, supersession of the facts record, the estimate and the readers.
 
-- [ ] 3.7 Run the checks above.
+- [x] 3.6 Update the synthetic lead and turn, the frontend's readers and the architecture documents.
+
+- [x] 3.7 Run the checks above.
 
 ## 4. Packs, old kinds and the cutover
 
@@ -136,13 +138,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the pack text is agent-facing prose; task 8 checks that real agents follow it.
 
-- [ ] 4.1 Confirm no migration since `0044` has replaced a pack or guide row, so this is the first.
+- [x] 4.1 Confirm no migration since `0044` has replaced a pack or guide row, so this is the first.
 
-- [ ] 4.2 Write the pack and guide text and the migration, and pin the digests.
+- [x] 4.2 Write the pack and guide text and the migration, and pin the digests.
 
-- [ ] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
+- [x] 4.3 Remove `examine-identity/1`, `agreement` and their readers, and update fixtures.
 
-- [ ] 4.4 Run the checks above and write the cutover statement in the PR body.
+- [x] 4.4 Run the checks above and write the cutover statement in the PR body.
 
 ## 5. Sequence test of facts and identity
 
@@ -162,11 +164,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 5.1 Write the generator, the invariants and the register entry.
+- [x] 5.1 Write the generator, the invariants and the register entry.
 
-- [ ] 5.2 Prove each invariant detects its fault, and run the seed search at `deep`.
+- [x] 5.2 Prove each invariant detects its fault, and run the seed search at `deep`.
 
-- [ ] 5.3 Fold in fixes and regressions for anything found.
+- [x] 5.3 Fold in fixes and regressions for anything found.
 
 ## 6. Approve the display
 
@@ -207,6 +209,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - TDD approach: RED with component tests of the chip's states and the Examine field list.
 
 - Verification: `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm typecheck`, `pnpm build`, the Review journey under `e2e/` if it reads a changed label, and a demo recording attached to the PR.
+
+- Carried from PR-B's review (round 7): a Research parameter offered to an existing Part as a fill (`RecordFill`, `existingPartFills` in `contracts/src/records-proposed.ts`) carries only its value and proposal, not its level and sources summary. This task adds them to `RecordFill`, from `citingEvidence` as the proposed values do, and shows them with the fill.
 
 - Risks and decisions: warning noise; if most fixture values show "No sources", check the fixtures cite sources as real agents must and review how the warning is presented; which values require sources is already decided.
 

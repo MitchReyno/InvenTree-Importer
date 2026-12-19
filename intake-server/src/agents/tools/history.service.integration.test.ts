@@ -148,7 +148,7 @@ describe('session-history', () => {
           base_revision: revision,
           evidence_version_id: photo.version,
           region: region(x),
-          readings: { markings: [marking] },
+          readings: { markings: [marking], confidence: 'high' },
           ...(observationId ? { observation_id: observationId } : {}),
         })
         revision = result.revision!
@@ -682,7 +682,11 @@ describe('session-history', () => {
                     parameters: [],
                     manufacturer: null,
                     supplier: null,
-                    description: { text: 'AVR microcontroller', sources: catalogued },
+                    description: {
+                      text: 'AVR microcontroller',
+                      sources: catalogued,
+                      confidence: 'high',
+                    },
                   },
                 }
               : {}),

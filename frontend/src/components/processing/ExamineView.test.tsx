@@ -84,6 +84,21 @@ it('shows each photo’s regions with their lot, and each lot’s observations, 
   expect(within(lot).getByText(/Identity from the label/)).toBeVisible()
 })
 
+it('tells a lot’s facts record from its identity candidates', () => {
+  const [identity] = lead.proposals
+  const facts = {
+    ...identity,
+    id: 'f',
+    value: { ...identity.value, schema_version: 'examine-facts/1', summary: 'Five hundred.' },
+  }
+  render(
+    <ExamineView batch={batch} lead={{ ...lead, proposals: [identity, facts] } as typeof lead} />,
+  )
+  const lot = screen.getByLabelText('Lot LED reel')
+  expect(lot).toHaveTextContent('Candidate: Identity from the label')
+  expect(lot).toHaveTextContent('Facts: Five hundred.')
+})
+
 it('renders nothing while no observation is active, and returns when they come back', () => {
   const none = { ...batch, evidence_observations: [] }
   const mounted = render(<ExamineView batch={batch} lead={lead} />)
@@ -512,19 +527,19 @@ it('keeps a marking that spans lines whole when another is corrected', async () 
   ])
 })
 
-it('says in words what a reading came from and how well it agrees', () => {
+it('says in words what a reading came from and how sure Examine was', () => {
   const said = {
     ...batch,
     evidence_observations: [
       {
         ...observation('o6', 'v1', 'BC547', 'l1'),
-        readings: { markings: ['BC547'], source_kind: 'handwriting', agreement: 'disagree' },
+        readings: { markings: ['BC547'], source_kind: 'handwriting', confidence: 'low' },
       },
     ],
   } as unknown as CaptureSnapshotDto
   render(<ExamineView batch={said} lead={lead} />)
-  expect(screen.getByTitle('Examine · Handwriting · Sources disagree')).toHaveTextContent(
-    '×Examine · Handwriting',
+  expect(screen.getByTitle('Examine · Handwriting · Unsure')).toHaveTextContent(
+    '?Examine · Handwriting',
   )
 })
 

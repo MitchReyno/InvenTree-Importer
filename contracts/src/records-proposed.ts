@@ -2,10 +2,29 @@ import { parameterNamesDraft, partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
 import { isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
-import type { BatchMatchDto, MatchLotDto } from './match.ts'
-import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
+import type { BatchMatchDto, MatchLotDto, MergedIdentityFieldDto } from './match.ts'
+import type {
+  CatalogueProposalDto,
+  ExamineFactsV1Dto,
+  ExamineIdentityV2Dto,
+  ProcessingSnapshotDto,
+  ProcessingSourceDto,
+  ResearchIdentityV1Dto,
+  ResearchV1Dto,
+  WebPageSourceDto,
+} from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
 import { companiesAgree, partNumber } from './identifiers.ts'
+import {
+  citedEntry,
+  recordSources,
+  referencedEntries,
+  said,
+  type MediaKinds,
+  type OtherValue,
+} from './records-sources.ts'
+import type { ValueComparison } from './sources-summary.ts'
+import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
 import type {
   BatchRecordDto,
   FillSourceDto,
@@ -55,12 +74,49 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
-function said(value: { source_kind?: unknown; agreement?: unknown } | undefined) {
-  return {
-    ...(value?.source_kind ? { source_kind: value.source_kind } : {}),
-    ...(value?.agreement ? { agreement: value.agreement } : {}),
-  } as Pick<RecordProposedValueDto, 'source_kind' | 'agreement'>
+type Evidence = Pick<RecordProposedValueDto, 'confidence' | 'source_kind' | 'sources'>
+type Cited = ProcessingSourceDto | WebPageSourceDto
+
+/** A value that cites its own sources, as Research's values do. */
+interface CitingValue {
+  confidence?: ConfidenceDto
+  source_kind?: SourceKindDto
+  sources: readonly Cited[]
+  alternatives?: readonly { value: string; confidence?: ConfidenceDto; sources: readonly Cited[] }[]
 }
+
+/** A Research value's level, medium and sources summary, its alternatives in conflict with it. */
+function citingEvidence(
+  media: MediaKinds,
+  proposalId: string,
+  value: CitingValue,
+  shown: string,
+): Evidence {
+  const alternatives = (value.alternatives ?? []).map((other): OtherValue => ({
+    value: other.value,
+    text: other.value,
+    from: {
+      step: 'research',
+      proposal_id: proposalId,
+      alternative: true,
+      ...(other.confidence ? { confidence: other.confidence } : {}),
+      sources: other.sources.map((source) => citedEntry(source, media)),
+    },
+  }))
+  const sources = recordSources({
+    value: shown,
+    compare: 'exact',
+    entries: value.sources.map((source) => citedEntry(source, media)),
+    alternatives,
+  })
+  return {
+    ...(value.source_kind ? { source_kind: value.source_kind } : {}),
+    ...said(value.confidence, sources),
+  }
+}
+
+/** Identity text as Match keys it: trimmed, with runs of whitespace as one space. */
+const asKey = (value: string | undefined) => value?.trim().replace(/\s+/gu, ' ')
 
 /** The lot's merged identity MPN and maker, as Match has them now. */
 function mergedOf(lot: MatchLotDto | undefined) {
@@ -93,6 +149,8 @@ function observedManufacturer(
 }
 
 interface PartInput {
+  /** Whether each evidence version is a photo or a document. */
+  media: MediaKinds
   part: Part
   /** Lots with no Part yet, which Confirm all links to the Part it starts. */
   startFor?: readonly string[]
@@ -127,7 +185,7 @@ interface Candidate {
   step: RecordProposedValueDto['step']
   via?: 'match'
   proposal_id: string
-  evidence: Pick<RecordProposedValueDto, 'source_kind' | 'agreement'>
+  evidence: Evidence & Pick<RecordProposedValueDto, 'manufacturer'>
   /** Applies the value to a spec, for a Part's first spec or Confirm all. */
   apply: (spec: CapturePartSpecDto) => CapturePartSpecDto
   /** The operator's value now, or undefined when the spec has none for the field. */
@@ -138,6 +196,62 @@ interface Candidate {
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
+  /** Whether a spec holding the value holds it as this candidate gave it; by value when absent. */
+  confirms?: (spec: CapturePartSpecDto) => boolean
+  /**
+   * The stage and proposal behind an MPN's manufacturer, whose evidence is `evidence.manufacturer`,
+   * and whether a spec holds that company, whatever its MPN.
+   */
+  maker?: {
+    step: RecordProposedValueDto['step']
+    proposal_id: string
+    confirms: (spec: CapturePartSpecDto) => boolean
+  }
+}
+
+/**
+ * A value the Part's spec already holds as a stage proposed it: the stage, proposal and evidence
+ * its record field shows, the same the proposed value showed.
+ */
+export interface ConfirmedValue {
+  /** The proposed field, or the manufacturer an MPN was proposed with. */
+  field: RecordProposedValueDto['field'] | 'manufacturer'
+  template_pk?: string
+  step: RecordProposedValueDto['step']
+  proposal_id: string
+  evidence: Evidence
+}
+
+function confirmedValue(candidate: Candidate): ConfirmedValue {
+  const { manufacturer: _maker, ...evidence } = candidate.evidence
+  return {
+    field: candidate.field,
+    ...(candidate.template_pk ? { template_pk: candidate.template_pk } : {}),
+    step: candidate.step,
+    proposal_id: candidate.proposal_id,
+    evidence,
+  }
+}
+
+/** The manufacturer an MPN was proposed with, when the spec holds that company. */
+function confirmedMaker(
+  candidate: Candidate,
+  spec: CapturePartSpecDto,
+): ConfirmedValue | undefined {
+  const maker = candidate.maker
+  const evidence = candidate.evidence.manufacturer
+  if (!maker || !evidence || !maker.confirms(spec)) {
+    return undefined
+  }
+  return {
+    field: 'manufacturer',
+    step: maker.step,
+    proposal_id: maker.proposal_id,
+    evidence: {
+      ...(evidence.confidence ? { confidence: evidence.confidence } : {}),
+      ...(evidence.sources ? { sources: evidence.sources } : {}),
+    },
+  }
 }
 
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
@@ -165,7 +279,7 @@ function candidatesOf(input: PartInput): Candidate[] {
       value: name.text,
       step: 'research',
       proposal_id: research.id,
-      evidence: said(name),
+      evidence: citingEvidence(input.media, research.id, name, name.text),
       apply: (spec) => ({ ...spec, name: name.text }),
       current: (spec) => spec.name,
       edit: () => ({
@@ -177,17 +291,24 @@ function candidatesOf(input: PartInput): Candidate[] {
   }
   const category = research?.value.category
   if (research && category?.choice === 'existing' && applicable('category')) {
+    const categoryLabel = input.label(
+      category.reference.observation_id,
+      `Category ${category.reference.pk}`,
+    )
     out.push({
       field: 'category',
       label: 'Category',
-      value: input.label(category.reference.observation_id, `Category ${category.reference.pk}`),
+      value: categoryLabel,
       step: 'research',
       proposal_id: research.id,
-      evidence: said(category),
+      evidence: citingEvidence(input.media, research.id, category, categoryLabel),
       apply: (spec) => ({ ...spec, category: category.reference as Reference }),
+      // Two categories may share a name, so another PK is another value.
       current: (spec) =>
         'pk' in spec.category
-          ? input.label(spec.category.observation_id, spec.category.pk)
+          ? spec.category.pk === category.reference.pk
+            ? input.label(spec.category.observation_id, spec.category.pk)
+            : `${input.label(spec.category.observation_id, spec.category.pk)} (another category)`
           : 'A new category',
       edit: () => ({
         blocked: 'Change the category in the Part’s Category field, which maps its parameters.',
@@ -202,7 +323,7 @@ function candidatesOf(input: PartInput): Candidate[] {
       value: description.text,
       step: 'research',
       proposal_id: research.id,
-      evidence: said(description),
+      evidence: citingEvidence(input.media, research.id, description, description.text),
       apply: (spec) => ({ ...spec, description: description.text }),
       current: (spec) => spec.description,
       edit: () => ({
@@ -226,7 +347,7 @@ function candidatesOf(input: PartInput): Candidate[] {
       template_pk: template.pk,
       step: 'research',
       proposal_id: research.id,
-      evidence: said(parameter),
+      evidence: citingEvidence(input.media, research.id, parameter, parameter.value),
       apply: (spec) => ({
         ...spec,
         parameters: [...spec.parameters.filter((own) => pkOf(own.template) !== template.pk), item],
@@ -253,10 +374,161 @@ function candidatesOf(input: PartInput): Candidate[] {
   return out
 }
 
+/** A retained proposal by its id, about any of the Part's subjects. */
+function proposalById(input: PartInput, id: string) {
+  for (const entries of input.proposals.values()) {
+    const found = entries.find((entry) => entry.proposal.id === id)
+    if (found) {
+      return found.proposal
+    }
+  }
+  return undefined
+}
+
+/** One stage's MPN or manufacturer for the lot: the value, and the level and sources behind it. */
+interface IdentityValue {
+  value: string
+  step: 'examine' | 'research'
+  proposal_id: string
+  confidence?: ConfidenceDto
+  entries: OtherValue['from']['sources']
+}
+
+/** The level and sources an identity proposal gives one of its values, if it gives that value. */
+function identityEvidence(
+  input: PartInput,
+  proposalId: string,
+  field: 'mpn' | 'manufacturer',
+  value: string,
+): Pick<IdentityValue, 'confidence' | 'entries'> | undefined {
+  const proposal = proposalById(input, proposalId)?.value as
+    ExamineIdentityV2Dto | ResearchIdentityV1Dto | undefined
+  if (proposal?.schema_version === 'research-identity/1') {
+    const evidence = field === 'mpn' ? proposal.mpn_evidence : proposal.manufacturer_evidence
+    return evidence
+      ? {
+          confidence: evidence.confidence,
+          entries: evidence.sources.map((source) => citedEntry(source, input.media)),
+        }
+      : undefined
+  }
+  if (proposal?.schema_version !== 'examine-identity/2') {
+    return undefined
+  }
+  const maker = field === 'manufacturer' && asKey(proposal.maker?.name) === value
+  const given = maker
+    ? proposal.maker
+    : proposal.candidates.find((candidate) => asKey(candidate[field]) === value)
+  return given
+    ? {
+        confidence: given.confidence,
+        entries: referencedEntries(given.sources, proposal.relies_on, input.media),
+      }
+    : undefined
+}
+
+/** A merged identity field as the stage value it came from; an operator's is no stage's. */
+function mergedValue(
+  input: PartInput,
+  field: MergedIdentityFieldDto | undefined,
+): IdentityValue | undefined {
+  if (!field?.proposal_id || field.stage === 'operator' || field.field === 'alias') {
+    return undefined
+  }
+  const evidence = identityEvidence(input, field.proposal_id, field.field, field.value)
+  return {
+    value: field.value,
+    step: field.stage,
+    proposal_id: field.proposal_id,
+    ...(evidence?.confidence ? { confidence: evidence.confidence } : {}),
+    entries: evidence?.entries ?? [],
+  }
+}
+
+/** Examine's own value for a field, from the lot's identity, as Match first merged it. */
+function examineValue(
+  input: PartInput,
+  lot: MatchLotDto | undefined,
+  field: 'mpn' | 'manufacturer',
+): IdentityValue | undefined {
+  if (lot?.identity.kind !== 'examine') {
+    return undefined
+  }
+  const proposalId = lot.identity.proposal_id
+  const identity = proposalById(input, proposalId)?.value as ExamineIdentityV2Dto | undefined
+  if (identity?.schema_version !== 'examine-identity/2') {
+    return undefined
+  }
+  const named =
+    field === 'manufacturer'
+      ? (asKey(identity.maker?.name) ??
+        identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean))
+      : identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+  if (!named) {
+    return undefined
+  }
+  const evidence = identityEvidence(input, proposalId, field, named)
+  return {
+    value: named,
+    step: 'examine',
+    proposal_id: proposalId,
+    ...(evidence?.confidence ? { confidence: evidence.confidence } : {}),
+    entries: evidence?.entries ?? [],
+  }
+}
+
+const asOther = (given: IdentityValue): OtherValue => ({
+  value: given.value,
+  text: given.value,
+  from: {
+    step: given.step,
+    proposal_id: given.proposal_id,
+    alternative: false,
+    ...(given.confidence ? { confidence: given.confidence } : {}),
+    sources: given.entries,
+  },
+})
+
+/**
+ * The earlier stages' values the shown one replaced (design D2): Match's merged value when
+ * Research's catalogue value is shown, and Examine's own when the merged one is an amendment's.
+ */
+function earlierValues(
+  input: PartInput,
+  lot: MatchLotDto | undefined,
+  field: 'mpn' | 'manufacturer',
+  shown: { step: string; proposal_id: string },
+  merged: IdentityValue | undefined,
+) {
+  const earlier: IdentityValue[] = []
+  if (merged && merged.proposal_id !== shown.proposal_id) {
+    earlier.push(merged)
+  }
+  const examine = examineValue(input, lot, field)
+  const replaced = earlier.length ? earlier[0] : shown
+  if (examine && replaced.step === 'research' && examine.proposal_id !== shown.proposal_id) {
+    earlier.push(examine)
+  }
+  return earlier.map(asOther)
+}
+
+function identitySaid(
+  value: string,
+  compare: ValueComparison,
+  shown: Pick<IdentityValue, 'confidence' | 'entries'>,
+  others: { alternatives?: OtherValue[]; earlier: OtherValue[] },
+): Evidence {
+  return said(
+    shown.confidence,
+    recordSources({ value, compare, entries: shown.entries, ...others }),
+  )
+}
+
 /**
  * The Part's MPN: Research's, with the company it chose, or else the lot's merged identity as
  * Match merged it, with the observed company its maker names. Flagged when confirming it would
- * differ from the merged identity, which then records an operator correction.
+ * differ from the merged identity, which then records an operator correction. Its sources
+ * summary sets it against the earlier stages' values it replaced, and its manufacturer's too.
  */
 function mpnCandidate(
   input: PartInput,
@@ -265,6 +537,8 @@ function mpnCandidate(
 ): Candidate | undefined {
   const lot = input.matchLots.find((item) => item.merged?.length)
   const merged = mergedOf(lot)
+  const mergedMpn = mergedValue(input, merged.mpn)
+  const mergedMaker = mergedValue(input, merged.manufacturer)
   const own = research?.value.manufacturer
   const fromResearch =
     own && own.company.choice === 'existing' && applicable('manufacturer')
@@ -273,20 +547,44 @@ function mpnCandidate(
           company: own.company.reference as CompanyReference,
           step: 'research' as const,
           proposal_id: research.id,
-          evidence: said(own),
+          shown: {
+            ...(own.confidence ? { confidence: own.confidence } : {}),
+            entries: own.sources.map((source) => citedEntry(source, input.media)),
+          },
+          alternatives: (own.alternatives ?? []).map((other): OtherValue => ({
+            value: other.value,
+            text: other.value,
+            from: {
+              step: 'research',
+              proposal_id: research.id,
+              alternative: true,
+              confidence: other.confidence,
+              sources: other.sources.map((source) => citedEntry(source, input.media)),
+            },
+          })),
+          maker: {
+            value: input.label(own.company.reference.observation_id, 'The chosen manufacturer'),
+            proposal_id: research.id,
+            step: 'research' as const,
+            ...(own.company.confidence ? { confidence: own.company.confidence } : {}),
+            entries: own.company.sources.map((source) => citedEntry(source, input.media)),
+          },
+          ...(own.source_kind ? { source_kind: own.source_kind } : {}),
         }
       : undefined
   const fromMatch =
-    merged.mpn?.proposal_id && merged.mpn.stage !== 'operator'
+    merged.mpn && mergedMpn
       ? {
           value: merged.mpn.value,
           company: merged.manufacturer
             ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
             : null,
-          step: merged.mpn.stage,
-          proposal_id: merged.mpn.proposal_id,
+          step: mergedMpn.step,
+          proposal_id: mergedMpn.proposal_id,
           via: 'match' as const,
-          evidence: {},
+          shown: mergedMpn,
+          alternatives: [],
+          maker: mergedMaker,
         }
       : undefined
   const chosen = fromResearch ?? fromMatch
@@ -296,6 +594,25 @@ function mpnCandidate(
   const differs =
     merged.mpn !== undefined && partNumber(merged.mpn.value) !== partNumber(chosen.value)
   const company = chosen.company
+
+  const sameCompany = (spec: CapturePartSpecDto) =>
+    company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk
+
+  const mpnSaid = identitySaid(chosen.value, 'part_number', chosen.shown, {
+    alternatives: chosen.alternatives,
+    earlier: earlierValues(input, lot, 'mpn', chosen, mergedMpn),
+  })
+  const maker = chosen.maker
+  const makerSaid = maker
+    ? {
+        manufacturer: {
+          value: clip(maker.value),
+          ...identitySaid(maker.value, 'company', maker, {
+            earlier: earlierValues(input, lot, 'manufacturer', maker, mergedMaker),
+          }),
+        },
+      }
+    : {}
   return {
     field: 'mpn',
     label: 'MPN',
@@ -303,8 +620,14 @@ function mpnCandidate(
     step: chosen.step,
     ...('via' in chosen ? { via: chosen.via } : {}),
     proposal_id: chosen.proposal_id,
-    evidence: chosen.evidence,
+    evidence: {
+      ...('source_kind' in chosen && chosen.source_kind ? { source_kind: chosen.source_kind } : {}),
+      ...mpnSaid,
+      ...makerSaid,
+    },
     apply: (spec) => (company ? { ...spec, manufacturer: { company, mpn: chosen.value } } : spec),
+    // Credited only under the company it names; an unresolved maker names none.
+    confirms: (spec) => sameCompany(spec),
     current: (spec) =>
       spec.manufacturer
         ? company && pkOf(spec.manufacturer.company) !== company.pk
@@ -327,6 +650,9 @@ function mpnCandidate(
           }
         : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
     ...(differs ? { identityCorrection: true as const } : {}),
+    ...(maker
+      ? { maker: { step: maker.step, proposal_id: maker.proposal_id, confirms: sameCompany } }
+      : {}),
   }
 }
 
@@ -360,6 +686,8 @@ function proposedValue(
 export function partProposedValues(input: PartInput): {
   values: RecordProposedValueDto[]
   confirmAll?: RecordConfirmChangeDto
+  /** The candidates the spec already holds, for its fields' origins. */
+  confirmed?: ConfirmedValue[]
 } {
   const candidates = candidatesOf(input)
   if (!candidates.length) {
@@ -369,10 +697,18 @@ export function partProposedValues(input: PartInput): {
   if (choice.mode === 'create') {
     const spec = choice.spec
     const values: RecordProposedValueDto[] = []
+    const confirmed: ConfirmedValue[] = []
     let next = spec
     for (const candidate of candidates) {
+      const maker = confirmedMaker(candidate, spec)
+      if (maker) {
+        confirmed.push(maker)
+      }
       const own = candidate.current(spec)
       if (own === candidate.value) {
+        if (candidate.confirms?.(spec) ?? true) {
+          confirmed.push(confirmedValue(candidate))
+        }
         continue
       }
       const state = own === undefined ? 'proposed' : 'suggestion'
@@ -383,6 +719,7 @@ export function partProposedValues(input: PartInput): {
     }
     return {
       values,
+      confirmed,
       ...(next !== spec
         ? {
             confirmAll: { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: next } },
@@ -425,24 +762,78 @@ function startingSpec(input: PartInput, candidates: readonly Candidate[]) {
   return candidates.reduce((spec, candidate) => candidate.apply(spec), base)
 }
 
-/** Under `/7` an estimate is Examine's identity's, so it stands only while that does. */
-export function lotEstimate(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
-  const identities = (proposals.get(lot.id) ?? []).filter(
+type FactsQuantity = NonNullable<ExamineFactsV1Dto['quantity']>
+type GivenQuantity = Extract<FactsQuantity, { value: string }>
+
+/** A lot's facts records, with whether each is current. */
+function factsOf(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
+  return (proposals.get(lot.id) ?? []).filter(
     (entry) =>
-      (entry.proposal.value as { schema_version: string }).schema_version === 'examine-identity/1',
+      (entry.proposal.value as { schema_version: string }).schema_version === 'examine-facts/1',
   )
-  if (!identities.length || lot.estimated_quantity === undefined) {
+}
+
+/**
+ * Under `/7` an estimate is the lot's facts record's, so it stands only while the current record
+ * gives the same value. When the current record says the quantity could not be determined, the
+ * withdrawn estimate carries why.
+ */
+export function lotEstimate(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
+  const facts = factsOf(lot, proposals)
+  const current = facts.find((entry) => entry.current)
+  const value = current?.proposal.value as ExamineFactsV1Dto | undefined
+  const quantity = value?.quantity
+  // A quantity Examine could not determine leaves the lot with no estimate to withdraw.
+  if (current && quantity && 'determined' in quantity) {
+    return {
+      kind: 'withdrawn' as const,
+      undetermined: { proposalId: current.proposal.id, why: quantity.why },
+    }
+  }
+  if (!facts.length || lot.estimated_quantity === undefined) {
     return { kind: 'untyped' as const }
   }
-  const giving = identities.find(
-    (entry) =>
-      entry.current &&
-      (entry.proposal.value as { quantity?: { value: string } }).quantity?.value ===
-        lot.estimated_quantity,
+  if (current && value && quantity && 'value' in quantity) {
+    if (quantity.value === lot.estimated_quantity) {
+      return {
+        kind: 'current' as const,
+        proposalId: current.proposal.id,
+        value: lot.estimated_quantity,
+        quantity,
+        reliance: value.relies_on,
+      }
+    }
+  }
+  return { kind: 'withdrawn' as const }
+}
+
+/** The quantity's level and sources, with the other counts its sources gave. */
+function quantityEvidence(
+  media: MediaKinds,
+  proposalId: string,
+  quantity: GivenQuantity,
+  reliance: ExamineFactsV1Dto['relies_on'],
+): Evidence {
+  const alternatives = (quantity.alternatives ?? []).map((other): OtherValue => ({
+    value: other.value,
+    text: other.value,
+    from: {
+      step: 'examine',
+      proposal_id: proposalId,
+      alternative: true,
+      confidence: other.confidence,
+      sources: referencedEntries(other.sources, reliance, media),
+    },
+  }))
+  return said(
+    quantity.confidence,
+    recordSources({
+      value: quantity.value,
+      compare: 'exact',
+      entries: referencedEntries(quantity.sources, reliance, media),
+      alternatives,
+    }),
   )
-  return giving
-    ? { kind: 'current' as const, proposalId: giving.proposal.id, value: lot.estimated_quantity }
-    : { kind: 'withdrawn' as const }
 }
 
 /** The stock item's proposed quantity and label, each with its confirming lot edit. */
@@ -450,6 +841,7 @@ export function lotProposedValues(
   lot: Lot,
   estimate: ReturnType<typeof lotEstimate>,
   matchLot: MatchLotDto | undefined,
+  media: MediaKinds,
 ): RecordProposedValueDto[] {
   const values: RecordProposedValueDto[] = []
   if (estimate.kind === 'current') {
@@ -459,6 +851,7 @@ export function lotProposedValues(
       value: estimate.value,
       step: 'examine',
       proposal_id: estimate.proposalId,
+      ...quantityEvidence(media, estimate.proposalId, estimate.quantity, estimate.reliance),
       state: 'proposed',
       confirm: { kind: 'lot', id: lot.id, quantity: { mode: 'set', value: estimate.value } },
     })

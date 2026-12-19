@@ -260,12 +260,28 @@ describe('synthetic-lead-state', () => {
       key: 'lot1@3@o1,o2@n1:abc',
       selectedFrom: 'o1,o2',
       hidden: [],
+      held: false,
     })
     assert.deepEqual(state.proposalLots, { p2: 'lot1' })
     assert.deepEqual(state.identityPublished, ['lot1@3@o1,o2@n1:abc'])
     assert.strictEqual(state.selectedFrom.lot1, 'o1,o2')
     assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
     assert.deepEqual(state.pending, [])
+  })
+
+  test('a held identity settles its readings but keeps the lot pending until its facts are sent', () => {
+    const state = after({
+      kind: 'identityPublished',
+      lotId: 'lot1',
+      proposalId: 'p2',
+      key: 'lot1@3@o1,o2@n1:abc',
+      selectedFrom: 'o1,o2',
+      hidden: [],
+      held: true,
+    })
+    assert.deepEqual(state.identityPublished, ['lot1@3@o1,o2@n1:abc'])
+    assert.deepEqual(statusOf(state, 'v2#0'), { kind: 'settled', lotId: 'lot1' })
+    assert.deepEqual(state.pending, ['lot1'])
   })
 
   test('estimateSent records the reading and key of the lot estimate', () => {

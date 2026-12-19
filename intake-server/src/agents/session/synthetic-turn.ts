@@ -235,9 +235,24 @@ async function publishStageOutput(
           summary: `The note identifies the item as ${scripted.mpn}.`,
           resolution: 'resolved',
           mpn: scripted.mpn,
-          ...(scripted.maker ? { manufacturer: scripted.maker } : {}),
+          mpn_evidence: { confidence: 'medium', sources: [source] },
+          ...(scripted.maker
+            ? {
+                manufacturer: scripted.maker,
+                manufacturer_evidence: { confidence: 'medium', sources: [source] },
+              }
+            : {}),
           ...(scripted.alias
-            ? { aliases: [{ value: scripted.alias, kind: 'house_number', sources: [source] }] }
+            ? {
+                aliases: [
+                  {
+                    value: scripted.alias,
+                    kind: 'house_number',
+                    sources: [source],
+                    confidence: 'medium',
+                  },
+                ],
+              }
             : {}),
         }
       : {
@@ -261,10 +276,12 @@ async function publishStageOutput(
             name: firstCodePoints(note.text, 64).trim() || 'Uncategorised',
             reason: 'No observed category matches the note.',
             sources: [source],
+            confidence: 'medium',
           },
           description: {
             text: firstCodePoints(note.text, 2048).trim() || 'Synthetic item',
             sources: [source],
+            confidence: 'medium',
           },
         }
       : {}
@@ -586,6 +603,7 @@ async function syntheticLotTurn(
                   name: note.text.slice(0, 64).trim() || 'Uncategorised',
                   reason: 'No observed category matches the note.',
                   sources: [source],
+                  confidence: 'medium',
                 },
                 parameters: [],
                 manufacturer: null,

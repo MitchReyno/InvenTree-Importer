@@ -40,7 +40,7 @@ describe('stage-outputs-stale-photos', () => {
     // Cited and relied on by its note only; only its markings name the photo's observation.
     const identity = {
       proposal: {
-        schema_version: 'examine-identity/1',
+        schema_version: 'examine-identity/2',
         subject_id: crystal.id,
         summary: 'A crystal.',
         sources: [note],
@@ -94,7 +94,7 @@ describe('stage-outputs-stale-photos', () => {
     const identity = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs.',
           sources: [note],
@@ -165,7 +165,7 @@ describe('stage-outputs-stale-photos', () => {
     const beside = await result(
       session.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'A crystal, beside the LED reel.',
           sources: [note],
@@ -332,7 +332,7 @@ describe('stage-outputs-stale-photos', () => {
     const published = await result(
       tools(batch).propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'A 16 MHz crystal, per the group note.',
           sources: [groupNote],
@@ -386,10 +386,16 @@ describe('stage-outputs-stale-photos', () => {
       note_id: pinnedNote.rows[0].note_id,
       text_sha256: sha256(Buffer.from(text.rows[0].text, 'utf8')).toString('hex'),
     }
+    // The candidate names the observation it rests on; the note stays only in the sources.
+    const observationId = crystal.evidence_observation_ids![0]
+    const observation = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
+      [observationId],
+    )
     const published = await result(
       tools(batch).propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: crystal.id,
           summary: 'A 16 MHz crystal, per its note.',
           sources: [note],
@@ -401,11 +407,21 @@ describe('stage-outputs-stale-photos', () => {
                 lot_id: crystal.id,
                 version: crystal.observation_set_version,
               },
+              {
+                kind: 'evidence_observation',
+                evidence_observation_id: observationId,
+                revision: observation.rows[0].revision,
+              },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: observationId, text: ['16 MHz'] }],
           candidates: [
-            { description: '16 MHz crystal', confidence: 'high', reason: 'Per the note.' },
+            {
+              description: '16 MHz crystal',
+              confidence: 'high',
+              reason: 'Per the note.',
+              sources: [{ kind: 'evidence_observation', evidence_observation_id: observationId }],
+            },
           ],
         },
       }),

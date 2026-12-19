@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import {
   validate,
-  type ExamineIdentityV1Dto,
+  type ExamineIdentityV2Dto,
   type MatchIdentityDto,
   type MatchKeyDto,
   type MergedIdentityFieldDto,
@@ -30,7 +30,7 @@ const LABEL_MAX_CHARACTERS = 256
 
 /** The proposals a lot's identity rests on, decoded from their retained bytes. */
 export interface IdentityProposals {
-  base?: ExamineIdentityV1Dto
+  base?: ExamineIdentityV2Dto
   amendments: { id: string; value: ResearchIdentityV1Dto }[]
   notes: { id: string; value: ResearchV1Dto }[]
 }
@@ -48,11 +48,11 @@ export async function identityProposals(
   client: PoolClient,
   identity: MatchIdentityDto,
 ): Promise<IdentityProposals> {
-  let base: ExamineIdentityV1Dto | undefined
+  let base: ExamineIdentityV2Dto | undefined
   if (identity.kind === 'examine') {
     const value = await proposalValue(client, identity.proposal_id)
-    validate('ExamineIdentityV1', value)
-    base = value as ExamineIdentityV1Dto
+    validate('ExamineIdentityV2', value)
+    base = value as ExamineIdentityV2Dto
   }
   const amendments: IdentityProposals['amendments'] = []
   for (const id of identity.amendments ?? []) {
@@ -154,7 +154,7 @@ export async function keysOfIdentity(
   return identityKeys(await identityProposals(client, identity), operatorKeys)
 }
 
-function examineFields(base: ExamineIdentityV1Dto, proposalId: string): MergedIdentityFieldDto[] {
+function examineFields(base: ExamineIdentityV2Dto, proposalId: string): MergedIdentityFieldDto[] {
   const fields: MergedIdentityFieldDto[] = []
   const source = { stage: 'examine' as const, proposal_id: proposalId }
   const maker = keyText(base.maker?.name)

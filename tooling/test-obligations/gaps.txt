@@ -50,7 +50,6 @@ flows/live-updates ui-flow-test
 flows/processing-examine ui-flow-test
 flows/processing-images ui-flow-test
 flows/processing-match ui-flow-test
-flows/processing-rework server-flow-test
 flows/processing-rework ui-flow-test
 flows/processing-stages ui-flow-test
 flows/processing-start ui-flow-test
@@ -876,7 +875,6 @@ intake-server/src/operator-review/projection.service.ts unit-test
 intake-server/src/operator-review/review-state.service.ts unit-test
 intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/operator-review/routes.ts unit-test
-intake-server/src/processing/attempts/attempt-currentness.repository.ts integration-test
 intake-server/src/processing/attempts/attempt-currentness.repository.ts unit-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts unit-test

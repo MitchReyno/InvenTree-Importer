@@ -4,7 +4,7 @@ import { CursorSequence, Id, IsoTime, PositivePk, Quantity, Revision } from './s
 import { unicodeText } from './unicode-text.ts'
 import {
   CaptureEvidenceObservation,
-  EvidenceReadings,
+  OperatorEvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
 import { InventoryModel, InventoryMapping, mappedReference } from './effects.ts'
@@ -161,7 +161,7 @@ export const CaptureEdit = object({
       evidence_version_id: Id,
       page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
       region: EvidenceRegion,
-      readings: Type.Optional(EvidenceReadings),
+      readings: Type.Optional(OperatorEvidenceReadings),
       visible_count: Type.Optional(
         Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
       ),

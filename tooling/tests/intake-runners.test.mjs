@@ -178,7 +178,7 @@ test('every intake runner has a deadline decision and Deep keeps the fast timeou
   assert.match(read(contention), /'--timeout=none'/)
   const workflow = read(deep)
   const entries = [...workflow.matchAll(/- file: (\S+\.test\.ts)(?:\s+timeout: (\d+))?/g)]
-  assert.equal(entries.length, 5)
+  assert.equal(entries.length, 6)
   for (const [, file, timeout] of entries) {
     assert.ok(existsSync(join(root, 'intake-server', file)), file + ' is missing')
     const moved = file.endsWith('/child-differential.functional.test.ts')

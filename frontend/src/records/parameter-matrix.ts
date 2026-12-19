@@ -14,7 +14,7 @@ function keyOf(reference: { pk: string } | { draft_id: string }) {
 }
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
-type Said = Pick<StepOrigin, 'source_kind' | 'agreement'>
+type Said = Pick<StepOrigin, 'source_kind' | 'confidence'>
 
 /** A value its step's sources disagree on: what it used, the others and why. */
 export type MatrixConflict = {
@@ -143,6 +143,7 @@ function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
     used: {
       value: parameter.value,
       ...(origin.source_kind ? { source_kind: origin.source_kind } : {}),
+      ...(origin.confidence ? { confidence: origin.confidence } : {}),
     },
     alternatives: origin.alternatives!,
     ...(origin.chosen_because ? { because: origin.chosen_because } : {}),

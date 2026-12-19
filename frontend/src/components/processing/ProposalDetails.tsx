@@ -3,7 +3,7 @@ import type {
   SessionHistoryDetailsDto,
   SessionHistoryEntryDto,
   SessionHistoryLinkDto,
-  SourceAgreementDto,
+  ConfidenceDto,
   SourceKindDto,
 } from '@invimport/contracts'
 import { KeyValue, SourceChip, type KeyValueRow } from '#/components/ui'
@@ -14,11 +14,11 @@ import { ProcessingSources } from './ProcessingSources'
 
 type Details = Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>
 type Reliance = Details['proposal']['relies_on']['sources'][number]
-/** A retained catalogue value: its sources and how well they agreed. */
+/** A retained catalogue value: its sources and its level. */
 type SaidValue = {
   sources: readonly Reliance[]
   source_kind?: SourceKindDto
-  agreement?: SourceAgreementDto
+  confidence?: ConfidenceDto
 }
 
 const CURRENTNESS = {
@@ -97,7 +97,7 @@ export function ProposalDetails({
   const catalogue = 'catalogue' in proposal ? proposal.catalogue : undefined
 
   const row = (label: string, value: string, said: SaidValue): KeyValueRow => {
-    const words = evidenceWords(said)
+    const words = evidenceWords({ source_kind: said.source_kind, confidence: said.confidence })
     return {
       label,
       value,

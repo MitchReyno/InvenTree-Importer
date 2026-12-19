@@ -365,3 +365,9 @@ PR-C merged as #1098. Enforce scope, link and anchor checks across all maintaine
 Accepted Sol’s findings on 74eb39189. Manual setup implied one turn per provider and subscription-only tools. Check the managed launch matrix against the relay parser, worker admission and credential management sockets.
 Document bounded concurrency and a separate relay per provider and authentication method. Keep the subscription relays for management. A key lane with a subscription flag is invalid and a missing key cannot fall back to another login.
 Check both entry points and the credential links for an operator starting only one route. These edits change no runtime settings or qualification claims.
+
+## PR-D round 2 and integration impact
+
+Sol approved b232a5a29. Integrating #1092 required reconciling the agent session walkthrough with the split between identity and facts. Keep the comparison available at the integrated main revision.
+Check the diagram against Research brief assembly and distinguish a quantity correction from a regroup. Facts alone cannot trigger Match or queue successors. Check per-value source restrictions without implying that web claims were verified.
+Keep all upstream code, tests and other change records intact.

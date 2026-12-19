@@ -1,11 +1,14 @@
-/** Identifier comparison as Match does it, for the records projection and the sources summary. */
+/** Match's identifier comparison, shared by Match, the records projection and the sources summary. */
 
-/** Part numbers compare as Match compares them: NFKC, upper case, whitespace removed. */
+/**
+ * Part numbers compare as Match compares them: NFKC, upper case, whitespace removed. Punctuation
+ * is kept, since `1N4148W-7-F` and `1N4148W7F` can be different orderable parts.
+ */
 export function partNumber(value: string) {
   return value.normalize('NFKC').toUpperCase().replace(/\s+/gu, '')
 }
 
-const LEGAL_SUFFIXES = new Set([
+const COMPANY_SUFFIXES = new Set([
   'inc',
   'incorporated',
   'corp',
@@ -18,36 +21,46 @@ const LEGAL_SUFFIXES = new Set([
   'gmbh',
   'ag',
   'sa',
-  'bv',
   'plc',
+  'nv',
+  'bv',
   'semiconductor',
   'semiconductors',
   'electronics',
+  'technology',
+  'technologies',
+  'international',
+  'group',
 ])
 
-function companyWords(name: string) {
+/** A company name's case-folded words, without trailing legal or trade suffixes. */
+export function companyWords(name: string) {
   const words = name
     .normalize('NFKC')
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
-  while (words.length > 1 && LEGAL_SUFFIXES.has(words[words.length - 1])) {
+  while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
     words.pop()
   }
-  return words.join(' ')
+  return words
 }
 
-// TODO(#1061): Match's copy in match/keys.ts drops more suffixes and joins words without spaces.
-/** Match's company rule: equal, or one starting the other from three characters. */
+/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
+export function companyKey(name: string) {
+  return companyWords(name).join('')
+}
+
+/** Two company names agree when their keys are equal or one starts the other (three or more). */
 export function companiesAgree(left: string, right: string) {
-  const a = companyWords(left)
-  const b = companyWords(right)
+  const a = companyKey(left)
+  const b = companyKey(right)
   if (!a || !b) {
     return false
   }
   if (a === b) {
     return true
   }
-  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a]
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
   return shorter.length >= 3 && longer.startsWith(shorter)
 }

@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
 import { readMatchLots } from '#/processing/match/read.service.ts'
 import { notCurrent } from '#/processing/identity-basis.service.ts'
+import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import {
   BRIEF_SHARED_SECTIONS,
   BRIEF_STAGE_SECTIONS,
@@ -136,6 +137,8 @@ export interface BriefFacts {
   reexamineReasons: ReexamineReason[]
   labels: Map<string, string>
   identities: StoredIdentity[]
+  /** Research's lot's current facts record, read now rather than pinned. */
+  facts?: StoredIdentity
   /** The Match state of the brief's lot, or of every lot for Examine. */
   matches: MatchLotDto[]
   /** The target context whose catalogue observations a proposal can cite. */
@@ -304,6 +307,11 @@ export async function readBriefFacts(
   )
   const identities =
     scope.stage === 'research' ? await readIdentities(client, scope.pinnedProposalIds) : []
+  const factsId =
+    scope.stage === 'research' && scope.lotId
+      ? await currentLotFacts(client, snapshot.id, scope.lotId)
+      : undefined
+  const [facts] = factsId ? await readIdentities(client, [factsId]) : []
   const matches = await readMatchLots(client, snapshot.id, scope.lotId)
   return {
     matches,
@@ -316,6 +324,7 @@ export async function readBriefFacts(
     labels,
     targetContextId: config.targetContextId,
     identities,
+    ...(facts ? { facts } : {}),
   }
 }
 
@@ -688,12 +697,24 @@ export function projectBrief(
             revision: part.revision,
           }))
         : [],
-    identity: facts.identities.map((identity) => ({
-      kind: 'identity',
-      proposal_id: identity.proposalId,
-      stale: identity.stale,
-      proposal: identity.proposal,
-    })),
+    identity: [
+      ...facts.identities.map((identity): BriefEntryDto => ({
+        kind: 'identity',
+        proposal_id: identity.proposalId,
+        stale: identity.stale,
+        proposal: identity.proposal,
+      })),
+      ...(facts.facts
+        ? [
+            {
+              kind: 'facts' as const,
+              proposal_id: facts.facts.proposalId,
+              stale: facts.facts.stale,
+              proposal: facts.facts.proposal,
+            },
+          ]
+        : []),
+    ],
     vocabulary:
       scope.stage === 'research'
         ? catalogueVocabulary(snapshot.observations, facts.targetContextId)

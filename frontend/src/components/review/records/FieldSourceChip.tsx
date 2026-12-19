@@ -5,9 +5,17 @@ import { evidenceWords } from '#/operator/value-evidence'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 
-/** A step's value in words: what it came from and how well its sources agree, when it said. */
+/** A step's value in words: what it came from and its level, when it said. */
 function stepSource(origin: Exclude<RecordOriginDto, { kind: 'operator' }>) {
   const step = STEP_LABELS[origin.step]
+  if (origin.kind === 'undetermined') {
+    return {
+      source: step,
+      certainty: 'Not determined',
+      tone: 'likely' as const,
+      why: `${step} could not determine it: ${origin.why}`,
+    }
+  }
   if (origin.kind === 'estimate') {
     return {
       source: step,

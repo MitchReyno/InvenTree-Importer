@@ -108,6 +108,33 @@ function clientPolicies(paths) {
   return policies
 }
 
+/** A branch that only requires fields its object already declares: a rule no type can state. */
+function requirementOnly(branch) {
+  return (
+    Object.keys(branch).every((key) => key === 'required' || key === 'properties') &&
+    Object.values(branch.properties ?? {}).every((value) => value === true)
+  )
+}
+
+/**
+ * The document the declarations are generated from: an object's `anyOf` that only requires one of
+ * its own fields would otherwise become a union replacing the object. `openapi.json` keeps it.
+ */
+function typeDocument(node) {
+  if (Array.isArray(node)) {
+    return node.map(typeDocument)
+  }
+  if (node === null || typeof node !== 'object') {
+    return node
+  }
+  const dropped = node.properties && Array.isArray(node.anyOf) && node.anyOf.every(requirementOnly)
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key]) => !(dropped && key === 'anyOf'))
+      .map(([key, value]) => [key, typeDocument(value)]),
+  )
+}
+
 async function writeArtifacts(files) {
   await mkdir(resolve(__dirname, '../generated'), { recursive: true })
   for (const [name, value] of Object.entries(files)) {
@@ -628,7 +655,9 @@ async function main() {
       }))
     }
   }
-  const declarations = await generateOpenApiTypes(document)
+  const declarations = await generateOpenApiTypes(
+    typeDocument(JSON.parse(JSON.stringify(document))),
+  )
   const aliases = Object.keys(schemas).map(
     (name) => `export type ${name} = components['schemas']['${name}']`,
   )

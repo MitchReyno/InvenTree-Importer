@@ -245,7 +245,7 @@ describe('stage-briefs', () => {
       assert.strictEqual(questions.rowCount, 1)
       // The lead formed the lot without a count and published Examine's typed identity, and
       // Research published its identify-mode amendment, both accepted.
-      assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), ['examine-identity/1'])
+      assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), ['examine-identity/2'])
       assert.deepEqual(await publishedKinds(fixture, batchId, 'research'), ['research-identity/1'])
       const formed = await fixture.db.pool.query<{ command: { tool: string } }>(
         `SELECT convert_from(command_bytes,'UTF8')::jsonb AS command FROM capture_revision

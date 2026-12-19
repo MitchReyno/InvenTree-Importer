@@ -17,7 +17,7 @@ import {
   stageInputManifest,
 } from '#/processing/session-input.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
-import { stageOutputRefusal } from './stage-outputs.ts'
+import { foreignFieldRefusal, stageOutputRefusal } from './stage-outputs.ts'
 
 describe('stage output refusal', () => {
   const SYNTHETIC = {
@@ -80,26 +80,41 @@ describe('stage output refusal', () => {
     return output as StageProposalDto
   }
 
+  const said = { confidence: 'medium', sources: [{ kind: 'note', note_id: note.note_id }] }
   const examineIdentity = proposal({
-    schema_version: 'examine-identity/1',
+    schema_version: 'examine-identity/2',
     markings: [{ observation_id: '3f0c9a52-6d1e-4b7a-8e24-000000000001', text: ['16.000'] }],
-    candidates: [{ type: 'Crystal', confidence: 'medium' }],
-    date_code: '2338',
+    candidates: [{ type: 'Crystal', ...said }],
+  })
+  const examineFacts = proposal({
+    schema_version: 'examine-facts/1',
+    relies_on: { fields: ['quantity'], sources: [note] },
+    date_code: { value: '2338', ...said },
   })
   const researchIdentity = proposal({
     schema_version: 'research-identity/1',
     resolution: 'resolved',
     mpn: 'HC-49S-16M',
+    mpn_evidence: { confidence: 'high', sources: [note] },
     manufacturer: 'Citizen',
+    manufacturer_evidence: { confidence: 'medium', sources: [note] },
   })
   const named = proposal({
     schema_version: 'research/1',
-    name: { text: '16 MHz crystal', sources: [note] },
-    datasheet: { url: 'https://example.com/hc-49s.pdf', pages: [1], sources: [note] },
+    name: { text: '16 MHz crystal', confidence: 'high', sources: [note] },
+    datasheet: {
+      url: 'https://example.com/hc-49s.pdf',
+      pages: [1],
+      sources: [note],
+    },
   })
   const datasheetOnly = proposal({
     schema_version: 'research/1',
-    datasheet: { url: 'https://example.com/hc-49s.pdf', pages: [1], sources: [note] },
+    datasheet: {
+      url: 'https://example.com/hc-49s.pdf',
+      pages: [1],
+      sources: [note],
+    },
   })
 
   function mode(match: SealedMatchDto['mode']): SealedMatchDto {
@@ -108,11 +123,12 @@ describe('stage output refusal', () => {
     return current
   }
 
-  test('the Examine lead, which works in no Match mode, publishes only its own kind', () => {
+  test('the Examine lead, which works in no Match mode, publishes only its own kinds', () => {
     const lead = leadInput()
     assert.strictEqual('match' in lead, false)
 
     assert.strictEqual(stageOutputRefusal(lead, examineIdentity), null)
+    assert.strictEqual(stageOutputRefusal(lead, examineFacts), null)
 
     const refused = stageOutputRefusal(lead, named)
     assert.strictEqual(refused?.code, 'validation_failed')
@@ -152,5 +168,31 @@ describe('stage output refusal', () => {
       'validation_failed',
     )
     assert.strictEqual(stageOutputRefusal(research, researchIdentity, identify), null)
+  })
+
+  test("another Examine kind's field is named by its path before the schema check", () => {
+    const quantity = { value: '5', basis: 'label', ...said }
+    const identityWithCount = { ...examineIdentity, quantity }
+    const refused = foreignFieldRefusal(identityWithCount)
+    assert.strictEqual(refused?.code, 'validation_failed')
+    assert.deepEqual(
+      refused?.listIssues()?.map((issue) => issue.path),
+      ['/proposal/quantity'],
+    )
+    const factsWithMarkings = { ...examineFacts, markings: [], maker: { name: 'Citizen' } }
+    assert.deepEqual(
+      foreignFieldRefusal(factsWithMarkings)
+        ?.listIssues()
+        ?.map((issue) => issue.path),
+      ['/proposal/markings', '/proposal/maker'],
+    )
+    // Its own fields, an unknown kind and a field no kind carries are left to the schema.
+    assert.strictEqual(foreignFieldRefusal(examineFacts), null)
+    assert.strictEqual(
+      foreignFieldRefusal({ schema_version: 'examine-identity/1', quantity }),
+      null,
+    )
+    assert.strictEqual(foreignFieldRefusal({ ...examineIdentity, colour: 'red' }), null)
+    assert.strictEqual(foreignFieldRefusal(null), null)
   })
 })

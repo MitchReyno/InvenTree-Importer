@@ -91,8 +91,10 @@ export function selectProposalsCitingProposals(
 }
 
 export function selectProposalLineages(client: PoolClient, staleIds: readonly string[]) {
-  return client.query<{ id: string; lineage: string; lead: boolean }>(
-    `SELECT p.id, j.id AS lineage, (j.subject_id IS NULL) AS lead FROM public.processing_proposal p
+  return client.query<{ id: string; lineage: string; lead: boolean; facts: boolean }>(
+    `SELECT p.id, j.id AS lineage, (j.subject_id IS NULL) AS lead,
+       convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1' AS facts
+     FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE p.id = ANY($1::uuid[])`,
     [[...staleIds]],
@@ -153,7 +155,7 @@ export function selectProposalsCitingEvidence(
            -- research/1 names a retained datasheet PDF outside any sources list.
            SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.datasheet.version')
            UNION ALL
-           -- examine-identity/1's markings rest on their observations.
+           -- examine-identity/2's markings rest on their observations.
            SELECT jsonb_build_object('kind','evidence_observation','evidence_observation_id',m)
            FROM jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.markings[*].observation_id') AS m
          ) cited
@@ -287,6 +289,26 @@ export function selectOtherLotIdentities(
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_job j ON j.id=a.job_id AND j.stage='examine' AND j.batch_id=$1
      WHERE p.id<>$3 AND p.relies_on->'fields' ? 'identity'
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+     ORDER BY p.id`,
+    [batchId, lotId, proposalId],
+  )
+}
+
+/** The lot's current facts records from the lead, other than `proposalId` when one is given. */
+export function selectOtherLotFacts(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  proposalId: string | null,
+) {
+  return client.query<{ id: string }>(
+    `SELECT p.id FROM public.processing_proposal p
+     JOIN public.processing_attempt a ON a.id=p.attempt_id
+     JOIN public.processing_job j ON j.id=a.job_id AND j.stage='examine' AND j.batch_id=$1
+     WHERE ($3::uuid IS NULL OR p.id<>$3)
+       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'
        AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ORDER BY p.id`,

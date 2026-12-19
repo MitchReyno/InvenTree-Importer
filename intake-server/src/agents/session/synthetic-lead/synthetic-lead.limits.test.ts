@@ -173,6 +173,7 @@ describe('synthetic-lead.limits', () => {
       const {
         call: scripts,
         proposals,
+        facts,
         server,
       } = scripted([], [EMPTY_BATCH], [], {
         notes: notesOf(photos),
@@ -184,7 +185,7 @@ describe('synthetic-lead.limits', () => {
 
       const identity = proposals[0]
       assert.ok(citedIn(identity).length < 100)
-      assert.strictEqual((identity.quantity as { value: string }).value, '9')
+      assert.strictEqual((facts[0].quantity as { value: string }).value, '9')
     })
   })
 

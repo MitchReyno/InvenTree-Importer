@@ -155,13 +155,13 @@ it('requests the new crop when a mounted observation’s region is edited', () =
   }
 })
 
-it('says in words what each reading came from and how well it agrees', () => {
+it('says in words what each reading came from and how sure Examine was', () => {
   const said = {
     ...batch,
     evidence_observations: [
       {
         ...observation('o1', 'LED 0603 red', 'l1'),
-        readings: { markings: ['LED 0603 red'], source_kind: 'label', agreement: 'likely' },
+        readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'medium' },
       },
     ],
   } as unknown as CaptureSnapshotDto
@@ -169,10 +169,10 @@ it('says in words what each reading came from and how well it agrees', () => {
   expect(screen.getByTitle('Examine · Label · Likely')).toBeInTheDocument()
 })
 
-it('says why a reading’s sources disagree in its source chip', async () => {
+it('says why Examine was unsure of a reading in its source chip', async () => {
   const disputed = {
     ...observation('o1', 'LED 0603 red', 'l1'),
-    readings: { markings: ['LED 0603 red'], source_kind: 'label', agreement: 'disagree' },
+    readings: { markings: ['LED 0603 red'], source_kind: 'label', confidence: 'low' },
   }
   render(
     <LotObservations
@@ -182,14 +182,16 @@ it('says why a reading’s sources disagree in its source chip', async () => {
     />,
   )
   const chip = screen.getByRole('button', {
-    name: 'Source: Examine · Label, Sources disagree. Show details.',
+    name: 'Source: Examine · Label, Unsure. Show details.',
   })
-  expect(chip).toHaveTextContent('×Examine · Label')
+  expect(chip).toHaveTextContent('?Examine · Label')
 
   await userEvent.click(chip)
   const details = await screen.findByRole('dialog', { name: 'Reading source' })
   expect(details).toHaveTextContent('Reading · LED 0603 red')
-  expect(details).toHaveTextContent('The sources Examine read give different values.')
+  expect(details).toHaveTextContent(
+    'Examine was unsure of this reading; check it against the evidence.',
+  )
 })
 
 it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {

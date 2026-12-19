@@ -372,7 +372,7 @@ describe('synthetic-lead.counts', () => {
       const last = { evidenceId: randomUUID(), versionId: randomUUID() }
       const set = (version: string) =>
         page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: version }])
-      const { call, proposals } = scripted(
+      const { call, proposals, facts } = scripted(
         [LOT_PAGE, LOT_PAGE, set('2'), set('2'), set('3')],
         [EMPTY_BATCH],
         [],
@@ -383,17 +383,18 @@ describe('synthetic-lead.counts', () => {
           },
         },
       )
-      const counted = (index: number) => (proposals[index].quantity as { value: string }).value
+      const counted = (index: number) => (facts[index].quantity as { value: string }).value
       await syntheticLeadTurn(call, leadInput(), cwd, [])
       assert.strictEqual(counted(0), '5')
 
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
       assert.strictEqual(counted(1), '7')
 
-      // A photo with no count replaces the identity, which keeps the count it last stated.
+      // A photo with no count replaces the identity, and the facts keep the count last stated.
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(last)])
 
       assert.strictEqual(proposals.length, 3)
+      assert.strictEqual(facts.length, 3)
       assert.strictEqual(counted(2), '7')
     })
   })
@@ -421,15 +422,18 @@ describe('synthetic-lead.counts', () => {
     await withCwd(async (cwd) => {
       const later = { evidenceId: randomUUID(), versionId: randomUUID() }
       const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
-      const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, extended], [EMPTY_BATCH], [], {
-        labels: { [later.versionId]: 'Photo 2: LED 0603 red ×0' },
-      })
+      const { call, proposals, facts } = scripted(
+        [LOT_PAGE, LOT_PAGE, extended],
+        [EMPTY_BATCH],
+        [],
+        { labels: { [later.versionId]: 'Photo 2: LED 0603 red ×0' } },
+      )
       await syntheticLeadTurn(call, leadInput(), cwd, [])
 
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
 
       assert.strictEqual(proposals.length, 2)
-      assert.strictEqual((proposals[1].quantity as { value: string }).value, '5')
+      assert.strictEqual((facts[1].quantity as { value: string }).value, '5')
     })
   })
 
@@ -440,6 +444,7 @@ describe('synthetic-lead.counts', () => {
       const {
         call: scripts,
         proposals,
+        facts,
         server,
       } = scripted([], [EMPTY_BATCH], [], {
         labels: { [later.versionId]: 'Photo 2: LED 0603 red ×7' },
@@ -457,13 +462,15 @@ describe('synthetic-lead.counts', () => {
         server,
         () => page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: version }]),
       )
+      // The turn stops once the identity is accepted, before its facts.
       await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(/stopped/)
-      assert.strictEqual((proposals[0].quantity as { value: string }).value, '5')
+      assert.strictEqual(proposals.length, 1)
+      assert.strictEqual(facts.length, 0)
 
       version = '2'
       await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
 
-      assert.strictEqual((proposals.at(-1)!.quantity as { value: string }).value, '7')
+      assert.strictEqual((facts.at(-1)!.quantity as { value: string }).value, '7')
     })
   })
 

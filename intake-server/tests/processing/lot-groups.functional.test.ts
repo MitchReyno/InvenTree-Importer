@@ -347,7 +347,9 @@ describe('lot-groups', () => {
         ...entry,
         id: entry.id.replace(/^inbox:(\d+)$/, `inbox:${job}:$1`),
       }))
-      return { current: history.session.current_attempt_id, briefs: history.briefs, entries }
+      // TODO(#463): each lot's read gives its own brief, so its sections differ by lot.
+      const briefs = (history.briefs ?? []).map(({ sections: _sections, ...brief }) => brief)
+      return { current: history.session.current_attempt_id, briefs, entries }
     }
     const viaA = await through(a)
     for (const job of [b, c]) {

@@ -20,7 +20,11 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { retainedSessionProposal, retainedSessionQuestion } from '#/processing/retained.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { removedEvidenceIds } from '#/media/removal/removal.service.ts'
-import { proposalCitations, type ProposalCitation } from '#/processing/provenance.ts'
+import {
+  proposalCitations,
+  valueSourceEntries,
+  type ProposalCitation,
+} from '#/processing/provenance.ts'
 import { instructionTimes, observationsWithLot } from '#/capture/reads.service.ts'
 import { batchQuestionsById } from '#/processing/reads.service.ts'
 import { selectAttemptProposals } from './history.repository.ts'
@@ -403,12 +407,7 @@ type Built = Pick<SessionHistoryEntryDto, 'summary' | 'links' | 'details'>
 
 function observationEntry(resolved: Resolved, item: OutboxOf<'observation'>): Built {
   const current = currentObservation(resolved, item.payload.evidence_observation_id)
-  const links: SessionHistoryLinkDto[] = current
-    ? [
-        evidenceLink(resolved, current.evidence_version_id, current.page),
-        { kind: 'map', observation_id: current.id },
-      ]
-    : [{ kind: 'gone', target: 'observation', label: 'Observation no longer exists' }]
+  const links = observationLinks(resolved, item.payload.evidence_observation_id)
   const where = current ? ` in ${evidenceLabel(resolved, current.evidence_version_id)}` : ''
   return {
     summary: oneLine(`Recorded an observation${where}`),
@@ -553,7 +552,45 @@ function citedSources(proposal: RetainedSessionProposalDto) {
   })
 }
 
+/** The observations an Examine output's values name as their sources, each once. */
+function valueObservations(proposal: RetainedSessionProposalDto) {
+  return valueSourceEntries(proposal).flatMap((entry) =>
+    entry.kind === 'evidence_observation' ? [entry.evidence_observation_id] : [],
+  )
+}
+
+/** A value's observation: its photo page and its region on the map, or a gone link. */
+function observationLinks(resolved: Resolved, id: string): SessionHistoryLinkDto[] {
+  const current = currentObservation(resolved, id)
+  if (!current) {
+    return [{ kind: 'gone', target: 'observation', label: 'Observation no longer exists' }]
+  }
+  return [
+    evidenceLink(resolved, current.evidence_version_id, current.page),
+    { kind: 'map', observation_id: current.id },
+  ]
+}
+
+/** The proposal's source links, each target once. */
 function sourceLinks(
+  resolved: Resolved,
+  proposal: RetainedSessionProposalDto,
+): SessionHistoryLinkDto[] {
+  const seen = new Set<string>()
+  return [
+    ...valueObservations(proposal).flatMap((id) => observationLinks(resolved, id)),
+    ...citedLinks(resolved, proposal),
+  ].filter((link) => {
+    const key = JSON.stringify(link)
+    if (seen.has(key)) {
+      return false
+    }
+    seen.add(key)
+    return true
+  })
+}
+
+function citedLinks(
   resolved: Resolved,
   proposal: RetainedSessionProposalDto,
 ): SessionHistoryLinkDto[] {
@@ -834,6 +871,11 @@ export async function resolveHistoryEntries(
 ): Promise<SessionHistoryEntryDto[]> {
   const ids = referencedIds(rows, context.capture)
   const proposals = await proposalsOfAttempts(client, context, ids.proposalAttempts)
+  for (const proposal of proposals.values()) {
+    for (const id of valueObservations(proposal.value)) {
+      ids.observations.add(id)
+    }
+  }
   const resolved: Resolved = {
     context,
     lots: new Map(context.capture.lots.map((lot) => [lot.id, lot])),

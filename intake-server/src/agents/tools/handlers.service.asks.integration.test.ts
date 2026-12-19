@@ -43,15 +43,27 @@ describe('stage-outputs-asks', () => {
     const leadCount = await result(
       session.propose(await running(fixture, batch.leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-facts/1',
           subject_id: research.lot.id,
           summary: 'A crystal, counted from the label.',
           sources: [leadNote],
-          relies_on: { fields: ['quantity'], sources: [leadNote] },
-          markings: [
-            { observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] },
-          ],
-          candidates: [],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              leadNote,
+              {
+                kind: 'observation_set',
+                lot_id: research.lot.id,
+                version: research.lot.observation_set_version,
+              },
+            ],
+          },
+          quantity: {
+            value: '7',
+            basis: 'Counted on the tray.',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: leadNote.note_id }],
+          },
         },
       }),
     )

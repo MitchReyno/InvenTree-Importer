@@ -139,7 +139,12 @@ const relies = {
   ],
 }
 const catalogue = {
-  category: { choice: 'existing', reference: reference('category', 40), sources: [mediaSource] },
+  category: {
+    choice: 'existing',
+    reference: reference('category', 40),
+    sources: [mediaSource],
+    confidence: 'high',
+  },
   parameters: [
     {
       name: 'Resistance',
@@ -147,6 +152,7 @@ const catalogue = {
       template: reference('parameter_template', 41),
       category_mapping: reference('category_parameter', 42),
       sources: [mediaSource],
+      confidence: 'high',
     },
     {
       name: 'Tolerance',
@@ -154,6 +160,7 @@ const catalogue = {
       template: null,
       category_mapping: null,
       sources: [noteSource],
+      confidence: 'medium',
     },
   ],
   manufacturer: {
@@ -162,17 +169,29 @@ const catalogue = {
       name: 'Yageo',
       reason: 'Logo on the reel label.',
       sources: [mediaSource],
+      confidence: 'medium',
     },
     mpn: 'RC0603FR-071KL',
     sources: [mediaSource],
+    confidence: 'high',
   },
   supplier: {
-    company: { choice: 'existing', reference: reference('company', 43), sources: [noteSource] },
+    company: {
+      choice: 'existing',
+      reference: reference('company', 43),
+      sources: [noteSource],
+      confidence: 'high',
+    },
     sku: '311-1.00KHRCT-ND',
     price: { amount: '0.0123', currency: 'AUD' },
     sources: [noteSource],
+    confidence: 'high',
   },
-  description: { text: 'Thick film resistor, 0603, 1%.', sources: [mediaSource] },
+  description: {
+    text: 'Thick film resistor, 0603, 1%.',
+    sources: [mediaSource],
+    confidence: 'high',
+  },
 }
 const proposalV5 = {
   schema_version: 'bench-intake-proposal/5',
@@ -584,8 +603,8 @@ test('a question keeps when it was asked, and an older question without the time
   assert.throws(() => validate('ProcessingQuestion', { ...question, asked_at: 'yesterday' }))
 })
 
-test('readings and catalogue values may say what kind of source they came from and how well it agrees', () => {
-  const said = { source_kind: 'packing_slip', agreement: 'disagree' }
+test('readings and catalogue values say how sure the agent is, and may say what kind of source', () => {
+  const said = { source_kind: 'packing_slip', confidence: 'low' }
   validate('ProcessingProposalV5', {
     ...proposalV5,
     catalogue: {
@@ -594,17 +613,16 @@ test('readings and catalogue values may say what kind of source they came from a
       parameters: catalogue.parameters.map((item) => ({
         ...item,
         source_kind: 'label',
-        agreement: 'read',
       })),
       manufacturer: {
         ...catalogue.manufacturer,
         source_kind: 'distributor_page',
-        agreement: 'likely',
       },
       description: {
         text: 'Thick film resistor',
         sources: [mediaSource],
         source_kind: 'handwriting',
+        confidence: 'medium',
       },
     },
   })
@@ -617,7 +635,21 @@ test('readings and catalogue values may say what kind of source they came from a
   assert.throws(() =>
     validate('ProcessingProposalV5', {
       ...proposalV5,
-      catalogue: { ...catalogue, category: { ...catalogue.category, agreement: 'certain' } },
+      catalogue: { ...catalogue, category: { ...catalogue.category, confidence: 'certain' } },
+    }),
+  )
+  // The removed scale is refused, and a value without a level is refused.
+  assert.throws(() =>
+    validate('ProcessingProposalV5', {
+      ...proposalV5,
+      catalogue: { ...catalogue, category: { ...catalogue.category, agreement: 'read' } },
+    }),
+  )
+  const { confidence: _level, ...unlevelled } = catalogue.category
+  assert.throws(() =>
+    validate('ProcessingProposalV5', {
+      ...proposalV5,
+      catalogue: { ...catalogue, category: unlevelled },
     }),
   )
 
@@ -634,17 +666,22 @@ test('readings and catalogue values may say what kind of source they came from a
     base_revision: '1',
     evidence_version_id: id(12),
     region,
-    readings: { markings: ['BC547'] },
+    readings: { markings: ['BC547'], confidence: 'high' },
   }
   validate('RecordObservationArgs', args)
   validate('RecordObservationArgs', {
     ...args,
-    readings: { markings: ['BC547'], source_kind: 'label', agreement: 'likely' },
+    readings: { markings: ['BC547'], source_kind: 'label', confidence: 'medium' },
   })
+  // The agent's readings need a level; stored readings, which the operator also writes, do not.
+  assert.throws(() =>
+    validate('RecordObservationArgs', { ...args, readings: { markings: ['BC547'] } }),
+  )
+  validate('EvidenceReadings', { markings: ['BC547'] })
   assert.throws(() =>
     validate('RecordObservationArgs', {
       ...args,
-      readings: { markings: ['BC547'], source_kind: 'photo' },
+      readings: { markings: ['BC547'], confidence: 'high', source_kind: 'photo' },
     }),
   )
 })

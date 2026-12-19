@@ -23,7 +23,7 @@ import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 import { BRIEF_OPENING_MAX_BYTES, pageToken } from '#/processing/brief/brief-pages.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import {
@@ -208,7 +208,7 @@ describe('stage-briefs', () => {
     // Start pins the lot's stable identity, as stable-identity queueing does.
     const [identity] = await batch.identities(led.id)
     assert.deepEqual(manifest.pinned_proposal_ids, [identity.id])
-    assert.ok(sealed.bytes.length <= MAX_PROCESSING_SNAPSHOT_BYTES)
+    assert.ok(sealed.bytes.length <= MAX_PROCESSING_INPUT_BYTES)
     const stored = manifest.brief.pages.filter((page) => !page.entries)
     assert.ok(stored.length > 0, 'some pages are only in the page store')
     const rows = await fixture.db.pool.query<{ page_index: number }>(

@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
+import { COMPANY_VECTORS, PART_NUMBER_VECTORS } from '@invimport/contracts/testing'
 import type {
-  ExamineIdentityV1Dto,
+  ExamineIdentityV2Dto,
   MatchPartCandidateDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
@@ -100,6 +101,15 @@ describe('match-rules', () => {
     assert.strictEqual(companiesAgree('Vishay', 'Yageo'), false)
   })
 
+  test('Match runs the contracts company and part-number vectors', () => {
+    for (const vector of COMPANY_VECTORS) {
+      assert.strictEqual(companiesAgree(vector.left, vector.right), vector.agree, vector.left)
+    }
+    for (const vector of PART_NUMBER_VECTORS) {
+      assert.strictEqual(mpnKey(vector.left) === mpnKey(vector.right), vector.same, vector.left)
+    }
+  })
+
   test('an MPN alone is weak; with a manufacturer, an NSN, an IPN or a SKU it is strong', () => {
     assert.strictEqual(strongKey({ kind: 'mpn', mpn: '1N4148' }), false)
     assert.strictEqual(strongKey({ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes' }), true)
@@ -110,7 +120,7 @@ describe('match-rules', () => {
 
   test("Examine's keys come from its candidates with the maker, its NSN and its match notes", () => {
     const identity = {
-      schema_version: 'examine-identity/1',
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'A reel.',
       sources: [],
@@ -122,12 +132,12 @@ describe('match-rules', () => {
         { type: '1N4148', manufacturer: 'Diodes', confidence: 'medium' },
       ],
       maker: { name: 'Yageo', method: 'text' },
-      nsn: '5961-01-123-4567',
+      nsn: { value: '5961-01-123-4567', confidence: 'high', sources: [] },
       match_notes: [
         { kind: 'alias', text: 'House number', key: { kind: 'sku', value: 'TK-1N4148' } },
         { kind: 'negative', text: 'Not this', key: { kind: 'mpn', value: 'IGNORED' } },
       ],
-    } as unknown as ExamineIdentityV1Dto
+    } as unknown as ExamineIdentityV2Dto
     assert.deepEqual(examineKeys(identity), [
       { kind: 'mpn', mpn: 'RC0603FR-0710KL', manufacturer: 'Yageo' },
       { kind: 'type', type: '1N4148', manufacturer: 'Diodes' },
@@ -138,7 +148,7 @@ describe('match-rules', () => {
 
   test('a candidate with both an MPN and a type with its maker is searched by both', () => {
     const identity = {
-      schema_version: 'examine-identity/1',
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'A chip.',
       sources: [],
@@ -147,7 +157,7 @@ describe('match-rules', () => {
       candidates: [
         { mpn: 'ORDER-CODE', type: 'DEVICE-TYPE', manufacturer: 'Maker', confidence: 'high' },
       ],
-    } as unknown as ExamineIdentityV1Dto
+    } as unknown as ExamineIdentityV2Dto
     assert.deepEqual(examineKeys(identity), [
       { kind: 'mpn', mpn: 'ORDER-CODE', manufacturer: 'Maker' },
       { kind: 'type', type: 'DEVICE-TYPE', manufacturer: 'Maker' },
@@ -157,14 +167,14 @@ describe('match-rules', () => {
   test('a long maker name keeps its MPN a strong key', () => {
     const maker = 'M'.repeat(105)
     const identity = {
-      schema_version: 'examine-identity/1',
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'A chip.',
       sources: [],
       relies_on: { fields: ['identity'], sources: [] },
       markings: [],
       candidates: [{ mpn: 'ABC123', manufacturer: maker, confidence: 'high' }],
-    } as unknown as ExamineIdentityV1Dto
+    } as unknown as ExamineIdentityV2Dto
     const [key] = examineKeys(identity)
     assert.deepEqual(key, { kind: 'mpn', mpn: 'ABC123', manufacturer: maker })
     assert.strictEqual(strongKey(key), true)
@@ -434,14 +444,21 @@ describe('match-rules', () => {
     )
     assert.strictEqual(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
     // A maker named only on Examine's candidate counts as the identity's.
-    const lm358: ExamineIdentityV1Dto = {
-      schema_version: 'examine-identity/1',
+    const lm358: ExamineIdentityV2Dto = {
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'An op-amp.',
       sources: [],
       relies_on: { fields: ['identity'], sources: [] },
       markings: [{ observation_id: PROPOSAL, text: ['LM358'] }],
-      candidates: [{ mpn: 'LM358', manufacturer: 'Texas Instruments', confidence: 'high' }],
+      candidates: [
+        {
+          mpn: 'LM358',
+          manufacturer: 'Texas Instruments',
+          confidence: 'high',
+          sources: [{ kind: 'note', note_id: PROPOSAL }],
+        },
+      ],
     }
     const examined = mergeIdentity({ base: lm358, amendments: [], notes: [] }, PROPOSAL)
     assert.strictEqual(
@@ -465,7 +482,9 @@ describe('match-rules', () => {
             value: amendment({
               mpn: '1N4148W-7-F',
               manufacturer: 'Diodes Inc.',
-              aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
+              aliases: [
+                { value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources: [] },
+              ],
             }),
           },
         ],
@@ -479,7 +498,7 @@ describe('match-rules', () => {
     const reel = amendment({
       mpn: '1N4148W-7-F',
       manufacturer: 'Diodes Inc.',
-      aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
+      aliases: [{ value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources: [] }],
     })
     // The house number is searched as a distributor's SKU, but can't make a lot searchable alone.
     assert.deepEqual(amendmentKeys(reel, undefined), [
@@ -523,16 +542,21 @@ describe('match-rules', () => {
       'replacing',
     )
     // Two of Examine's candidates are never paired into a key neither had.
-    const split: ExamineIdentityV1Dto = {
-      schema_version: 'examine-identity/1',
+    const split: ExamineIdentityV2Dto = {
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'Two readings.',
       sources: [],
       relies_on: { fields: ['identity'], sources: [] },
       markings: [{ observation_id: PROPOSAL, text: ['ABC123'] }],
       candidates: [
-        { mpn: 'ABC123', confidence: 'medium' },
-        { manufacturer: 'Beta', description: 'Another reading', confidence: 'low' },
+        { mpn: 'ABC123', confidence: 'medium', sources: [{ kind: 'note', note_id: PROPOSAL }] },
+        {
+          manufacturer: 'Beta',
+          description: 'Another reading',
+          confidence: 'low',
+          sources: [{ kind: 'note', note_id: PROPOSAL }],
+        },
       ],
     }
     assert.deepEqual(
@@ -540,14 +564,20 @@ describe('match-rules', () => {
       [],
     )
     // Examine read the MPN without its maker; an amendment naming only the maker makes it strong.
-    const base: ExamineIdentityV1Dto = {
-      schema_version: 'examine-identity/1',
+    const base: ExamineIdentityV2Dto = {
+      schema_version: 'examine-identity/2',
       subject_id: LOT,
       summary: 'A diode.',
       sources: [],
       relies_on: { fields: ['identity'], sources: [] },
       markings: [{ observation_id: PROPOSAL, text: ['1N4148W-7-F'] }],
-      candidates: [{ mpn: '1N4148W-7-F', confidence: 'medium' }],
+      candidates: [
+        {
+          mpn: '1N4148W-7-F',
+          confidence: 'medium',
+          sources: [{ kind: 'note', note_id: PROPOSAL }],
+        },
+      ],
     }
     assert.deepEqual(
       identityKeys(

@@ -1,19 +1,26 @@
-import { assert, test } from 'vitest'
-import { companiesAgree, partNumber } from './identifiers.ts'
+import { assert, describe, test } from 'vitest'
+import { companiesAgree, companyKey, partNumber } from './identifiers.ts'
+import { COMPANY_VECTORS, PART_NUMBER_VECTORS } from './testing/vectors/identifiers.ts'
 
-test('part numbers compare in NFKC upper case without whitespace', () => {
-  assert.strictEqual(partNumber(' 1n4148 w-7-f '), '1N4148W-7-F')
-  assert.strictEqual(partNumber('１Ｎ４１４８'), '1N4148')
-  assert.strictEqual(partNumber('LM317\tT'), 'LM317T')
-})
+describe('identifiers', () => {
+  test('part numbers compare in NFKC upper case without whitespace', () => {
+    assert.strictEqual(partNumber(' 1n4148 w-7-f '), '1N4148W-7-F')
+    assert.strictEqual(partNumber('１Ｎ４１４８'), '1N4148')
+    assert.strictEqual(partNumber('LM317\tT'), 'LM317T')
+  })
 
-test('companies agree when equal without legal suffixes, or one starts the other', () => {
-  assert.isTrue(companiesAgree('Texas Instruments', 'TEXAS INSTRUMENTS INC.'))
-  assert.isTrue(companiesAgree('Diodes Incorporated', 'Diodes'))
-  assert.isTrue(companiesAgree('Vishay', 'Vishay Siliconix'))
-  assert.isTrue(companiesAgree('ON Semiconductor', 'ON'))
-  assert.isFalse(companiesAgree('TI', 'Texas Instruments'))
-  assert.isFalse(companiesAgree('Motorola', 'Texas Instruments'))
-  assert.isFalse(companiesAgree('', 'Texas Instruments'))
-  assert.isFalse(companiesAgree('NXP', 'NX'))
+  test('a company key drops trailing suffixes and joins its words', () => {
+    assert.strictEqual(companyKey('Micro Chip Technology Inc.'), 'microchip')
+    assert.strictEqual(companyKey('Philips N V'), 'philipsnv')
+    assert.strictEqual(companyKey('Group'), 'group')
+  })
+
+  test.each(COMPANY_VECTORS)('companies $left and $right agree: $agree', (vector) => {
+    assert.strictEqual(companiesAgree(vector.left, vector.right), vector.agree)
+    assert.strictEqual(companiesAgree(vector.right, vector.left), vector.agree)
+  })
+
+  test.each(PART_NUMBER_VECTORS)('part numbers $left and $right: $same', (vector) => {
+    assert.strictEqual(partNumber(vector.left) === partNumber(vector.right), vector.same)
+  })
 })

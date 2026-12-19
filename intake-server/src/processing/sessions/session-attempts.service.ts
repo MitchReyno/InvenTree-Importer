@@ -11,7 +11,7 @@ import {
   processingChannelConfigured,
   type ProcessingConfig,
 } from '#/processing/attempts/attempts.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES } from '#/processing/limits.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { fail, sealed, type Stage } from '#/processing/model.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { claimLotWork } from '#/processing/lot-work.service.ts'
@@ -165,7 +165,7 @@ export async function prepareSessionAttempt(
           group: lead ? undefined : group,
         })
       : { ...sealed(base), pages: [], version: 'bench-intake-input/6' as const }
-  if (manifest.bytes.length > MAX_PROCESSING_SNAPSHOT_BYTES) {
+  if (manifest.bytes.length > MAX_PROCESSING_INPUT_BYTES) {
     fail('processing_input_capacity', 422)
   }
   // Checked before any write, so a missing secret never leaves a half-made attempt to roll back.
@@ -216,7 +216,7 @@ async function sealStageInput(
     const manifest = sealed(
       stageInputManifest(base, packs[scope.stage], sealBrief(brief, pages, inline), match, group),
     )
-    if (manifest.bytes.length <= MAX_PROCESSING_SNAPSHOT_BYTES) {
+    if (manifest.bytes.length <= MAX_PROCESSING_INPUT_BYTES) {
       return { ...manifest, pages: pages.slice(inline), version: 'bench-intake-input/7' }
     }
   }

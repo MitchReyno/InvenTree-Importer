@@ -11,7 +11,9 @@ import {
   type CapturePartSpecDto,
   type DraftReferenceDto,
 } from './capture-catalogue.ts'
-import type { SourceAgreementDto, SourceKindDto } from './value-evidence.ts'
+import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
+import { citedEntry, recordSources, said as saidOf, type MediaKinds } from './records-sources.ts'
+import type { ValueComparison } from './sources-summary.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
@@ -24,6 +26,7 @@ import {
   lotEstimate,
   lotProposedValues,
   partProposedValues,
+  type ConfirmedValue,
   proposedLocations,
   researchCatalogue,
 } from './records-proposed.ts'
@@ -157,6 +160,8 @@ export interface RecordsInput {
    * template, link or manufacturer says this deployment can't create it, and none is offered.
    */
   catalogueCreation?: boolean
+  /** Whether each evidence version is a photo or a document, for counting a value's sources. */
+  mediaKinds?: MediaKinds
 }
 
 function stepOf(stage: string): Step {
@@ -209,11 +214,11 @@ function specPk(reference: { pk: string } | { draft_id: string }) {
  * A field shows the step of a proposal it still matches. Retained proposals carry no reliable
  * order, so any match counts rather than only the last one read.
  */
-function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[]) {
+function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[], media: MediaKinds) {
   // A stale or superseded proposal is credited only when no current one exists.
   const current = all.filter((entry) => entry.current)
   const proposals = current.length ? current : all
-  const each = proposals.map((entry) => originsFromOne(spec, entry))
+  const each = proposals.map((entry) => originsFromOne(spec, entry, media))
 
   const first = (pick: (origins: ReturnType<typeof originsFromOne>) => Origin) =>
     each.map(pick).find((origin) => origin.kind === 'step') ?? OPERATOR
@@ -314,7 +319,7 @@ function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[]) {
 }
 
 /** Compares a spec's fields with one proposal. */
-function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) {
+function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, media: MediaKinds) {
   const none = () => OPERATOR
 
   if (!latest) {
@@ -329,7 +334,11 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) 
       sku: none,
     }
   }
-  type Said = { source_kind?: SourceKindDto; agreement?: SourceAgreementDto }
+  type Said = {
+    source_kind?: SourceKindDto
+    confidence?: ConfidenceDto
+    sources?: Parameters<typeof citedEntry>[0][]
+  }
   type Choice = Said & { choice: string; reference?: { pk: string } }
   type Alternative = Said & { value: string }
   const value = latest.proposal.value as Record<string, unknown> & {
@@ -342,26 +351,57 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) 
         alternatives?: Alternative[]
         chosen_because?: string
       })[]
-      manufacturer: (Said & { company: Choice; mpn: string }) | null
+      manufacturer: (Said & { company: Choice; mpn: string; alternatives?: Alternative[] }) | null
       supplier: (Said & { company: Choice; sku: string | null }) | null
-      description: (Said & { text: string }) | null
+      description: (Said & { text: string; alternatives?: Alternative[] }) | null
     }
   }
   const step: Origin = { kind: 'step', step: latest.step, proposal_id: latest.proposal.id }
 
-  // A match is credited with what the matched value says about its own source.
-  const when = (matches: boolean, said?: Said | null): Origin =>
+  /** A value's sources summary, its alternatives set against it. */
+  const summary = (
+    said: Said,
+    shown: string,
+    alternatives: readonly Alternative[] = [],
+    compare: ValueComparison = 'exact',
+  ) =>
+    recordSources({
+      value: shown,
+      compare,
+      entries: (said.sources ?? []).map((source) => citedEntry(source, media)),
+      alternatives: alternatives.map((other) => ({
+        value: other.value,
+        text: other.value,
+        from: {
+          step: step.step,
+          proposal_id: step.proposal_id,
+          alternative: true,
+          ...(other.confidence ? { confidence: other.confidence } : {}),
+          sources: (other.sources ?? []).map((source) => citedEntry(source, media)),
+        },
+      })),
+    })
+
+  // A match is credited with what the matched value says about its level and sources.
+  const when = (
+    matches: boolean,
+    said?: Said | null,
+    shown = '',
+    alternatives?: readonly Alternative[],
+    compare?: ValueComparison,
+  ): Origin =>
     matches
       ? {
           ...step,
           ...(said?.source_kind ? { source_kind: said.source_kind } : {}),
-          ...(said?.agreement ? { agreement: said.agreement } : {}),
+          ...(said ? saidOf(said.confidence, summary(said, shown, alternatives, compare)) : {}),
         }
       : OPERATOR
 
-  const company = (item: { company: Said } & Said) => ({
+  // A company choice carries its own level and sources; the medium falls back to the value's.
+  const company = (item: { company: Said } & Said): Said => ({
+    ...item.company,
     source_kind: item.company.source_kind ?? item.source_kind,
-    agreement: item.company.agreement ?? item.agreement,
   })
 
   const catalogue = value.catalogue
@@ -375,28 +415,33 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) 
     spec.tags.every((tag) => value.tags!.includes(tag))
   return {
     category: () =>
-      when(existingPk(catalogue?.category) === specPk(spec.category), catalogue?.category),
+      when(
+        existingPk(catalogue?.category) === specPk(spec.category),
+        catalogue?.category,
+        existingPk(catalogue?.category),
+      ),
     tags: () => when(spec.tags.length > 0 && sameTags),
     description: () =>
       when(
         spec.description !== undefined && catalogue?.description?.text === spec.description,
         catalogue?.description,
+        spec.description,
+        catalogue?.description?.alternatives,
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
       const item = catalogue?.parameters.find(
         (candidate) => candidate.template?.pk === templatePk && candidate.value === parameterValue,
       )
-      const matched = when(item !== undefined, item)
+      const matched = when(item !== undefined, item, parameterValue, item?.alternatives)
       if (matched.kind !== 'step' || !item?.alternatives?.length) {
         return matched
       }
-      // The sources stay with the proposal; the record says only what each value came from.
       return {
         ...matched,
         alternatives: item.alternatives.map((other) => ({
           value: other.value,
+          ...(other.confidence ? { confidence: other.confidence } : {}),
           ...(other.source_kind ? { source_kind: other.source_kind } : {}),
-          ...(other.agreement ? { agreement: other.agreement } : {}),
         })),
         ...(item.chosen_because ? { chosen_because: item.chosen_because } : {}),
       }
@@ -406,23 +451,82 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined) 
         spec.manufacturer !== null &&
           existingPk(catalogue?.manufacturer?.company) === specPk(spec.manufacturer.company),
         catalogue?.manufacturer && company(catalogue.manufacturer),
+        existingPk(catalogue?.manufacturer?.company),
       ),
     mpn: () =>
       when(
-        spec.manufacturer !== null && catalogue?.manufacturer?.mpn === spec.manufacturer.mpn,
+        // An MPN is the proposed one only under the same company.
+        spec.manufacturer !== null &&
+          catalogue?.manufacturer?.mpn === spec.manufacturer.mpn &&
+          existingPk(catalogue.manufacturer.company) === specPk(spec.manufacturer.company),
         catalogue?.manufacturer,
+        catalogue?.manufacturer?.mpn,
+        catalogue?.manufacturer?.alternatives,
+        'part_number',
       ),
     supplier: () =>
       when(
         spec.supplier !== null &&
           existingPk(catalogue?.supplier?.company) === spec.supplier.company.pk,
         catalogue?.supplier && company(catalogue.supplier),
+        existingPk(catalogue?.supplier?.company),
       ),
     sku: () =>
       when(
-        spec.supplier !== null && catalogue?.supplier?.sku === spec.supplier.sku,
+        spec.supplier !== null &&
+          catalogue?.supplier?.sku === spec.supplier.sku &&
+          existingPk(catalogue.supplier.company) === spec.supplier.company.pk,
         catalogue?.supplier,
+        catalogue?.supplier?.sku ?? undefined,
       ),
+  }
+}
+
+/** A field's origin as its proposal gave it, keeping the alternatives that proposal listed. */
+function confirmedOrigin(
+  origin: Origin,
+  found: Pick<ConfirmedValue, 'step' | 'proposal_id' | 'evidence'> | undefined,
+): Origin {
+  if (!found) {
+    return origin
+  }
+  const listed =
+    origin.kind === 'step' && origin.proposal_id === found.proposal_id
+      ? {
+          ...(origin.alternatives ? { alternatives: origin.alternatives } : {}),
+          ...(origin.chosen_because ? { chosen_because: origin.chosen_because } : {}),
+        }
+      : {}
+  return {
+    kind: 'step',
+    step: found.step,
+    proposal_id: found.proposal_id,
+    ...found.evidence,
+    ...listed,
+  }
+}
+
+/**
+ * A Part's field origins, each value the spec holds as a current stage proposed it showing what
+ * its proposed value showed, so confirming a value keeps its level and conflicts.
+ */
+function confirmedOrigins(
+  origins: ReturnType<typeof originsFor>,
+  confirmed: readonly ConfirmedValue[],
+) {
+  const of = (field: ConfirmedValue['field'], templatePk?: string) =>
+    confirmed.find((item) => item.field === field && item.template_pk === templatePk)
+
+  return {
+    ...origins,
+    // Only a stage's proposal can make the name anyone's but the operator's.
+    name: () => confirmedOrigin(OPERATOR, of('name')),
+    description: () => confirmedOrigin(origins.description(), of('description')),
+    category: () => confirmedOrigin(origins.category(), of('category')),
+    parameter: (templatePk: string, value: string) =>
+      confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
+    mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
+    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('manufacturer')),
   }
 }
 
@@ -714,6 +818,7 @@ export function projectRecords({
   stageEffects = false,
   stockDetails = STOCK_DETAILS_APPLIED,
   catalogueCreation = false,
+  mediaKinds = new Map(),
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -785,9 +890,9 @@ export function projectRecords({
       : undefined
   }
 
-  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
-  const proposedOf = (part: (typeof parts)[number]) => {
-    const { values, confirmAll } = partProposedValues({
+  const proposedFor = (part: (typeof parts)[number]) =>
+    partProposedValues({
+      media: mediaKinds,
       part,
       subjects: [part.id, ...lotsOf([part.id])],
       proposals,
@@ -795,6 +900,9 @@ export function projectRecords({
       capture,
       label,
     })
+
+  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
+  const proposedOf = (part: (typeof parts)[number], { values, confirmAll } = proposedFor(part)) => {
     return {
       ...(values.length ? { proposed_values: values.slice(0, 64) } : {}),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
@@ -983,10 +1091,15 @@ export function projectRecords({
   for (const part of parts) {
     if (part.choice.mode === 'create') {
       const spec = part.choice.spec
+      const proposed = proposedFor(part)
       // A lot's proposal can set its Part's values (suggested tags), so those count too.
-      const origin = originsFor(
-        spec,
-        [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
+      const origin = confirmedOrigins(
+        originsFor(
+          spec,
+          [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
+          mediaKinds,
+        ),
+        proposed.confirmed ?? [],
       )
       record({
         key: `part:${part.id}`,
@@ -996,7 +1109,7 @@ export function projectRecords({
         target: { kind: 'part', part_subject_id: part.id },
         part_ids: [part.id],
         fields: [
-          field('name', spec.name, OPERATOR),
+          field('name', spec.name, origin.name()),
           field('description', spec.description ?? null, origin.description()),
           field(
             'category',
@@ -1008,7 +1121,7 @@ export function projectRecords({
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
-        ...proposedOf(part),
+        ...proposedOf(part, proposed),
       })
       if (spec.manufacturer) {
         record({
@@ -1118,6 +1231,7 @@ export function projectRecords({
       choice: { mode: 'unset' as const },
     }
     const { values, confirmAll } = partProposedValues({
+      media: mediaKinds,
       part: draft as (typeof parts)[number],
       startFor: [lot.id],
       subjects: [lot.id],
@@ -1408,7 +1522,7 @@ export function projectRecords({
     // An AI lot's count is only an estimate until the operator accepts or replaces it on the lot,
     // so it never takes the batch default, as approval reads it.
     const inheritsEstimate = lot.origin === 'agent' && lot.quantity.mode === 'inherit'
-    // Under `/7` the estimate is its identity's, and is withdrawn once that identity goes stale.
+    // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
     const typedEstimate = inheritsEstimate
       ? lotEstimate(lot, proposals)
       : { kind: 'untyped' as const }
@@ -1423,10 +1537,22 @@ export function projectRecords({
       typedEstimate.kind === 'current'
         ? { kind: 'estimate', step: 'examine', proposal_id: typedEstimate.proposalId }
         : ESTIMATE
+    const undetermined = typedEstimate.kind === 'withdrawn' ? typedEstimate.undetermined : undefined
+    const quantityOrigin: Origin = estimated
+      ? estimateOrigin
+      : undetermined
+        ? {
+            kind: 'undetermined',
+            step: 'examine',
+            proposal_id: undetermined.proposalId,
+            why: undetermined.why,
+          }
+        : OPERATOR
     const lotValues = lotProposedValues(
       lot,
       typedEstimate,
       match?.lots.find((item) => item.lot_id === lot.id),
+      mediaKinds,
     )
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
     // One decision per record: a lot needs its Part before its quantity matters.
@@ -1446,6 +1572,7 @@ export function projectRecords({
       capture,
       lot,
       proposals,
+      media: mediaKinds,
       estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
     })
     const values = [...lotValues, ...stock.values]
@@ -1455,7 +1582,7 @@ export function projectRecords({
       label: lot.label,
       state: decision ? 'choose' : 'new',
       target: null,
-      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR), ...stock.fields],
+      fields: [field('quantity', quantity, quantityOrigin), ...stock.fields],
       part_ids: hasPart ? [lot.part_subject_id!] : [],
       lot_ids: [lot.id],
       decision,

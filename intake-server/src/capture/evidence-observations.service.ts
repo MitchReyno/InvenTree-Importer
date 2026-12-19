@@ -464,7 +464,7 @@ async function proposedPart(
 }
 
 /**
- * Examine's `/7` quantity estimate for a lot, from its `examine-identity/1`: the lot's estimated
+ * Examine's `/7` quantity estimate for a lot, from its `examine-facts/1`: the lot's estimated
  * quantity and basis, as a capture revision attributed to the session. A lot the operator owns or
  * edited keeps its values, and an unchanged estimate writes nothing. Returns whether it wrote.
  */

@@ -49,6 +49,7 @@ describe('stage-outputs-stale-edits', () => {
     )!
     const long = {
       markings: Array.from({ length: 32 }, (_, index) => `${index % 10}${'𝄞'.repeat(255)}`),
+      confidence: 'medium' as const,
     }
     const lead = await running(fixture, leadAttempt)
     const revised = await result(
@@ -309,7 +310,7 @@ describe('stage-outputs-stale-edits', () => {
     const onRoot = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'One reel of red LEDs, seen twice.',
           sources: [note],
@@ -379,40 +380,33 @@ describe('stage-outputs-stale-edits', () => {
     )
   })
 
-  test('an unassigned observation joining a lot stales what relied on it', async (t) => {
+  test('a /7 Examine output can’t rely on an observation in no lot, whose correction still reaches the lead', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch
-    const session = tools(batch)
     const led = await batch.lot('led 0603 red')
-    const crystal = await batch.lot('16 mhz crystal')
-    const known = new Set(
-      (await snapshotOf(fixture, batchId)).evidence_observations!.map((o) => o.id),
-    )
     const sample = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
       (item) => item.id === led.evidence_observation_ids![0],
     )!
-    // The operator records an observation of the photo that belongs to no lot.
-    await edit(fixture, batchId, {
-      kind: 'observation',
-      evidence_version_id: sample.evidence_version_id,
-      page: sample.page,
-      region: sample.region,
-      readings: { markings: ['LED 0603 red'] },
-    })
-    const loose = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => !known.has(item.id),
-    )!
+    const lead = await running(fixture, leadAttempt)
+    const loose = await result(
+      tools(batch).record_observation(lead, {
+        base_revision: (await snapshotOf(fixture, batchId)).revision,
+        evidence_version_id: sample.evidence_version_id,
+        page: sample.page,
+        region: sample.region,
+        readings: { markings: ['LED 0603 red'], confidence: 'high' },
+      }),
+    )
+    assert.strictEqual(loose.ok, true, JSON.stringify(loose))
     const revision = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
       [loose.id],
     )
-    const current = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === led.id)!
-    const lead = await running(fixture, leadAttempt)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const published = await result(
-      session.propose(lead, {
+      tools(batch).propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs, one more read loose.',
           sources: [note],
@@ -420,10 +414,10 @@ describe('stage-outputs-stale-edits', () => {
             fields: ['markings', 'identity'],
             sources: [
               note,
-              { kind: 'observation_set', lot_id: led.id, version: current.observation_set_version },
+              { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
               {
                 kind: 'evidence_observation',
-                evidence_observation_id: loose.id,
+                evidence_observation_id: String(loose.id),
                 revision: revision.rows[0].revision,
               },
             ],
@@ -433,142 +427,26 @@ describe('stage-outputs-stale-edits', () => {
         },
       }),
     )
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
-    await settleClear(fixture)
-    const pinned = (
-      await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
-    ).manifest.pinned_proposal_ids
-    assert.deepEqual(pinned, [published.id])
-    assert.strictEqual(
-      await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
-      true,
+    assert.strictEqual(published.error, 'validation_failed', JSON.stringify(published))
+    assert.deepEqual(
+      (published.issues ?? []).map((issue) => issue.path),
+      ['/proposal/relies_on/sources/2'],
     )
-    await edit(fixture, batchId, {
-      kind: 'observation_move',
-      observation_id: loose.id,
-      lot_id: crystal.id,
-    })
-    // The LED's queued successors can't start on an identity resting on the observation as it was.
-    assert.strictEqual(
-      await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
-      false,
-    )
-    // A correction and a first assignment in one save hold together.
-    const knownNow = new Set(
-      (await snapshotOf(fixture, batchId)).evidence_observations!.map((o) => o.id),
-    )
+    // A correction and a first assignment in one save still reach the lead.
+    const crystal = await batch.lot('16 mhz crystal')
     await edit(fixture, batchId, {
       kind: 'observation',
+      observation_id: String(loose.id),
       evidence_version_id: sample.evidence_version_id,
       page: sample.page,
       region: sample.region,
-      readings: { markings: ['LED'] },
-    })
-    const another = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => !knownNow.has(item.id),
-    )!
-    // The lead relies on it while it belongs to no lot.
-    const anotherRevision = await fixture.db.pool.query<{ revision: string }>(
-      'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
-      [another.id],
-    )
-    const onAnother = await result(
-      session.propose(lead, {
-        proposal: {
-          schema_version: 'examine-identity/1',
-          subject_id: led.id,
-          summary: 'Red 0603 LEDs, and one read loose.',
-          sources: [note],
-          relies_on: {
-            fields: ['markings'],
-            sources: [
-              note,
-              {
-                kind: 'evidence_observation',
-                evidence_observation_id: another.id,
-                revision: anotherRevision.rows[0].revision,
-              },
-            ],
-          },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
-          candidates: [],
-        },
-      }),
-    )
-    assert.strictEqual(onAnother.ok, true, JSON.stringify(onAnother))
-    await edit(fixture, batchId, {
-      kind: 'observation',
-      observation_id: another.id,
-      evidence_version_id: sample.evidence_version_id,
-      page: sample.page,
-      region: sample.region,
-      readings: { markings: ['LED 0603 red'] },
+      readings: { markings: ['LED 0603 red, loose'] },
       lot_id: crystal.id,
     })
-    // The correction stales what relied on it, so the join has nothing more to tell.
     const told = (await revisions(fixture, batch.leadJob)).flatMap((item) => item.changes ?? [])
     assert.ok(
-      told.some((change) => change.kind === 'reading' && change.observation_id === another.id),
+      told.some((change) => change.kind === 'reading' && change.observation_id === loose.id),
       JSON.stringify(told),
-    )
-    assert.ok(
-      told.some((change) => change.kind === 'proposal' && change.proposal_id === onAnother.id),
-    )
-
-    // The lead session forming a lot from an observation it read loose stales what relied on it.
-    const agentRead = await result(
-      session.record_observation(lead, {
-        base_revision: (await snapshotOf(fixture, batchId)).revision,
-        evidence_version_id: sample.evidence_version_id,
-        page: sample.page,
-        region: sample.region,
-        readings: { markings: ['LED 0603 red, loose'] },
-      }),
-    )
-    assert.strictEqual(agentRead.ok, true, JSON.stringify(agentRead))
-    const agentRevision = await fixture.db.pool.query<{ revision: string }>(
-      'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
-      [agentRead.id],
-    )
-    const ledNow = (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === led.id)!
-    const onLoose = await result(
-      session.propose(lead, {
-        proposal: {
-          schema_version: 'examine-identity/1',
-          subject_id: led.id,
-          summary: 'Red 0603 LEDs, with the loose one.',
-          sources: [note],
-          relies_on: {
-            fields: ['markings', 'identity'],
-            sources: [
-              note,
-              { kind: 'observation_set', lot_id: led.id, version: ledNow.observation_set_version },
-              {
-                kind: 'evidence_observation',
-                evidence_observation_id: String(agentRead.id),
-                revision: agentRevision.rows[0].revision,
-              },
-            ],
-          },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
-          candidates: [],
-        },
-      }),
-    )
-    assert.strictEqual(onLoose.ok, true, JSON.stringify(onLoose))
-    const formed = await result(
-      session.propose_lot(lead, {
-        base_revision: (await snapshotOf(fixture, batchId)).revision,
-        label: 'loose led',
-        observation_ids: [String(agentRead.id)],
-      }),
-    )
-    assert.strictEqual(formed.ok, true, JSON.stringify(formed))
-    assert.strictEqual(
-      await transaction(fixture.runner.pool, (client) =>
-        pinnedIdentityCurrent(client, [String(onLoose.id)]),
-      ),
-      false,
     )
   })
 
@@ -640,13 +518,27 @@ describe('stage-outputs-stale-edits', () => {
     const counted = await result(
       session.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-facts/1',
           subject_id: crystal.id,
           summary: 'A crystal, counted from the label.',
           sources: [note],
-          relies_on: { fields: ['quantity'], sources: [note] },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
-          candidates: [],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              note,
+              {
+                kind: 'observation_set',
+                lot_id: crystal.id,
+                version: crystal.observation_set_version,
+              },
+            ],
+          },
+          quantity: {
+            value: '1',
+            basis: 'One on the tray.',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: note.note_id }],
+          },
         },
       }),
     )

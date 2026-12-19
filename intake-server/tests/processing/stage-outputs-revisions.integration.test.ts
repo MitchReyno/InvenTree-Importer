@@ -42,7 +42,7 @@ describe('stage-outputs-revisions', () => {
     const published = await result(
       session.propose(researcher, {
         proposal: researchOutput(research.lot.id, manifest, {
-          description: { text: '16 MHz crystal.', sources: [note] },
+          description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },
         }),
       }),
     )
@@ -72,7 +72,7 @@ describe('stage-outputs-revisions', () => {
     const identityStale = {
       kind: 'proposal' as const,
       proposal_id: identityId,
-      proposal_kind: 'examine-identity/1' as const,
+      proposal_kind: 'examine-identity/2' as const,
       state: 'stale' as const,
       reason: 'operator_correction' as const,
     }
@@ -108,7 +108,7 @@ describe('stage-outputs-revisions', () => {
     const onIdentity = await result(
       session.propose(researcher, {
         proposal: researchOutput(research.lot.id, manifest, {
-          description: { text: '16 MHz crystal.', sources: [note] },
+          description: { text: '16 MHz crystal.', sources: [note], confidence: 'high' },
         }),
       }),
     )
@@ -128,7 +128,7 @@ describe('stage-outputs-revisions', () => {
                 },
               ],
             },
-            description: { text: '16.000 MHz crystal.', sources: [note] },
+            description: { text: '16.000 MHz crystal.', sources: [note], confidence: 'high' },
           }),
         }),
       )
@@ -225,7 +225,7 @@ describe('stage-outputs-revisions', () => {
       {
         kind: 'proposal',
         proposal_id: identityId,
-        proposal_kind: 'examine-identity/1',
+        proposal_kind: 'examine-identity/2',
         state: 'stale',
         reason: 'answer_received',
       },
@@ -240,7 +240,11 @@ describe('stage-outputs-revisions', () => {
     const ledResearch = await result(
       session.propose(await running(fixture, led.attemptId), {
         proposal: researchOutput(led.lot.id, ledInput, {
-          description: { text: 'Red LEDs.', sources: [citations(ledInput).note] },
+          description: {
+            text: 'Red LEDs.',
+            sources: [citations(ledInput).note],
+            confidence: 'high',
+          },
         }),
       }),
     )
@@ -255,7 +259,7 @@ describe('stage-outputs-revisions', () => {
     const identity = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.lot.id,
           // Long enough that its release notice is cut where a surrogate pair would split.
           summary: `${'a'.repeat(2011)}💡`,
@@ -274,7 +278,13 @@ describe('stage-outputs-revisions', () => {
           markings: [
             { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
           ],
-          candidates: [{ description: 'Red 0603 LED', confidence: 'medium' }],
+          candidates: [
+            {
+              description: 'Red 0603 LED',
+              confidence: 'medium',
+              sources: [{ kind: 'note', note_id: note.note_id }],
+            },
+          ],
         },
       }),
     )
@@ -286,13 +296,13 @@ describe('stage-outputs-revisions', () => {
       {
         kind: 'proposal',
         proposal_id: identity.id,
-        proposal_kind: 'examine-identity/1',
+        proposal_kind: 'examine-identity/2',
         state: 'published',
       },
       {
         kind: 'proposal',
         proposal_id: earlierIdentity,
-        proposal_kind: 'examine-identity/1',
+        proposal_kind: 'examine-identity/2',
         state: 'stale',
         reason: 'source_superseded',
       },
@@ -326,7 +336,11 @@ describe('stage-outputs-revisions', () => {
     const onNew = await result(
       session.propose(fresh, {
         proposal: researchOutput(led.lot.id, requeuedInput, {
-          description: { text: 'Red 0603 LEDs.', sources: [citations(requeuedInput).note] },
+          description: {
+            text: 'Red 0603 LEDs.',
+            sources: [citations(requeuedInput).note],
+            confidence: 'high',
+          },
         }),
       }),
     )
@@ -638,15 +652,27 @@ describe('stage-outputs-revisions', () => {
     const relied = await result(
       session.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-facts/1',
           subject_id: research.lot.id,
           summary: 'A crystal.',
           sources: [note],
-          relies_on: { fields: ['quantity'], sources: [note] },
-          markings: [
-            { observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] },
-          ],
-          candidates: [],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              note,
+              {
+                kind: 'observation_set',
+                lot_id: research.lot.id,
+                version: research.lot.observation_set_version,
+              },
+            ],
+          },
+          quantity: {
+            value: '7',
+            basis: 'Counted on the tray.',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: note.note_id }],
+          },
         },
       }),
     )
