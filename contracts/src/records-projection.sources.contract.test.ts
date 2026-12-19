@@ -282,6 +282,7 @@ test('two stages that disagree on the manufacturer show both values with their s
   const mpn = proposedOf(record, 'mpn')
   assert.deepEqual(mpn?.manufacturer, {
     value: 'Motorola',
+    step: 'research',
     confidence: 'high',
     sources: {
       count: 1,
@@ -312,6 +313,44 @@ test('two stages that disagree on the manufacturer show both values with their s
     entries: [{ kind: 'web_page', url: datasheet.url, title: datasheet.title }],
     ...NO_CONFLICT,
   })
+})
+
+test('a manufacturer Research corrects under Examine’s MPN is credited to Research', () => {
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'MC7805CT', confidence: 'high', sources: [photoReference] }],
+    maker: {
+      name: 'Texas Instruments',
+      method: 'logo_match',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  })
+  const amendment = researchIdentity({
+    manufacturer: 'Motorola',
+    manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+  })
+  const record = byKey(
+    records({
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(730, amendment)]),
+      ]),
+      match: match([
+        { field: 'mpn', value: 'MC7805CT', stage: 'examine', proposal_id: id(600) },
+        { field: 'manufacturer', value: 'Motorola', stage: 'research', proposal_id: id(730) },
+      ]),
+    }),
+    `part:${part}`,
+  )
+  const mpn = proposedOf(record, 'mpn')
+
+  assert.equal(mpn?.step, 'examine')
+  assert.equal(mpn?.manufacturer?.step, 'research')
+  assert.equal(mpn?.manufacturer?.value, 'Motorola')
+  assert.deepEqual(
+    mpn?.manufacturer?.sources?.others.flatMap((other) => other.from.map((from) => from.step)),
+    ['examine'],
+  )
 })
 
 test('Research’s catalogue MPN replacing Examine’s shows the conflict and Examine’s value', () => {

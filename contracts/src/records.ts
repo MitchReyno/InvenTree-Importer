@@ -432,8 +432,8 @@ export const RecordProposedValue = object({
   proposal_id: Type.Optional(Id),
   /** An agent's level, medium and sources summary; context and combined values carry none. */
   ...valueSaid,
-  /** The manufacturer an MPN is proposed with, with its own level and sources summary. */
-  manufacturer: Type.Optional(object({ value: text, ...valueSaid })),
+  /** The manufacturer an MPN is proposed with: the stage that gave it, its level and sources. */
+  manufacturer: Type.Optional(object({ value: text, step: ProposingStep, ...valueSaid })),
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),

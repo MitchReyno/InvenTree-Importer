@@ -177,6 +177,7 @@ describe('ProposedValues', () => {
     Object.assign(withMaker.proposed_values![1], {
       manufacturer: {
         value: 'Motorola',
+        step: 'research',
         confidence: 'medium',
         sources: {
           count: 1,
@@ -214,7 +215,8 @@ describe('ProposedValues', () => {
     const details = await screen.findByRole('dialog', {
       name: 'Manufacturer: confidence and sources',
     })
-    expect(details).toHaveTextContent('Texas Instruments')
+    expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('Texas Instruments · from Examine')
   })
 
   it('keeps the operator’s value and offers a differing proposal as a suggestion', async () => {

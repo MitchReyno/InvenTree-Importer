@@ -12572,6 +12572,7 @@ export interface components {
             };
             manufacturer?: {
                 value: string;
+                step: "examine" | "research" | "context";
                 /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                 confidence?: "high" | "medium" | "low";
                 /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
@@ -13713,6 +13714,7 @@ export interface components {
                 };
                 manufacturer?: {
                     value: string;
+                    step: "examine" | "research" | "context";
                     /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                     confidence?: "high" | "medium" | "low";
                     /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
@@ -15623,6 +15625,7 @@ export interface components {
                     };
                     manufacturer?: {
                         value: string;
+                        step: "examine" | "research" | "context";
                         /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
                         confidence?: "high" | "medium" | "low";
                         /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */

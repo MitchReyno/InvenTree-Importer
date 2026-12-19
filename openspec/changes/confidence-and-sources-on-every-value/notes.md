@@ -297,6 +297,13 @@ Impact check of the fixes: the early return now follows `formed`; nothing betwee
 
 Review round 4 (GPT-6.2 Sol on `d45b87e35`): 1 blocking, fixed. A proposed MPN's manufacturer, which the record carries with its own level and sources summary, wasn't shown, so the `review-records` scenario "Two stages disagree" had no display. `ProposedValues` now shows it under the MPN with its own chip and conflict. Impact check: `ProposedValues` is the only renderer of proposed values (search: `proposed_values`, `RecordProposedValueDto`); a maker without a level shows its name alone.
 
+Review round 5 (GPT-6.2 Sol on `59d60621d`): 1 blocking, 1 non-blocking, both fixed.
+
+1. The manufacturer's chip took the MPN's stage, so a manufacturer Research corrected under Examine's MPN was credited to Examine. `RecordProposedValue.manufacturer` now carries its own `step` (the projection had it as `maker.step`), and the chip uses it. The generated API client is regenerated.
+2. The rules helper didn't model the refusal of an identity resting on the lot's facts (`refuseExamineReliance`). It does now, given the proposals' kinds, with its own tests.
+
+Impact check: `manufacturer.step` is required; its one producer is the MPN candidate in `records-proposed.ts`, and its readers are `ProposedValues` and the contract tests. The intake server serves it unchanged through the records route, whose response schema is the regenerated one.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.

@@ -607,6 +607,7 @@ function mpnCandidate(
     ? {
         manufacturer: {
           value: clip(maker.value),
+          step: maker.step,
           ...identitySaid(maker.value, 'company', maker, {
             earlier: earlierValues(input, lot, 'manufacturer', maker, mergedMaker),
           }),

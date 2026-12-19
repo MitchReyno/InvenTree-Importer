@@ -100,7 +100,7 @@ function ProposedValue({
               known={known}
               field="Manufacturer"
               value={value.manufacturer.value}
-              step={value.step}
+              step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
             />

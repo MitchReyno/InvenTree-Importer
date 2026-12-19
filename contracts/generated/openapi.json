@@ -37843,13 +37843,30 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
-              "value"
+              "value",
+              "step"
             ],
             "properties": {
               "value": {
                 "minLength": 1,
                 "maxLength": 256,
                 "type": "string"
+              },
+              "step": {
+                "anyOf": [
+                  {
+                    "const": "examine",
+                    "type": "string"
+                  },
+                  {
+                    "const": "research",
+                    "type": "string"
+                  },
+                  {
+                    "const": "context",
+                    "type": "string"
+                  }
+                ]
               },
               "confidence": {
                 "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
@@ -43941,13 +43958,30 @@
                   "additionalProperties": false,
                   "type": "object",
                   "required": [
-                    "value"
+                    "value",
+                    "step"
                   ],
                   "properties": {
                     "value": {
                       "minLength": 1,
                       "maxLength": 256,
                       "type": "string"
+                    },
+                    "step": {
+                      "anyOf": [
+                        {
+                          "const": "examine",
+                          "type": "string"
+                        },
+                        {
+                          "const": "research",
+                          "type": "string"
+                        },
+                        {
+                          "const": "context",
+                          "type": "string"
+                        }
+                      ]
                     },
                     "confidence": {
                       "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
@@ -53760,13 +53794,30 @@
                         "additionalProperties": false,
                         "type": "object",
                         "required": [
-                          "value"
+                          "value",
+                          "step"
                         ],
                         "properties": {
                           "value": {
                             "minLength": 1,
                             "maxLength": 256,
                             "type": "string"
+                          },
+                          "step": {
+                            "anyOf": [
+                              {
+                                "const": "examine",
+                                "type": "string"
+                              },
+                              {
+                                "const": "research",
+                                "type": "string"
+                              },
+                              {
+                                "const": "context",
+                                "type": "string"
+                              }
+                            ]
                           },
                           "confidence": {
                             "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
