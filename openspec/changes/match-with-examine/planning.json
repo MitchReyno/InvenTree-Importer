@@ -1,0 +1,12 @@
+{
+  "legacyIds": ["BI-048"],
+  "type": "Feature",
+  "priority": "Unassessed",
+  "size": "L",
+  "decision": "Planned",
+  "conditions": "BI-022 (`agent-stage-inputs-outputs`) through PR-G2c, and its archive before this change's sync.",
+  "estimate": "L — an advice tool, a second stage tool profile, a routing helper and inbox item, the \"Examine suggests\" option and the base sequence test, in one delivery PR plus a live VM check.",
+  "evidence": "Planned — plan in review; PM-2 and PM-6 await Mitch before delivery.",
+  "prerequisites": ["agent-stage-inputs-outputs"],
+  "intent": "Examine advises on the match questions it owns, marking one option \"Examine suggests\" with its reasons and the codes it compared; the operator still answers. The app keeps running every search and checks every piece of advice. New `/7` sessions seal a second stage tool profile, which the later Match changes build on, while leads sealed earlier keep working without advice. It is the first of four changes split from one plan on 2026-12-11."
+}

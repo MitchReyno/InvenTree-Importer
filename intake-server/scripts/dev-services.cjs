@@ -20,8 +20,8 @@ const {
 // The same allowlisted root .env as `pnpm dev`, so both agree on INTAKE_DEV_STATE.
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 const {
+  DockerNotRunningError,
   dockerPath,
-  isDockerNotRunning,
   jsonLines,
   labels,
   requireDockerDaemon,
@@ -323,7 +323,7 @@ async function main() {
   }
 }
 main().catch((error) => {
-  if (isDockerNotRunning(error)) {
+  if (error instanceof DockerNotRunningError) {
     if (!error.explained) {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }

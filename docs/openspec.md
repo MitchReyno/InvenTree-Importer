@@ -1,20 +1,31 @@
 # Bench Intake OpenSpec planning
 
-The project uses the custom [`bench-intake` schema](../openspec/schemas/bench-intake/README.md) with standard OpenSpec lifecycle skills. Planning is repository-owned: the [functionality index](PLANNED_FUNCTIONALITY.md) owns current item metadata and links directly to OpenSpec changes for detail. No external ticket-service integration is required.
+The project uses the custom [`bench-intake` schema](../openspec/schemas/bench-intake/README.md) with standard OpenSpec lifecycle skills. Planning is repository-owned: each change owns its intent and decisions. No external ticket-service integration is required.
 
 ## Authoritative phase guides
 
 Detailed workflow rules live once in the schema's static guides rather than being repeated across templates and active changes. Read the guide for the phase you are in:
 
 - **Planning and artifact authoring** (`propose`, `update`): [planning.md](../openspec/schemas/bench-intake/guides/planning.md) — discovery, change identity, reuse and dependency research, delta specs (`skip_specs: true`), proportional design, task slicing, TDD defaults, PR delivery maps and artifact review.
-- **Implementation, commits and delivery** (`apply`): [apply.md](../openspec/schemas/bench-intake/guides/apply.md) — prerequisite checks, execution, checkbox-in-same-commit ordering, `notes.md` discipline, independent exact-head review, merge holds and BI index updates.
-- **Sync, archive and post-merge checkout cleanup** (`archive`, PR-Z): [archive.md](../openspec/schemas/bench-intake/guides/archive.md) — reconciling `tasks.md`, overlap check, syncing delta specs, archiving, updating index links, and removing safe belonging worktrees and local branches after PR-Z merges into `main`.
+- **Implementation, commits and delivery** (`apply`): [apply.md](../openspec/schemas/bench-intake/guides/apply.md) — prerequisite checks, execution, checkbox-in-same-commit ordering, `notes.md` discipline, independent exact-head review, merge holds and change-local decisions.
+- **Sync, archive and post-merge checkout cleanup** (`archive`, PR-Z): [archive.md](../openspec/schemas/bench-intake/guides/archive.md) — reconciling `tasks.md`, overlap check, syncing delta specs, archiving, repairing active links, and removing safe belonging worktrees and local branches after PR-Z merges into `main`.
 
 ## Capture and change identity
 
-BI item identifiers such as `BI-001` identify index entries. Each OpenSpec change has a separate canonical short descriptive kebab-case name, such as `add-bulk-lot-editing`. Use that exact change name in its directory, every delivering Git branch (`feat/add-bulk-lot-editing-validation`) and every commit/PR subject (`feat(add-bulk-lot-editing): validate bulk edits`).
+Search active changes and archives by meaning with the `planned-functionality` skill. Reuse a matching owner. Otherwise create a short kebab-case change and write its intent in `README.md`. A brief grants no implementation authority.
+Once a proposal takes over, leave a short pointer in the brief. Use the exact change name in branches and conventional commit and PR scopes.
 
-The `planned-functionality` project-level skill maintains the index, allocates BI IDs from repository history and creates or reuses change scaffolds when capture is requested. A brief capture does not require completing all planning artifacts or authorize implementation. Several related index items may link to one cohesive change; unregistered work can state `None` with a reason.
+- `pnpm openspec:backlog` lists active work by priority and name. Use `--history` to include archived and cancelled records. Add `--json` for structured output.
+- Supply one change name or old ID for lookup, such as `pnpm openspec:backlog BI-012`. Follow the replacement when one exists. Never allocate BI numbers.
+- The [historical register](PLANNED_FUNCTIONALITY.md) and retirement marker are frozen. For outstanding branches, refresh against current main, move any valid edits to their owners and restore the original pair before merging. Run fresh CI after each target update.
+
+Keep assessed facts in optional `planning.json` beside the brief. Omit unknown fields. Leave CLI metadata in `.openspec.yaml`.
+
+- Use `type` (Feature, Fix, Improvement or Maintenance), `priority` (Critical, High, Medium, Low or Unassessed), `size` (XS, S, M, L, XL or Unknown) and optional `estimate` for sizing rationale.
+- List canonical names in `prerequisites`. An empty array means assessed and independent. Record external conditions, partial ordering and unresolved dependencies in `conditions`.
+- Record an explicit `decision` when known (Idea, Proposed, Planned, In progress, Blocked, In review, Done or Cancelled). Only Blocked requires a `blocker`. Clear it when work resumes.
+- For Done only, set `delivery.mergedImplementation` to the implementing PR (such as `#123`) or commit SHA and describe verified acceptance in `delivery.acceptance`. Check both against the actual delivery. Keep other evidence in `evidence`. Task counts, approval of a plan and archival alone cannot establish delivery.
+- For cancellation preserve the decision and any `replacement` change name. Reconcile dependents. Keep migrated `legacyIds` stable. Use `priorChange` only to identify the archived implementation behind unfinished work. Preserve unique intent with its owner.
 
 ## Agent and CLI entry points
 

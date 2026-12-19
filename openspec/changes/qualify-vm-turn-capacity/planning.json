@@ -1,0 +1,12 @@
+{
+  "legacyIds": ["BI-027"],
+  "type": "Fix",
+  "priority": "High",
+  "size": "M",
+  "decision": "In progress",
+  "conditions": "BI-026 (merged in #298).",
+  "estimate": "M — a greeting field and capacity rule, a startup gate, a relay/coordinator lane offer, a migration for the retry count and a setup step.",
+  "evidence": "In progress — implementation merged in #303. A live run on the resized `bench-agent-m1-local` VM, and a Pi 5 run, are still required before this is Done.",
+  "prerequisites": ["concurrent-vm-relay-turns"],
+  "priorChange": "fit-vm-turns-to-capacity"
+}

@@ -166,6 +166,8 @@ test('real hooks report rewrites without staging them, then pass after explicit 
     'probe.md': `# Heading\n\n${'Unwrapped prose. '.repeat(30).trim()}\n`,
     'contracts/generated/probe.json': '{"exact":true}\n',
     'docs/bench-intake/reference/original.py': 'value={"exact":True}\n',
+    'wrapped.md':
+      '# Steps\n\nRead the [guide](probe.md)\nbefore continuing.\\\nNext line.\n\n- [ ] Prepare\n  - [ ] Check `code`\n    and continue.\n\n```text\nunchanged\n```\n',
   }
   for (const [file, value] of Object.entries(before)) write(file, value)
   git('add', '--', ...Object.keys(before))
@@ -177,6 +179,7 @@ test('real hooks report rewrites without staging them, then pass after explicit 
     assert.notEqual(read(file), before[file], file)
     assert.equal(git('show', `:${file}`), before[file], `must not stage ${file}`)
   }
+  assert.equal(read('wrapped.md'), before['wrapped.md'])
   assert.equal(read('probe.md'), before['probe.md'], 'remark must not hard-wrap prose')
   assert.equal(read('contracts/generated/probe.json'), before['contracts/generated/probe.json'])
   assert.equal(
@@ -185,6 +188,7 @@ test('real hooks report rewrites without staging them, then pass after explicit 
   )
   git('add', '--', ...Object.keys(before))
   run('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: formatting hook'])
+  assert.equal(git('show', 'HEAD:wrapped.md'), before['wrapped.md'])
   run('pnpm', ['format:python:check', 'probe.py'])
   const python = read('probe.py')
   run('pnpm', ['format:python', 'probe.py'])

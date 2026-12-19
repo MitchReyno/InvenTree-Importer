@@ -134,17 +134,29 @@ jobs:
 
   markdown:
     name: Markdown
-    if: ${{ inputs.markdown }}
+    # Any tracked path can be a link target. Keep prose lint selective below.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
+      - name: Check frozen register and planning owners
+        run: node tooling/openspec/retirement.cjs
+      - name: Validate change-local decisions
+        run: node tooling/openspec/backlog.cjs --validate-only
+      - name: Check documentation against the target
+        env:
+          DOCS_BEFORE: ${{ github.event.before }}
+        run: pnpm docs:check --ci
       - name: Lint Markdown
+        if: ${{ inputs.markdown }}
         run: pnpm lint:markdown
 
   formatting:

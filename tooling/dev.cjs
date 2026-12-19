@@ -48,9 +48,8 @@ const intakeRequire = createRequire(join(intake, 'package.json'))
 const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
-  dockerNotRunning,
+  DockerNotRunningError,
   dockerPath,
-  isDockerNotRunning,
   requireDockerDaemon,
 } = intakeRequire('#/dev/docker-cli.ts')
 // The launcher's redactor is this process's, which `launch` uses for every child line.
@@ -142,7 +141,7 @@ async function run(command, args, env, cwd = repository, signal, options = {}) {
   }
   // The child already printed the sentence. A generic setup failure would hide it.
   if (options.explainedStatus !== undefined && code === options.explainedStatus) {
-    throw dockerNotRunning(true)
+    throw new DockerNotRunningError(true)
   }
   if (code !== 0) {
     throw new Error('development_setup_failed')
@@ -773,7 +772,7 @@ main().catch((error) => {
     process.exitCode = 1
     return
   }
-  if (isDockerNotRunning(error)) {
+  if (error instanceof DockerNotRunningError) {
     if (!error.explained) {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }

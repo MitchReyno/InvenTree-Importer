@@ -2,7 +2,7 @@
 
 ## Plan context
 
-- **Change:** `write-to-real-inventree`, delivering [BI-042](../../../docs/PLANNED_FUNCTIONALITY.md#bi-042--write-approved-imports-to-a-real-inventree). Every branch and every commit or PR subject carries the change name. The repository index owns the item's current metadata.
+- **Change:** `write-to-real-inventree`, delivering [BI-042](planning.json). Every branch and every commit or PR subject carries the change name. `planning.json` owns the item's current metadata.
 - **Plan:**
   - [proposal](proposal.md);
   - [design](design.md), decisions D1–D10;
@@ -388,7 +388,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [ ] 9.2 Rebase the MODIFIED blocks onto the current main specs if BI-022's sync changed them, run `pnpm openspec:overlap --change write-to-real-inventree`, then sync the delta specs into the main specs. Edit the `inventory-target-protection` Purpose by hand, since a sync doesn't change it: it must no longer say only owned fakes are writable.
 
-- [ ] 9.3 Record the final open items in `notes.md`, archive the change and update the functionality index links to the archived path.
+- [ ] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
@@ -396,7 +396,7 @@ After the sync-and-archive pull request merges into `main`, read and follow `ope
 
 - For each bundle, record the reviewed commit, check results and merged state in its PR description after they exist.
 - Attach evidence to the PR description, in a collapsed section when there are three or more items.
-- Update BI-042 in the index as evidence changes:
+- Update BI-042 in `planning.json` as evidence changes:
 
   - In progress when PR-A starts.
   - Done only after PR-G's local qualification is accepted and merged.

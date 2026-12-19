@@ -3,8 +3,8 @@
 ## Plan context
 
 `guide-documentation` covers
-[BI-074](../../../docs/PLANNED_FUNCTIONALITY.md#bi-074--keep-documentation-focused) and superseded
-[BI-012](../../../docs/PLANNED_FUNCTIONALITY.md#bi-012--improve-markdown-readability). Follow the
+[BI-074](planning.json) and superseded
+[BI-012](planning.json). Follow the
 [proposal](proposal.md), [design](design.md) and [audit](README.md). Reuse Remark, Git and the
 OpenSpec CLI. Internal tooling and editorial changes use `skip_specs: true`.
 
@@ -44,24 +44,24 @@ needed.
 PR-A. Editorial work uses source comparisons and reader walkthroughs. A shorter guide must preserve
 every applicable constraint.
 
-- [ ] 1.1 Capture the pre-change routes and triggered instructions from the original tree, including
+- [x] 1.1 Capture the pre-change routes and triggered instructions from the original tree, including
   package READMEs and test guides. Compare the audit estimates with parsed counts.
-- [ ] 1.2 Write DOCUMENTATION.md with the ownership matrix, visible scope example, exclusions and
+- [x] 1.2 Write DOCUMENTATION.md with the ownership matrix, visible scope example, exclusions and
   when to leave accurate guidance unchanged. Align agent, shared and application rules without
   copying procedures.
-  - [ ] 1.2.1 Define when a module README earns its place, ancestor reading for authors and
+  - [x] 1.2.1 Define when a module README earns its place, ancestor reading for authors and
     reviewers, and which rationale or operational history to preserve. Demonstrate a useful test
     fixture guide and a simple directory that needs none.
-  - [ ] 1.2.2 Add the source hierarchy, conflict handling, editing questions, deletion and
+  - [x] 1.2.2 Add the source hierarchy, conflict handling, editing questions, deletion and
     consolidation rules, example and diagram guidance and safeguard review. Test the advice
     against conflicting spec and implementation evidence.
-  - [ ] 1.2.3 Replace the one-line rule in shared guidelines and update the root README. Demonstrate
+  - [x] 1.2.3 Replace the one-line rule in shared guidelines and update the root README. Demonstrate
     readable prose and nested steps in raw and rendered views. Keep author wrapping distinct
     from hook behaviour.
-- [ ] 1.3 Add concise prompts to OpenSpec planning, apply, review and archive guidance. Declare
+- [x] 1.3 Add concise prompts to OpenSpec planning, apply, review and archive guidance. Declare
   required edges and optional triggers. Verify that a cosmetic edit needs no architecture
   narration and an ownership change updates its callers.
-- [ ] 1.4 Check links, rendered scope and instruction consistency. Run `pnpm lint:markdown` and
+- [x] 1.4 Check links, rendered scope and instruction consistency. Run `pnpm lint:markdown` and
   `openspec schema validate bench-intake --json`.
 
 ## 2. Detect growth and broken navigation
@@ -69,39 +69,39 @@ every applicable constraint.
 PR-A after 1. Exercise the [checker design](design.md#one-checker-for-local-work-impact-and-ci) on
 disposable snapshots. Avoid accidental reads of working files during staged checks.
 
-- [ ] 2.1 Prove Remark collection and cross-file anchors on the pinned toolchain. Check candidate
+- [x] 2.1 Prove Remark collection and cross-file anchors on the pinned toolchain. Check candidate
   licence, advisories and lockfile cost before adoption. Capture the original baseline in the
   PR.
-- [ ] 2.2 RED — add adjacent unit tests and `tooling/tests/docs-check.test.mjs` fixtures.
+- [x] 2.2 RED — add adjacent unit tests and `tooling/tests/docs-check.test.mjs` fixtures.
   Demonstrate missing diagnostics for empty scope labels, oversized additions, growth after
   shrinkage, renamed files, broken inbound anchors, changed images and invalid exceptions.
-  - [ ] 2.2.1 RED — exercise missing intermediate READMEs, unrelated siblings, shared ancestors,
+  - [x] 2.2.1 RED — exercise missing intermediate READMEs, unrelated siblings, shared ancestors,
     changed parents, colocated tests and moved modules. Show that the existing route count
     misses nested guidance.
-  - [ ] 2.2.2 RED — exercise the 1,500-word boundary, boilerplate, parent duplication and historical
+  - [x] 2.2.2 RED — exercise the 1,500-word boundary, boilerplate, parent duplication and historical
     prose. Include legitimate upgrade advice, quoted examples, code and archived records to test
     warning severity and exclusions.
-  - [ ] 2.2.3 RED — exercise report ordering, missing history, policy changes and a removed guide
+  - [x] 2.2.3 RED — exercise report ordering, missing history, policy changes and a removed guide
     with surviving callers. Verify that clear prose over 300 characters on one line produces
     no diagnostic or failure solely because of its length.
-- [ ] 2.3 GREEN — implement classification, budgets, scope, local links, route traversal, warnings
+- [x] 2.3 GREEN — implement classification, budgets, scope, local links, route traversal, warnings
   and staged comparisons. Cover cycles, duplicate links, escaped paths, repeated headings, code
   samples, optional splits, unclassified guides and missing bases.
-  - [ ] 2.3.1 GREEN — calculate path totals, detect likely stranded guides and implement advisory
+  - [x] 2.3.1 GREEN — calculate path totals, detect likely stranded guides and implement advisory
     module and history checks. Assert that absent optional files and advisory findings alone
     leave the exit status successful.
-  - [ ] 2.3.2 GREEN — share diagnostics with `pnpm docs:report`. Compare two local revisions,
+  - [x] 2.3.2 GREEN — share diagnostics with `pnpm docs:report`. Compare two local revisions,
     confirm counts agree with the checker, and verify that the report writes nothing.
-  - [ ] 2.3.3 Extend the formatting fixture to prove the hook preserves wrapped paragraphs, nested
+  - [x] 2.3.3 Extend the formatting fixture to prove the hook preserves wrapped paragraphs, nested
     tasks, code, links and intentional hard breaks across two passes. Retain the unwrapped
     probe. Run `pnpm test:formatting` and compare OpenSpec task discovery before and after
     reflow.
-- [ ] 2.4 Integrate impact reporting, CI revision selection and path filters. Prove staged and
+- [x] 2.4 Integrate impact reporting, CI revision selection and path filters. Prove staged and
   unstaged changes differ, existing violations can shrink and new violations fail. Test push,
   PR, checker-only edits and deleted link targets.
-  - [ ] 2.4.1 In a divergent Git fixture, reduce a guide on the target from 5,000 to 4,000 words against a 3,000-word budget.
+  - [x] 2.4.1 In a divergent Git fixture, reduce a guide on the target from 5,000 to 4,000 words against a 3,000-word budget.
     Merge a stale branch adding 100 words elsewhere in the guide. Prove the 4,100-word result fails against the target parent, an unchanged guide passes and missing history fails clearly.
-- [ ] 2.5 Refactor shared parsing and run
+- [x] 2.5 Refactor shared parsing and run
   `node --test tooling/tests/docs-check.test.mjs tooling/tests/impact-analysis.test.cjs`,
   adjacent tests, `python3 -m unittest discover -s .github/scripts -p test_ci_paths.py`,
   `pnpm lint:backend`, `pnpm lint:tooling`, `pnpm test:obligations` and `pnpm docs:check`.
@@ -112,32 +112,32 @@ disposable snapshots. Avoid accidental reads of working files during staged chec
 PR-B after A. Apply [OpenSpec ownership](design.md#openspec-owns-planned-work) in one cutover.
 Preserve all historical identities and explicit acceptance evidence.
 
-- [ ] 3.1 Inventory the current base including all register rows, history-only IDs, active and
+- [x] 3.1 Inventory the current base including all register rows, history-only IDs, active and
   archived changes, pending tasks, known-issue links, workflow consumers and planned-code
   markers. Detect additions since the audit.
-- [ ] 3.2 RED — add adjacent unit tests and `tooling/tests/openspec-backlog.test.mjs`. Demonstrate
+- [x] 3.2 RED — add adjacent unit tests and `tooling/tests/openspec-backlog.test.mjs`. Demonstrate
   loss of brief-only ideas, ambiguous IDs, missing prerequisites, cycles and false completion
   from checked tasks. Cover unregistered work, multiple IDs, archived lookups, blocked decisions
   and both cancellations.
-  - [ ] 3.2.1 Start a branch before retirement. Show that a clean merge can add a row or edit a status after cutover.
+  - [x] 3.2.1 Start a branch before retirement. Show that a clean merge can add a row or edit a status after cutover.
     Cover a history-only ID, a removed notice, a renamed snapshot and a previously green check on an older target.
-- [ ] 3.3 GREEN — implement change-local metadata validation, deterministic read-only summary and
+- [x] 3.3 GREEN — implement change-local metadata validation, deterministic read-only summary and
   lookup. Dry-run the mapping in a disposable tree. Preserve descriptions unique to the index in
   the active owner. Verify every row and unregistered change, including evidence and unknown
   values. Stop on conflicts.
-- [ ] 3.4 Replace index instructions across OpenSpec config, schema, templates, guides, mirrored
+- [x] 3.4 Replace index instructions across OpenSpec config, schema, templates, guides, mirrored
   capture skills, AGENTS, active plans including this one, and live references. Preserve task
   and BI markers and test change-name support in the unused-code check. Keep known issues
   independent.
-- [ ] 3.5 Reconcile the latest base again. Freeze historical lookup at the old path, preserve
+- [x] 3.5 Reconcile the latest base again. Freeze historical lookup at the old path, preserve
   anchors and redirect BI-012 to this change. Retire only the verified empty placeholder and
   retain BI-007's historical cancellation. Verify a new brief, proposal, review, cancellation
   and archive in disposable projects without index writes or new IDs.
-  - [ ] 3.5.1 Verify the initial transition, then enforce the original cutover pair on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
+  - [x] 3.5.1 Verify the initial transition, then enforce the original cutover pair on every merge candidate and main push. Check open register writers and require refreshed checks after cutover.
     Verify a concurrent pre-cutover addition is reconciled and a post-cutover write fails. Transfer valid changes to their owners and prove the restored snapshot passes without reviving cancelled work.
-  - [ ] 3.5.2 Test sequences against the same fixed reference. Vary stale edits, damaged main pushes, notice or marker removal, replacement markers, unrelated commits, and repairs.
+  - [x] 3.5.2 Test sequences against the same fixed reference. Vary stale edits, damaged main pushes, notice or marker removal, replacement markers, unrelated commits, and repairs.
     Reject inherited damage and partial repairs. Accept exact restoration and subsequent clean changes. Confirm incomplete history or an invalid initial transition cannot silently establish a baseline.
-- [ ] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
+- [x] 3.6 Run `pnpm openspec:backlog`, `openspec list --json`,
   `openspec schema validate bench-intake --json`, `pnpm test:openspec`,
   `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/unused-code.test.mjs`,
   adjacent tests, `pnpm workflow-sync`, `pnpm test:known-issues`, `pnpm lint:unused` and

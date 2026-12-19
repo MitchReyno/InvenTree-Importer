@@ -383,7 +383,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 
 - PR delivery: Final.
 
-- Outcome: the delta specs are synced into the main specs and the change is archived, with its index links updated. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
+- Outcome: the delta specs are synced into the main specs and the change is archived, with active links repaired. The change is fully archived only after this pull request has merged into `main` and the worktrees and local branches used by the change have been removed.
 
 - Scope and approach: follow `docs/openspec.md`, "Final step: sync and archive", in its order. Check any box outside this task whose action has already been done, and never one whose action has not; finish it first or ask the user.
 
@@ -401,7 +401,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 
 - [ ] 9.3 Sync the delta specs and confirm none is left pending.
 
-- [ ] 9.4 Record the final open items in `notes.md`, archive the change and update its index links.
+- [ ] 9.4 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

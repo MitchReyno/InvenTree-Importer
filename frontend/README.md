@@ -2,7 +2,9 @@
 
 React + TypeScript + Vite with styled-components, managed by the root pnpm workspace. Manual batches, human notes, distinct lots/shared Part proposals and exact selections are retained through the same-origin intake API/PostgreSQL. Refresh resumes saved work. Capture supports optional retained uploads and documentary cropping; Review and Changes use explicit retained commands against an owned fake. Actual provider inference and real inventory mutation remain unavailable. Read-only existing Part/location observations require an explicitly configured fixed server target, never browser credentials.
 
-Read the [root README](../README.md), [shared architecture](../ARCHITECTURE.md), [frontend architecture](ARCHITECTURE.md), [shared guidelines](../CODE_GUIDELINES.md) and [frontend guidelines](CODE_GUIDELINES.md) for responsibilities and change policy.
+## Required reading
+
+- **Always** [Root README](../README.md), [shared architecture](../ARCHITECTURE.md), [frontend architecture](ARCHITECTURE.md), [shared guidelines](../CODE_GUIDELINES.md) and [frontend guidelines](CODE_GUIDELINES.md).
 
 ## Setup and commands
 
@@ -33,7 +35,7 @@ The script starts its own Vite server and needs Chrome (`CHROME_PATH` overrides 
 
 ### Unused code
 
-`pnpm lint:unused` runs [knip](https://knip.dev) over every workspace package (configured in `knip.json` at the root) and fails when unused files, exports, types or dependencies grow beyond `tooling/unused-code/baseline.json`. The baseline records unused code that predates the check, which BI-011 removes; it may only shrink, and a stale baseline fails until it is recorded smaller with `node tooling/unused-code/check.mjs --update-baseline`. A change deletes the code it makes unused. Code kept for planned work stays with a tag naming that work: `/** @planned BI-005 <why> */` on an export, or the same in a file's first comment to keep the whole file; a tag that names no `BI-NNN` item or `task N.N` fails the check.
+`pnpm lint:unused` runs [knip](https://knip.dev) over every workspace package (configured in `knip.json` at the root) and fails when unused files, exports, types or dependencies grow beyond `tooling/unused-code/baseline.json`. The baseline records unused code that predates the check, which BI-011 removes; it may only shrink, and a stale baseline fails until it is recorded smaller with `node tooling/unused-code/check.mjs --update-baseline`. A change deletes the code it makes unused. Code kept for planned work stays with a tag naming that work: `/** @planned purchase-order-support <why> */` on an export, or the same in a file's first comment to keep the whole file; a tag that names no change, `BI-NNN` or `task N.N` fails the check.
 
 The root `pnpm lint`/`pnpm test` also run backend checks, which need the Python/uv setup in the [backend README](../backend/README.md). Capture development needs no Python execution or real inventory services; see [explicit server setup and service ownership](../intake-server/README.md). No production deployment is configured; a successful build does not deploy the application.
 

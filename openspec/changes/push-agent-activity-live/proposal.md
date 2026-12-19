@@ -24,20 +24,20 @@ Authoritative state (Capture, Review, Approval, Records, the full session histor
 ## Change identity and linked items
 
 - Change: `push-agent-activity-live`. Subjects use `type(push-agent-activity-live): …`.
-- **BI-028** (new index entry).
+- **BI-028** (legacy reference).
 - Related: BI-021 (`trust-live-confirmed-reads`) builds a per-query currency proof on "the newest hint relevant to that query". This change defines that relevance and uses it for command cutoffs. The design ("One relevance rule…") sets how whichever change lands second adopts the other's rule. Neither blocks the other.
 
 ## Current behavior and evidence
 
 **Hints already cover most agent activity.** These agent writes append a batch-stream event in their own transaction:
 
-| Write | Event | Evidence |
-| --- | --- | --- |
-| Status lines | `session_changed` | `intake-server/src/agents/tools/handlers.ts:2908–2925` |
-| Session state | `session_changed` | `intake-server/src/agents/session/session-runner.ts:298` |
-| Session state | `processing_changed` | `intake-server/src/agents/session/sessions.ts:671` |
-| Pause and Pause all | `processing_changed`, per affected batch | `intake-server/src/agents/pause.ts:47` |
-| Inbox items | `session_inbox_changed` | `intake-server/src/agents/instructions.ts:81, 325` |
+| Write               | Event                                    | Evidence                                                 |
+| ------------------- | ---------------------------------------- | -------------------------------------------------------- |
+| Status lines        | `session_changed`                        | `intake-server/src/agents/tools/handlers.ts:2908–2925`   |
+| Session state       | `session_changed`                        | `intake-server/src/agents/session/session-runner.ts:298` |
+| Session state       | `processing_changed`                     | `intake-server/src/agents/session/sessions.ts:671`       |
+| Pause and Pause all | `processing_changed`, per affected batch | `intake-server/src/agents/pause.ts:47`                   |
+| Inbox items         | `session_inbox_changed`                  | `intake-server/src/agents/instructions.ts:81, 325`       |
 
 Gaps:
 
@@ -50,12 +50,12 @@ Gaps:
 
 **Reads that poll while the channel is live:**
 
-| Read | Interval while live | Evidence |
-| --- | --- | --- |
-| Processing status lines | 15 s, also in background tabs | `frontend/src/processing/session-status.ts:42–44` |
-| Agent session list | 10 s | `frontend/src/components/agents/AgentSessions.tsx:163` |
-| Settings › Agents session totals | 10 s | `frontend/src/components/settings/AgentsSection.tsx:118` |
-| Header work | 30 s | `frontend/src/header/useHeaderObservations.ts:101` |
+| Read                             | Interval while live           | Evidence                                                 |
+| -------------------------------- | ----------------------------- | -------------------------------------------------------- |
+| Processing status lines          | 15 s, also in background tabs | `frontend/src/processing/session-status.ts:42–44`        |
+| Agent session list               | 10 s                          | `frontend/src/components/agents/AgentSessions.tsx:163`   |
+| Settings › Agents session totals | 10 s                          | `frontend/src/components/settings/AgentsSection.tsx:118` |
+| Header work                      | 30 s                          | `frontend/src/header/useHeaderObservations.ts:101`       |
 
 The session list's comment gives the reason it polls: global history can include batches beyond the bounded subscription. The server caps a subscription at 100 streams and says so with `truncated` in the `ready` frame (`intake-server/src/live/projection.ts`).
 
@@ -98,12 +98,12 @@ Non-goals:
 
 ## Reuse and dependency assessment
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| **Extend the existing hint channel** (`@fastify/websocket` 11.3.6, `ws` 8.22.1, `@tanstack/react-query` 5.105.1) | Keeps the reviewed hint-only, commit-ordered model and its gap/reset handling. TanStack Query's `invalidateQueries`/`cancelQueries` accept a `predicate`, which is all targeted invalidation needs. No new dependency. | Needs a server-side kind→topic table and a client-side family table, both kept exhaustive by tests. Protocol bump. | Repository manifests and `frontend/src/components/operations/LiveUpdates.tsx`, `intake-server/src/live/*`, checked 2026-12-01; TanStack Query v5 [query filters](https://tanstack.com/query/v5/docs/framework/react/guides/filters) | The coverage audit; the foreign-scope lane stays on a 45 s header read. |
-| Push domain state into the HTTP cache over the socket (`setQueryData` from frames) | Fewest reads overall. | Splits authorization, revision fencing and snapshot consistency between HTTP and WS. Conflicts with BI-020/BI-021's rule that only HTTP reads verify commands. | `openspec/specs/live-updates/spec.md` "Live commit-ordered cursor hints", "Live projection only" | Rejected. The chosen design pushes only display-only progress into a separate overlay, which keeps that rule intact. |
-| Adopt a sync engine (for example ElectricSQL, Replicache or Zero) | Pushes Postgres changes to the client generically. | Replaces the cache, the authorization model and the command freshness rules wholesale. A new runtime service and lock-in, far beyond the problem. | Not investigated past the scope comparison: the problem is over-broad invalidation, not a missing transport. | — |
-| Server-Sent Events instead of WebSocket | Simpler one-way transport. | No traffic gain: the WebSocket already exists and is one-way in practice. Migration cost only. | `intake-server/src/live/routes.ts` | — |
+| Option and relevant version                                                                                      | Goal fit and strengths                                                                                                                                                                                                 | Limitations, risks and total adoption cost                                                                                                                     | Primary evidence and date checked                                                                                                                                                                                                   | Unknowns / proof of fit                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Extend the existing hint channel** (`@fastify/websocket` 11.3.6, `ws` 8.22.1, `@tanstack/react-query` 5.105.1) | Keeps the reviewed hint-only, commit-ordered model and its gap/reset handling. TanStack Query's `invalidateQueries`/`cancelQueries` accept a `predicate`, which is all targeted invalidation needs. No new dependency. | Needs a server-side kind→topic table and a client-side family table, both kept exhaustive by tests. Protocol bump.                                             | Repository manifests and `frontend/src/components/operations/LiveUpdates.tsx`, `intake-server/src/live/*`, checked 2026-12-01; TanStack Query v5 [query filters](https://tanstack.com/query/v5/docs/framework/react/guides/filters) | The coverage audit; the foreign-scope lane stays on a 45 s header read.                                              |
+| Push domain state into the HTTP cache over the socket (`setQueryData` from frames)                               | Fewest reads overall.                                                                                                                                                                                                  | Splits authorization, revision fencing and snapshot consistency between HTTP and WS. Conflicts with BI-020/BI-021's rule that only HTTP reads verify commands. | `openspec/specs/live-updates/spec.md` "Live commit-ordered cursor hints", "Live projection only"                                                                                                                                    | Rejected. The chosen design pushes only display-only progress into a separate overlay, which keeps that rule intact. |
+| Adopt a sync engine (for example ElectricSQL, Replicache or Zero)                                                | Pushes Postgres changes to the client generically.                                                                                                                                                                     | Replaces the cache, the authorization model and the command freshness rules wholesale. A new runtime service and lock-in, far beyond the problem.              | Not investigated past the scope comparison: the problem is over-broad invalidation, not a missing transport.                                                                                                                        | —                                                                                                                    |
+| Server-Sent Events instead of WebSocket                                                                          | Simpler one-way transport.                                                                                                                                                                                             | No traffic gain: the WebSocket already exists and is one-way in practice. Migration cost only.                                                                 | `intake-server/src/live/routes.ts`                                                                                                                                                                                                  | —                                                                                                                    |
 
 **Recommendation:** extend the existing channel. Most of the traffic comes from what the client does with hints, not from the transport. The one frequent change worth pushing is display-only progress. Carrying it in its own frame type, kept out of the read cache, adds that push without weakening any reviewed guarantee for authoritative state.
 

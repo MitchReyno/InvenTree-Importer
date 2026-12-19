@@ -95,7 +95,7 @@ Read this file and the [shared code guidelines](../CODE_GUIDELINES.md) before wr
 ## Documentation, tooling and review
 
 - Document public interfaces and surprising contracts: inputs, outputs, units, side effects, exceptions and important limitations. Avoid docstrings that only repeat the function name or type annotations.
-- Update examples and user-facing documentation when behaviour changes. Keep coding guidance durable; put individual debugging histories in issues or change descriptions rather than growing this file into a session log.
+- Correct affected examples and user guidance using the [documentation guide](../DOCUMENTATION.md). Keep coding guidance durable; put individual debugging histories in issues or change descriptions rather than growing this file into a session log.
 - Use the configured linter and test runner. Adopt additional tools through a deliberate project-wide decision, not by silently introducing requirements that the repository does not enforce.
 - Optimise from measurements. Consider algorithmic complexity and I/O volume before micro-optimising; retain clarity unless evidence justifies complexity.
 - Keep changes focused and reviewable. Remove obsolete callers and documentation when replacing behaviour; do not retain compatibility shims without an actual compatibility requirement.

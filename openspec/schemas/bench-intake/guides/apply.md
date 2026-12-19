@@ -24,6 +24,8 @@ Distinguish pre-existing or environment-gated skips from a changed-boundary gap.
 
 Reconcile material discoveries into the plan within authorized scope before continuing. A meaningful scope, compatibility or product decision requires the user; a routine correction does not require another permission round. Reassess repeated failures and report the actual blocker without a fixed three-attempt rule that abandons recoverable work.
 
+Correct affected guidance in place. Review [scope and safeguards](../../../../DOCUMENTATION.md) alongside the change. Accurate guidance can stay unchanged.
+
 ## Completion and commit ordering
 
 Before committing a completed checkbox item's work:
@@ -53,7 +55,7 @@ Start each entry with its full local timestamp in ISO 8601 with the UTC offset (
 
 Do not log routine test output, command transcripts or CI results in `notes.md`; put routine verification in the PR description and attach evidence there rather than committing it ([evidence goes on the PR](../../../../CODE_GUIDELINES.md#evidence-goes-on-the-pr)). During review loops, record each round's findings, decisions and pre-review impact check as required by [AGENTS.md](../../../../AGENTS.md#project-map).
 
-## PR delivery, review and index updates
+## PR delivery, review and decisions
 
 Keep every top-level task wholly within its owning PR, including all subtasks and checklist work. Follow the task plan's PR delivery map, scope and real dependencies, revising the map within authorized scope when discoveries change a bundle boundary. Use the canonical change name in every delivering branch and commit or PR subject.
 
@@ -66,6 +68,6 @@ Before raising or updating a PR:
 
 Merge requires applicable user authorization; obey any hold. Keep publication and merge tasks pending while held. If follow-up repository work is needed after merge, describe its delivery boundary rather than silently writing to trunk.
 
-Keep these facts distinct: a task implemented and verified, a plan ready, a PR under review, an implementation merged, a change moved to the archive and a change fully archived. Update linked BI entries in [docs/PLANNED_FUNCTIONALITY.md](../../../../docs/PLANNED_FUNCTIONALITY.md) from actual evidence and keep only current item status in the index. Mark a BI item `Done` only after acceptance and merged implementation are evidenced; completed checkboxes, green CI or archival alone are insufficient.
+Record changes to assessed decisions in [change-local planning](../../../../docs/openspec.md#capture-and-change-identity). Distinguish implementation, review, merge and archival. Record delivery only after acceptance and merge evidence.
 
 Once every other task is complete and its PRs have merged, finish with the plan's final sync-and-archive task (`PR-Z`) by reading and following [archive.md](archive.md).

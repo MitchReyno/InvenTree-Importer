@@ -1,3 +1,6 @@
+> **Retired.** This historical copy is read-only. All instructions below applied before retirement. Use [OpenSpec planning](openspec.md) and `pnpm openspec:backlog` for current work.
+> [Original register and relative links](https://github.com/MitchReyno/InvenTree-Importer/blob/7f6b38fc111e293061d1e6e312513ac86e31a5fb/docs/PLANNED_FUNCTIONALITY.md)
+
 # Planned Bench Intake functionality
 
 This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `main`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
@@ -380,10 +383,10 @@ Developers have no real InvenTree to run Bench Intake or the importer against lo
 
 #### BI-074 — Keep documentation focused
 
-Give agents clear guidance on what each document should include and exclude, and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
+Define guide ownership and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
 
 - Change: `guide-documentation`
-- Status: Proposed
+- Status: In progress
 - Size: L — shared tooling and a cross-application documentation pass.
 - Prerequisites: None. The existing Markdown job and project workflow can be extended independently of product changes.
 - OpenSpec: [guide-documentation](../openspec/changes/guide-documentation/)

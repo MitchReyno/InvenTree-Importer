@@ -5,7 +5,7 @@
 ## Plan context
 
 - Change name: `<change-name>` (appears in every delivering branch and commit/PR subject).
-- Linked items: Link applicable BI entries in `docs/PLANNED_FUNCTIONALITY.md`, or state `None` with a reason.
+- Related changes: Link relevant changes directly, or state why none apply.
 - Artifacts: Link `proposal.md`, `design.md` and applicable delta specs or `skip_specs: true`.
 - Reuse decision: State the chosen package/reuse direction briefly.
 
@@ -74,10 +74,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 2.2 Run `pnpm openspec:overlap --change <change-name>`, then sync the delta specs into the main specs (`skip_specs: true` changes have none).
 
-- [ ] 2.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+- [ ] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 
-Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-index-updates` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.
+Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.
