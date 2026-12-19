@@ -82,6 +82,10 @@ Rounds:
 
    Impact check: the extra step reads the same `deep.log` that the tuple summary already parses. The test kit's own step keeps its separate log, as before. Nothing else names the step.
 
+5. GPT-6.2 Sol on `f30deafbb`. The workflow step is clean. One finding on the property, fixed: an empty group with an undefined value would pass, because its missing first giver matched both the value and the order checks. Each group must now have a giver that is one of the inputs. A mutation adding such a group was caught.
+
+   Impact check: the change is two assertions in a test; no reader.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.

@@ -228,6 +228,8 @@ describe('summariseSources over random values', () => {
           )
           for (const other of summary.others) {
             const head = [...earlier, ...alternatives].find((given) => given.from === other.from[0])
+            assert.isNotEmpty(other.from, 'a group has no giver')
+            assert.isDefined(head, 'a group’s first giver is not an input')
             assert.strictEqual(other.value, head?.value, 'a group is not its first giver’s value')
             assert.deepStrictEqual(
               other.from,
