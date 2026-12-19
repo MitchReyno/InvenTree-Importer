@@ -33,7 +33,14 @@ DOWNLOAD_SECONDS = 900
 BASELINE_WORKFLOW = "tier-baseline.yml"
 CI_WORKFLOW = "ci.yml"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
-SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
+# Older runs still upload intake-shard-process-*; reuse of those reports has to find them.
+SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process|functional)-\d+")
+WORKFLOW_SCRIPT = re.compile(r"script: '([^']+)'")
+# The current workflow can still run a checkout that only has the old names.
+SCRIPT_FALLBACK = {
+    "test:functional:parallel": "test:process:parallel",
+    "test:functional:serial": "test:process:serial",
+}
 
 
 @dataclass(frozen=True)
@@ -172,13 +179,43 @@ def _summary(sha: str, rejected: dict[tuple[int, int], list[str]]) -> str:
     )
 
 
+def scripts_from_package(text: str) -> set[str]:
+    scripts = json.loads(text).get("scripts", {})
+    return set(scripts) if isinstance(scripts, dict) else set()
+
+
+def workflow_can_measure(workflow: str, package: str) -> bool:
+    """Whether that workflow can run the measured checkout's scripts."""
+    have = scripts_from_package(package)
+    for script in WORKFLOW_SCRIPT.findall(workflow):
+        if script in have:
+            continue
+        fallback = SCRIPT_FALLBACK.get(script)
+        if (
+            fallback
+            and fallback in have
+            and f"{script}) TIER_SCRIPT={fallback}" in workflow
+        ):
+            continue
+        return False
+    return True
+
+
+def unique(names: list[str]) -> list[str]:
+    seen = []
+    for name in names:
+        if name not in seen:
+            seen.append(name)
+    return seen
+
+
 class GithubCli:
     """The `gh` command, in the repository of the working directory."""
 
     def __init__(self, workflow_ref: str | None = None):
         self.workflow_ref = workflow_ref
 
-    def _api(self, path: str) -> dict:
+    def _api(self, path: str) -> dict | list:
         result = subprocess.run(
             ["gh", "api", path],
             check=True,
@@ -187,6 +224,53 @@ class GithubCli:
             timeout=GH_SECONDS,
         )
         return json.loads(result.stdout)
+
+    def _raw(self, path: str) -> str:
+        result = subprocess.run(
+            ["gh", "api", "-H", "Accept: application/vnd.github.raw", path],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=GH_SECONDS,
+        )
+        return result.stdout
+
+    def candidate_refs(self, sha: str) -> list[str]:
+        """Branches GitHub can start a baseline from for this commit."""
+        default = self._api("repos/{owner}/{repo}")["default_branch"]
+        heads = [
+            entry["name"]
+            for entry in self._api(
+                f"repos/{{owner}}/{{repo}}/commits/{sha}/branches-where-head"
+            )
+        ]
+        pulls = [
+            entry["head"]["ref"]
+            for entry in self._api(f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls")
+        ]
+        return unique([default, *heads, *pulls])
+
+    def verified_workflow_ref(self, sha: str) -> str:
+        """A pushed workflow that can run the measured scripts, or a refusal."""
+        package = self._raw(
+            f"repos/{{owner}}/{{repo}}/contents/intake-server/package.json?ref={sha}"
+        )
+        candidates = (
+            [self.workflow_ref] if self.workflow_ref else self.candidate_refs(sha)
+        )
+        for ref in candidates:
+            workflow = self._raw(
+                "repos/{owner}/{repo}/contents/.github/workflows/"
+                f"intake-tests.yml?ref={ref}"
+            )
+            if workflow_can_measure(workflow, package):
+                return ref
+        wanted = self.workflow_ref or ", ".join(candidates) or "none"
+        raise NoReports(
+            f"No pushed workflow can measure {sha}. Checked: {wanted}. "
+            "Pass --workflow-ref with a branch whose intake-tests.yml can run "
+            "that commit's scripts."
+        )
 
     def runs(self, sha: str) -> list[Run]:
         commit_runs = self._api(
@@ -231,8 +315,7 @@ class GithubCli:
 
     def dispatch(self, sha: str) -> None:
         command = ["gh", "workflow", "run", BASELINE_WORKFLOW, "-f", f"sha={sha}"]
-        if self.workflow_ref:
-            command += ["--ref", self.workflow_ref]
+        command += ["--ref", self.verified_workflow_ref(sha)]
         subprocess.run(
             command, check=True, capture_output=True, text=True, timeout=GH_SECONDS
         )
@@ -249,7 +332,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--workflow-ref",
         default=None,
-        help="Branch whose tier-baseline.yml a started run uses, to try a change to it",
+        help="Branch whose tier-baseline.yml a started run uses. Default: a pushed workflow that can run the measured scripts",
     )
     options = parser.parse_args(argv)
     if not re.fullmatch(r"[0-9a-f]{40}", options.sha):

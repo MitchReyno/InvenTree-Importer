@@ -253,7 +253,15 @@ jobs:
           # the tier's level. A tier baseline measures another commit, so it never does.
           TEST_COVERAGE_DIR: ${{ !inputs.baseline && contains(fromJSON(inputs.coverage-kinds), matrix.tier.level) && format('{0}/coverage/intake-server/{1}/{2}', github.workspace, matrix.tier.level, matrix.tier.part) || '' }}
           TIER_SCRIPT: ${{ matrix.tier.script }}
-        run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+        run: |
+          # A baseline of a commit from before the rename still has the old script names.
+          if ! node -e 'process.exit(require("./intake-server/package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$TIER_SCRIPT"; then
+            case "$TIER_SCRIPT" in
+              test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;
+              test:functional:serial) TIER_SCRIPT=test:process:serial ;;
+            esac
+          fi
+          pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
       # The serial job also runs the files kept on the built-in runner, which report beside
       # its own files. A measured commit from before that has neither the tool nor the files.
       - name: Join the mounted files' report to the shard's
@@ -295,11 +303,11 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { label: '1/4', script: 'test:process:parallel', shard: '1/4', group: 'process', level: 'functional', part: 'shard-1' }
-          - { label: '2/4', script: 'test:process:parallel', shard: '2/4', group: 'process', level: 'functional', part: 'shard-2' }
-          - { label: '3/4', script: 'test:process:parallel', shard: '3/4', group: 'process', level: 'functional', part: 'shard-3' }
-          - { label: '4/4', script: 'test:process:parallel', shard: '4/4', group: 'process', level: 'functional', part: 'shard-4' }
-          - { label: 'serial', script: 'test:process:serial', shard: '', group: 'process', level: 'functional', part: 'serial' }
+          - { label: '1/4', script: 'test:functional:parallel', shard: '1/4', group: 'functional', level: 'functional', part: 'shard-1' }
+          - { label: '2/4', script: 'test:functional:parallel', shard: '2/4', group: 'functional', level: 'functional', part: 'shard-2' }
+          - { label: '3/4', script: 'test:functional:parallel', shard: '3/4', group: 'functional', level: 'functional', part: 'shard-3' }
+          - { label: '4/4', script: 'test:functional:parallel', shard: '4/4', group: 'functional', level: 'functional', part: 'shard-4' }
+          - { label: 'serial', script: 'test:functional:serial', shard: '', group: 'functional', level: 'functional', part: 'serial' }
     env: *intake-shard-env
     steps: *intake-shard-steps
 
@@ -374,7 +382,7 @@ jobs:
         if: ${{ always() }}
         continue-on-error: true
         with:
-          pattern: intake-shard-process-*
+          pattern: intake-shard-functional-*
           path: .temp/ci-shard-reports
       - name: Publish the combined report
         if: ${{ always() }}
@@ -410,7 +418,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
         with:
-          name: test-speed-intake-process
+          name: test-speed-intake-functional
           path: ${{ runner.temp }}/speed.json
           if-no-files-found: warn
           retention-days: 14

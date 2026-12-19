@@ -75,3 +75,91 @@ Opening the pull request, marking it ready, and reopening it produced no Actions
 ## 2026-12-19T00:55+11:00
 
 Merged `main`. `claimLotGroups` now takes a pacing argument, and every lot-groups call passes `UNPACED`, including the two in `tests/support/lot-groups.ts`. There are 25 calls, the same number as the single file on `main`. The placement entries for `processing-worker.functional.test.ts` and `processing.integration.test.ts` went with those files. The four split files stay.
+
+## 2026-12-19T12:30+11:00
+
+Task 4 assigns the integration and functional shards by duration. Vitest 5 does not split the sorted path list: it hashes each path and slices that list by count. `test:pg` and `test:functional:parallel` now call `scripts/run-duration-shard.cjs`. The seconds come from the Intake Tests speed reports of `main` at `a59b169f7`, run 50370014390. A file with no recorded time takes the median of the files that have one. The longest file goes to the shard whose files so far take the least time. Serial files and the `vm-mounted` files stay out of the functional shards. The collection check and the placement check read the new script as the whole project. A tier baseline still treats that script as a Vitest run, because the shared configuration writes the case list.
+
+The public names of the functional tier used to say process. The intake scripts are now `test:functional`, `test:functional:parallel`, `test:functional:serial` and `test:functional:mounted`. Root `test:intake:process` is gone. `pnpm db:intake test:functional` runs the tier. CI artifacts are `intake-shard-functional-*` and `test-speed-intake-functional`. The media suite is `all-functional`. The placement capability `process` stays, because that word means starting a child. Archived OpenSpec history keeps the old names. `tier_reports.py` still downloads `intake-shard-process-*`, so a reused CI run from before the rename still yields its reports. A baseline started for such a commit uses this workflow, which now names the new scripts, so that measurement needs the reused run.
+
+Local format, markdown lint, the collection check, the placement check and `lint:tooling` passed. The machine was overloaded, so the test suites are left to CI. A draft pull request skips the intake jobs; marking it ready runs them.
+
+The first ready CI run failed **Changed paths**: `test_a_selected_rollup_always_gives_its_verdict` still counted `group: 'process'` after the workflow group became `functional`. That assertion now names `functional`.
+
+## Pre-review, task 4
+
+Scope is duration shards and the public rename of the functional tier. Non-goals: shrinking one bulky case, changing functional concurrency, changing the production 45s defaults, renaming the placement capability `process`, and rewriting archived OpenSpec history. A blocking finding is a file run twice or not at all, a shard the collection check misses, a remaining caller of a removed script name, or a CI rollup that cannot find its reports.
+
+## 2026-12-19T13:16+11:00
+
+CI run [50427416359](https://github.com/MitchReyno/InvenTree-Importer/actions/runs/50427416359) on `ca02ddee2` passed after Functional (4/4) was rerun. The first attempt of that job sat on `actions/setup-node@v6` for more than ten minutes. The rerun finished that step in four seconds and the shard passed. Integration shards took 4m05s, 2m58s, 2m58s and 2m40s of test time. Functional parallel shards took 4m23s, 4m55s, 3m34s and 4m12s.
+
+Adversarial pass before review of `ca02ddee2`. The four integration shards list 129 files, each once. The four functional shards list 101 files, each once. Serial and `vm-mounted` files are absent from the functional lists. Every current file has a recorded duration. Predicted shard totals are equal: 633s integration and 523s functional. `0/4`, `5/4`, `1/0`, `1`, `1/4/1` and `01/4` are refused. An empty `INTAKE_TEST_SHARD` lists every functional file. Living files no longer name `test:process`. The collection check, placement check and `tooling/tests/duration-shard.test.mjs` passed on this commit. Full tiers were left to CI.
+
+## Review round 1, commit ca02ddee2
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking. `pnpm tier:reports` downloaded pre-rename `intake-shard-process-*` artifacts, then rejected their `test:process:parallel` and `test:process:serial` metadata. A baseline of that commit then called `test:functional:*` on a checkout that does not have those scripts. `problems()` now counts both spellings as the same shard. The shard step runs the old script when the measured `package.json` lacks the new name. A complete old-format run is reused and starts no new baseline.
+
+Below the bar. `tooling/tests/duration-shard.test.mjs` takes its expected file list from the same `projectFiles()` helper the runner uses. The collection check and the CI rollup still compare against Vitest's own list. Left here.
+
+## Pre-review impact check, round 2
+
+The fix changes `problems()` so a report that names `test:process:parallel` or `test:process:serial` counts as the matching functional shard. `tier_reports.py` and `tier-baseline.yml` read that result. `shard_report.py` reads the shard name, not the script. The intake shard step runs the old script only when the measured `package.json` lacks the new name. Current CI still has the new names. A mixed complete set of old and new names passes. An old `1/4` standing in for a missing `2/4` still fails.
+
+Adversarial pass before review of `4d25fca31`. A complete pre-rename report set is accepted. The reuse test starts no new baseline. The workflow fallback keeps the new names on this checkout and resolves `main`'s `package.json` to the old parallel and serial scripts. `test:pg` stays. The GitHub script tests and the collection check passed. Full tiers stay in CI.
+
+## Review round 2, commit 4d25fca31
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking, same class as round 1. The workflow and the measured checkout can still disagree on script names. Round 1 made a new workflow run an old checkout. A default baseline of this pull request's head still starts `main`'s workflow, which calls `test:process:parallel` and `test:process:serial` on a checkout that no longer has those scripts. The shared rule is that a baseline uses a pushed workflow whose shard scripts the measured checkout can run. `pnpm tier:reports` now keeps the default branch when it can, otherwise a branch that contains the commit and whose workflow matches. `--workflow-ref` still overrides that. The four pairings of old and new workflow and checkout are tested.
+
+Below the bar, unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Below the bar, same compatibility class: the workflow test only checks that the old names appear. Left here.
+
+## Pre-review impact check, round 3
+
+The dispatch path now chooses a workflow ref. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged: a compatible ref is chosen only when a baseline starts. `TESTING.md` describes the default. An explicit `--workflow-ref` still wins.
+
+Adversarial pass before the next review. `main`'s workflow can measure `main` and cannot measure this head. This branch's workflow can measure both. The chosen ref for this head is `test/reuse-formed-batches-shards`. The chosen ref for `main` stays the default. The GitHub script tests passed. Full tiers stay in CI.
+
+## Review round 3, commit 4cc864a46
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking, same class as rounds 1 and 2. If the topic branch was missing from local tracking refs, the selector returned the same empty result it uses for a verified default, and dispatch started `main`'s workflow. Three rounds found the same class: a baseline can start on a workflow that cannot run the measured scripts. The shared rule is that a baseline starts only after a workflow has been verified against those scripts. The design now asks GitHub for the default branch, branches where the commit is head, and pull-request heads. It reads each candidate workflow and the measured `package.json` from GitHub. Dispatch always passes a verified `--ref`. If none can run the scripts, the command stops. An explicit `--workflow-ref` is checked the same way. A comment that only names the old script no longer counts as a fallback.
+
+Below the bar, unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Pre-review impact check, round 4
+
+Dispatch now verifies a workflow on GitHub before it starts a baseline. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged. `TESTING.md` describes the lookup and the refusal.
+
+Adversarial pass. This head verifies as `test/reuse-formed-batches-shards`. `main` verifies as `main`. An explicit `main` for this head is refused. A missing local tracking ref is no longer consulted. The GitHub script tests passed. Full tiers stay in CI.
+
+## Review round 4, commit eb19e5a7d
+
+Read-only review by GPT 6.2. Verdict: approve. Not posted.
+
+No blocking findings. Dispatch always passes a GitHub-verified `--ref`, and it refuses when no candidate workflow can run the measured scripts.
+
+Below the bar, same compatibility class as rounds 1–3. `workflow_can_measure` returns true when the workflow names no shard script, so a malformed workflow would pass the check. `candidate_refs` keeps a closed pull request's head branch, and a deleted branch then fails the raw contents read instead of being skipped. Unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## 2026-12-19T13:37+11:00
+
+CI on `eb19e5a7d` failed **Test / Packages and tooling**: `coverage.test.cjs` still required the shard step to be the one-line `run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"`. The fallback added for a pre-rename baseline made that step a script, which starts from `$TIER_SCRIPT` and then runs `"$script"`. The coverage test now checks that pair. **Test / End-to-end** failed after all five journeys passed, with `e2e_runner_not_drained:SIGTERM`, which is [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910). Intake integration and functional shards passed.
+
+## Review round 5, commit f3a806c61
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking. The fallback copied `$TIER_SCRIPT` into `$script`, and the collection check only treats an uppercase variable as a matrix script. A misspelled or removed matrix name then passed `node-collection.cjs`. The shard step now reassigns `$TIER_SCRIPT` and runs that name. The collection check also treats a lowercase variable as a matrix script. A regression holds the real intake workflow to reporting a misspelled matrix script.
+
+Below the bar. `shard.json` still records the matrix name, not the fallback name that ran; `canonical_script` already treats the two as the same shard. Unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Pre-review impact check, round 6
+
+The shard step again runs `"$TIER_SCRIPT"`. Readers are the collection check, the coverage test, the CI path test and `workflow_can_measure`, which now looks for `TIER_SCRIPT=` in the fallback arm. The collection regex accepts a lowercase variable so the same miss cannot hide the call again.
+
+Adversarial pass. A misspelled `test:functional:paralel` in the real workflow is reported. The same typo with the old `"$script"` call is also reported after the regex change. A comment that only names the old script still fails `workflow_can_measure`. The collection, coverage, CI path and tier-report tests passed. Full tiers stay in CI.

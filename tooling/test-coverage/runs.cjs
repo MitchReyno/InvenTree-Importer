@@ -79,8 +79,8 @@ const MEASURED = {
       ciOnly: true,
       projects: ['functional', 'functional-serial'],
       runs: [
-        ...shards('test:process:parallel', 4),
-        { part: 'serial', script: 'test:process:serial' },
+        ...shards('test:functional:parallel', 4),
+        { part: 'serial', script: 'test:functional:serial' },
       ],
     },
   },

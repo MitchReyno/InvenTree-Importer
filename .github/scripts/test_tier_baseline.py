@@ -70,13 +70,21 @@ class TierBaselineTests(unittest.TestCase):
         def manifest(scripts):
             return json.dumps({"scripts": scripts})
 
-        tiers = ("test:pg", "test:process:parallel", "test:process:serial")
+        tiers = ("test:pg", "test:functional:parallel", "test:functional:serial")
         built_in = "tsx --test ${INTAKE_TEST_INVENTORY:+--test-reporter=x}"
         self.assertTrue(writes_inventory(manifest(dict.fromkeys(tiers, built_in))))
         vitest = dict.fromkeys(tiers, "vitest run --project functional")
         self.assertTrue(writes_inventory(manifest(vitest)))
+        sharded = {
+            **vitest,
+            "test:pg": "node scripts/run-duration-shard.cjs integration",
+            "test:functional:parallel": "node scripts/run-duration-shard.cjs functional",
+        }
+        self.assertTrue(writes_inventory(manifest(sharded)))
         # A serial script that sets a variable first is still a Vitest run.
-        vitest["test:process:serial"] = "INTAKE_TEST_NO_SWEEP=1 vitest run --project s"
+        vitest["test:functional:serial"] = (
+            "INTAKE_TEST_NO_SWEEP=1 vitest run --project s"
+        )
         self.assertTrue(writes_inventory(manifest(vitest)))
         # From before the list: the built-in runner with no reporter for it.
         older = dict.fromkeys(tiers, "tsx --test 'tests/**/*.test.ts'")
@@ -92,12 +100,24 @@ class TierBaselineTests(unittest.TestCase):
         self.assertTrue(writes_inventory(package))
         self.assertTrue(writes_inventory(package.replace("INTAKE_TEST_INVENTORY", "X")))
 
+    def test_a_pre_rename_report_counts_as_the_functional_shard(self):
+        shards = tuple(
+            (
+                script.replace("test:functional:", "test:process:"),
+                shard,
+            )
+            for script, shard in EXPECTED_SHARDS
+        )
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * COUNT, shards=shards)
+            self.assertEqual(problems(Path(directory), SHA), [])
+
     def test_a_missing_shard_fails(self):
         with TemporaryDirectory() as directory:
             write_shards(Path(directory), [SHA] * (COUNT - 1))
             self.assertEqual(
                 problems(Path(directory), SHA),
-                ["test:process:serial (all): 0 reports, expected 1"],
+                ["test:functional:serial (all): 0 reports, expected 1"],
             )
 
     def test_a_duplicated_shard_cannot_stand_in_for_a_missing_one(self):
@@ -138,6 +158,8 @@ class TierBaselineTests(unittest.TestCase):
         )
         self.assertEqual(checkouts, ["", "", "${{ inputs.ref }}", "", ""])
         self.assertIn("steps: *intake-shard-steps", workflow)
+        self.assertIn("test:process:parallel", workflow)
+        self.assertIn("test:process:serial", workflow)
 
     def test_the_run_measures_and_checks_the_requested_commit(self):
         workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")

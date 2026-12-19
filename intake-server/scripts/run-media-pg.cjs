@@ -74,10 +74,10 @@ const SUITES = {
   browser: 'tests/fixtures/media-browser.ts',
   startup: 'tests/media/media-startup-authority.functional.test.ts',
   'all-pg': null,
-  'all-process': null,
+  'all-functional': null,
 }
 
-/** The files a suite runs. Serial process tests run after the parallel ones. */
+/** The files a suite runs. Serial functional tests run after the parallel ones. */
 async function suiteFiles(suite) {
   if (!Object.hasOwn(SUITES, suite)) {
     throw new Error('unknown_media_pg_suite')
@@ -85,7 +85,7 @@ async function suiteFiles(suite) {
   if (suite === 'all-pg') {
     return tierFiles('pg')
   }
-  if (suite === 'all-process') {
+  if (suite === 'all-functional') {
     return [...(await tierFiles('process')), ...(await tierFiles('serial'))]
   }
   return [SUITES[suite]]

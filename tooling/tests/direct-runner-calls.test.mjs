@@ -19,6 +19,8 @@ const SCRIPT_ROOTS = [
 /** Files that may name a runner, each with the reason. */
 const EXEMPT = {
   'intake-server/scripts/run-test-files.cjs': 'the launcher',
+  'intake-server/scripts/run-duration-shard.cjs':
+    'runs one duration shard of a project the collection check already follows',
   'tooling/deployment/tests/dispatch/smoke.sh': 'runs inside an app image, which has no launcher',
   'tooling/deployment/tests/dispatch/live-tools.sh': 'runs against a paired VM, as smoke.sh does',
   'tooling/test-budgets/vitest-projects.cjs': 'lists the frontend projects only',

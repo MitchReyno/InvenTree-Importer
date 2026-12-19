@@ -9,11 +9,13 @@ from tier_baseline import EXPECTED_SHARDS
 from tier_reports import (
     APPEAR_SECONDS,
     POLL_SECONDS,
+    GithubCli,
     NoReports,
     Run,
     find_reports,
     runs_from_api,
     shard_artifacts,
+    workflow_can_measure,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,6 +122,18 @@ class FindReportsTests(unittest.TestCase):
         self.assertTrue((found / "intake-shard-0" / "inventory.jsonl").is_file())
         self.assertEqual(github.dispatched, [])
         self.assertEqual(self.clock.sleeps, 0)
+
+    def test_a_pre_rename_run_with_every_report_is_reused(self):
+        def old_reports(directory):
+            shards = tuple(
+                (script.replace("test:functional:", "test:process:"), shard)
+                for script, shard in EXPECTED_SHARDS
+            )
+            write_reports(directory, shards=shards)
+
+        github = FakeGithub([[run(1)]], {1: old_reports})
+        self.assertEqual(self.find(github).name, "1-1")
+        self.assertEqual(github.dispatched, [])
 
     def test_a_run_that_failed_a_case_is_still_reused(self):
         github = FakeGithub([[run(1, conclusion="failure")]], {1: write_reports})
@@ -291,7 +305,8 @@ class ShardArtifactsTests(unittest.TestCase):
             return {"name": name, "expired": expired}
 
         listed = [
-            artifact("intake-shard-process-4"),
+            artifact("intake-shard-functional-4"),
+            artifact("intake-shard-process-3"),
             artifact("intake-shard-pg-0"),
             # A rerun uploads the same name again.
             artifact("intake-shard-pg-0"),
@@ -300,8 +315,121 @@ class ShardArtifactsTests(unittest.TestCase):
             artifact("test-speed-intake-pg"),
         ]
         self.assertEqual(
-            shard_artifacts(listed), ["intake-shard-pg-0", "intake-shard-process-4"]
+            shard_artifacts(listed),
+            [
+                "intake-shard-functional-4",
+                "intake-shard-pg-0",
+                "intake-shard-process-3",
+            ],
         )
+
+
+class FakeGithubCli(GithubCli):
+    def __init__(
+        self, packages, workflows, heads=(), pulls=(), default="main", workflow_ref=None
+    ):
+        super().__init__(workflow_ref)
+        self.packages = packages
+        self.workflows = workflows
+        self.heads = list(heads)
+        self.pulls = list(pulls)
+        self.default = default
+        self.commands = []
+
+    def _api(self, path):
+        if path == "repos/{owner}/{repo}":
+            return {"default_branch": self.default}
+        if path.endswith("/branches-where-head"):
+            return [{"name": name} for name in self.heads]
+        if path.endswith("/pulls"):
+            return [{"head": {"ref": name}} for name in self.pulls]
+        raise AssertionError(path)
+
+    def _raw(self, path):
+        if "package.json" in path:
+            sha = path.rsplit("ref=", 1)[1]
+            return self.packages[sha]
+        ref = path.rsplit("ref=", 1)[1]
+        return self.workflows[ref]
+
+
+OLD_WORKFLOW = "script: 'test:pg'\nscript: 'test:process:parallel'\nscript: 'test:process:serial'\n"
+NEW_WORKFLOW = (
+    "script: 'test:pg'\n"
+    "script: 'test:functional:parallel'\n"
+    "script: 'test:functional:serial'\n"
+    "test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;\n"
+    "test:functional:serial) TIER_SCRIPT=test:process:serial ;;\n"
+)
+OLD_PACKAGE = json.dumps(
+    {
+        "scripts": {
+            "test:pg": "vitest",
+            "test:process:parallel": "vitest",
+            "test:process:serial": "vitest",
+        }
+    }
+)
+NEW_PACKAGE = json.dumps(
+    {
+        "scripts": {
+            "test:pg": "vitest",
+            "test:functional:parallel": "vitest",
+            "test:functional:serial": "vitest",
+        }
+    }
+)
+
+
+class WorkflowRefTests(unittest.TestCase):
+    def test_each_pairing_of_workflow_and_checkout_is_judged(self):
+        self.assertTrue(workflow_can_measure(OLD_WORKFLOW, OLD_PACKAGE))
+        self.assertFalse(workflow_can_measure(OLD_WORKFLOW, NEW_PACKAGE))
+        self.assertTrue(workflow_can_measure(NEW_WORKFLOW, NEW_PACKAGE))
+        self.assertTrue(workflow_can_measure(NEW_WORKFLOW, OLD_PACKAGE))
+        comment_only = NEW_WORKFLOW.replace(
+            "test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;\n",
+            "# test:process:parallel\n",
+        )
+        self.assertFalse(workflow_can_measure(comment_only, OLD_PACKAGE))
+
+    def test_a_head_commit_uses_a_workflow_that_can_run_its_scripts(self):
+        github = FakeGithubCli(
+            {SHA: NEW_PACKAGE, OTHER: OLD_PACKAGE},
+            {"main": OLD_WORKFLOW, "topic": NEW_WORKFLOW},
+            heads=["topic"],
+            pulls=["topic"],
+        )
+        self.assertEqual(github.verified_workflow_ref(SHA), "topic")
+        self.assertEqual(github.verified_workflow_ref(OTHER), "main")
+
+    def test_a_missing_local_branch_still_uses_the_github_head(self):
+        github = FakeGithubCli(
+            {SHA: NEW_PACKAGE},
+            {"main": OLD_WORKFLOW, "topic": NEW_WORKFLOW},
+            heads=["topic"],
+        )
+        self.assertEqual(github.verified_workflow_ref(SHA), "topic")
+
+    def test_dispatch_refuses_when_no_workflow_can_measure_the_commit(self):
+        github = FakeGithubCli(
+            {SHA: NEW_PACKAGE},
+            {"main": OLD_WORKFLOW},
+        )
+        with self.assertRaises(NoReports) as raised:
+            github.dispatch(SHA)
+        self.assertIn("No pushed workflow can measure", str(raised.exception))
+
+    def test_an_explicit_ref_is_still_verified(self):
+        github = FakeGithubCli(
+            {SHA: NEW_PACKAGE},
+            {"main": OLD_WORKFLOW, "topic": NEW_WORKFLOW},
+            workflow_ref="main",
+        )
+        with self.assertRaises(NoReports):
+            github.verified_workflow_ref(SHA)
+        github.workflow_ref = "topic"
+        self.assertEqual(github.verified_workflow_ref(SHA), "topic")
 
 
 class WorkflowTests(unittest.TestCase):

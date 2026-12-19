@@ -158,7 +158,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - Behaviour-preserving refactor; the characterization test and the full tiers are the regression.
   - For `capture-setup.cjs`, first run it against a disposable database on the current code and record its grants, then compare after the change.
 
-- Verification: `pnpm db:intake test`, `pnpm db:intake test:process` (including serial); `pnpm test:intake`; typecheck, lint and format checks; both scripts through their documented commands (`intake-server/README.md:34`, `pnpm --filter @invimport/intake-server db:dev migrate`) against disposable databases; the fixture-cost measurement.
+- Verification: `pnpm db:intake test`, `pnpm db:intake test:functional` (including serial); `pnpm test:intake`; typecheck, lint and format checks; both scripts through their documented commands (`intake-server/README.md:34`, `pnpm --filter @invimport/intake-server db:dev migrate`) against disposable databases; the fixture-cost measurement.
 
 - Risks and decisions: each wrapper call is its own transaction and catalogue read. The measurement decides whether batching is needed.
 
@@ -339,7 +339,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 
 - TDD approach: test and tooling change. The full tiers are the regression. A test that fails because the API kind widened is either moved to sets, with the reason in the PR description, or shows a real gap to raise.
 
-- Verification: `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process` with serial; both scripts through their documented commands against disposable databases; fixture cost and PG tier wall time against the PR-1 baseline.
+- Verification: `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:functional` with serial; both scripts through their documented commands against disposable databases; fixture cost and PG tier wall time against the PR-1 baseline.
 
 - Risks and decisions: widening the fixture API role can hide a refusal a test meant to prove; list each test moved to sets.
 

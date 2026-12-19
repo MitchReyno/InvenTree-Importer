@@ -52,7 +52,7 @@ No production authority changes. The channel secret and actor id are the synthet
 
 `tests/processing/formed-batch-reuse.integration.test.ts` forms a batch, edits a note, forms another with the same note, and checks that the second has the same batch and lead ids, a different database, the original note, and an HTTP read of the batch.
 
-Then the files that repeat this setup: `session-continuation-groups.integration.test.ts`, `lot-groups.functional.test.ts` and `stage-briefs.integration.test.ts`. The protected-host case and the no-receipt stale-slot case cover the two waits. The split keeps the same cases, and the shard check still sees every file. The full PostgreSQL and process tiers stay in CI.
+Then the files that repeat this setup: `session-continuation-groups.integration.test.ts`, `lot-groups.functional.test.ts` and `stage-briefs.integration.test.ts`. The protected-host case and the no-receipt stale-slot case cover the two waits. The split keeps the same cases, and the shard check still sees every file. The full PostgreSQL and functional tiers stay in CI.
 
 Core flows touched: None. The change is test setup. The cases that call `formedBatch` still assert the same product behavior.
 

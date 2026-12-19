@@ -12,83 +12,113 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 ## Task map and dependencies
 
-| Task | Type | Prerequisites | Acceptance |
-| --- | --- | --- | --- |
-| 1. Typed event kinds and hint coverage | Server behavior + enabling | None | "Live events committed with domain changes" (all but history-visible outbox ordering, which task 8 owns); "Unmapped event kind in source" |
-| 2. Header intervals and live safety | Frontend behavior | Task 1 (slot-release hint and coverage proven) | "Live client reconciliation and polling fallback" (header read; the status-poll change is task 5's); header "Active-agent occupancy and scoped freshness" (interval clause, "Quiet channel and Resume") |
-| 3. Topics on hints, protocol v2 | Contract + server + client protocol | Tasks 1 and 2 (PR-A's optional HTTP decoders) | "Live authorized channel"; "Live commit-ordered cursor hints" (all but the restored-history scenarios; for "Undelivered status in a mixed window" the wire assertion only, task 5 owning the browser half) |
-| 4. Restored-history boundary | Migration + server + frontend behavior | Task 3 | The restored-history scenarios of "Live authorized channel" and "Live commit-ordered cursor hints" |
-| 4b. Drop `batch_id` from live subscribe (protocol v3) | Contract + server + client subscription | Task 4 | "Live authorized channel", "Live scope and stream limit"; one socket kept across list/batch/settings navigation |
-| 5. Relevance-scoped reconciliation and command cutoffs | Frontend behavior | Task 4b | "Targeted live reconciliation" (reconciliation and cutoffs); "Live commit-ordered cursor hints" "Undelivered status in a mixed window" (browser half); "Live client reconciliation and polling fallback" (Processing status lines) |
-| 6. Inbox attempt binding and receipt-only retries | Migration + contract + server + frontend behavior | Task 5 | `processing-agent-sessions` "Queued inbox in every session state" |
-| 7. Command and renderer qualification | Frontend + small contract/server behavior | Task 5; after task 6 | "Targeted live reconciliation" (commands and renderers); "Live client reconciliation and polling fallback" (session list and Settings totals); `capture-media` Delete; `processing-lot-forming` suggestions; settings verification |
-| 8. Server progress frames | Contract + server behavior | Tasks 3 to 7 | "Live display-only agent progress" |
-| 9. Client progress overlay and renderers | Frontend behavior | Task 8 | "Pushed progress stays display-only"; "Pushed progress lifetime"; "Targeted live reconciliation" → "Status-only frame", "Complete status frame with a late row below the newest page", "Mixed window with a late status row"; header "New status line on a live channel" |
+| Task                                                   | Type                                              | Prerequisites                                  | Acceptance                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. Typed event kinds and hint coverage                 | Server behavior + enabling                        | None                                           | "Live events committed with domain changes" (all but history-visible outbox ordering, which task 8 owns); "Unmapped event kind in source"                                                                                                                                |
+| 2. Header intervals and live safety                    | Frontend behavior                                 | Task 1 (slot-release hint and coverage proven) | "Live client reconciliation and polling fallback" (header read; the status-poll change is task 5's); header "Active-agent occupancy and scoped freshness" (interval clause, "Quiet channel and Resume")                                                                  |
+| 3. Topics on hints, protocol v2                        | Contract + server + client protocol               | Tasks 1 and 2 (PR-A's optional HTTP decoders)  | "Live authorized channel"; "Live commit-ordered cursor hints" (all but the restored-history scenarios; for "Undelivered status in a mixed window" the wire assertion only, task 5 owning the browser half)                                                               |
+| 4. Restored-history boundary                           | Migration + server + frontend behavior            | Task 3                                         | The restored-history scenarios of "Live authorized channel" and "Live commit-ordered cursor hints"                                                                                                                                                                       |
+| 4b. Drop `batch_id` from live subscribe (protocol v3)  | Contract + server + client subscription           | Task 4                                         | "Live authorized channel", "Live scope and stream limit"; one socket kept across list/batch/settings navigation                                                                                                                                                          |
+| 5. Relevance-scoped reconciliation and command cutoffs | Frontend behavior                                 | Task 4b                                        | "Targeted live reconciliation" (reconciliation and cutoffs); "Live commit-ordered cursor hints" "Undelivered status in a mixed window" (browser half); "Live client reconciliation and polling fallback" (Processing status lines)                                       |
+| 6. Inbox attempt binding and receipt-only retries      | Migration + contract + server + frontend behavior | Task 5                                         | `processing-agent-sessions` "Queued inbox in every session state"                                                                                                                                                                                                        |
+| 7. Command and renderer qualification                  | Frontend + small contract/server behavior         | Task 5; after task 6                           | "Targeted live reconciliation" (commands and renderers); "Live client reconciliation and polling fallback" (session list and Settings totals); `capture-media` Delete; `processing-lot-forming` suggestions; settings verification                                       |
+| 8. Server progress frames                              | Contract + server behavior                        | Tasks 3 to 7                                   | "Live display-only agent progress"                                                                                                                                                                                                                                       |
+| 9. Client progress overlay and renderers               | Frontend behavior                                 | Task 8                                         | "Pushed progress stays display-only"; "Pushed progress lifetime"; "Targeted live reconciliation" → "Status-only frame", "Complete status frame with a late row below the newest page", "Mixed window with a late status row"; header "New status line on a live channel" |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
-| --- | --- | --- | --- | --- | --- | --- |
-| PR-A | Every in-scope agent write proven to hint; reconciliation drains per read; the whole-scope coverage fence; header work drops to a 45 s verification read; Capture's status read keeps its poll | Tasks 1, 2 | Uses today's protocol and whole-scope reconciliation, so it is safe alone; it slows the header read from 30 to 45 s and lays the safety groundwork, while the other polls stay until PR-B | None; merges first | `main`, `feat/push-agent-activity-live-intervals`, `feat(push-agent-activity-live): slow header polling and fence lost coverage` | `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm db:intake test` and `pnpm db:intake test:process` run locally and recorded, request counts, independent exact-head review, green CI |
-| PR-B1 | Hints carry topics on `bench-intake-live/2`; status lines publish `session_status`; `latest_status.seq` emitted; the client speaks `/2` but still reconciles the whole scope | Task 3 | The protocol bump, with the full frame union, must ship with its client in one deploy; keeping whole-scope reconciliation makes it safe alone | After PR-A | `main`, `feat/push-agent-activity-live-topics`, `feat(push-agent-activity-live): carry topics on live hints` | As PR-A plus `pnpm contracts:check`, the 1002 check against a PR-A tab |
-| PR-B2 | The database `history_id` and the restored-history boundary: fenced reads, writes and waiters, generation-bound responses, kept drafts | Task 4 | One migration and one boundary concept, testable alone against restore | After PR-B1 | `main`, `feat/push-agent-activity-live-history`, `feat(push-agent-activity-live): fence reads and writes across a restored history` | As PR-B1 plus upgrade and restore as the restricted web role, and the rollback order documented |
-| PR-B2b | Drop `batch_id` from `LiveSubscribe`, server prioritization and `live_batch_unavailable`; bump to `bench-intake-live/3`; keep one socket across navigation | Task 4b | Avoids socket churn, spurious coverage loss and `1012` reconnect loops when navigating across batches and lists before PR-B3 narrows refetches | After PR-B2 | `main`, `feat/push-agent-activity-live-drop-batch-id`, `feat(push-agent-activity-live): drop batch_id from live subscribe` | As PR-B1 plus the 1002 check against a `/2` tab and the list <-> batch single-socket regression test |
-| PR-B3 | One classification picks the reads to refetch, with separate display and command cutoffs; Processing status lines and Capture's status read stop polling | Task 5 | The core of targeted reconciliation; the commands and renderers that consume it follow | After PR-B2b | `main`, `feat/push-agent-activity-live-targeted`, `feat(push-agent-activity-live): refetch only reads a hint affects` | As PR-B1 plus request counts, the manual two-batch check, the PR-B rollout gate (slot release), and BI-021 coordination per design |
-| PR-B4 | Every inbox send names its attempt; receipts include it; receipt-only Retry | Task 6 | One server rule and its callers, with its own migration | After PR-B3 | `main`, `feat/push-agent-activity-live-inbox-attempts`, `feat(push-agent-activity-live): bind inbox sends to their attempt` | As PR-B1 plus the inbox PostgreSQL tests; adjacent-build rollback: a PR-B4 tab against a restored PR-B3 build has its attempt-bound sends refused without losing the retained intent or draft; upgrade: a PR-B3 tab left open against PR-B4 is refused by its client level; rollback: a PR-B4 tab that has adopted the restored history and a fresh write token on PR-B3 is refused by its newer level before any mutation; and the archive restore rotates the history id, so receipts created after the backup are gone and open tabs see a restored-history boundary |
-| PR-B5 | Commands and renderers qualify against their exact read: Start fresh, Delete, Match, suggestions, catalogue, Batch Defaults, settings, attention, pills, briefs and history pages; the session list and Settings totals stop polling once settings verification carries Start fresh eligibility | Task 7 | Consumers of task 5's freshness, reviewable as an audit | After PR-B4 | `main`, `feat/push-agent-activity-live-qualified`, `feat(push-agent-activity-live): qualify commands and displays by their exact read` | As PR-B1 plus the renderer and command audits listed in the PR; adjacent-build rollback: a PR-B5 tab holding a valid PR-B4 write token has its writes, the changed payloads (Delete, suggestions, whole-batch Match) included, refused by its newer client level before any mutation, without losing retained intents or drafts; upgrade: a PR-B4 tab left open against PR-B5 has its writes, suggestions included, refused by its client level before any mutation, with drafts kept and exact receipt replay still served; every shared-list scenario accounted for |
-| PR-C | Status lines and the transcript tail pushed; status-only windows skip summary reads | Tasks 8, 9 | One user-visible feature; frame content and overlay ship together | After PR-B5 | `main`, `feat/push-agent-activity-live-progress`, `feat(push-agent-activity-live): push agent progress to the page` | As PR-B1 plus a demo recording (UI change), and a rollout check: a PR-B5 tab through a status-only update against the PR-C server |
+| Bundle | Outcome and included work                                                                                                                                                                                                                                                                       | Task/checklist coverage | Why this boundary is sensible                                                                                                                                                             | Prerequisites and merge order | Base, branch and subject                                                                                                               | Verification and merge gates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | Every in-scope agent write proven to hint; reconciliation drains per read; the whole-scope coverage fence; header work drops to a 45 s verification read; Capture's status read keeps its poll                                                                                                  | Tasks 1, 2              | Uses today's protocol and whole-scope reconciliation, so it is safe alone; it slows the header read from 30 to 45 s and lays the safety groundwork, while the other polls stay until PR-B | None; merges first            | `main`, `feat/push-agent-activity-live-intervals`, `feat(push-agent-activity-live): slow header polling and fence lost coverage`       | `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm db:intake test` and `pnpm db:intake test:functional` run locally and recorded, request counts, independent exact-head review, green CI                                                                                                                                                                                                                                                                                                                                                                                |
+| PR-B1  | Hints carry topics on `bench-intake-live/2`; status lines publish `session_status`; `latest_status.seq` emitted; the client speaks `/2` but still reconciles the whole scope                                                                                                                    | Task 3                  | The protocol bump, with the full frame union, must ship with its client in one deploy; keeping whole-scope reconciliation makes it safe alone                                             | After PR-A                    | `main`, `feat/push-agent-activity-live-topics`, `feat(push-agent-activity-live): carry topics on live hints`                           | As PR-A plus `pnpm contracts:check`, the 1002 check against a PR-A tab                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| PR-B2  | The database `history_id` and the restored-history boundary: fenced reads, writes and waiters, generation-bound responses, kept drafts                                                                                                                                                          | Task 4                  | One migration and one boundary concept, testable alone against restore                                                                                                                    | After PR-B1                   | `main`, `feat/push-agent-activity-live-history`, `feat(push-agent-activity-live): fence reads and writes across a restored history`    | As PR-B1 plus upgrade and restore as the restricted web role, and the rollback order documented                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| PR-B2b | Drop `batch_id` from `LiveSubscribe`, server prioritization and `live_batch_unavailable`; bump to `bench-intake-live/3`; keep one socket across navigation                                                                                                                                      | Task 4b                 | Avoids socket churn, spurious coverage loss and `1012` reconnect loops when navigating across batches and lists before PR-B3 narrows refetches                                            | After PR-B2                   | `main`, `feat/push-agent-activity-live-drop-batch-id`, `feat(push-agent-activity-live): drop batch_id from live subscribe`             | As PR-B1 plus the 1002 check against a `/2` tab and the list <-> batch single-socket regression test                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| PR-B3  | One classification picks the reads to refetch, with separate display and command cutoffs; Processing status lines and Capture's status read stop polling                                                                                                                                        | Task 5                  | The core of targeted reconciliation; the commands and renderers that consume it follow                                                                                                    | After PR-B2b                  | `main`, `feat/push-agent-activity-live-targeted`, `feat(push-agent-activity-live): refetch only reads a hint affects`                  | As PR-B1 plus request counts, the manual two-batch check, the PR-B rollout gate (slot release), and BI-021 coordination per design                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| PR-B4  | Every inbox send names its attempt; receipts include it; receipt-only Retry                                                                                                                                                                                                                     | Task 6                  | One server rule and its callers, with its own migration                                                                                                                                   | After PR-B3                   | `main`, `feat/push-agent-activity-live-inbox-attempts`, `feat(push-agent-activity-live): bind inbox sends to their attempt`            | As PR-B1 plus the inbox PostgreSQL tests; adjacent-build rollback: a PR-B4 tab against a restored PR-B3 build has its attempt-bound sends refused without losing the retained intent or draft; upgrade: a PR-B3 tab left open against PR-B4 is refused by its client level; rollback: a PR-B4 tab that has adopted the restored history and a fresh write token on PR-B3 is refused by its newer level before any mutation; and the archive restore rotates the history id, so receipts created after the backup are gone and open tabs see a restored-history boundary |
+| PR-B5  | Commands and renderers qualify against their exact read: Start fresh, Delete, Match, suggestions, catalogue, Batch Defaults, settings, attention, pills, briefs and history pages; the session list and Settings totals stop polling once settings verification carries Start fresh eligibility | Task 7                  | Consumers of task 5's freshness, reviewable as an audit                                                                                                                                   | After PR-B4                   | `main`, `feat/push-agent-activity-live-qualified`, `feat(push-agent-activity-live): qualify commands and displays by their exact read` | As PR-B1 plus the renderer and command audits listed in the PR; adjacent-build rollback: a PR-B5 tab holding a valid PR-B4 write token has its writes, the changed payloads (Delete, suggestions, whole-batch Match) included, refused by its newer client level before any mutation, without losing retained intents or drafts; upgrade: a PR-B4 tab left open against PR-B5 has its writes, suggestions included, refused by its client level before any mutation, with drafts kept and exact receipt replay still served; every shared-list scenario accounted for   |
+| PR-C   | Status lines and the transcript tail pushed; status-only windows skip summary reads                                                                                                                                                                                                             | Tasks 8, 9              | One user-visible feature; frame content and overlay ship together                                                                                                                         | After PR-B5                   | `main`, `feat/push-agent-activity-live-progress`, `feat(push-agent-activity-live): push agent progress to the page`                    | As PR-B1 plus a demo recording (UI change), and a rollout check: a PR-B5 tab through a status-only update against the PR-C server                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## 1. Typed event kinds and hint coverage
 
 - PR delivery: PR-A.
+
 - Outcome:
   - Every event kind is in a typed table.
   - Every in-scope agent write behind the reads in tasks 2, 5 and 7 appends a batch-stream event in its transaction, including slot release. The lock-order changes shipped here are `releaseConfirmedSlot` (the interruption's publication is deferred until the slot compare-and-update succeeds, then appended once: `processing_changed` when recovery changed Processing state, `session_changed` when it changed only the session (a logically cancelled session moving to `cancelled`), `session_slot_released` only for a slot-only release; interruption returns an explicit outcome. Test with PostgreSQL that each path, including the cancellation race, commits exactly one event of the right kind after the slot update, and a lost update commits none) and multi-batch publication order (1.5). History-visible outbox ordering is task 8's.
   - A table-level audit shows which tables `sessions`-topic writers change against which tables the skipped families read. Overlapping kinds move to `processing`.
   - The history-visible outbox writers are listed for task 8.
+
 - Scope and approach: `intake-server/src/db/authority.ts` `appendEvent` takes `EventKind` from a `const` record in new `intake-server/src/live/topics.ts`, with topics from the design table. Type the computed kinds (`media/edit.ts` `mediaEventKind`, `review/prepare-selection.service.ts`, `processing/match/settle.ts`). Add `session_slot_released` in `agents/held-capacity.ts` for in-scope attempts. Audit the writers of agent session state, outbox (`agents/tools/outbox.ts`), pause and inbox, and the agent VM coordinator's write path.
+
 - Prerequisites: None.
+
 - Acceptance: hint coverage and the lock-order changes this task ships. That means "Slot released for a finished session", "Snapshot then hint", "Unmapped event kind in source", and "Agent write without a hint" for every path except the history-visible outbox ordering, which task 8 owns.
+
 - TDD approach: PostgreSQL tests per write path, asserting the batch head advanced in the same transaction and didn't on rollback. Expect RED for slot release (no event today) and for any other gap found.
-- Verification: `pnpm typecheck:intake`, `pnpm test:intake`, `pnpm db:intake test`, and `pnpm db:intake test:process` for the worker-recovery change. Build the decoder and probe images first, since slow tiers time out without them.
+
+- Verification: `pnpm typecheck:intake`, `pnpm test:intake`, `pnpm db:intake test`, and `pnpm db:intake test:functional` for the worker-recovery change. Build the decoder and probe images first, since slow tiers time out without them.
+
 - Risks and decisions: the reads the header shows include a foreign-scope contribution to actor-wide occupancy that no in-scope hint covers (in-scope lane changes are hinted); task 2's verification read handles that.
 
 - [x] 1.1 Inventory every `appendEvent` call and agent-state writer, with the tables each touches; put the inventory in the PR description.
+
 - [x] 1.2 RED: add the per-path hint tests (session state, slot release for a running and a terminal session and a lost compare-and-update, status line, other outbox items, pause/resume, inbox) and rollback cases; record which fail.
+
 - [x] 1.3 GREEN: add `EventKind` and the kind table, type the computed kinds, add the slot-release event (deferring the interruption's publication on that path) and any other missing events.
+
 - [x] 1.4 Add the call-site test for unmapped kinds and the table-level `sessions` audit. Include direct SQL publishers: test the kinds emitted by the installed triggers that insert into `ui_event` (`migrations/0004_manual_review.sql:177–203`, `0005_media.sql:297–322`, `0010_supported_effects.sql:174–175`) against the topic table. Under `/1` every hint already reconciles every read, so an unknown retained row needs no reset yet; task 3 sends it as a reset once hints carry topics. Replace the `'qualification'` and `'fixture'` test kinds (`src/live/live.integration.test.ts`, `tests/operations/foundation.integration.test.ts`) with real mapped kinds, and seed an unknown retained kind through a test-only database fixture.
+
 - [x] 1.4b Give each projection pass an overall deadline (5 s) bound to its transaction. Give projections a separate pool with an explicit share of the web role's four-connection budget (two general HTTP, one health, one projection; `main.ts:109–114, 193`), so they never wait in the shared pool's queue, and queue passes in the process before checkout (`pg-pool` can't cancel an acquisition): a closed socket's pass leaves the queue, and a checkout that completes after its socket closed is released at once without starting a transaction. On expiry, or when the socket closes first: schedule no further replay queries, cancel the in-flight query, roll back and release the connection, and discard the connection if cancellation hasn't settled within 1 s; on expiry also close the socket with 1012, even while heartbeats are answered. Test repeated early closes with a stalled projection and a fallback GET, run under the four-connection role limit (`tests/support/capture-process.ts:19–28`), including while the projection pool is already full, and assert that health checks still acquire a connection: abandoned passes never start a transaction or take a checkout ahead of the fallback GET, which gets a shared-pool connection at once (`intake-server/src/live/routes.ts`, `projection.ts`). Test several stalled passes and reconnects; verify a fallback HTTP read can still get a connection.
+
 - [x] 1.5 Sort multi-batch publication by stream ID after domain work (Pause all in `agents/pause.ts`, instruction relay in `agents/instructions.ts`); test with batch and stream IDs in opposite orders.
+
 - [x] 1.6 List the history-visible outbox writers and where each event sits relative to its outbox row (lot forming writes its row after its domain event; `photo_release` is history-excluded).
+
 - [x] 1.7 Update `intake-server/ARCHITECTURE.md` (event kinds and topics); run the owning checks and record results.
 
 ## 2. Header intervals and live safety
 
 - PR delivery: PR-A.
+
 - Outcome:
   - Processing status lines (and Capture's status read) keep their 15 s poll here. Removing it needs protected replacements and cursor qualification, so a steady stream of hints can't starve the refresh; those ship in task 5, which removes the poll.
   - The agent session list and Settings totals keep their 10 s live poll here. It carries Start fresh eligibility, which settings saves don't hint, so its removal waits for task 7's settings verification.
   - Header work also attempts a 45 s verification read while live. Resume stays available on a quiet channel while those foreground reads succeed; slow or failed reads still expire at 60 s.
+
 - Scope and approach: `header/useHeaderObservations.ts:101`. Add an `OCCUPANCY_VERIFY_MS = 45_000` beside `HEADER_FRESH_MS`, with a test that it stays below `HEADER_FRESH_MS`. Update the comments that justified the old timers. Leave `header-connection`'s polling cadence unchanged (task 2.4 splits its forced check out of the reconciled query).
+
 - Prerequisites: Task 1.
+
 - Acceptance: "Polling intervals" and "Agents working on a healthy channel" for the header read, "Lane occupancy outside the subscription"; header "Quiet channel and Resume", "Verification read fails on a quiet channel".
+
 - TDD approach: fake-timer hook and component tests under each retained-interval value. Expect RED today: the 30 s header read.
+
 - Verification: `pnpm test:frontend`, `pnpm --filter @invimport/frontend typecheck`, `pnpm lint:frontend`, `pnpm build`. Record one-minute request counts with an agent running, before and after.
+
 - Risks and decisions: Pause and Pause all freshness tests must stay green.
 
 - [x] 2.1 RED: interval tests for the header read (live, truncated, unavailable, hidden tab); the quiet-channel Resume test past 60 s with quiet, slow and failing header reads; a foreign lane claim absent from scoped totals.
+
 - [x] 2.2 GREEN: switch the header call site and add the header verification interval.
+
 - [x] 2.2b Ship the whole-scope retirement fence: on remote loss and on local replacement (batch navigation, CSRF rotation, which today skip `onclose` because cleanup sets `stopped`), stamp every read in scope and resume live mode only on the replacement's `ready`, so a settled revisionless gate (Resume) waits for a post-loss read. Treat last-frame expiry (30 s with no frame) as the same coverage-loss boundary: check it synchronously on return to the foreground, before any dispatch that relies on `settledAfterHint` or BI-021's live-confirmed proof (whatever its revision fields, so Start fresh and Delete too), and before accepting any frame (before `lastFrame` is updated), not only on the 5 s timer, which background tabs can throttle. A frame arriving after the deadline is ignored. On expiry, stamp, start fallback polling and retire the socket without waiting for `onclose`. Test disconnect, navigation and token rotation with the replacement `ready` and first fallback GET held, a return after 31 s with both the deadline callback and `onclose` held (Resume can't dispatch from the pre-loss read), a dispatch-first Resume with all callbacks held (it doesn't use a pre-expiry gate), and a late heartbeat delivered first with the timer, foreground callback and `onclose` held (it is ignored; Resume sends nothing before a qualifying read).
+
 - [x] 2.3 Replace the `reconciling` lock in `LiveUpdates.tsx` with per-key scheduling, so later keys drain without waiting on earlier fetches. Test a hint after one read settles while an unrelated refetch stays held, and B's Pause recovering while A's read is held open. Re-run Pause/Resume freshness tests.
+
 - [x] 2.4 Ship the `/2` rollout prerequisite: a visible, draft-preserving update-required notice in the running app, and an update-required latch held at scope level that survives same-scope batch navigation and blocks every mutating HTTP request, including queued saves and the runner's direct `/personal-runner` mutations (Codex sign-in and its cancel on dialog close, Claude credential changes; `components/agents/useChatGPTSignIn.ts:78–95, 138–146`, `usePersonalClaudeCredential.ts:130–150, 209–225`), checked at dispatch. Audit every query function's requests and exclude any with a server-side effect from live reconciliation (command-free, not POST-free: allowlist the audited read-only Records existing-record lookup POST by name), including this PR's whole-scope scheduler. The Codex sign-in `status` poll keeps its dialog-owned cadence. `header-connection`'s reconciled query becomes GET-only, with its forced check moved to a separate path owned by contact recovery. Provider **Check again** moves off the `provider-status` key to its own key owned by the provider UI. All provider-status reads, the plain GET included (it can start a Codex account check on a cache miss), are excluded from both schedulers and refreshed only by the provider UI. The retained session sign-in failure gets an additive read-only scope-summary endpoint; the existing provider-status response keeps `last_sign_in_failure` unchanged, so pre-PR-A tabs keep decoding it (test a pre-PR-A decoder against PR-A's real response). Live reconciliation uses only the new read, refreshed on every hint in PR-A (`/1` frames carry no topics) without probing the provider; PR-B3 narrows it to non-status hints, `ready` and reset (task 5). Test that with a cold or stale Codex check cache, `ready` and reset start no account process, while the failure summary still refreshes, and that a session hint updates the failure line without probing Codex. Test that with contact recovery pending, reconnect, `ready` and reset send no check POST. Test a 1002 with an open runner dialog, asserting that no queued or timed sign-in `status` POST escapes after the latch (unsaved work and unconfirmed sends stay on screen for the operator to copy or discard; no drafts, unconfirmed sends or recovery intents are written to session storage, per BI-020). Test at the app root: a 1002 close with connection details shut, an unsaved draft, and then a batch change.
+
 - [x] 2.4b Decode `history_id` as optional in `Bootstrap` (it rejects unknown properties, `contracts/src/index.ts:71–72, 169–180`), so a PR-A tab keeps loading against PR-B. Signal no-database mode with an `X-Intake-History: none` response header, never in the bootstrap body, so pre-PR-A tabs keep decoding it: PR-A's server sends the header when it runs without a database (`api/server.ts:142–144`, `main.ts:139–153`), and PR-B keeps it. A PR-A or later tab that sees it blocks every write, including the runner's direct mutations, without a reload prompt (no live route is registered, so no 1002 close can enforce it). Test PR-A against its own no-database server with the runner proxy enabled, a pre-PR-A decoder against PR-A's real no-database bootstrap, and PR-B's bootstrap shapes from fixtures (the real PR-A client against PR-B1 server test is task 3's). PR-A sends no id; after PR-B's 1002 close it stays read-only with drafts kept.
+
 - [x] 2.5 Add every new HTTP field in this change as optional to the strict client schemas: `latest_status.seq`, the Processing snapshot's `archived`, the summary entry's `paused`, the per-decision eligibility settings revision, the Images proposal's `attempt_id`, a history page's bottom-of-page cursor and `page_full` flag, the history and Recent activity responses' `stream_cursor`, and the Processing snapshot's per-job `chat_eligible`. Test that this client decodes responses carrying them.
+
 - [x] 2.6 Update `frontend/ARCHITECTURE.md` (live polling); run the frontend checks and record request counts.
 
 ## 3. Topics on hints, protocol v2
 
 - PR delivery: PR-B1.
+
 - Outcome: `changed` frames carry topics from the committed window, and resets, gaps and unknown kinds name every topic. The protocol is `bench-intake-live/2`, with the full frame union, including `progress`, so PR-C adds no further bump. The client speaks `/2`: it validates and discards `progress` frames, checks each `changed` frame's batch against its stream's `ready` binding, and rejects a duplicate sequence, while still reconciling the whole scope on every hint as PR-A does (relevance arrives in task 5).
+
 - Scope and approach:
   - `contracts/src/live.ts`: `LiveTopic`, `topics`, `progress_count` and `status_covered` on `changed` (always 0 and false from this server), the `progress` frame schema with its bounds and its per-transcript `min_sort` field, and `LIVE_PROTOCOL`.
   - The optional HTTP fields are already decodable from PR-A (task 2.5). Test the PR-A client against this server: its reads decode, and after 1002 it sends no mutating request and keeps its drafts.
@@ -97,23 +127,35 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Reserve the fields later PRs add to `/2` frames and bootstrap as optional now, `ready.history_id` first, so a PR-B1 tab decodes later servers. Add a client API level: every Intake API request carries `X-Intake-Client-Level`, and the server accepts writes only from an explicit set of supported write-contract levels, refusing a missing, older or newer level with update-required before any mutation, except the inbox route's exact receipt replay. PR-B1 accepts only its own level, so a PR-A tab's write in the window before its 1002 is refused rather than accepted; each later PR that changes a write contract (PR-B2, PR-B4, PR-B5) moves the set to its own level, so a rolled-back server also refuses a newer tab. The client maps that refusal to the existing update-required latch, keeping drafts. Test a PR-A tab writing before its 1002 arrives (refused, receipt replay still served), and decode fixtures of later-PR bootstrap and `ready` shapes (task 4 tests a real PR-B1 tab against PR-B2 in both orders).
   - Validate each `changed` frame's `batch_id` against the stream-to-batch mapping from the latest accepted `ready` before advancing the cursor, stamping reads or publishing progress; a mismatch is an invalid frame, handled by the existing policy for an unknown stream (`LiveUpdates.tsx:163–175`): update-required, close 3002, no reconnect until reload; the socket is retired, cached proofs and buffered progress are cleared, writes are blocked by the latch, and reads continue by fallback polling. Test a mismatched `changed` without progress (PR-B1) and a matching-but-misattributed progress pair (PR-C, task 9), asserting each of those effects.
   - Reject a `changed` frame whose sequence equals the stream's current one.
+
 - Prerequisites: Tasks 1 and 2 (PR-A's optional HTTP decoders).
+
 - Acceptance: "Protocol mismatch", "Committed edit", "Several events in one frame", "Reset or unknown kind"; the `changed` batch-mismatch and duplicate-sequence rejections.
+
 - TDD approach: extend `intake-server/src/live/live.integration.test.ts` and `src/live/frames.test.ts`, and the `LiveUpdates` tests for the client checks. Expect RED on the missing `topics` and on `/1` still being accepted.
+
 - Verification: `pnpm contracts:generate`, `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2.
+
 - Risks and decisions: none beyond the design. The whole-scope reconciliation is kept on purpose, so this PR ships alone without changing what any hint refetches.
 
 - [x] 3.0 Add the batch ID to each `/2` `ready` cursor. Unless BI-021 has already shipped it, send a replacement `ready` when a stream leaves a subscription that remains authorized (loss of the named batch still ends the subscription), even if no stream is added and truncation is unchanged (`live/routes.ts:77–97`).
+
 - [x] 3.1 RED: projection and frame tests for topics, multi-kind windows, resets over 128 events, gaps, an unmapped retained kind, and the `/1` 1002 close; an edit committed before versus after the initial `ready`; unless BI-021 has shipped it, a removal-only replacement `ready` (end to end, and with another stream advancing in the same pass); and `latest_status.seq` contract tests: each endpoint emits the status row's outbox sequence, and the strict `SessionFailureSummary.last_status` shape still decodes.
+
 - [x] 3.2 GREEN: contract (including the `progress` schema), projection and route. Status lines append a new `session_status` event with `{batch_id, session_id, seq}` instead of `session_changed` (`agents/tools/handlers.ts:2908–2925`), and the projection always reports its `status` topic, independent of progress delivery. Emit `latest_status.seq` from `latestStatuses` and the agents, header and processing DTOs, which PR-A's client already decodes, and project `SessionFailureSummary.last_status` to its existing shape (`agents/failures.ts:83–102`).
+
 - [x] 3.21 Client `/2`: validate and discard `progress` frames, the `changed` batch check and the duplicate-sequence rejection above, each with its `LiveUpdates` test.
+
 - [x] 3.25 Rollout: stop old publishers, including the separately supervised session worker, before migrating; verify the matching worker build before reduced polling is relied on. Document the order in `intake-server/README.md`. (The end-to-end slot-release check is task 5's PR-B3 rollout gate.)
+
 - [x] 3.3 Update `intake-server/ARCHITECTURE.md` (live protocol); regenerate contracts and run the owning checks.
 
 ## 4. Restored-history boundary
 
 - PR delivery: PR-B2.
+
 - Outcome: the database has a `history_id` that a restore replaces, reported in bootstrap, each `ready` and every HTTP response. A changed id, or a same-ID head regression, is a restored-history boundary: earlier reads lose their proof, queued writes and waiters are fenced, responses from an earlier client generation never enter the normal path, and drafts are kept for explicit comparison. Commands naming an older id, or none, are refused with update-required.
+
 - Scope and approach:
   - The `history_id` table, its migration and restore rotation, and the head-regression replacement `ready`, as the checklist below sets out.
   - A narrow, authorized legacy receipt lookup on the inbox route: a request without a history id that matches a committed receipt replays it, and a miss is refused with update-required before the insert path. Test both against this build with the 1002 held. Attempt-bound identity and explicit receipt-only Retry stay in task 6.
@@ -121,37 +163,54 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Bind Capture edits and settings saves to the history generation at dispatch; responses from an earlier generation throw `HistoryChanged` before entering the normal success path, clearing compared drafts, or starting a follow-up (intent-matched post-restore validation of late acknowledgements is deferred in `notes.md` under Departures).
   - Scope held transcript pages, brief references and pagination cursors to the history generation; on a boundary discard them and start from the new history's newest page, merging nothing from the old one.
   - Test a real PR-B1 tab against this build, with bootstrap and `ready` arriving in both orders: it decodes both and its writes are refused by client level, drafts kept.
+
 - Prerequisites: Task 3 (`/2` `ready` carries the batch cursors this boundary reads).
+
 - Acceptance: the restored-history scenarios in "Live authorized channel" and "Live commit-ordered cursor hints" (head moving backwards, rollback, drafts across a restore, persisted snapshots), and the design's history-boundary test matrix rows.
+
 - TDD approach: PostgreSQL tests for the table, restore rotation and command refusal as the restricted web role; client tests for each boundary source (bootstrap, HTTP header, `ready`) with held reads and queued writes. Expect RED: no history identity exists.
-- Verification: `pnpm test:intake`, `pnpm test:intake:pg`, `pnpm db:intake test:process`, frontend checks as task 2; upgrade and restore verified as the restricted web role.
+
+- Verification: `pnpm test:intake`, `pnpm test:intake:pg`, `pnpm db:intake test:functional`, frontend checks as task 2; upgrade and restore verified as the restricted web role.
+
 - Risks and decisions: this PR carries a migration, so its rollback is restoring a pre-PR-B2 archive into a pre-PR-B2 build (design, Migration).
 
 - [x] 4.1 Add a database `history_id` (single-row table, migration). On a same-ID head regression, purge persisted snapshots scope-wide (`notes.md`: conservative scope-wide fence rather than single-batch purge) and cancel queued writes; test an open tab with a queued write and a cold reload separately. Bind persisted session-storage snapshots and pending throttled writes to their `history_id` (`queries/snapshots.ts:87–106, 138–188`): reject mismatched or untagged entries before rendering and cancel pending writes on a history change; test a same-build reload after a restore with B's first read held and an A write queued. The `X-Intake-History: none` header (task 2.4b) marks a web API running without a database (`main.ts:139–153`), distinct from a legacy bootstrap missing `history_id`: that tab stays read-only without a reload prompt, and health stays independent of database reads. Test PR-A and PR-B tabs against PR-B2's no-database startup (both load read-only, no update-required), and separately a real rollback (writes blocked before adopting the new token). The restore operation writes a new one after loading the dump. Report it in bootstrap, in each `ready`, and as a header on every HTTP response. The server refuses an Intake API command naming an older id, and one carrying none (update-required), except in explicit no-database mode, where the tab is read-only and nothing enters update-required; the direct personal-runner routes are covered by the client latch only, with their pre-latch behaviour documented and tested; legacy chat without an id keeps only receipt-only replay. Responses from a superseded client generation never enter the normal path; their identity header and body are kept out of boundary handling, state and caches (task 4.3 fences late mutation acknowledgements as `history_changed` rather than matching receipts in the restored history, see `notes.md`). Grant the web role read-only access to the table; restore rotates the id. If bootstrap from a configured server has neither a valid `history_id` nor the explicit no-database state, enter update-required and block command dispatch before adopting the new CSRF token. The explicit no-database state itself blocks every write, including the direct `/personal-runner` mutations, in both PR-A and PR-B, without a reload prompt; a server without a database registers no `/api/v1/live` (`main.ts:148–153`), so no 1002 close can enforce it. Test with the runner proxy enabled and no WebSocket upgrade. The PR-B2 client stamps Intake API requests with its observed history and holds drafts across a boundary until explicit discard (`notes.md`, Departures). Bind every HTTP request and socket callback to its client generation. Document in `intake-server/README.md` that restoring a pre-PR-B2 archive into a pre-PR-B2 build is the only rollback, with an archive taken just before deploying. Verify as the restricted web role after upgrade and restore. The client treats a changed id as a scope-wide restored-history boundary. Queued intents and waiters are bound to their creation generation: on a boundary, stop Agent Settings' automatic resend and abandon pre-boundary instruction-delivery waiters, keeping drafts for explicit discard.
+
 - [x] 4.2 When a stream's committed head moves backwards, have the route send a replacement `ready` instead of a lower `changed` (`live/routes.ts`). Have the client treat it as a scope-wide restored-history boundary (`notes.md`). Accepted snapshots, revision comparisons and local-save markers are scoped to a history: Capture, Media (`media/useEvidenceWorkspace.ts:63–95, 157–167`) and Agent Settings (`components/settings/AgentsSection.tsx:135–138, 239–254`, `settings/agents/useSubsectionForm.ts:295–325`). A clean workspace or view adopts the first qualified read of the new history even at an equal or lower revision. Old drafts are kept separately for comparison. Pre-boundary reads lose their proof (including `verified()` command authority and BI-021 proof), pushed progress is discarded (status floors are PR-C's, task 9), and drafts are kept but need an explicit comparison before resubmission; then reconcile the scope.
+
 - [x] 4.3 Client generation binding, the history-change handoff and the generation-scoped transcript state in the scope above, each with its tests.
+
 - [x] 4.4 Update `intake-server/README.md` (rollback and restore order), `intake-server/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` (history boundary); run the owning checks.
 
 ## 4b. Drop `batch_id` from live subscribe (protocol v3)
 
 - PR delivery: PR-B2b.
+
 - Outcome: `LiveSubscribe` no longer carries `batch_id`, the live protocol moves to `bench-intake-live/3` so `/2` tabs close cleanly with `1002`, the server removes `batch_id` prioritization and `live_batch_unavailable`, and the client keeps one WebSocket open across list, batch, Agents and Settings navigation without losing coverage or triggering full-scope refetches on route changes.
+
 - Scope and approach:
   - `contracts/src/live.ts`: bump `LIVE_PROTOCOL` to `'bench-intake-live/3'` and remove `batch_id` from `LiveSubscribe`, keeping `batch_id` on `LiveReadyCursor`, `changed` and `progress`; regenerate contracts (`CLIENT_LEVEL` unchanged).
   - `intake-server/src/live/{projection.ts,routes.ts}`: remove `batchId` parameter, `batch_id` SQL ordering (`ORDER BY b.updated_at DESC, b.id DESC`), and `live_batch_unavailable`.
   - `frontend/src/components/operations/LiveUpdates.tsx` and `frontend/src/App.tsx`: remove `batchId` prop and socket effect dependency so navigation keeps the existing connection alive.
+
 - Prerequisites: Task 4.
+
 - Acceptance: "Live authorized channel", "Live scope and stream limit", single-socket navigation regression in `App.feature.test.tsx`, `/2` `1002` close in `intake-server/src/live/live.integration.test.ts`.
+
 - Verification: `pnpm contracts:check`, `pnpm typecheck`, lints, `pnpm test:openspec`, contracts/intake/frontend targeted tests and full GitHub CI matrix.
 
 - [x] 4b.1 Bump `LIVE_PROTOCOL` to `bench-intake-live/3`, drop `LiveSubscribe.batch_id`, regenerate contracts and update `contracts/tests/contract/local/{live.test.ts,validation-schemas.test.ts}`.
+
 - [x] 4b.2 Remove `batchId` prioritization and `live_batch_unavailable` from `intake-server/src/live/{projection.ts,routes.ts}` and update `intake-server/{src/live/live.integration.test.ts,src/live/live-bounds-process.functional.test.ts,tests/operations/operations-recovery.functional.test.ts,tests/dev/dev-stack.functional.serial.test.ts}` with `/2` `1002` and `batch_id`-rejected `1008` cases.
+
 - [x] 4b.3 Remove `batchId` prop/dependency from `LiveUpdates.tsx` and `<LiveUpdates>` in `App.tsx`, update `LiveUpdates.test.tsx` / `HeaderStatus.test.tsx` / `App.feature.test.tsx` (regression test proving list <-> batch <-> settings navigation keeps one socket), and reconcile OpenSpec (`openspec/specs/live-updates/spec.md`, change specs/proposal/design/tasks/notes) and architecture docs.
 
 ## 5. Relevance-scoped reconciliation and command cutoffs
 
 - PR delivery: PR-B3.
+
 - Outcome: one classification per frame decides which reads are stale, with display freshness and command readiness tracked separately (status-only windows never move command cutoffs, except for unclassified keys, which every frame marks). It synchronously marks every relevant cached read not current for display (`adoptedAfterHint`), and for commands (`settledAfterHint`) only on frames with a non-status kind, before the debounce, and refetches only the relevant enabled active readers and explicit waiters, with the precedence in the spec. `verified()` changes only so that an overtaken first-mount read establishes nothing. Processing status lines and Capture's status read stop polling; the session list and Settings totals keep their poll until task 7 adds the settings verification that carries Start fresh eligibility.
+
 - Scope and approach:
   - PR-B3 rollout gate: on an untruncated quiet socket with routine polls suppressed, release a terminal slot from the matching session worker and assert that the hint refreshes the session list, Settings totals and Start fresh eligibility.
   - Narrow the read-only session sign-in failure summary to non-status hints, `ready` and reset; test that a status-only hint doesn't refetch it and a session hint does, without probing the provider.
@@ -178,27 +237,38 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Expose the last verified snapshot from `useFreshRead` separately from displayed data. A revision-checked command that stays enabled during a refresh dispatches from that verified snapshot's payload and revision until a qualifying replacement lands; a control that can't separate them waits. Test verified A, overtaken B and held C: a command enabled through the refresh dispatches A's payload and revision until C lands.
   - Promote a Capture result to the accepted, editable snapshot only on `verified()` of that exact HTTP result, not `isFetchedAfterMount`. Adopting a tracked GET updates the editor snapshot without rewriting the query cache, so its proof survives; mutation receipts stay separate from read proof. Test a cold Capture mount whose first result is overtaken: it stays read-only until a verified result lands.
   - Return a batch `stream_cursor` from the history and Recent activity reads, taken in the same transaction as their rows (`agents/tools/history.ts:383–420`, `agents/tools/activity.ts:110–146`). Use it for display freshness only, through the same cursor qualification as other reads; command gates and coverage loss keep start-order fences. Test Recent activity and a history page under status-only windows every second with successful 1.2 s GETs: each response whose cursor covers the newest hint shows current, not Updating.
+
 - Prerequisites: Task 3 (topics on the wire). Task 4 is merged first; this task's start-order boundaries include its history change.
+
 - Acceptance: every "Targeted live reconciliation" scenario except "Status-only frame", "Complete status frame with a late row below the newest page", "Mixed window with a late status row" and "Count matches but a session was left out", which task 9 enables (including "Status-only frame without usable progress" and "Stale display before the refetch"), and except the command and renderer scenarios task 7 owns; "Hint during the initial read".
+
 - TDD approach: `LiveUpdates` and registry tests with a fake WebSocket and a seeded `QueryClient`. For each frame class, the stamped keys must be exactly the relevant cached keys, and the refetched keys exactly the relevant active readers and waiters. Cover:
+
   - Pause on A surviving a B frame, and waiting on a relevant frame then recovering through the automatic read;
   - a pre-hint read completing during the debounce;
   - the two-batch header and Resume case;
   - a continuous frame stream.
 
   Add a route-render test for unclassified families. Expect RED: today everything is invalidated, freshness ignores hints, and the cutoff is global.
+
 - Verification: frontend checks as task 2; a manual two-batch check in the dev app; request counts.
+
 - Risks and decisions: if BI-021 has merged, run its freshness tests in the same suite.
 
 - [ ] 5.1 RED: relevance, cutoff and reconciliation tests per scenario; classification test.
+
 - [ ] 5.2 GREEN: classification, typed family argument, relevance-scoped `noteHint`, predicate reconciliation, the interval changes.
+
 - [ ] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
+
 - [ ] 5.4 Update `frontend/ARCHITECTURE.md` (reconciliation and cutoffs); run checks, the manual two-batch check and request counts.
 
 ## 6. Inbox attempt binding and receipt-only retries
 
 - PR delivery: PR-B4.
+
 - Outcome: every operator inbox send names the attempt it was written against, and both chat surfaces gate, recheck and keep their drafts through the exact Processing read (including its `archived` flag), and that attempt (with a Records Ask's originating record and Capture revision) joins its receipt identity. The inbox replays a committed receipt, then refuses a new insert for an attempt that is no longer eligible. Pending-send recovery is separate from new-send controls, and Retry that can't insert uses a receipt-only mode.
+
 - Scope and approach:
   - Keep an unconfirmed send's notice and Discard visible in the cancelled composer; fence an inserting Retry until a qualifying read (receipt-only Retry is never fenced), reusing the exact text and key.
   - Extend PR-B4's inbox migration to persist the Records source (`source_record_id`, `source_capture_revision`) as server-only receipt metadata beside `expected_attempt_id`. Test an exact replay after restart, and refusal when the same key, text and attempt name a different record or revision.
@@ -211,21 +281,31 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Move the chat composer and draft state outside both session views' history-loading branch.
   - Add both session chat surfaces (drawer `SessionPanel`, page `SessionPage`) to the revisionless command audit. Bind a chat draft to its attempt on first edit; if another attempt becomes current before the first send, keep the text but require explicit retargeting (test on the drawer and the full page). Gate chat on the batch's Processing read, not history: both composers take job, attempt and send state from it, gating on a per-job `chat_eligible` computed by the same predicate as the inbox insert check (contract and server).
   - Add the batch's `archived` flag to the Processing snapshot (contract and server). Recheck its `settledAfterHint` synchronously before a send or a retry that can insert, keeping the text and idempotency key. `SessionChat` clears its draft only after the send is accepted, and the draft moves to a stable per-job owner that survives the switch to the cancelled composer.
+
 - Prerequisites: Task 5 (sends are gated on `settledAfterHint` of the exact Processing read).
+
 - Acceptance: `processing-agent-sessions` "Queued inbox in every session state" (all scenarios); the chat, Records Ask, sharper-photo and Images redo rows of the design's test matrix.
+
 - TDD approach: PostgreSQL tests for the inbox transaction (replay first, then the attempt and archive checks under the Processing locks, receipt-only misses writing nothing) and client tests per caller. Expect RED: no send names its attempt.
+
 - Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2.
+
 - Risks and decisions: this PR carries the inbox migration, so its rollback is restoring a pre-PR-B4 archive into a pre-PR-B4 build (design, Migration).
 
 - [ ] 6.1 RED: inbox transaction and per-caller tests from the scope above and the shared test list.
+
 - [ ] 6.2 GREEN: migration, request DTO and route, the inbox checks, receipt-only mode and every caller.
+
 - [ ] 6.3 Run the scenarios in the shared test list below whose behaviour this task ships.
+
 - [ ] 6.4 Update `intake-server/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` (inbox attempt binding); run the owning checks.
 
 ## 7. Command and renderer qualification
 
 - PR delivery: PR-B5.
+
 - Outcome: every renderer that presents server data as current, and every command whose eligibility depends on a read its revision doesn't fence, qualifies against its exact read: Start fresh, Delete, Match, Use estimated quantity and Add suggested tags, catalogue pickers and lookups, Batch Defaults, agent settings, attention counts, the pills and working markers, session briefs and session history pages.
+
 - Scope and approach:
   - Take in-batch Start fresh eligibility (Processing workspace, session page, drawer) from the exact Processing job, including its archive state: replace the `batch.archived` veto in the render path and the shared `perform()` guard. Remove the page and drawer fallback to history's `start_fresh` and their comparison of the history response's attempt with the Processing job, and move Start fresh outside both session views' history-loading branch. Test with history held cold: Start fresh is available from the Processing read alone.
   - Route the Agents page rows' Start fresh (`AgentSessionCell`) through the same selector, sourced from the session-list page that supplied the row.
@@ -259,16 +339,25 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Gate the masthead and popover attention-derived counts on the exact `attention` key's `nonStatusCurrent`, falling back to current header counts or showing them as updating. Test a masthead with no header-count fallback under sustained status-only windows (counts current), then a question change (stale at once).
   - Show current activity only when the Processing attempt is neither `cancelled` nor `superseded`, checked before session state (Capture's `leadRunning` is task 5's). Add the session list's local-day rollover: a one-shot timer at local midnight and a recompute on return to the foreground, since "Done today" changes with no write.
   - Switch `components/agents/AgentSessions.tsx:163` and `components/settings/AgentsSection.tsx:118` (keeping the visibility gate) to the retained interval, with a 15 s foreground recovery cadence on the exact key while a read is failed and visible.
+
 - Prerequisites: Task 5 (`adoptedAfterHint`, `settledAfterHint` and `nonStatusCurrent` per key). Task 6 is merged first.
+
 - Acceptance: `capture-media` "Delete confirms a current removal impact"; "Failed refresh of a full page without progress"; `processing-lot-forming` "Accepting a suggestion names its source"; the command and renderer scenarios of "Targeted live reconciliation"; "Polling intervals" and "Agents working on a healthy channel" for the session list and Settings totals; "Slot limit saved in another tab" with no frames.
+
 - TDD approach: a test per audited renderer and command, plus the PostgreSQL tests for the server checks (whole-batch Match scope, Delete's confirmed impact, suggestion subjects, the activity note, history cursors). Expect RED: these renderers and commands don't consult their read's freshness.
+
 - Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2; list the renderer and command audits in the PR.
+
 - Risks and decisions: if this bundle proves too large to review, split it by surface (commands; renderers; session history pages) into further top-level tasks before starting, as the schema requires.
 
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
+
 - [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
+
 - [ ] 7.3 Run the scenarios in the shared test list below whose behaviour this task ships.
+
 - [ ] 7.4 Update `frontend/ARCHITECTURE.md` and `intake-server/ARCHITECTURE.md`; run checks and request counts.
+
 - [ ] 7.5 Check every shared-list scenario against the PR descriptions of PR-B1 to PR-B5: each is owned and was run.
 
 ### Shared test list for tasks 3 to 7
@@ -278,7 +367,9 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 ## 8. Server progress frames
 
 - PR delivery: PR-C.
+
 - Outcome: for each window the server sends one `progress` frame per session (except where content is left out within the bounds, with `status_covered: false` and the committed topics kept), then the `changed` frame. A frame holds the newest status line with its outbox `seq`, and up to eight transcript summaries per window for each subscribed stream. Completeness is per session and window: a delivered newest line plus `min_sort` covering all of that session's status rows is complete, and missing coverage sets `status_covered: false`, leaving the committed topics alone. `latest_status` carries `seq` in HTTP reads, and failure summaries keep their shape.
+
 - Scope and approach:
   - Status lines carry their outbox reference on the `session_status` event that PR-B1 introduced (task 3.2).
   - The history-visible outbox writers listed in task 1.6 add `{session_id, seq}` to their own event, which must follow the outbox row. Where it doesn't, as in lot forming, the event is deferred until after the outbox write. `session_outbox` is only for writers with no event of their own. `photo_release` is exempt.
@@ -288,9 +379,13 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
   - Separate a progress window that can't be built or is suppressed (`status_covered: false` with committed topics on the open socket) from a failed send (send nothing more; the client reconciles on reconnect).
   - The progress query verifies each referenced outbox row's session, attempt, job and batch against the covering batch and the configured actor, target and context. A mismatch is undelivered progress.
   - `latest_status.seq` is already emitted from PR-B1 (task 3.2); progress frames use the same sequence. Fill `min_sort` on each progress frame that covers status rows: the lowest `(created_at, stream, attempt_id, seq)` across all status rows in the window for that transcript.
+
 - Prerequisites: Tasks 3 to 7.
+
 - Acceptance: "Agent status line", "Transcript entries beyond the bound", "Progress not delivered", "Undelivered status in a mixed window", and "Agent write without a hint" for the history-visible outbox paths (event after the outbox row and every domain lock).
+
 - TDD approach: projection tests for:
+
   - one line, and two lines (newest by `seq`);
   - Capture plus status with progress delivered, suppressed and failed;
   - a proposal-only burst of twelve entries across two sessions (eight summaries, the same `processing` topic capped or not, and a full transcript reread), and an over-cap window of status rows alone keeping `status_covered: true`;
@@ -300,20 +395,27 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
   - frame order.
 
   Expect RED: no progress exists.
+
 - Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`; projection read time with and without summaries, recorded in the PR.
+
 - Risks and decisions: if summaries are inadequate or slow, don't mark PR-C done with status lines alone. Revise the spec, PR-C acceptance and BI-028 first, or keep PR-C incomplete; record the departure in `notes.md`.
 
 - [ ] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
+
 - [ ] 8.2 GREEN: outbox references on events, `live/progress.ts`, the summarizer, and route ordering.
   - [ ] 8.2.1 Status lines for every subscribed stream.
   - [ ] 8.2.2 Transcript summaries for each subscribed stream, eight per window in total.
+
 - [ ] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
+
 - [ ] 8.4 Update `intake-server/ARCHITECTURE.md` (progress frames); measure projection time; run the owning checks.
 
 ## 9. Client progress overlay and renderers
 
 - PR delivery: PR-C.
+
 - Outcome: for healthy readers with covered progress (`status_covered`, a positive matching frame count and no rejection), status lines update in Capture, Processing, the session lists and the header with no summary read. New transcript summaries appear as pending entries for mounted transcripts only. Pushed values follow their read's display rules, never reach the query cache or a command gate, and appear only after their covering `changed` frame. For healthy readers, a `status`-only frame whose progress is covered (`status_covered`, a positive matching frame count and no rejection) refetches only the batch's mounted transcript and Recent activity reads, plus any unusable status reader covering the batch; otherwise it is handled as `sessions`.
+
 - Scope and approach:
   - New `frontend/src/processing/live-progress.ts` store, fed by `LiveUpdates`. It buffers at most 16 frames and 64 KiB, and publishes only on an exact batch, stream and sequence match with a non-reset `changed` frame for a known stream.
   - Clear the overlay through the shared expiry transition (the same one PR-A runs on foreground, before gated dispatch and before accepting a frame).
@@ -331,16 +433,25 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
   - Adoption by Capture (`useSessionStatuses`), Processing's snapshot and session-list projections (`components/processing/ProcessingWorkspace.tsx`), the session list rows, the header workflow details, and the drawer and page transcripts.
   - Enable the `status` narrowing in `live-relevance.ts`.
   - Pending entries styled through the design system.
+
 - Prerequisites: Task 8.
+
 - Acceptance: "Count matches but a session was left out", "Snapshot between two commits of one window", "Snapshot trails a steady stream of status", "Late row with no pushed summary", "Complete status frame with a late row below the newest page", "Mixed window with a late status row", "Status line without a summary read", "Unusable reader during status-only frames", "Transcript tail on the session page", "Transcript closed during a burst", "Older read lands after a pushed line", "Owning read fails or the session ends", "Status line then cancellation in one window", "Pending transcript entries settle", "Progress never verifies a command", "Oversized or invalid progress frame", "Mismatched or orphaned progress", "Interrupted pair", "Channel lost"; "Targeted live reconciliation" → "Status-only frame", "Complete status frame with a late row below the newest page"; header "New status line on a live channel".
+
 - TDD approach: store, hook and renderer tests, plus the Pause gate under progress and status-only frames. Expect RED: no overlay exists.
+
 - Verification: frontend checks as task 2; a demo recording of status lines and transcript entries arriving live; request counts.
+
 - Risks and decisions: none beyond the design.
 
 - [ ] 9.1 RED: a matching-but-misattributed progress and `changed` pair (its batch differs from the stream's `ready` binding) rejected before publishing; store, buffering (mismatch, orphan, reset, overflow), completeness (zero frames, partial overflow, against a rolled-back pre-progress `/3` PR-B server, keeping `/3` → `/2` as a separate fail-closed `1002` test), staged-publication ordering, failed-reader recovery (Capture and the global Agents list), ordering, display-rule, status-plus-cancellation (including a failed re-read), tail watermark (failure, burst over one page), renderer and command-gate tests.
+
 - [ ] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
+
 - [ ] 9.3 A discarded-progress status window with a row below the newest-page boundary fences a loaded older page and an in-flight Load older. With a covered status-only window, an unclassified key's command proof is still cleared and its effectful fetcher is not refetched; and a status-only window with progress delivered and with progress discarded moves no command cutoff either way.
+
 - [ ] 9.4 Verify that with Capture mounted and its status reader healthy, a covered status-only window sends no GET for `processing/<batch>/status/<revision>`, while an uncovered window, or a failed or paused reader, refetches it. Verify sustained complete status windows (one a second) with successful 1.2 s history and Recent activity GETs: each response whose `stream_cursor` covers the newest hint shows as current; with the snapshot taken before the response is withheld so none covers it, each success shows confirmed through its last check with newer activity pending, distinct from a failed refresh, and verifies no command; an overtaken GET whose cursor covers a frame settles its pending entries and renders the full entry once; and a GET snapshotted between two commits of one window replaces only the matched summary by ID. Verify range recovery without a pushed summary: a full newest page with no older page, a complete frame whose `min_sort` is below the boundary with the late row's summary omitted, and the newest GET failing then succeeding; the range marker offers Load older or the drawer link, and a newly returned `before` is adopted when no older range is held. Verify that after the 60 s expiry, with the newest GET failing, an entry below an exactly full page is still reachable through Load older or the drawer link. Verify the drawer handoff with no original `before` and the newest GET held then failed, into a full page with an empty cache whose first GET is held then failed (the handoff cursor fetches the entry exactly once). Verify an exactly full newest page with no original `before`, with the newest GET held then failed, lets Load older fetch the pending row exactly once via the bottom-of-page cursor. Verify two status lines for one session in one window (both above the boundary, then straddling it) keep the window `status`-only, with only the straddling one fencing Load older; and a slow Load older merges under sustained complete status windows sorting above the boundary. Verify a send-queue overflow mid-window terminates the socket without publishing partial progress. Verify a pending row below a full newest page with no older page loaded stays non-current with Load older while the newest GET is held and after it fails, and is then replaced by ID by a qualifying older-page response with no duplicate. Verify coalesced status rows on both sides of the boundary, with a Load older held, mark the older page stale and fence the request. Verify a late-committing status row below the newest-page boundary marks the affected older page retained, while ordinary status traffic keeps the fast path. Verify the attempt pill and working marker stay current from Processing under sustained complete status windows with a slow history GET, and are withheld at once on a cancellation hint. Verify a restore boundary clears floors so a surviving attempt's lower post-boundary sequence shows as current, while an ordinary `ready` keeps the floor. Verify an older-page reread settling while the newest-page GET is held doesn't clear a pending entry. Verify two readers against one floor after disconnect (Capture reaches 41, the header holds 40 and shows updating). Verify a first pushed line for an attempt with no HTTP status in Capture and the header (summary GETs held), an overtaken HTTP 40 after a cancellation hint not bringing back 41, and `ready` followed by HTTP 40 keeping the watermark. Verify that an open Earlier attempts fold (drawer and page closed) is not refetched by complete status-only frames, and that a PR-C to `/3` PR-B rollback with a watermark at 41 never shows an older line as current. Verify that a stopped job's Start fresh stays available under status traffic from another job in the batch with a slow history read, and that a slot-release or replacement hint blocks it at once. Verify that on disconnect, with the overlay at sequence 41, HTTP at 40 and the first fallback poll held open, sequence 40 never shows as current. Verify the settings verification timer again with only complete status-only frames. Verify that chat stays usable under sustained complete status windows with a slow history read, then blocks at once on a cancellation hint. Verify that, with healthy readers, a complete `status`-only frame refetches only the batch's mounted transcript and Recent activity reads (with Recent activity open, no later non-status event, and no loaded older page the frame's `min_sort` reaches), that unusable progress falls back to `sessions`, and that the overlay clears on every listed event.
+
 - [ ] 9.5 Update `frontend/ARCHITECTURE.md` (progress overlay); run checks, record request counts and the demo.
 
 ## Delivery evidence and lifecycle follow-up
