@@ -193,7 +193,9 @@ export async function runClaudeSession(
     turn.instructions,
     ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId]),
   ]
-  if (selection.authentication === 'api_key') {
+  // Bare mode keeps a host session off the keychain login, but offers only Bash, Edit and Read,
+  // so a guest tool session goes without it; the init check holds both to the key.
+  if (selection.authentication === 'api_key' && !host.guestTools) {
     args.push('--bare')
   }
   const local = new AbortController()
@@ -261,6 +263,9 @@ export async function runClaudeSession(
     }
     if (!onlyAppTools) {
       throw new NativeSessionError('agent_tool_refused')
+    }
+    if (selection.authentication === 'api_key' && message.apiKeySource !== 'ANTHROPIC_API_KEY') {
+      throw new NativeSessionError('agent_policy_refused')
     }
     return message.model
   }
