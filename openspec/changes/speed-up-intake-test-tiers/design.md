@@ -103,9 +103,9 @@ Each failure is then triaged into a `known-issue` issue by the usual rules, whic
 Measured locally: `GET /batches/:id/processing` takes 0.7–1.2 s per call, and the session tool server's `close()` takes 0.6–2.6 s. A first profile (in `notes.md`) found:
 
 - **Processing read.** The time is production read work. About 550 ms goes to the continuation gates of the session views: each grouped view spends about 86 ms in `resumeOwed` (`groupNeedsWake`) and 38 ms in `deliveryLineages`, and a read has about five views. About 270 ms goes to Start fresh's per-job eligibility, about 64 ms per stopped job. Every other step is under 50 ms.
-- **Tool server close.** At close, one connection stays open with no request in flight. `closeIdleConnections()` does not close it, and `app.close()` returns when the client drops it, 2–3 s later.
+- **Tool server close.** At close, one connection stays open with no request in flight. It is a socket the client opened and never sent a request on, which Node counts as active rather than idle, so `closeIdleConnections()` leaves it and `app.close()` returns only when the client drops it, 2–3 s later.
 
-Task 1 confirms both on CI before anything is chosen, and finds which client holds the connection open.
+Task 1 confirms both on CI before anything is chosen.
 
 - A cause in test support (for example a keep-alive connection the fixture leaves open) is fixed in this change.
 - A cause in production code is filed as a known issue with its measurement. It is fixed here only if the fix is small and behavior-preserving, and the read is already covered by `read.query-counts.integration`.
@@ -138,6 +138,7 @@ Each gets a unit test showing the default is unchanged. Test-only overrides are 
     - **removed:** the PR body names it and the kept case that proves the same assertion;
     - **sent to Deep:** a seeded or event-pair case that leaves the CI count under D7. The PR body names the Deep matrix entry and count that still run it.
       No other case may leave the inventory.
+      `pnpm tier:reports` does not fetch the fast suite (`.github/scripts/tier_reports.py` skips `intake-shard-fast`). Until it does, the ledger dispatches `Tier baseline` directly (`gh workflow run tier-baseline.yml -f fast=true -f sha=<commit>`) for each commit and downloads every `intake-shard-*` report artifact of both runs, the fast one included.
   - The PR body lists each moved case's old and new file, and the seam test that remains.
 - **Speed evidence.** The PR body compares the Intake Tests speed reports of `main` before and the PR head after: tier sums, slowest shard and the critical-path job.
 - **Stand-ins.**

@@ -84,7 +84,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [ ] 1.1 Confirm the Processing read profile in design D8 on CI, and check route serialization and the first call versus later calls on one app.
 
-- [ ] 1.2 Find which client holds the tool server connection that `closeIdleConnections()` leaves open (design D8), and why Node does not count it as idle.
+- [ ] 1.2 Find which client opens the unused tool server socket in design D8, and choose between closing that client's dispatcher first and closing such sockets at shutdown.
 
 - [ ] 1.3 Record the breakdown in `notes.md`, and decide each cause's owner (test support, small production fix, or known issue).
 
@@ -100,15 +100,15 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Scope and approach: split per design D1. Candidates, each confirmed before moving:
   - `stage-preparation.functional`: the 20 preparation-only cases.
-  - `raw-output/storage.service.functional`: 35 of 38 cases (keep the `docker logs` and `pg_dump` cases); update its `deep.yml` entry's kind.
+  - `raw-output/storage.service.functional`: 35 of 38 cases (keep the `docker logs` and `pg_dump` cases); move its `intake/raw-output-storage` seeded harness to the new integration file, and change that `deep.yml` matrix entry's file path and kind to match. The PR's Deep run (it changes `deep.yml`) must report `intake/raw-output-storage`.
   - `inbox.functional`: the cases that start no process.
   - `manual.functional`: 8 no-child cases.
   - `effects-activation.functional`: 4 no-child cases.
   - `agent-effort.functional`: 4 cases.
   - `executor-dbos.functional` cases 1–2; `manual-runner.functional`'s COMMIT ACK case; `operations.functional`'s readiness case.
   - `shared-vm-policy.functional`: scheduler-database URL vectors move to `src/agents/session/database-urls.test.ts`; keep one or two worker boundary cases.
-  - Pure cases of `stop-report.functional` and `host-decoder-launcher.functional` → unit.
-  - New unit tests: `validationFindings`, `briefPages`, `openingBrief`, `projectBrief` and `stop-report.ts`. Remove their `gaps.txt` unit-test entries, and trim integration cases they make redundant.
+  - Pure cases of `host-decoder-launcher.functional` → unit. (`stop-report` belongs to task 5.)
+  - New unit tests: `validationFindings`, `briefPages`, `openingBrief` and `projectBrief`. Remove their `gaps.txt` unit-test entries, and trim integration cases they make redundant.
 
 - Prerequisites: None.
 
@@ -124,7 +124,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [ ] 2.1 Confirm each candidate needs no process: read the case and its helpers, and run it alone.
 
-- [ ] 2.2 Split the functional files and move the confirmed cases; update the register and the `deep.yml` kind.
+- [ ] 2.2 Split the functional files and move the confirmed cases; update the register and the raw-output `deep.yml` entry's path and kind.
 
 - [ ] 2.3 Move the URL vectors and the pure cases to unit tests.
 
@@ -212,7 +212,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
   - `stale-slots`: the 3 recheck cases via `recoverHeldCapacity` with a driving set. Keep the worker-timer case. Planned fix for part of #1001.
   - `session-worker-main.media-removal`: one case, in process via `triggerExamine` and `runSessionTurn`.
   - `vm-agent-drain-workers`: remove the two cases that duplicate `vm-agent-drain.integration` rules, after confirming the admit wiring is covered by the cases kept.
-  - `stop-report`: extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep its five process cases: the two that run the development decoder as a subprocess, the local decoder owner case that checks the message channel, and the two owner-election cases that start a stale listener through `staleLauncher()`.
+  - `stop-report`, all of it: move the file's pure cases to a new `stop-report.test.ts`, which also covers `stop-report.ts` and removes its `gaps.txt` unit-test entry; extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep its five process cases: the two that run the development decoder as a subprocess, the local decoder owner case that checks the message channel, and the two owner-election cases that start a stale listener through `staleLauncher()`.
 
 - Prerequisites: None.
 
@@ -228,7 +228,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [ ] 5.2 Remove the confirmed vm-agent-drain-workers duplicates.
 
-- [ ] 5.3 Extract and unit-test the stop handler.
+- [ ] 5.3 Move `stop-report`'s pure cases to unit, remove its `gaps.txt` entry, and extract and unit-test the stop handler.
 
 - [ ] 5.4 Run the shared verification and record the speed comparison.
 

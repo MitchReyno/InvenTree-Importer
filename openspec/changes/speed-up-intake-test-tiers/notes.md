@@ -69,6 +69,17 @@ Impact check before round 4:
 - Every seeded harness file D7 lowers was matched by script against the register's flow `server` lists. Only `match.integration` (`processing-match`) is in one, and its row now covers it.
 - Searched for `documented removal`, `runs once`, `re-record`, `PR-B to PR-F` and `issues: write`. Each match now follows the new rules.
 
+### Round 4 (GPT-6.2 Sol via Codex, plan commit `7767421b`)
+
+Four findings: three accepted and fixed, one rejected.
+
+1. Rejected. The finding said `deep.yml` names `src/agents/session/session-continuation-groups…`, a file that doesn't exist. `deep.yml:127` names `src/agents/session-continuation-groups.integration.test.ts`, which exists, and the plan names no path for it.
+2. Moving `raw-output/storage.service.functional`'s seeded harness to integration needed the Deep matrix entry's file path changed too, not only its kind. Task 2 now changes both, and the PR's own Deep run must report `intake/raw-output-storage`.
+3. `pnpm tier:reports` can't fetch the fast suite. The case ledger now names the direct dispatch with `fast=true` and downloads every shard artifact.
+4. `stop-report` was owned by both task 2 and task 5. All of it now belongs to task 5 (PR-E).
+
+Impact check before round 5: searched the change for `stop-report`, `deep.yml`, `kind` and `tier:reports`. Every match now agrees.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
@@ -82,7 +93,7 @@ Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-r
   - Two of four closes took 2.3–3.0 s; the others took 0–21 ms.
   - In the slow ones, one connection stayed open the whole time, with no request in flight on the server.
   - Calling `closeIdleConnections()` first left it open, so Node does not count it as idle.
-  - The close ends when the client drops the socket, which fits the client's keep-alive timeout.
+  - The socket left open had carried no request: the client opened it about 2 s before close and never used it. Node counts a socket waiting for its first request as active, not idle, so `app.close()` waits until the client drops it at about 4 s old, which matches undici's default keep-alive timeout. The likely fixes are closing the client's dispatcher before the server, or closing such sockets at shutdown; task 1 chooses.
 
 ## Open items
 
