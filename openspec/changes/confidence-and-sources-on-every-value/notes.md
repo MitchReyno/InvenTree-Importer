@@ -196,6 +196,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Impact check (round 9 fix).** `selectProposalLineages` has one reader, `lotRegroupedNotices`. A search for the regroup wording (`publish its identity again`, `after you regroup a lot`) found the pack migration and `LEAD_INSTRUCTIONS`, both updated, and no test pinning either. Older migration 0044 keeps its text, since it is applied. The notice already sent for a cited observation leaving the lot (`evidence_removed`) named `quantity` before this fix.
 
+- **Round 10** (GPT-6.2 Sol on `c8abef844`, the round 9 fix): nothing blocking. One Low finding: the comment above `lotRegroupedNotices` and the Regrouping section of `intake-server/src/processing/ARCHITECTURE.md` still spoke only of identities. Both are fixed, with words only and no code change, so the loop ends here.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.

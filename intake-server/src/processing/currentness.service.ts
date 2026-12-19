@@ -548,8 +548,8 @@ export async function cascadeAll(
 }
 
 /**
- * After a regroup: results relying on the lot's stale identities are stale too. When the operator
- * regrouped, the session that published those identities is told, so it can publish again.
+ * After a regroup: results relying on the lot's stale identities and facts are stale too. When the
+ * operator regrouped, the session that published them is told, so it can publish again.
  */
 export async function lotRegroupedNotices(
   client: PoolClient,
