@@ -49,6 +49,41 @@ Impact check before round 3:
 
 Rounds 1 and 2 both found an undercount of a file's process cases or flows. The shared cause is listing cases from names instead of bodies or the register. Both lists now come from the register or the code, and each delivering task still confirms its file's process cases before moving anything (shared rules).
 
+### Round 3 (GPT-6.2 Sol via Codex, plan commit `57c83c3c`)
+
+Five blocking findings, all accepted:
+
+1. A matrix job's `needs` result does not say which entry failed. The `report` job now lists the run's jobs through the jobs API, with `actions: read`.
+2. `Tier baseline` leaves out the fast suite unless `fast: true`, so unit moves were not counted.
+3. Lowering seed counts removes named cases (`vm-agent-drain-sequence` registers one test per seed). The shared rule had no class for that.
+4. D9 asked for a re-record after every move, but only PR-I re-records. Now one re-record, in PR-I, after PR-A to PR-H.
+5. The `processing-match` row missed task 8's fresh-batch-start cut in `match.integration`.
+
+**The loop was not converging on two classes, so both are now fixed as rules:**
+
+- **Case accounting** (round 1 #6, round 2 #2, round 3 #2 and #3). The fix is one case-ledger rule in design's verification strategy. It counts all three suites, and each base case is kept, removed with its replacement named, or sent to Deep with its Deep entry named. Tasks point at it instead of restating it.
+- **Deep failure reporting** (round 2 #4, round 3 #1). The job's needs, permissions and its source for failed entries are now all specified.
+
+Impact check before round 4:
+
+- Every seeded harness file D7 lowers was matched by script against the register's flow `server` lists. Only `match.integration` (`processing-match`) is in one, and its row now covers it.
+- Searched for `documented removal`, `runs once`, `re-record`, `PR-B to PR-F` and `issues: write`. Each match now follows the new rules.
+
+## Investigation (task 1, first pass)
+
+Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
+
+- **Processing read**, per call:
+  - `readContinuations` takes about 550 ms, almost all in `readGates`. Over 24 views: `resumeOwed` on grouped views 86 ms each (16 calls), `deliveryLineages` 38 ms (19), `queuedScanTakes` 8 ms, the rest under 10 ms.
+  - Start fresh eligibility takes about 270 ms, of which `jobEligibility` is about 64 ms per stopped job.
+  - Media scopes take 43 ms, and every other snapshot step is under 20 ms.
+  - All of this is production SQL, not test plumbing; the file's three cases read Processing five times in all.
+- **Tool server close.**
+  - Two of four closes took 2.3–3.0 s; the others took 0–21 ms.
+  - In the slow ones, one connection stayed open the whole time, with no request in flight on the server.
+  - Calling `closeIdleConnections()` first left it open, so Node does not count it as idle.
+  - The close ends when the client drops the socket, which fits the client's keep-alive timeout.
+
 ## Open items
 
 None yet.
