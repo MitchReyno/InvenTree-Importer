@@ -39,7 +39,8 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
   Every kind keeps `subject_id`, `summary`, `sources` and `relies_on`, so currentness, stable identities and removal work as for `/5`.
   Images publishes with its own tool, so `propose` takes the other three.
 - **Checks** (`tools/stage-outputs.ts`): a kind the stage doesn't publish, or a field its mode (the one it last acknowledged, else sealed) doesn't allow (`research/1` in identify mode; in gaps mode, a Part value outside the fields Match named), is refused as `validation_failed` naming each field.
-  Citations are checked through every value (`proposalCitations` in `processing/provenance.ts`), with web pages top-level only.
+  Check [citations](../processing/provenance.ts) through every value. Web pages belong only in top-level sources. Treat them as agent reports, never verified or delivered evidence.
+  Require an absolute HTTP or HTTPS URL with a host, no credentials and at most 2,048 characters ([URL contract](../../../contracts/src/processing.ts)). Enforce the sealed envelope limit even when each field fits. [Tool handlers](tools/handlers.service.ts) check delivery for every other source.
 - **The estimate:** under `/7`, `propose_lot` refuses `estimated_quantity` and `quantity_basis`; a lead's `examine-identity/1` quantity becomes the agent-made, unedited lot's estimate as a capture revision attributed to the session (`recordLotEstimate`), which Review shows as an estimate to accept or replace.
   It is written after the identity's successors are queued, so the media and job locks come before the stream head, and not at all for an identity already stale.
 - **Current reliance:** a `/7` proposal relying on a proposal already stale, or on an observation or lot observation set other than its current revision, is refused as `stale`; Examine's markings must name active observations of the lot.

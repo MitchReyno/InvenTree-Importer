@@ -9,7 +9,11 @@
 ## Current application
 
 The built app and intake API share an origin. The [local launcher](../docs/development.md) proxies HTTP and WebSocket traffic. Use the validated generated client. The browser never chooses a target, holds an inventory writer credential or launches a provider.
-Bootstrap establishes the server scope and capabilities. Distinguish API availability, stream coverage, inventory reachability and provider readiness. Success in one says nothing about the others.
+
+Follow the [API access contract](../openspec/specs/frontend-api-access/spec.md). [`sendToIntake`](src/lifecycle/write-gate.ts) owns the only fetch. It refuses targets outside the page origin’s `/api/v1` before sending and never follows redirects.
+[LiveUpdates](src/components/operations/LiveUpdates.tsx) alone opens the live socket under the same origin and path constraint. Never bypass these owners with XMLHttpRequest, sendBeacon or EventSource. The [request policy test](src/lifecycle/request-targets.policy.test.ts) checks the source.
+
+Bootstrap establishes scope and supplies the ephemeral CSRF token. Treat a missing feature client as unavailable. Distinguish API availability, stream coverage, inventory reachability and provider readiness. Success in one says nothing about the others.
 
 Before changing layout read the [original prototype and screenshots](../docs/bench-intake/reference/README.md), [design system](../openspec/specs/ui-design-system/spec.md) and [frontend guide](README.md).
 Preserve the approved palette, keyboard and touch alternatives, safety notices and draft guards at narrow widths.
@@ -47,6 +51,14 @@ A history boundary stops requests and late results. Preserve unsaved work for co
 Keep the loaded revision with the form. An edit can change several settings atomically. Preserve the difference between inherited, cleared, unknown and explicitly chosen values.
 Saving context cannot create inventory. Uploading an original and assigning it to a group require separate acknowledgements.
 A pinned evidence reference includes its source, version and page. Keep a missing selection unavailable until explicitly replaced. See [grouped evidence](../openspec/specs/capture-grouped-evidence/spec.md) and [capture settings](../openspec/specs/capture-batch-settings/spec.md).
+
+[Application availability](src/capture/useApplicationAvailable.ts) requires an online browser and a fresh scoped connection or batch read since recovery. Neither read may be failing. Synchronously guard dirty edits across navigation, archive and unload. A clean panel may adopt newer values without sending. Never reset a dirty one.
+
+[SaveQueue](src/capture/save-queue.ts) serialises batch settings, instructions and logo uploads per batch. Freeze payload, revision and key for each send. Keep newer drafts while waiting. Do not dispatch during IME composition or after disposal.
+Acknowledge before advancing the revision. On conflict require explicit reconciliation. Retry an uncertain send only with its original identity. Reconnect and read current state before releasing writes or retries.
+
+[CaptureWorkspace](src/components/capture/CaptureWorkspace.tsx) prevents settings, evidence media and evidence note commands from overlapping while unacknowledged. After evidence changes, only the newest refresh may release settings when it adopts the new revision.
+A failed read leaves settings paused and offers explicit refresh. Discarding unsent drafts offline cannot resolve a sent request.
 
 ## Retained media and crop state
 
@@ -91,6 +103,9 @@ Show results from the original run journal. Preserve unknown outcomes and origin
 The [Processing workspace](../openspec/specs/processing-workspace/spec.md) reads retained jobs and questions. Match is an application step.
 Session activity and answers may arrive while editing. Pin the question and capture revision, retain failed input and distinguish a saved answer from delivery or acknowledgement.
 Read the [session contract](../openspec/specs/processing-agent-sessions/spec.md) before changing chat, replacement, pause or instruction delivery. A cancelled attempt can still occupy capacity.
+
+Keep [question standing](src/processing/question-standing.ts) with the mounted draft. Preserve a draft answered elsewhere but block submission. Keep confirmed answers above remounts until the read catches up. Block sibling saves that would reload another unsaved answer or instruction.
+For [image selection](src/processing/images-review.ts), use the reviewed media revision. Never substitute a newer poll. On conflict preserve choices for review. Retry uncertain delivery exactly and never replace newer data with an older replayed receipt.
 
 ## Agent settings and sessions
 
