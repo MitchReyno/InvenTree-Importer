@@ -25,6 +25,9 @@ const CLAUDE_BUILTINS = new Set([
   'WebSearch',
   'Write',
 ])
+// What `--bare` leaves of `--tools`: a real 2.1.319 API-key turn on the agent VM asked for the
+// eight guest tools and its init frame listed only these.
+const BARE_BUILTINS = new Set(['Bash', 'Edit', 'Read'])
 // The adapter passes only an allowlisted environment, so the test leaves its settings in the
 // private session directory the child runs in.
 const settingsFile = path.join(process.cwd(), 'fake-session.json')
@@ -974,9 +977,14 @@ if (args[0] === 'app-server') {
       mode === 'guest-tools' ||
       mode === 'guest-extra-tool' ||
       mode === 'guest-image-echo'
-        ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
+        ? (args[toolsFlag + 1] || '')
+            .split(',')
+            .filter(
+              (name) =>
+                CLAUDE_BUILTINS.has(name) && (!args.includes('--bare') || BARE_BUILTINS.has(name)),
+            )
         : []
-    log({ event: 'builtins', tools: builtins })
+    log({ event: 'builtins', tools: builtins, bare: args.includes('--bare') })
     const intake = await intakeServer()
     const tools = [
       ...intake.tools.filter((name) => name !== 'shell').map((name) => `mcp__intake__${name}`),
@@ -1003,6 +1011,11 @@ if (args[0] === 'app-server') {
       ),
       session_id: sessionId,
       model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
+      // Real init frames: `ANTHROPIC_API_KEY` on the VM API-key turn under `--bare`, `none` on a VM
+      // subscription turn (save-agent-settings-together notes, 2026-12-19). Unobserved without
+      // `--bare`; the first VM API-key turn after this change is its check.
+      apiKeySource:
+        settings.apiKeySource ?? (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'),
       tools,
       mcp_servers: [{ name: 'intake', status: intake.status }],
     })

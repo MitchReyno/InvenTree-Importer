@@ -3474,6 +3474,29 @@ Same read-only Claude reviewer, same bar. No blocking finding; two nits:
 
 The loop stops at round 3: no blocking finding. The commit after `72086557b` changes a test and this file only and is not re-reviewed.
 
+## 2026-12-19 — Qualification: a Claude API-key turn on the VM is refused at start
+
+With a personal Console key saved (after #1066 and a VM image refresh), both Claude turns Mitch ran failed at startup with `agent_tool_refused`. The raw output shows the cause: API-key Claude turns run with `--bare`, and bare mode offered only Bash, Edit and Read of the eight guest tools the session asked for, so the init check (which wants exactly the guest tools and the intake tools) refused it. A VM subscription turn on 2026-12-18 listed all eight. The session fake ignored `--bare`, so no test saw it. Reached by every Claude API-key turn on the VM; task 11.2's API-key step depends on it.
+
+**Fix (follow-up PR from `main`).** A guest tool session no longer passes `--bare`; a host session still does. In its place, the init check now requires every API-key session to report `apiKeySource: ANTHROPIC_API_KEY`, so a turn the CLI starts on another sign-in is refused before any tool call (its opening request may already have gone out). The fake now applies `--bare` to its built-ins as the real CLI did and reports the key source; the guest-tools tests failed against it before the fix, and the new test (each place: runs on the key, refused when the CLI reports another source) fails without the new check. `intake-server/src/agents/ARCHITECTURE.md` describes the split.
+
+**Decision (Mitch, 2026-12-19): show the model list from a check before Save.** Mitch saw the model row wait until Save after changing the sign-in (#1013). Of the two fixes offered (say why it waits; or show the list the check already read), he chose the second. A check reads the provider's list but returns only its count today. To be planned as its own decision and task in this change, with its state-table rows, and delivered in its own PR; a method switched to without a new check keeps waiting for Save, with wording that says so.
+
+### Guest-tools fix: review round 1 (6f1890be2)
+
+The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Claude reviewer ran the round. No blocking finding; four not blocking, all addressed in wording:
+
+- **The fake's key source is cited only for `--bare`.** The fixture comment now cites both real frames (API key under `--bare`, subscription) and says the non-bare API-key value is unobserved: the first VM API-key turn after merge is its check. If the CLI names another source there, that turn is refused at start, as every VM API-key turn is today, so nothing gets worse.
+- **"Cannot run on another sign-in" overstated the check.** It refuses before any tool call, after the opening request may have gone out; this entry, `ARCHITECTURE.md` and the PR now say so.
+- **The docs said "host" where the rule is "not a guest tool session".** A VM lane without the tool worker still uses `--bare`. `ARCHITECTURE.md` and the probe README now name the rule.
+- **The new test's turns are not started through `ownedTask`,** like the file's other turns: two more cases of #726 (Low), named on the PR.
+
+**CI on `44ad502b4`.** Two checks failed after `main` gained the documentation checker (#1089), merged into the branch. `intake-server/src/agents/ARCHITECTURE.md` is far over its word budget and may not grow: its two bare-mode passages are rewritten to net fewer words than on `main`, and the Adapters entry no longer says Claude disables built-in tools (guest tool sessions have eight). The written-lines coverage rule wanted the new adapter lines run by unit tests: the two rules move to `session/claude-auth.ts` (`claudeBareMode`, `requireClaudeKeySource`) with a unit test beside it, since `session-admission.ts` is on the functional-test gap list and may not grow.
+
+**Pre-review impact check and adversarial pass (`6f1890be2`, and `c202d17d6` after the CI fixes).** Readers: `claudeBareMode` and `requireClaudeKeySource` are called only from `runClaudeSession` (the launch arguments and the init check). Siblings: the native-session probe's own `--bare` switch (`scripts/native-session-probe/claude.cjs`) is a separate offline tool and is left as it is; Codex sessions have no bare mode. Order: the key-source check runs after the tool check on the init frame, so a frame wrong on both reports `agent_tool_refused`; both come before any assistant frame is read. State: none stored; resume provenance is unchanged and no VM API-key conversation was ever admitted. Adversarial pass (mine): host API-key keeps `--bare`; a VM session without it still has empty setting sources, strict MCP and the skills, commands, plugin and agent checks; API-key turns get no subscription token mount; the key source refuses `none`, `apiKeyHelper`, `ANTHROPIC_AUTH_TOKEN` and a missing field; subscription turns are not checked; `Boolean(host.guestTools)` treats an unset flag as a host session, as before. Nothing found.
+
+**Round 2 (`c202d17d6`, same Claude reviewer).** No blocking finding. Fixed after it: the Adapters entry says the agent and plugin sets are exact again; this impact record. The loop stops: the commit after `c202d17d6` changes Markdown only.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

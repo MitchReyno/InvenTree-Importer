@@ -39,7 +39,8 @@ Subscription mode reads the CLI's existing native account using a dedicated appl
 Effective sandbox, approval policy and provider must match the requested route before a turn starts.
 
 The Claude adapter (`runClaudeSession` in the same file) invokes the unmodified Claude Code CLI in headless stream-JSON mode.
-Subscription mode requires a pre-existing first-party host CLI login. API-key mode uses bare mode to avoid keychain authentication; subscription mode cannot use bare mode.
+Host subscription mode requires a first-party CLI login. Subscriptions never use bare mode. API-key turns use bare mode to avoid keychain authentication except in guest tool sessions, where it would drop tools.
+Every API-key turn must confirm `ANTHROPIC_API_KEY` as the key source before any tool call.
 There is no model or authentication fallback. [Session admission](session/README.md) lists each CLI's tool and configuration checks.
 
 Children receive an allowlisted host environment, one selected provider's key when requested, and the session's tool capability.

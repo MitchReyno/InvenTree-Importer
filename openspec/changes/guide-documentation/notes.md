@@ -338,3 +338,8 @@ Accepted all four findings on 34fbba350. Restore the sole transport and socket o
 The earlier root guides disagreed on required checks. The live main rules differ from both descriptions. Replace the frozen list with a direct lookup and retain the independent project merge gate.
 
 Checked source, policy readers and sibling actions for foreign targets, redirects, a late refresh after evidence changes, pending answer drafts, newer image revisions, credential-bearing citations and an optional failed job. Preserve explicit reconciliation and block merge on any selected failure.
+
+## 2026-12-19T19:37+11:00 — PR-C round 2 and integration impact
+
+Sol cleared all four corrections on 0805e17ad. Concurrent #1095 changed the Claude admission rules in the original architecture. Reconcile both paragraphs with the new session README and runtime guide.
+Check the guest tool exception to bare mode against host and subscription turns. A wrong key source still refuses every API-key turn before tool use. Keep upstream runtime and fixture changes unchanged.
