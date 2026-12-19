@@ -285,9 +285,12 @@ function candidatesOf(input: PartInput): Candidate[] {
       proposal_id: research.id,
       evidence: citingEvidence(input.media, research.id, category, categoryLabel),
       apply: (spec) => ({ ...spec, category: category.reference as Reference }),
+      // Two categories may share a name, so another PK is another value.
       current: (spec) =>
         'pk' in spec.category
-          ? input.label(spec.category.observation_id, spec.category.pk)
+          ? spec.category.pk === category.reference.pk
+            ? input.label(spec.category.observation_id, spec.category.pk)
+            : `${input.label(spec.category.observation_id, spec.category.pk)} (another category)`
           : 'A new category',
       edit: () => ({
         blocked: 'Change the category in the Part’s Category field, which maps its parameters.',

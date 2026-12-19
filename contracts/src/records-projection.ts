@@ -508,15 +508,17 @@ function confirmedOrigin(
 function confirmedOrigins(
   origins: ReturnType<typeof originsFor>,
   confirmed: readonly ConfirmedValue[],
-): ReturnType<typeof originsFor> {
+) {
   const of = (field: ConfirmedValue['field'], templatePk?: string) =>
     confirmed.find((item) => item.field === field && item.template_pk === templatePk)
 
   return {
     ...origins,
+    // Only a stage's proposal can make the name anyone's but the operator's.
+    name: () => confirmedOrigin(OPERATOR, of('name')),
     description: () => confirmedOrigin(origins.description(), of('description')),
     category: () => confirmedOrigin(origins.category(), of('category')),
-    parameter: (templatePk, value) =>
+    parameter: (templatePk: string, value: string) =>
       confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
     mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
     manufacturer: () => confirmedOrigin(origins.manufacturer(), of('mpn')?.maker),
@@ -1102,7 +1104,7 @@ export function projectRecords({
         target: { kind: 'part', part_subject_id: part.id },
         part_ids: [part.id],
         fields: [
-          field('name', spec.name, OPERATOR),
+          field('name', spec.name, origin.name()),
           field('description', spec.description ?? null, origin.description()),
           field(
             'category',

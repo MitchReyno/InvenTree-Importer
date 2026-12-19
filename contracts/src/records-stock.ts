@@ -326,6 +326,43 @@ function examineTags(
   return tags
 }
 
+const LEVELS = ['low', 'medium', 'high'] as const
+
+/**
+ * The tags field's origin when the lot sets them and Examine read each: every tag's sources
+ * together at the lowest of their levels, since tags never conflict. It names the first tag's
+ * record, as one origin names one proposal.
+ */
+function tagsOrigin(
+  own: boolean,
+  tags: readonly string[],
+  read: readonly ReadTag[],
+): RecordOriginDto {
+  const keys = new Set(tags.map(tagKey))
+  const used = read.filter((item) => normalisedKey(item.tag).some((key) => keys.has(key)))
+  const readKeys = new Set(used.flatMap((item) => normalisedKey(item.tag)))
+  if (!own || !used.length || ![...keys].every((key) => readKeys.has(key))) {
+    return OPERATOR
+  }
+  return { kind: 'step', step: 'examine', proposal_id: used[0].proposalId, ...joined(tags, used) }
+}
+
+/** Several read values' sources together, at the lowest of their levels. */
+function joined(tags: readonly string[], used: readonly ReadTag[]) {
+  const levels = used.map((item) => item.evidence.confidence)
+  const confidence = levels.every((level) => level !== undefined)
+    ? LEVELS.find((level) => levels.includes(level))
+    : undefined
+  return said(
+    confidence,
+    recordSources({
+      value: tags.join(', '),
+      compare: 'exact',
+      entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
+    }),
+  )
+}
+
 /** A tag's comparison key once stored, or none when it can't be stored as read. */
 function normalisedKey(tag: string) {
   try {
@@ -600,15 +637,10 @@ function stockFields(
   }
   unknown('batch', 'batch')
   if (effective.tags.length) {
-    const keys = new Set(read.flatMap((item) => normalisedKey(item.tag)))
-    const allRead = own.tags.mode === 'set' && effective.tags.every((tag) => keys.has(tagKey(tag)))
-    // The NOS tag is the facts record's and the NSN the identity's; the field names the first.
     push(
       'tags',
       effective.tags.join(', '),
-      allRead && read[0]
-        ? { kind: 'step', step: 'examine', proposal_id: read[0].proposalId }
-        : OPERATOR,
+      tagsOrigin(own.tags.mode === 'set', effective.tags, read),
     )
   }
   unknown('tags', 'tags')

@@ -284,7 +284,28 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
     },
   })
   assert.strictEqual(field('tags')?.value, 'NOS, nsn:5961-00-123-4567')
-  assert.strictEqual(field('tags')?.origin.kind, 'step')
+  // Both tags read: their sources together, at the lower of their levels.
+  const tagValues = record.proposed_values!.filter((value) => value.field === 'stock_tags')
+  const tagsOrigin = field('tags')?.origin as {
+    kind: string
+    confidence?: string
+    sources?: RecordSourcesDto
+  }
+  assert.strictEqual(tagsOrigin.kind, 'step')
+  assert.strictEqual(
+    tagsOrigin.confidence,
+    ['low', 'medium', 'high'].find((level) =>
+      tagValues.some((value) => value.confidence === level),
+    ),
+  )
+  assert.deepEqual(tagsOrigin.sources?.entries, [
+    ...new Map(
+      tagValues
+        .flatMap((value) => value.sources?.entries ?? [])
+        .map((entry) => [JSON.stringify(entry), entry]),
+    ).values(),
+  ])
+  assert.ok(tagsOrigin.sources?.count, JSON.stringify(tagsOrigin))
   assert.strictEqual(field('packaging')?.value, 'Tube, sealed')
   assert.deepEqual(field('condition'), {
     name: 'condition',

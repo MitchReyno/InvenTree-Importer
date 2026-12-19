@@ -480,6 +480,8 @@ test('a quantity Examine could not determine says so, with why', () => {
 
 test('a confirmed value shows the level and conflicts its proposed value showed', () => {
   const output = research({
+    name: { text: 'Regulator', sources: [datasheet], confidence: 'medium' },
+    category: { choice: 'existing', reference: ref(901), sources: [datasheet], confidence: 'high' },
     manufacturer: {
       company: {
         choice: 'existing',
@@ -537,7 +539,18 @@ test('a confirmed value shows the level and conflicts its proposed value showed'
   // The same values still proposed, on a spec that holds neither yet.
   const open = capture()
   const { manufacturer: _m, description: _d, ...bare } = spec
-  open.parts = [{ ...open.parts[0], choice: { mode: 'create', spec: bare } }] as never
+  // Another category with the same name: the proposed one is not the spec's.
+  const twin = { ...ref(901), observation_id: id(914), pk: '82' }
+  open.parts = [
+    {
+      ...open.parts[0],
+      choice: { mode: 'create', spec: { ...bare, name: 'Other', category: twin } },
+    },
+  ] as never
+  open.observations = [
+    ...open.observations,
+    { ...open.observations.find((item) => item.id === id(901))!, id: id(914), pk: '82' },
+  ] as never
   const proposed = byKey(
     records({
       capture: open,
@@ -550,6 +563,8 @@ test('a confirmed value shows the level and conflicts its proposed value showed'
     `part:${part}`,
   )
   for (const [key, name] of [
+    [`part:${part}`, 'name'],
+    [`part:${part}`, 'category'],
     [`part:${part}`, 'description'],
     [`manufacturer_part:${part}`, 'mpn'],
   ]) {
@@ -558,6 +573,18 @@ test('a confirmed value shows the level and conflicts its proposed value showed'
     assert.strictEqual(origin(key, name)?.kind, 'step', name)
     assert.strictEqual(origin(key, name)?.confidence, shown.confidence, name)
     assert.deepEqual(origin(key, name)?.sources, shown.sources, name)
-    assert.strictEqual(origin(key, name)?.sources?.conflict, true, name)
   }
+  assert.strictEqual(origin(`part:${part}`, 'description')?.sources?.conflict, true)
+  assert.strictEqual(origin(`manufacturer_part:${part}`, 'mpn')?.sources?.conflict, true)
+  // The category the operator chose is theirs, though it shares the proposed one's name.
+  assert.deepEqual(
+    byKey(
+      records({
+        capture: open,
+        processing: processing([job(701, 'research', [proposal(720, output)])]),
+      }),
+      `part:${part}`,
+    ).fields.find((field) => field.name === 'category')?.origin,
+    { kind: 'operator' },
+  )
 })
