@@ -129,7 +129,7 @@ The relay has no network endpoint inside the guest container.
 
 ## Shared VM sessions with native tools
 
-Select `INTAKE_PROCESSING_PROFILE=shared-vm-agent/4` on the API and coordinator. Run the current migrations and use matching app and personal runner images. The profile ID is sealed when a job is queued. The tool worker currently supports the two personal subscription routes.
+Select `INTAKE_PROCESSING_PROFILE=shared-vm-agent/4` on the API and coordinator. Run the current migrations and use matching app and personal runner images. The profile ID is sealed when a job is queued. Claude and Codex each have separate subscription and API-key routes. Route support alone establishes neither account access nor live qualification.
 
 The coordinator also needs `INTAKE_AGENT_PROTECTED_ORIGINS` in `INTAKE_COORDINATOR_ENV`: a comma-separated list of the absolute origins the app is served under and the InvenTree origins it reads or writes, such as `https://bench.example.com,https://inventory.example.com`.
 `pnpm dev` sets it automatically. The coordinator turns each origin into a protected host and sends them with every tool turn.
@@ -145,7 +145,11 @@ INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
 ```
 
 For ChatGPT-backed sessions, start a second relay with `INTAKE_VM_CODEX_SUBSCRIPTION=1` in place of the Claude flag. Add the coordinator container name as the final argument for a containerized coordinator.
-Each relay carries several turns at once, as above. Each running tool worker has a 640 MiB memory ceiling and its paired supervisor has a 256 MiB ceiling.
+
+For [API-key sessions](credentials.md#api-key-relays), keep the subscription relays for management. Start a separate relay per key provider with `INTAKE_VM_BUILTIN_TOOLS=1` and `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`.
+Omit both subscription flags on each key relay. Never substitute a subscription for a missing key.
+
+A relay can carry simultaneous turns up to its configured limit. Each running tool worker has a 640 MiB memory ceiling and its paired supervisor has a 256 MiB ceiling.
 When the kernel kills a Claude CLI for memory, an upgraded guest and coordinator record the failed turn with memory exhaustion (`agent_memory_exhausted`) as its cause, not the provider.
 That needs a readable cgroup v2 `memory.events` in the worker whose `oom_kill` count rose, and the guest's final report reaching the coordinator.
 Otherwise the turn is recorded as a process failure, or, by an older coordinator or after journal recovery, as a generic failed turn.

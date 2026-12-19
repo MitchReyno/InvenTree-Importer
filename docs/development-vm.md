@@ -50,10 +50,10 @@ It keeps your pairing and sign-ins, and replaces the guest services on the curre
 
 ## Running the VM side yourself
 
-Only with `INTAKE_VM_MANAGED=false` in `.env`. With management on, `pnpm dev` runs the relays itself. Prepare the VM with `pnpm vm:setup` as above, and start it with `limactl start "$vm"`.
+Only with `INTAKE_VM_MANAGED=false` in `.env`. With management on, `pnpm dev` runs the relays itself. Prepare the VM with `pnpm vm:setup` as above. Set `vm` to the instance name (default `bench-agent`) and start it with `limactl start "$vm"` if stopped.
 An unmanaged `pnpm dev` doesn't touch the VM: when the local runner image is older than the checkout it warns, and `pnpm vm:setup` refreshes it.
 
-Start one relay per provider, each in its own terminal. A relay handles one turn at a time and keeps running. It retries until the coordinator is listening, so it can start before `pnpm dev`. Export the variables in that terminal first:
+Start one relay per provider and authentication method, each in its own terminal. Each relay can carry several simultaneous turns. It retries until the coordinator is listening, so it can start before `pnpm dev`. Export the variables in that terminal first:
 
 ```sh
 vm=bench-agent
@@ -74,7 +74,9 @@ INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$INTAKE_RUNNER_IMAGE"
 ```
 
-Use another free loopback port when `14313` is already taken, and use that same port in `.env` and in both relays. Each tool turn's egress proxy allows the provider's hosts and keeps public pages off unless the turn's sealed web setting turns them on.
+For API keys, keep both subscription relays running for management and start the [key relays](../tooling/deployment/dispatch.md#shared-vm-sessions-with-native-tools) with the same arguments and separate route flags.
+
+Use another free loopback port when `14313` is already taken, and use that same port in `.env` and in all relays. Each tool turn's egress proxy allows the provider's hosts and keeps public pages off unless the turn's sealed web setting turns them on.
 Details and limits are in the [deployment guide](../tooling/deployment/dispatch.md#shared-vm-sessions-with-native-tools).
 
 For `shared-vm-agent/1` (`INTAKE_VM_AGENT_TOOLS=false`), start each relay without `INTAKE_VM_BUILTIN_TOOLS=1`.

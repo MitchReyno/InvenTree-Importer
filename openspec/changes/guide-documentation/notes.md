@@ -359,3 +359,9 @@ PR-C merged as #1098. Enforce scope, link and anchor checks across all maintaine
 - Review history warnings in context. Upgrade boundaries, issue references, restart behaviour and legal obligations still affect decisions. Remove delivery chronology. Keep long tables, commands and precise examples readable without enforcing a character limit.
 - Protect the frozen register and marker for lookup, archived decisions and evidence for provenance, main requirements and active plans for their owners, and generated or third-party material for regeneration and licensing. Phase guides retain their instructions and triggers.
 - Repository-wide strict validation includes unrelated incomplete plans and long requirements. Compare each diagnostic against the merged parent and keep those owners unchanged. Provider, VM and inventory procedures receive static review only.
+
+## PR-D round 1 and second impact check
+
+Accepted Sol’s findings on 74eb39189. Manual setup implied one turn per provider and subscription-only tools. Check the managed launch matrix against the relay parser, worker admission and credential management sockets.
+Document bounded concurrency and a separate relay per provider and authentication method. Keep the subscription relays for management. A key lane with a subscription flag is invalid and a missing key cannot fall back to another login.
+Check both entry points and the credential links for an operator starting only one route. These edits change no runtime settings or qualification claims.

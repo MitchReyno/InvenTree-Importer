@@ -135,8 +135,10 @@ Neither read sends a user message or starts a paid turn. For an API key the requ
 Claude uses the same endpoint with the key and writes only the last check result under `claude-versions/key/checks`. Codex marks its built-in list with the IDs returned by OpenAI.
 A missing version reads as signed out. Checking a key only holds it. See [credential handling](../../intake-server/src/agents/credentials.md) before changing how held credentials are saved.
 
+## API-key relays
+
 For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex` and neither subscription flag.
-Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
+For [native tools](dispatch.md#shared-vm-sessions-with-native-tools), also set `INTAKE_VM_BUILTIN_TOOLS=1`. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
 Each provider’s key route keeps separate session directories for its plain guest, tool worker and paired supervisor. These directories persist across key rotations.
 The supervisor keeps its journal and removal receipt together. No subscription lane mounts a key session directory.
 
