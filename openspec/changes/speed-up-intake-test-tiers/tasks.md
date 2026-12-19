@@ -16,6 +16,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 These apply to tasks 2–9 and are not repeated in each.
 
 - A case keeps its assertions. It moves only after its claim is confirmed not to need the process or seam it leaves (design D1). A candidate that turns out to need its tier stays, and `notes.md` records why.
+- A case moves only when every process it starts is gone. The PR lists, for each moved case, every process the case and its helpers start (the apply child, the decoder or its launcher, `openssl`, a worker, `pg_dump`). A case that needs stand-ins from two tasks, for example the apply child (task 4) and the decoder (task 6), moves in whichever of the two PRs merges second; the first leaves it in place.
 - Each moved seam and flow keeps the boundary test named in design.md's verification table. `tooling/test-obligations/register.json` and `gaps.txt` are updated in the same commit as the move.
 - The PR body lists each moved case's old and new file, the seam test that remains, and the before/after Intake Tests speed reports.
 - Verification for each:
@@ -176,7 +177,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 - Scope and approach:
   - Design D3: an optional `apply` dependency on `executeManualDispatch`, defaulting to `superviseApply`, and a test-support in-process apply through `executeRun`.
   - Move:
-    - the apply cases of `stage-preparation`, `record-effects`, `supported-effects` and `effects-cutover`, except the two child cases design.md keeps for `apply-attachments`;
+    - the apply cases of `stage-preparation`, `record-effects`, `supported-effects` and `effects-cutover`, except the two child cases design.md keeps for `apply-attachments`, and except cases that also decode media (`record-effects`' supplier-logo case and any `supported-effects` or `media-executor` case that calls `decodeQueuedMedia`, unless its attachment is seeded instead), which move under the shared rule for two stand-ins;
     - `effects-activation` (26 cases; keep the shipped command case);
     - `media-executor.functional` (with the seeded attachment).
 

@@ -92,6 +92,19 @@ One blocking finding, accepted. Task 2 moved `inbox`'s process-free cases and ta
 
 Impact check before round 7: searched the change for `inbox` and for every other file named in more than one task. `inbox` and `stop-report` (fixed in round 4) were split by ownership. `executor-dbos`, `manual-runner` and `operations` are named in two tasks, but each keeps a process case: the first two keep the physical apply child, and `operations` keeps its `pg_dump` dump/restore case.
 
+### Round 7 (GPT-6.2 Sol via Codex, plan commit `ab8e0989`)
+
+One blocking finding, accepted. `record-effects`' supplier-logo case starts the apply child and also the decoder (`decodeQueuedMedia`). Task 4 replaces only the first.
+
+This is the same class as round 6: a case whose processes are replaced by more than one task. The fix is now one shared rule rather than per-case fixes:
+
+- each PR lists every process a moved case starts;
+- a case needing two tasks' stand-ins moves in whichever PR merges second.
+
+Task 4 names the logo case as an example.
+
+Impact check before round 8: searched the moved apply files for `decodeQueuedMedia`, `pairedCertificates` and worker starts. `record-effects`, `supported-effects` and `media-executor` also decode media. Task 4 names them, and the per-case process list each PR must now make catches the rest; `stale-slots` starts workers, which task 5 owns.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
