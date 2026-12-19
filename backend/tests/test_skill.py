@@ -1,5 +1,5 @@
 """
-The stock-import skill and README must stay true as the config changes.
+The stock-import skill and stock import guide must stay true as the config changes.
 
 A skill is instructions an agent follows without checking them, so a stale
 example is worse than no example: it produces a file that fails validation, and
@@ -25,8 +25,7 @@ from invimport.stockfile import (
 )
 from invimport.validate import validate
 
-SKILL = (REPO_ROOT / ".claude" / "skills" / "inventree-stock-import"
-         / "SKILL.md")
+SKILL = REPO_ROOT / ".claude" / "skills" / "inventree-stock-import" / "SKILL.md"
 
 pytestmark = pytest.mark.skipif(not SKILL.exists(), reason="skill not installed")
 
@@ -60,7 +59,8 @@ def test_the_worked_example_is_a_valid_stock_file(example, tmp_path):
 
 
 def test_the_worked_example_passes_validation_against_the_real_config(
-        example, tmp_path):
+    example, tmp_path
+):
     """
     Clean, and warning-free.
 
@@ -73,8 +73,9 @@ def test_the_worked_example_passes_validation_against_the_real_config(
     for name in re.findall(r'"file": "([^"]+)"', json.dumps(example)):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_bytes(b"")
-    report = validate(read_file(path), load_categories_config(),
-                      load_parameters_config())
+    report = validate(
+        read_file(path), load_categories_config(), load_parameters_config()
+    )
     assert report.ok, report.text()
     assert report.warnings == [], report.text()
 
@@ -86,14 +87,16 @@ def test_the_example_is_version_2(example):
 
 
 def test_the_example_only_uses_fields_the_reader_accepts(example):
-    for section, keys in (("parts", PART_KEYS),
-                          ("manufacturer_parts", MANUFACTURER_PART_KEYS),
-                          ("lines", V2_LINE_KEYS
-                           | {"part", "manufacturer_part"})):
+    for section, keys in (
+        ("parts", PART_KEYS),
+        ("manufacturer_parts", MANUFACTURER_PART_KEYS),
+        ("lines", V2_LINE_KEYS | {"part", "manufacturer_part"}),
+    ):
         for entry in example[section]:
             unknown = set(entry) - keys
-            assert not unknown, (f"example {section} entry uses unknown "
-                                 f"field(s): {unknown}")
+            assert not unknown, (
+                f"example {section} entry uses unknown field(s): {unknown}"
+            )
 
 
 def test_the_example_shows_notes_on_all_three_records(example):
@@ -106,11 +109,13 @@ def test_the_example_shows_notes_on_all_three_records(example):
 # examples that teach an agent what going wrong looks like. Listed here rather
 # than sniffed out of the prose, because "the category is X, not Y" puts an
 # endorsement and a counter-example on the same line.
-COUNTER_EXAMPLES = frozenset({
-    "Resistors/THT",                 # what an agent guesses instead of the real name
-    "Resistors/SMD",                 # the did_you_mean example
-    "Capacitors/Mica Capacitors",    # the suggest_category example
-})
+COUNTER_EXAMPLES = frozenset(
+    {
+        "Resistors/THT",  # what an agent guesses instead of the real name
+        "Resistors/SMD",  # the did_you_mean example
+        "Capacitors/Mica Capacitors",  # the suggest_category example
+    }
+)
 
 
 def _quoted_paths(text: str) -> set[str]:
@@ -129,7 +134,8 @@ def test_every_category_the_skill_endorses_exists(text):
     for path in _quoted_paths(text) - COUNTER_EXAMPLES:
         assert path in categories, (
             f"the skill names category {path!r}, which is not in the config - "
-            f"add it to COUNTER_EXAMPLES if that is deliberate")
+            f"add it to COUNTER_EXAMPLES if that is deliberate"
+        )
 
 
 def test_the_counter_examples_are_still_wrong(text):
@@ -144,11 +150,13 @@ def test_the_counter_examples_are_still_wrong(text):
     for path in COUNTER_EXAMPLES:
         assert path not in categories, (
             f"the skill warns against {path!r}, but it now exists - the "
-            f"skill's advice is out of date")
+            f"skill's advice is out of date"
+        )
     for path in COUNTER_EXAMPLES:
         assert path in text, (
             f"{path!r} is listed as a counter-example but the skill no longer "
-            f"mentions it")
+            f"mentions it"
+        )
 
 
 def test_the_conditions_the_skill_mentions_are_real(text):
@@ -221,25 +229,23 @@ def test_the_skill_delegates_looking_parts_up_to_the_research_subagent(text):
     assert (SKILL.parent / "COMPONENT_RESEARCH.md").exists()
 
 
-@pytest.mark.parametrize("agent", ["component-researcher",
-                                   "component-image-cropper",
-                                   "company-logo-finder"])
+@pytest.mark.parametrize(
+    "agent", ["component-researcher", "component-image-cropper", "company-logo-finder"]
+)
 def test_the_skill_dispatches_each_subagent_by_its_agent_name(text, agent):
     """
     The subagents are project agents, not templates pasted into a prompt, so
     the name the skill dispatches must be one an agent file declares.
     """
     path = AGENTS / f"{agent}.md"
-    front = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"),
-                     re.S)
+    front = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
     assert front, f"{path.name} has no frontmatter"
     assert re.search(rf"^name:\s*{agent}$", front.group(1), re.M)
     assert re.search(r"^description:\s*\S", front.group(1), re.M)
     assert f'subagent_type: "{agent}"' in text
 
 
-def test_the_research_prompt_tells_the_agent_to_look_up_datasheets_and_images(
-        research):
+def test_the_research_prompt_tells_the_agent_to_look_up_datasheets_and_images(research):
     """
     Identified parts should arrive with a datasheet and a photo, fetched,
     not constructed from a typical URL pattern.
@@ -250,12 +256,11 @@ def test_the_research_prompt_tells_the_agent_to_look_up_datasheets_and_images(
     assert "COMPONENT_RESEARCH.md" in research
 
 
-def test_the_research_prompt_tells_the_agent_to_fill_the_category_parameters(
-        research):
+def test_the_research_prompt_tells_the_agent_to_fill_the_category_parameters(research):
     """Key parameters identify the part; the rest still belong on it."""
     assert re.search(
-        r"every (remaining )?parameter (this|the) category (lists|stores)",
-        research)
+        r"every (remaining )?parameter (this|the) category (lists|stores)", research
+    )
     assert "do not" in research.casefold() and "typical part" in research
 
 
@@ -268,56 +273,53 @@ def test_the_worked_example_includes_a_datasheet_and_an_image(example):
 
 
 # --------------------------------------------------------------------------
-# The README
+# The stock import guide
 #
 # Same argument as the skill: an example someone copies has to work. These are
 # the two blocks under `### import-stock`.
 # --------------------------------------------------------------------------
-README = REPO_ROOT / "backend" / "README.md"
-
-readme_only = pytest.mark.skipif(not README.exists(), reason="no README")
+STOCK_GUIDE = REPO_ROOT / "backend" / "stock-import.md"
 
 
 def _import_stock_section() -> str:
-    text = README.read_text(encoding="utf-8")
+    text = STOCK_GUIDE.read_text(encoding="utf-8")
     start = text.index("### import-stock")
     end = text.index("### Global flags", start)
     return text[start:end]
 
 
-@readme_only
-def test_the_readme_json_example_validates_cleanly(tmp_path):
+def test_the_stock_guide_json_example_validates_cleanly(tmp_path):
     section = _import_stock_section()
     block = re.search(r"```json\n(\{.*?\n\})\n```", section, re.S)
-    assert block, "the README should show a complete example file"
+    assert block, "the stock import guide should show a complete example file"
 
     path = tmp_path / "example.json"
     path.write_text(block.group(1))
-    report = validate(read_file(path), load_categories_config(),
-                      load_parameters_config())
+    report = validate(
+        read_file(path), load_categories_config(), load_parameters_config()
+    )
 
     assert report.ok, report.text()
     assert report.warnings == [], report.text()
 
 
-@readme_only
-def test_the_readme_csv_example_validates_cleanly(tmp_path):
+def test_the_stock_guide_csv_example_validates_cleanly(tmp_path):
     """A documented CSV that prompts on import teaches the wrong lesson."""
     section = _import_stock_section()
     block = re.search(r"```csv\n(.*?)```", section, re.S)
-    assert block, "the README should show a CSV example"
+    assert block, "the stock import guide should show a CSV example"
 
     path = tmp_path / "example.csv"
     path.write_text(block.group(1))
-    report = validate(read_file(path), load_categories_config(),
-                      load_parameters_config())
+    report = validate(
+        read_file(path), load_categories_config(), load_parameters_config()
+    )
 
     assert report.ok, report.text()
     assert report.warnings == [], report.text()
 
 
-@readme_only
-def test_the_readme_documents_every_import_stock_flag():
+def test_the_stock_guide_documents_every_import_stock_flag():
     """A flag that exists and is undocumented will not be found."""
     import argparse
 
@@ -331,5 +333,6 @@ def test_the_readme_documents_every_import_stock_flag():
         for flag in action.option_strings:
             if flag in ("-h", "--help", "--config"):
                 continue
-            assert flag in section, f"{flag} is not documented in the README"
-
+            assert flag in section, (
+                f"{flag} is not documented in the stock import guide"
+            )

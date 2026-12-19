@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import process from 'node:process'
@@ -45,9 +45,8 @@ function repo(t) {
   git('init', '-q', '-b', 'main')
   git('config', 'user.name', 'Reader')
   git('config', 'user.email', 'reader@example.invalid')
-  // The repository's exceptions name guides this fixture lacks.
-  const realPolicy = JSON.parse(readFileSync(join(docs, 'policy.json'), 'utf8'))
-  write('tooling/docs/policy.json', JSON.stringify({ ...realPolicy, exceptions: {} }))
+  write('tooling/docs/policy.json', '')
+  copyFileSync(join(docs, 'policy.json'), join(cwd, 'tooling/docs/policy.json'))
   write(
     'AGENTS.md',
     guide +

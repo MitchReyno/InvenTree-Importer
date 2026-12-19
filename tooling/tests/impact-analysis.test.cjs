@@ -638,11 +638,7 @@ test('intake test names and support aliases reach the impact report', (t) => {
 
 test('impact report shows staged reading changes and ignores an unstaged replacement', (t) => {
   const { write, git, impact } = repository(t, {
-    // Without the repository's exceptions, which name guides this fixture lacks.
-    'tooling/docs/policy.json': JSON.stringify({
-      ...JSON.parse(readFileSync(join(ROOT, 'tooling/docs/policy.json'), 'utf8')),
-      exceptions: {},
-    }),
+    'tooling/docs/policy.json': readFileSync(join(ROOT, 'tooling/docs/policy.json'), 'utf8'),
     'AGENTS.md': '# Rules\n\n## Required reading\n\n- **Always** [Guide](README.md)\n',
     'README.md': '# Guide\n',
   })

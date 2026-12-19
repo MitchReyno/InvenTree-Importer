@@ -1,0 +1,26 @@
+# Session tool exchanges
+
+**Purpose** — Protect session messages and answers during retries, interruptions and review edits.
+
+**Include** — Capability scope, inbox acknowledgement, question replacement, evidence checks and publication order.
+
+**Exclude** — Read [runtime authority](../ARCHITECTURE.md) for cancellation and [stage contracts](../stages.md) for typed outputs.
+
+- **Tool server** (`tools/server.ts`): one MCP endpoint per worker on `127.0.0.1` with an ephemeral port and the SDK's localhost `Host` guard.
+  Each provider run gets a fresh 256-bit capability; only its SHA-256 is stored, and it resolves only for a running session.
+  Check the selected profile and [tool server](server.ts) for the allowed names. Validate arguments independently. Responses report pending inbox work.
+  A `Bearer` value not shaped like a minted capability is refused 401 unread; a shaped one is registered for redaction before its lookup.
+  Each request gets an ID and one `info` record, which a raised minimum drops: `tool_request_completed` with the status the client saw, or `tool_request_aborted`, with no status, when the client goes before the answer; a failure before the MCP transport takes the request (the lookup, the server's connect) writes `tool_request_failed` with the error and answers 500 `tool_request_failed`, and a failing tool call writes `session_tool_failed` with the error.
+  The web process never hosts it.
+- **Outbox and inbox** (`tools/outbox.service.ts`, `tools/inbox.service.ts`): outbox items are append-only with gap-free sequences per session.
+  A `photo_view` item (migration `0036`) records each image `fetch_evidence` prepared for its response: evidence, version, page, any region, and the delivered size, media type and SHA-256, never the bytes.
+  Inbox items (answers, chat, new evidence, revisions) belong to the session lineage, which is the Processing job. Delivery is at least once: `read_inbox` acknowledges up to its cursor and returns the next unacknowledged items with stable IDs.
+  Operator chat (`POST /api/v1/batches/:id/processing/:jobId/inbox`) waits on the lot for whichever session holds it next; one that names its session (`attempt_id`, as the drawer's does) is refused as `session_not_reading` unless that session reads the lot now: it is the job's current attempt and, for a lot group, the lot's membership is active and Match doesn't hold the lot.
+  A receipt already given is replayed first, to a send naming a session only when the saved item belongs to that session by the history's rule; otherwise the key conflicts.
+
+## Questions and deliveries
+
+Validate the entire question against the runtime contract and PostgreSQL text limits before publication. A preview queues bounded renders without storing a question. A replacement must belong to this job and still be open. Never answer a superseded question.
+Check exact evidence versions and delivered pages before accepting figures. Keep view identity and crop parameters bound to the attempt. Recheck removal on every read.
+Commit answer effects, the note, the inbox entry and events in one transaction under the capture lock. Reject an oversized or malformed answer without partial effects. Record cursor advances and acknowledgement ranges together. A delivered answer is distinct from an acknowledged one.
+When shaping a bounded read, preserve required question identity and state before including optional answer detail. A missing detail cannot justify sending an answer again.

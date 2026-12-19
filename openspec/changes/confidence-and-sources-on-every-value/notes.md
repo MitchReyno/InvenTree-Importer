@@ -218,6 +218,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 16** (GPT-6.2 Sol on `8787df36e`, the CI fixes and the BI-073 move): nothing found. After it, `afec4c64e` only pointed `design.md`'s BI-073 link at `read-proposals-per-lot/planning.json`, since `docs:check` refused the old anchor in the retired register. The intake Unit job's first attempt on that head failed on a slow runner only ([#1101](https://github.com/MitchReyno/InvenTree-Importer/issues/1101)) and passed on rerun.
 
+- **Merged with #1098, which shortened the guides.** The architecture guides this change edited now keep less detail. Their Records, typed-output and Match passages moved to `intake-server/records.md`, `intake-server/src/agents/stages.md` and `processing/match/README.md`, and this change's wording moved with them: confidence in place of agreement, the `/2` and facts kinds, the estimate from the facts record, `foreignFieldRefusal`, and own-lot reliance. The processing guide is back under its budget at 3,320 words, so its size exception and the tooling-test changes that supported it are removed, and the sentences trimmed only for size are back to `main`'s wording.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.

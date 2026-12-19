@@ -2,8 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { parse } = require('./markdown.cjs')
 const { inspect } = require('./policy.cjs')
-// The real budgets, without the repository's exceptions, which name guides these trees lack.
-const policy = { ...require('./policy.json'), exceptions: {} }
+const policy = require('./policy.json')
 const scope =
   '# Guide\n\n**Purpose** Help maintainers.\n\n**Include** Local constraints.\n\n**Exclude** General setup.\n\n'
 function analyse(files, options = policy) {

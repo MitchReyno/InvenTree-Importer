@@ -19,9 +19,9 @@ belongs there and catch renewed growth during review.
 [Frontend guidance](../../../frontend/CODE_GUIDELINES.md) asks for architecture or README updates on
 behaviour changes. [Shared guidance](../../../CODE_GUIDELINES.md#documentation-and-review) already
 covers readable prose and PR evidence. Yet
-[provider card styling](../../../frontend/ARCHITECTURE.md#agent-settings-and-sessions) sits in
+[provider card styling](https://github.com/MitchReyno/InvenTree-Importer/blob/39eb84174/frontend/ARCHITECTURE.md#agent-settings-and-sessions) sits in
 architecture and
-[past experiments](../../../intake-server/TESTING.md#t01-self-assessment-and-applied-improvements)
+[past experiments](https://github.com/MitchReyno/InvenTree-Importer/blob/39eb84174/intake-server/TESTING.md#t01-self-assessment-and-applied-improvements)
 sit in testing policy. The existing Remark job checks syntax and style. Neither following every link
 nor counting whitespace alone measures mandatory reading.
 
