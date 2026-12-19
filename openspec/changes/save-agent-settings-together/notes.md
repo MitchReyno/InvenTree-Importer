@@ -3465,6 +3465,15 @@ The GPT-6.2 Sol reviewer declined this round twice without opening a file ("expl
 
 Pre-review impact check: the key pattern's readers are the contract schema (dialog and API), the guest's `credentialCommand` and now the token dialog's guess; the redaction patterns match any `sk-ant-` text and are unaffected; `CLAUDE_TOKEN_PATTERN` in the guest is still its own copy, left as it was.
 
+### Key-shape fix: review round 3 (72086557b), and where the loop stops
+
+Same read-only Claude reviewer, same bar. No blocking finding; two nits:
+
+- **Fixed — the guest test did not try a session key.** It now refuses `sk-ant-sid01-` too, so "contract and guest tests" above holds.
+- **Kept on purpose — the key dialog's "looks like a token" guess is `/^sk-ant-oat/`, not the token pattern.** A truncated or mangled token pasted as a key is pointed at the token field, which is where it belongs; the narrower guess would call it "not a key" instead. Not a defect, so no issue.
+
+The loop stops at round 3: no blocking finding. The commit after `72086557b` changes a test and this file only and is not re-reviewed.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
