@@ -92,3 +92,9 @@ Codex `gpt-6.2-sol` reviewed `a0bb25e20aa5e11c10760df8d018e5ebfebce3ef` read-onl
 Fix since round 3: `frontend/TESTING.md` now says a feature test fails over 9.2 s, matching `tooling/test-budgets/budgets.json` and root `TESTING.md`. `origin/main` moved to `3de013f25` and is merged as `126810e53`.
 
 Readers: search `4.9` and `9.2` in `frontend/TESTING.md`, `TESTING.md` and `tooling/test-budgets/budgets.json`. The frontend guide, the root guide and the configured budget now agree on 9.2 s. The CI job names in that paragraph are unchanged. `pnpm docs:check --base origin/main` reports 0 blocking findings. No other defect found to fix before the next round.
+
+## 2026-12-19T19:48+11:00 — Review round 4 on `3edf3e745`
+
+A Cursor subagent reviewed `a0bb25e20aa5e11c10760df8d018e5ebfebce3ef` read-only and returned `BLOCKING: 0 | NON-BLOCKING: 0`. It reported three out-of-scope items: root `TESTING.md` still names `Test / Frontend` for coverage measurement (Low; budget restore), `frontend/ARCHITECTURE.md` still names only `OperatorReview.test.tsx` (Low; that file still exists), and per-job speed-factor calibration (Low; related to [#689](https://github.com/MitchReyno/InvenTree-Importer/issues/689)).
+
+Codex `gpt-6.2-sol` reviewed `3edf3e7454d18d1578b81623a86e0e91dc4a502f` read-only. Try 1 read 9 execs and 65794 tokens and returned `BLOCKING: 0 | NON-BLOCKING: 0`. It confirmed the original cases, Leave/Return remounts, the eight Batch mounts, the Frontend rollup, and the 9.2 s figure. The speed-factor finding remains out of scope under #689. No tests were run. The new CI jobs still have not run on this draft.
