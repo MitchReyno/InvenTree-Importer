@@ -98,6 +98,25 @@ const other = (value: string, step: 'examine' | 'research', alternative: boolean
 })
 
 describe('recordSources', () => {
+  test('a source cited twice counts once', () => {
+    const page = 'https://example.com/lm337.pdf'
+    const summary = recordSources({
+      value: 'LM337T',
+      compare: 'part_number',
+      entries: [
+        citedEntry({ kind: 'web_page', url: page, title: 'Datasheet' }, media),
+        citedEntry({ kind: 'web_page', url: page, read_at: '2026-12-01T00:00:00.000Z' }, media),
+        citedEntry({ kind: 'note', note_id: id(5), text_sha256: 'b'.repeat(64) }, media),
+        citedEntry({ kind: 'note', note_id: id(5), text_sha256: 'b'.repeat(64) }, media),
+      ],
+    })
+    expect(summary.count).toBe(2)
+    expect(summary.entries).toEqual([
+      { kind: 'web_page', url: page, title: 'Datasheet' },
+      { kind: 'note', note_id: id(5) },
+    ])
+  })
+
   test('each different value is listed once with everyone who gave it', () => {
     const summary = recordSources({
       value: 'LM337T',

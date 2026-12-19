@@ -122,6 +122,32 @@ const clip = (text: string) =>
     ? `${[...text].slice(0, VALUE_MAX_CHARACTERS - 1).join('')}…`
     : text
 
+/** What a source is, whatever else it was cited with: a page is its URL. */
+function sourceKey(entry: RecordSourceEntryDto) {
+  switch (entry.kind) {
+    case 'observation':
+      return `observation:${entry.evidence_observation_id}`
+    case 'photo':
+    case 'document':
+      return `version:${entry.version_id}`
+    case 'note':
+      return `note:${entry.note_id}`
+    case 'answer':
+      return `answer:${entry.inbox_item_id}`
+    case 'web_page':
+      return `web_page:${entry.url}`
+  }
+}
+
+/** Each source once, as first cited, so a page read twice counts as one. */
+function distinct(entries: readonly RecordSourceEntryDto[]) {
+  const seen = new Set<string>()
+  return entries.filter((entry) => {
+    const key = sourceKey(entry)
+    return seen.has(key) ? false : (seen.add(key), true)
+  })
+}
+
 /**
  * A value's sources summary for its record: its sources counted by kind, and each different
  * value its alternatives or an earlier stage gave, once, with everyone who gave it.
@@ -138,7 +164,7 @@ export function recordSources(input: {
   const summary = summariseSources({
     value: input.value,
     compare: input.compare,
-    sources: input.entries,
+    sources: distinct(input.entries),
     alternatives: (input.alternatives ?? []).map(given),
     earlier: (input.earlier ?? []).map(given),
   })

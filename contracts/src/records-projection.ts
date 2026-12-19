@@ -13,6 +13,7 @@ import {
 } from './capture-catalogue.ts'
 import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
 import { citedEntry, recordSources, said as saidOf, type MediaKinds } from './records-sources.ts'
+import type { ValueComparison } from './sources-summary.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
@@ -349,18 +350,23 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
         alternatives?: Alternative[]
         chosen_because?: string
       })[]
-      manufacturer: (Said & { company: Choice; mpn: string }) | null
+      manufacturer: (Said & { company: Choice; mpn: string; alternatives?: Alternative[] }) | null
       supplier: (Said & { company: Choice; sku: string | null }) | null
-      description: (Said & { text: string }) | null
+      description: (Said & { text: string; alternatives?: Alternative[] }) | null
     }
   }
   const step: Origin = { kind: 'step', step: latest.step, proposal_id: latest.proposal.id }
 
   /** A value's sources summary, its alternatives set against it. */
-  const summary = (said: Said, shown: string, alternatives: readonly Alternative[] = []) =>
+  const summary = (
+    said: Said,
+    shown: string,
+    alternatives: readonly Alternative[] = [],
+    compare: ValueComparison = 'exact',
+  ) =>
     recordSources({
       value: shown,
-      compare: 'exact',
+      compare,
       entries: (said.sources ?? []).map((source) => citedEntry(source, media)),
       alternatives: alternatives.map((other) => ({
         value: other.value,
@@ -381,12 +387,13 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
     said?: Said | null,
     shown = '',
     alternatives?: readonly Alternative[],
+    compare?: ValueComparison,
   ): Origin =>
     matches
       ? {
           ...step,
           ...(said?.source_kind ? { source_kind: said.source_kind } : {}),
-          ...(said ? saidOf(said.confidence, summary(said, shown, alternatives)) : {}),
+          ...(said ? saidOf(said.confidence, summary(said, shown, alternatives, compare)) : {}),
         }
       : OPERATOR
 
@@ -418,6 +425,7 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
         spec.description !== undefined && catalogue?.description?.text === spec.description,
         catalogue?.description,
         spec.description,
+        catalogue?.description?.alternatives,
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
       const item = catalogue?.parameters.find(
@@ -449,6 +457,8 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
         spec.manufacturer !== null && catalogue?.manufacturer?.mpn === spec.manufacturer.mpn,
         catalogue?.manufacturer,
         catalogue?.manufacturer?.mpn,
+        catalogue?.manufacturer?.alternatives,
+        'part_number',
       ),
     supplier: () =>
       when(

@@ -477,3 +477,60 @@ test('a quantity Examine could not determine says so, with why', () => {
   )
   assert.strictEqual(proposedOf(stock, 'quantity'), undefined)
 })
+
+test('a confirmed description or MPN keeps the conflict its alternatives give', () => {
+  const output = research({
+    manufacturer: {
+      company: {
+        choice: 'existing',
+        reference: ref(909),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      mpn: 'LM337T',
+      sources: [datasheet],
+      confidence: 'high',
+      alternatives: [{ value: 'LM337K', confidence: 'low', sources: [photo] }],
+    },
+    description: {
+      text: 'Negative adjustable regulator.',
+      sources: [datasheet],
+      confidence: 'high',
+      alternatives: [
+        { value: 'Positive adjustable regulator.', confidence: 'low', sources: [photo] },
+      ],
+    },
+  })
+  const spec = {
+    name: 'Regulator',
+    category: ref(901),
+    parameters: [],
+    manufacturer: { company: ref(909), mpn: 'LM337T' },
+    supplier: null,
+    tags: [],
+    description: 'Negative adjustable regulator.',
+  }
+  const confirmed = capture()
+  confirmed.parts = [{ ...confirmed.parts[0], choice: { mode: 'create', spec } }] as never
+  const all = records({
+    capture: confirmed,
+    processing: processing([job(701, 'research', [proposal(720, output)])]),
+  })
+  const origin = (key: string, name: string) =>
+    byKey(all, key).fields.find((field) => field.name === name)?.origin as {
+      kind: string
+      sources?: { conflict: boolean; others: { value: string }[] }
+    }
+  for (const [key, name, other] of [
+    [`part:${part}`, 'description', 'Positive adjustable regulator.'],
+    [`manufacturer_part:${part}`, 'mpn', 'LM337K'],
+  ]) {
+    assert.strictEqual(origin(key, name)?.kind, 'step', name)
+    assert.strictEqual(origin(key, name)?.sources?.conflict, true, name)
+    assert.deepEqual(
+      origin(key, name)?.sources?.others.map((item) => item.value),
+      [other],
+      name,
+    )
+  }
+})
