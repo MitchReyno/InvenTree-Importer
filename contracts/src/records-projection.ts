@@ -526,7 +526,7 @@ function confirmedOrigins(
     parameter: (templatePk: string, value: string) =>
       confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
     mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
-    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('mpn')?.maker),
+    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('manufacturer')),
   }
 }
 

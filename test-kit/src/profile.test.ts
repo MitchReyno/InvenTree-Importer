@@ -54,6 +54,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/facts-identity': 4,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
+    'contracts/confirmed-origins': 200,
     'frontend/write-gate': 120,
     'frontend/credential-check': 200,
     'frontend/chatgpt-sign-in': 200,

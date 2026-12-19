@@ -198,8 +198,15 @@ interface Candidate {
   identityCorrection?: true
   /** Whether a spec holding the value holds it as this candidate gave it; by value when absent. */
   confirms?: (spec: CapturePartSpecDto) => boolean
-  /** The stage and proposal behind an MPN's manufacturer, whose evidence is `evidence.manufacturer`. */
-  maker?: { step: RecordProposedValueDto['step']; proposal_id: string }
+  /**
+   * The stage and proposal behind an MPN's manufacturer, whose evidence is `evidence.manufacturer`,
+   * and whether a spec holds that company, whatever its MPN.
+   */
+  maker?: {
+    step: RecordProposedValueDto['step']
+    proposal_id: string
+    confirms: (spec: CapturePartSpecDto) => boolean
+  }
 }
 
 /**
@@ -207,34 +214,43 @@ interface Candidate {
  * its record field shows, the same the proposed value showed.
  */
 export interface ConfirmedValue {
-  field: RecordProposedValueDto['field']
+  /** The proposed field, or the manufacturer an MPN was proposed with. */
+  field: RecordProposedValueDto['field'] | 'manufacturer'
   template_pk?: string
   step: RecordProposedValueDto['step']
   proposal_id: string
   evidence: Evidence
-  /** An MPN's manufacturer, which the spec holds with it. */
-  maker?: { step: RecordProposedValueDto['step']; proposal_id: string; evidence: Evidence }
 }
 
 function confirmedValue(candidate: Candidate): ConfirmedValue {
-  const { manufacturer, ...evidence } = candidate.evidence
+  const { manufacturer: _maker, ...evidence } = candidate.evidence
   return {
     field: candidate.field,
     ...(candidate.template_pk ? { template_pk: candidate.template_pk } : {}),
     step: candidate.step,
     proposal_id: candidate.proposal_id,
     evidence,
-    ...(candidate.maker && manufacturer
-      ? {
-          maker: {
-            ...candidate.maker,
-            evidence: {
-              ...(manufacturer.confidence ? { confidence: manufacturer.confidence } : {}),
-              ...(manufacturer.sources ? { sources: manufacturer.sources } : {}),
-            },
-          },
-        }
-      : {}),
+  }
+}
+
+/** The manufacturer an MPN was proposed with, when the spec holds that company. */
+function confirmedMaker(
+  candidate: Candidate,
+  spec: CapturePartSpecDto,
+): ConfirmedValue | undefined {
+  const maker = candidate.maker
+  const evidence = candidate.evidence.manufacturer
+  if (!maker || !evidence || !maker.confirms(spec)) {
+    return undefined
+  }
+  return {
+    field: 'manufacturer',
+    step: maker.step,
+    proposal_id: maker.proposal_id,
+    evidence: {
+      ...(evidence.confidence ? { confidence: evidence.confidence } : {}),
+      ...(evidence.sources ? { sources: evidence.sources } : {}),
+    },
   }
 }
 
@@ -578,6 +594,10 @@ function mpnCandidate(
   const differs =
     merged.mpn !== undefined && partNumber(merged.mpn.value) !== partNumber(chosen.value)
   const company = chosen.company
+
+  const sameCompany = (spec: CapturePartSpecDto) =>
+    company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk
+
   const mpnSaid = identitySaid(chosen.value, 'part_number', chosen.shown, {
     alternatives: chosen.alternatives,
     earlier: earlierValues(input, lot, 'mpn', chosen, mergedMpn),
@@ -607,8 +627,7 @@ function mpnCandidate(
     },
     apply: (spec) => (company ? { ...spec, manufacturer: { company, mpn: chosen.value } } : spec),
     // Credited only under the company it names; an unresolved maker names none.
-    confirms: (spec) =>
-      company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk,
+    confirms: (spec) => sameCompany(spec),
     current: (spec) =>
       spec.manufacturer
         ? company && pkOf(spec.manufacturer.company) !== company.pk
@@ -631,7 +650,9 @@ function mpnCandidate(
           }
         : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
     ...(differs ? { identityCorrection: true as const } : {}),
-    ...(maker ? { maker: { step: maker.step, proposal_id: maker.proposal_id } } : {}),
+    ...(maker
+      ? { maker: { step: maker.step, proposal_id: maker.proposal_id, confirms: sameCompany } }
+      : {}),
   }
 }
 
@@ -679,6 +700,10 @@ export function partProposedValues(input: PartInput): {
     const confirmed: ConfirmedValue[] = []
     let next = spec
     for (const candidate of candidates) {
+      const maker = confirmedMaker(candidate, spec)
+      if (maker) {
+        confirmed.push(maker)
+      }
       const own = candidate.current(spec)
       if (own === candidate.value) {
         if (candidate.confirms?.(spec) ?? true) {

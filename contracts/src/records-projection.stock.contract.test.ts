@@ -1,3 +1,4 @@
+import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
 import {
   projectRecords,
@@ -658,4 +659,144 @@ test('a confirmed NOS tag keeps the conflict its signals showed, alone or beside
   const both = withTags(['NOS', 'nsn:5961-00-123-4567'])
   assert.strictEqual(both.sources?.conflict, true)
   assert.deepEqual(both.sources?.others, nos.sources?.others)
+})
+
+const DATES = ['8231', '8281']
+const PACKS = [
+  { kind: 'Tube', seal: 'sealed' },
+  { kind: 'Reel', seal: 'opened' },
+]
+const CONDITIONS = ['Factory sealed, unused', 'Scratched and worn']
+const CONDITION_KEYS = ['unopened', 'attention']
+const NSN = '5961-00-123-4567'
+const level = fc.constantFrom('high', 'medium', 'low')
+const pick = (length: number) => fc.integer({ min: 0, max: length - 1 })
+const factOf = (length: number) =>
+  fc.option(fc.record({ at: pick(length), level, other: fc.option(pick(length)) }))
+
+const stockWorld = fc.record({
+  date: factOf(2),
+  pack: factOf(2),
+  condition: factOf(2),
+  nos: fc.option(fc.record({ level, other: fc.boolean() })),
+  nsn: fc.option(level),
+  lot: fc.record({
+    batch: fc.option(pick(2)),
+    packaging: fc.option(pick(2)),
+    condition: fc.option(pick(2)),
+    tags: fc.option(fc.subarray(['NOS', `nsn:${NSN}`, 'Bin 4'], { minLength: 1 })),
+  }),
+})
+type StockWorld = typeof stockWorld extends fc.Arbitrary<infer T> ? T : never
+
+function stockOfWorld(drawn: StockWorld, lotStock: Record<string, unknown>) {
+  const fact = <T>(
+    drawnFact: { at: number; level: string; other: number | null } | null,
+    pool: T[],
+  ) =>
+    drawnFact && {
+      value: pool[drawnFact.at],
+      confidence: drawnFact.level,
+      sources: [noteReference],
+      ...(drawnFact.other !== null
+        ? {
+            alternatives: [
+              { value: pool[drawnFact.other], confidence: 'low', sources: [noteReference] },
+            ],
+          }
+        : {}),
+    }
+  const facts = {
+    schema_version: 'examine-facts/1',
+    subject_id: lot,
+    summary: 'Examine read the stock details.',
+    sources: [note],
+    relies_on: { fields: ['quantity'], sources: [note] },
+    ...(drawn.date ? { date_code: fact(drawn.date, DATES) } : {}),
+    ...(drawn.pack ? { packaging: fact(drawn.pack, PACKS) } : {}),
+    ...(drawn.condition ? { condition: fact(drawn.condition, CONDITIONS) } : {}),
+    ...(drawn.nos
+      ? {
+          nos_signals: {
+            value: ['Faded 1980s label'],
+            confidence: drawn.nos.level,
+            sources: [noteReference],
+            ...(drawn.nos.other
+              ? {
+                  alternatives: [
+                    { value: ['Reprinted label'], confidence: 'low', sources: [noteReference] },
+                  ],
+                }
+              : {}),
+          },
+        }
+      : {}),
+  }
+  const identity = {
+    ...examineIdentity({}),
+    ...(drawn.nsn ? { nsn: { value: NSN, confidence: drawn.nsn, sources: [noteReference] } } : {}),
+  }
+  const given = Object.keys(facts).length > 5
+  return stockRecord({
+    capture: capture({ stock: { defaults: {}, lots: [{ lot_id: lot, ...lotStock }] } }),
+    processing: processing([
+      job(702, 'examine', [...(given ? [proposal(740, facts)] : []), proposal(744, identity)]),
+    ]),
+  })
+}
+
+test('a confirmed stock field credits Examine only with the level and summary its proposed value shows', async () => {
+  const credited = new Set<string>()
+  await check('contracts/confirmed-origins', 'stock', [stockWorld], (drawn) => {
+    const own = drawn.lot
+    const lotStock: Record<string, unknown> = {
+      ...(own.batch !== null ? { batch: { mode: 'set', value: DATES[own.batch] } } : {}),
+      ...(own.packaging !== null
+        ? { packaging: { mode: 'set', value: PACKS[own.packaging] } }
+        : {}),
+      ...(own.condition !== null
+        ? { condition: { mode: 'set', value: CONDITION_KEYS[own.condition] } }
+        : {}),
+      ...(own.tags !== null ? { tags: { mode: 'set', value: own.tags } } : {}),
+    }
+    const held = stockOfWorld(drawn, lotStock)
+    for (const [name, member, field] of [
+      ['batch', 'batch', 'batch'],
+      ['packaging', 'packaging', 'packaging'],
+      ['condition', 'condition', 'condition'],
+      ['tags', 'tags', 'stock_tags'],
+    ] as const) {
+      const origin = held.fields.find((item) => item.name === name)?.origin
+      if (origin?.kind !== 'step') {
+        continue
+      }
+      const { [member]: _held, ...rest } = lotStock
+      const open = stockOfWorld(drawn, rest)
+      // The tags field is compared with the proposed tags it holds.
+      const shown = (open.proposed_values ?? []).filter(
+        (value) =>
+          value.field === field && (field !== 'stock_tags' || own.tags?.includes(value.value)),
+      )
+      assert.ok(shown.length, `${name}: credited with no proposed value`)
+      credited.add(name)
+      if (shown.length === 1) {
+        assert.strictEqual(origin.confidence, shown[0].confidence, `${name}: level`)
+        assert.deepEqual(origin.sources, shown[0].sources, `${name}: sources`)
+        continue
+      }
+      // Several tags: the lowest level, and every tag's conflict.
+      const levels = shown.map((value) => value.confidence)
+      assert.strictEqual(
+        origin.confidence,
+        ['low', 'medium', 'high'].find((item) => levels.includes(item as never)),
+        `${name}: level`,
+      )
+      assert.strictEqual(
+        origin.sources?.conflict,
+        shown.some((value) => value.sources?.conflict),
+        `${name}: conflict`,
+      )
+    }
+  })
+  assert.deepEqual([...credited].sort(), ['batch', 'condition', 'packaging', 'tags'])
 })

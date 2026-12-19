@@ -1,3 +1,4 @@
+import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
 import {
   projectRecords,
@@ -658,4 +659,187 @@ test('an MPN Match merged under a maker it could not resolve is not credited to 
       ['mpn', { kind: 'operator' }],
     ],
   )
+})
+
+/** Categories and makers the generator chooses from: two categories share a name. */
+const categories = [ref(901), { ...ref(901), observation_id: id(914), pk: '82' }]
+const otherCategory = { ...ref(901), observation_id: id(916), pk: '83' }
+const companies = [ref(909), { ...ref(909), observation_id: id(915), pk: '13' }]
+const extraObservations = [
+  { ...observations.find((item) => item.id === id(901))!, id: id(914), pk: '82' },
+  {
+    ...observations.find((item) => item.id === id(901))!,
+    id: id(916),
+    pk: '83',
+    label: 'Oscillators',
+  },
+  {
+    ...observations.find((item) => item.id === id(909))!,
+    id: id(915),
+    pk: '13',
+    label: 'Texas Instruments',
+  },
+]
+const MPNS = ['LM337T', 'LM317T', 'LM337K']
+const NAMES = ['Regulator', 'Adjustable regulator']
+const TEXTS = ['Negative adjustable regulator.', 'Positive adjustable regulator.']
+const MAKERS = ['National Semiconductor', 'Texas Instruments', 'Unknown Maker Co']
+const level = fc.constantFrom('high', 'medium', 'low')
+const index = (length: number) => fc.integer({ min: 0, max: length - 1 })
+
+const world = fc.record({
+  research: fc.option(
+    fc.record({
+      name: fc.option(fc.record({ text: index(2), level })),
+      category: fc.option(fc.record({ at: index(2), level })),
+      description: fc.option(fc.record({ text: index(2), level, other: fc.option(index(2)) })),
+      manufacturer: fc.option(
+        fc.record({ company: index(2), mpn: index(3), level, other: fc.option(index(3)) }),
+      ),
+    }),
+  ),
+  examine: fc.record({ mpn: fc.option(index(3)), maker: fc.option(index(3)), level }),
+  spec: fc.record({
+    name: index(2),
+    category: index(2),
+    description: fc.option(index(2)),
+    manufacturer: fc.option(fc.record({ company: index(2), mpn: index(3) })),
+  }),
+})
+type World = typeof world extends fc.Arbitrary<infer T> ? T : never
+
+function projected(drawn: World, spec: Record<string, unknown>) {
+  const r = drawn.research
+  const output =
+    r &&
+    research({
+      ...(r.name
+        ? { name: { text: NAMES[r.name.text], sources: [datasheet], confidence: r.name.level } }
+        : {}),
+      ...(r.category
+        ? {
+            category: {
+              choice: 'existing',
+              reference: categories[r.category.at],
+              sources: [datasheet],
+              confidence: r.category.level,
+            },
+          }
+        : {}),
+      ...(r.description
+        ? {
+            description: {
+              text: TEXTS[r.description.text],
+              sources: [datasheet],
+              confidence: r.description.level,
+              ...(r.description.other !== null
+                ? {
+                    alternatives: [
+                      { value: TEXTS[r.description.other], confidence: 'low', sources: [photo] },
+                    ],
+                  }
+                : {}),
+            },
+          }
+        : {}),
+      ...(r.manufacturer
+        ? {
+            manufacturer: {
+              company: {
+                choice: 'existing',
+                reference: companies[r.manufacturer.company],
+                sources: [datasheet],
+                confidence: r.manufacturer.level,
+              },
+              mpn: MPNS[r.manufacturer.mpn],
+              sources: [datasheet],
+              confidence: r.manufacturer.level,
+              ...(r.manufacturer.other !== null
+                ? {
+                    alternatives: [
+                      { value: MPNS[r.manufacturer.other], confidence: 'low', sources: [photo] },
+                    ],
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    })
+  const e = drawn.examine
+  const identity = examineIdentity({
+    candidates:
+      e.mpn !== null ? [{ mpn: MPNS[e.mpn], confidence: e.level, sources: [photoReference] }] : [],
+    ...(e.maker !== null
+      ? {
+          maker: {
+            name: MAKERS[e.maker],
+            method: 'text',
+            confidence: e.level,
+            sources: [photoReference],
+          },
+        }
+      : {}),
+  })
+  const merged = [
+    ...(e.mpn !== null
+      ? [{ field: 'mpn', value: MPNS[e.mpn], stage: 'examine', proposal_id: id(600) }]
+      : []),
+    ...(e.maker !== null
+      ? [{ field: 'manufacturer', value: MAKERS[e.maker], stage: 'examine', proposal_id: id(600) }]
+      : []),
+  ]
+  const held = capture()
+  held.parts = [{ ...held.parts[0], choice: { mode: 'create', spec } }] as never
+  held.observations = [...held.observations, ...extraObservations] as never
+  return records({
+    capture: held,
+    processing: processing([
+      job(700, 'examine', [proposal(600, identity)]),
+      ...(output ? [job(701, 'research', [proposal(720, output)])] : []),
+    ]),
+    match: match(merged),
+  })
+}
+
+test('a confirmed field credits a stage only with the level and summary its proposed value shows', async () => {
+  const credited = new Set<string>()
+  await check('contracts/confirmed-origins', 'part', [world], (drawn) => {
+    const d = drawn.spec
+    const spec: Record<string, unknown> = {
+      name: NAMES[d.name],
+      category: categories[d.category],
+      parameters: [],
+      manufacturer: d.manufacturer
+        ? { company: companies[d.manufacturer.company], mpn: MPNS[d.manufacturer.mpn] }
+        : null,
+      supplier: null,
+      tags: [],
+      ...(d.description !== null ? { description: TEXTS[d.description] } : {}),
+    }
+    const held = projected(drawn, spec)
+    const { description: _d, ...noDescription } = spec
+    const fields = [
+      ['name', `part:${part}`, 'name', { ...spec, name: 'Sentinel' }],
+      ['category', `part:${part}`, 'category', { ...spec, category: otherCategory }],
+      ['description', `part:${part}`, 'description', noDescription],
+      ['mpn', `manufacturer_part:${part}`, 'mpn', { ...spec, manufacturer: null }],
+      ['manufacturer', `manufacturer_part:${part}`, 'company', { ...spec, manufacturer: null }],
+    ] as const
+    for (const [field, key, name, without] of fields) {
+      const record = held.find((item) => item.key === key)
+      const origin = record?.fields.find((item) => item.name === name)?.origin
+      if (origin?.kind !== 'step') {
+        continue
+      }
+      const open = byKey(projected(drawn, without), `part:${part}`)
+      const shown =
+        field === 'manufacturer' ? proposedOf(open, 'mpn')?.manufacturer : proposedOf(open, field)
+      assert.ok(shown, `${field}: credited to ${origin.step} with no proposed value`)
+      credited.add(field)
+      assert.strictEqual(origin.confidence, shown.confidence, `${field}: level`)
+      assert.deepEqual(origin.sources, shown.sources, `${field}: sources`)
+    }
+  })
+  // Every field was credited in some run, so the check above was reached for each.
+  assert.deepEqual([...credited].sort(), ['category', 'description', 'manufacturer', 'mpn', 'name'])
 })
