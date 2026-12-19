@@ -403,6 +403,29 @@ test('a workflow may call only test scripts the package has, by name or through 
   assert.deepEqual(problemsOf(scripts, { workflows: workflow(`${call} run "$TIER_SCRIPT"\n`) }), [
     'ci.yml calls a test-kit script through "$TIER_SCRIPT" with no matrix script',
   ])
+  assert.deepEqual(
+    problemsOf(scripts, {
+      workflows: workflow(`- { script: 'test:gone' }\n${call} run "$script"\n`),
+    }),
+    ['ci.yml calls test-kit test:gone, which the package does not have'],
+  )
+})
+
+test('the intake shard workflow call is checked against the package scripts', () => {
+  const text = readFileSync(join(root, '.github/workflows/intake-tests.yml'), 'utf8')
+  const typo = text.replaceAll(
+    "script: 'test:functional:parallel'",
+    "script: 'test:functional:paralel'",
+  )
+  const { problems } = checkCollection({
+    workflows: [{ name: 'intake-tests.yml', text: typo }],
+  })
+  assert.ok(
+    problems.includes(
+      'intake-tests.yml calls intake-server test:functional:paralel, which the package does not have',
+    ),
+    problems.join('\n'),
+  )
 })
 
 test("a workflow call may be followed by the shell's words, not by arguments", () => {

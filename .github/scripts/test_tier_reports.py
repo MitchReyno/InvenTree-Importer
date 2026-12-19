@@ -358,8 +358,8 @@ NEW_WORKFLOW = (
     "script: 'test:pg'\n"
     "script: 'test:functional:parallel'\n"
     "script: 'test:functional:serial'\n"
-    "test:functional:parallel) script=test:process:parallel ;;\n"
-    "test:functional:serial) script=test:process:serial ;;\n"
+    "test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;\n"
+    "test:functional:serial) TIER_SCRIPT=test:process:serial ;;\n"
 )
 OLD_PACKAGE = json.dumps(
     {
@@ -388,7 +388,7 @@ class WorkflowRefTests(unittest.TestCase):
         self.assertTrue(workflow_can_measure(NEW_WORKFLOW, NEW_PACKAGE))
         self.assertTrue(workflow_can_measure(NEW_WORKFLOW, OLD_PACKAGE))
         comment_only = NEW_WORKFLOW.replace(
-            "test:functional:parallel) script=test:process:parallel ;;\n",
+            "test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;\n",
             "# test:process:parallel\n",
         )
         self.assertFalse(workflow_can_measure(comment_only, OLD_PACKAGE))

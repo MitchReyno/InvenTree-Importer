@@ -358,7 +358,7 @@ function ownerOf(pkg, file) {
 }
 
 const WORKFLOW_CALL =
-  /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Z_]+"?|[\w:-]+)([^\n]*)/g
+  /pnpm --filter ['"]?@invimport\/([a-z-]+)['"]? (?:run )?("?\$[A-Za-z_]+"?|[\w:-]+)([^\n]*)/g
 const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 // A case deadline changes how long a case may run, not which files run. pnpm hands an argument
 // to a script's last command, so it is read only where the script is one Vitest run.

@@ -191,7 +191,11 @@ def workflow_can_measure(workflow: str, package: str) -> bool:
         if script in have:
             continue
         fallback = SCRIPT_FALLBACK.get(script)
-        if fallback and fallback in have and f"{script}) script={fallback}" in workflow:
+        if (
+            fallback
+            and fallback in have
+            and f"{script}) TIER_SCRIPT={fallback}" in workflow
+        ):
             continue
         return False
     return True

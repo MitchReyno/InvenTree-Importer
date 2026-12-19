@@ -255,14 +255,13 @@ jobs:
           TIER_SCRIPT: ${{ matrix.tier.script }}
         run: |
           # A baseline of a commit from before the rename still has the old script names.
-          script="$TIER_SCRIPT"
-          if ! node -e 'process.exit(require("./intake-server/package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$script"; then
-            case "$script" in
-              test:functional:parallel) script=test:process:parallel ;;
-              test:functional:serial) script=test:process:serial ;;
+          if ! node -e 'process.exit(require("./intake-server/package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$TIER_SCRIPT"; then
+            case "$TIER_SCRIPT" in
+              test:functional:parallel) TIER_SCRIPT=test:process:parallel ;;
+              test:functional:serial) TIER_SCRIPT=test:process:serial ;;
             esac
           fi
-          pnpm --filter @invimport/intake-server run "$script"
+          pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
       # The serial job also runs the files kept on the built-in runner, which report beside
       # its own files. A measured commit from before that has neither the tool nor the files.
       - name: Join the mounted files' report to the shard's

@@ -149,3 +149,17 @@ Below the bar, same compatibility class as rounds 1–3. `workflow_can_measure` 
 ## 2026-12-19T13:37+11:00
 
 CI on `eb19e5a7d` failed **Test / Packages and tooling**: `coverage.test.cjs` still required the shard step to be the one-line `run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"`. The fallback added for a pre-rename baseline made that step a script, which starts from `$TIER_SCRIPT` and then runs `"$script"`. The coverage test now checks that pair. **Test / End-to-end** failed after all five journeys passed, with `e2e_runner_not_drained:SIGTERM`, which is [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910). Intake integration and functional shards passed.
+
+## Review round 5, commit f3a806c61
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking. The fallback copied `$TIER_SCRIPT` into `$script`, and the collection check only treats an uppercase variable as a matrix script. A misspelled or removed matrix name then passed `node-collection.cjs`. The shard step now reassigns `$TIER_SCRIPT` and runs that name. The collection check also treats a lowercase variable as a matrix script. A regression holds the real intake workflow to reporting a misspelled matrix script.
+
+Below the bar. `shard.json` still records the matrix name, not the fallback name that ran; `canonical_script` already treats the two as the same shard. Unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Pre-review impact check, round 6
+
+The shard step again runs `"$TIER_SCRIPT"`. Readers are the collection check, the coverage test, the CI path test and `workflow_can_measure`, which now looks for `TIER_SCRIPT=` in the fallback arm. The collection regex accepts a lowercase variable so the same miss cannot hide the call again.
+
+Adversarial pass. A misspelled `test:functional:paralel` in the real workflow is reported. The same typo with the old `"$script"` call is also reported after the regex change. A comment that only names the old script still fails `workflow_can_measure`. The collection, coverage, CI path and tier-report tests passed. Full tiers stay in CI.

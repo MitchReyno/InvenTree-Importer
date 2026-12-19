@@ -929,8 +929,7 @@ test('each test job makes its measured runs once, each into its own part of cove
     step.includes(SHARD_DIRECTORY),
   )
   assert.equal(shardSteps.length, 1)
-  assert.match(shardSteps[0], /script="\$TIER_SCRIPT"\n/)
-  assert.match(shardSteps[0], /pnpm --filter @invimport\/intake-server run "\$script"\n/)
+  assert.match(shardSteps[0], /pnpm --filter @invimport\/intake-server run "\$TIER_SCRIPT"\n/)
   assert.match(
     jobOf(workflow('intake-tests.yml'), 'functional'),
     /\n {4}steps: \*intake-shard-steps\n/,
