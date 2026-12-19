@@ -127,7 +127,7 @@ The production touches are optional parameters whose defaults reproduce today's 
 - the relay's status-start wait;
 - `guestTurn` and bridge timings, which are test support only.
 
-Each gets a unit test showing the default is unchanged. Test-only overrides are named so a deployment cannot set them by accident; the relay override follows the existing `INTAKE_TEST_*` convention.
+Each gets a test showing the default is unchanged, at the lowest tier its subject allows: a unit test where the module can be imported in one, and an integration test for an option on `src/api/server.ts` (for example the Fastify timeouts), since importing it assembles the app. Test-only overrides are named so a deployment cannot set them by accident; the relay override follows the existing `INTAKE_TEST_*` convention.
 
 ## Verification strategy
 

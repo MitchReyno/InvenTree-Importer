@@ -136,6 +136,12 @@ One non-blocking finding, taken: task 8 now requires each harness's reach checks
 
 Impact check before round 12: searched the change for `beside`, `sibling` and `placement`. Every match now follows subject-based placement. The core-flow table names files by stem, which stays correct wherever the file lands.
 
+### Round 12 (GPT-6.2 Sol via Codex, plan commit `daedefce`)
+
+One blocking finding, accepted: D6 asked for a unit test of every new option's default. An option on `src/api/server.ts` can't have one, because importing it assembles the app, which makes the test integration. Default-unchanged tests are now at the lowest tier their subject allows, in D6, task 7 and the PR-D and PR-G gates.
+
+Impact check before round 13: searched the change for `unit test` next to a production seam (`executeManualDispatch`, `server.ts`, options). Every such match now names the tier by subject. Task 4's `executeManualDispatch` test was the one sibling: settling a dispatch needs PostgreSQL, so it is an integration test.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
