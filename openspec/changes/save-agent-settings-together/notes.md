@@ -3478,9 +3478,18 @@ The loop stops at round 3: no blocking finding. The commit after `72086557b` cha
 
 With a personal Console key saved (after #1066 and a VM image refresh), both Claude turns Mitch ran failed at startup with `agent_tool_refused`. The raw output shows the cause: API-key Claude turns run with `--bare`, and bare mode offered only Bash, Edit and Read of the eight guest tools the session asked for, so the init check (which wants exactly the guest tools and the intake tools) refused it. A VM subscription turn on 2026-12-18 listed all eight. The session fake ignored `--bare`, so no test saw it. Reached by every Claude API-key turn on the VM; task 11.2's API-key step depends on it.
 
-**Fix (follow-up PR from `main`).** A guest tool session no longer passes `--bare`; a host session still does. In its place, the init check now requires every API-key session to report `apiKeySource: ANTHROPIC_API_KEY`, so a turn cannot run on another sign-in the CLI found. The fake now applies `--bare` to its built-ins as the real CLI did and reports the key source; the guest-tools tests failed against it before the fix, and the new test (each place: runs on the key, refused when the CLI reports another source) fails without the new check. `intake-server/src/agents/ARCHITECTURE.md` describes the split.
+**Fix (follow-up PR from `main`).** A guest tool session no longer passes `--bare`; a host session still does. In its place, the init check now requires every API-key session to report `apiKeySource: ANTHROPIC_API_KEY`, so a turn the CLI starts on another sign-in is refused before any tool call (its opening request may already have gone out). The fake now applies `--bare` to its built-ins as the real CLI did and reports the key source; the guest-tools tests failed against it before the fix, and the new test (each place: runs on the key, refused when the CLI reports another source) fails without the new check. `intake-server/src/agents/ARCHITECTURE.md` describes the split.
 
 **Decision (Mitch, 2026-12-19): show the model list from a check before Save.** Mitch saw the model row wait until Save after changing the sign-in (#1013). Of the two fixes offered (say why it waits; or show the list the check already read), he chose the second. A check reads the provider's list but returns only its count today. To be planned as its own decision and task in this change, with its state-table rows, and delivered in its own PR; a method switched to without a new check keeps waiting for Save, with wording that says so.
+
+### Guest-tools fix: review round 1 (6f1890be2)
+
+The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Claude reviewer ran the round. No blocking finding; four not blocking, all addressed in wording:
+
+- **The fake's key source is cited only for `--bare`.** The fixture comment now cites both real frames (API key under `--bare`, subscription) and says the non-bare API-key value is unobserved: the first VM API-key turn after merge is its check. If the CLI names another source there, that turn is refused at start, as every VM API-key turn is today, so nothing gets worse.
+- **"Cannot run on another sign-in" overstated the check.** It refuses before any tool call, after the opening request may have gone out; this entry, `ARCHITECTURE.md` and the PR now say so.
+- **The docs said "host" where the rule is "not a guest tool session".** A VM lane without the tool worker still uses `--bare`. `ARCHITECTURE.md` and the probe README now name the rule.
+- **The new test's turns are not started through `ownedTask`,** like the file's other turns: two more cases of #726 (Low), named on the PR.
 
 ## Open items
 

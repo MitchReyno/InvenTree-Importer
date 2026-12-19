@@ -1011,7 +1011,9 @@ if (args[0] === 'app-server') {
       ),
       session_id: sessionId,
       model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
-      // The real CLI names the key it uses, and `none` under a subscription sign-in.
+      // Real init frames: `ANTHROPIC_API_KEY` on the VM API-key turn under `--bare`, `none` on a VM
+      // subscription turn (save-agent-settings-together notes, 2026-12-19). Unobserved without
+      // `--bare`; the first VM API-key turn after this change is its check.
       apiKeySource:
         settings.apiKeySource ?? (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'),
       tools,
