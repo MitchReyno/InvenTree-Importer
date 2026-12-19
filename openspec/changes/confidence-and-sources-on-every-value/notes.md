@@ -198,6 +198,10 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 10** (GPT-6.2 Sol on `c8abef844`, the round 9 fix): nothing blocking. One Low finding: the comment above `lotRegroupedNotices` and the Regrouping section of `intake-server/src/processing/ARCHITECTURE.md` still spoke only of identities. Both are fixed, with words only and no code change, so the loop ends here.
 
+- **Merge of `main` and the docs budget.** `main` gained a docs check (#1089) that fails a guide over its word budget that grows. Five architecture guides this change grew were trimmed back to `main`'s size (`029febaac`): own additions tightened, repeats of what another guide owns dropped, one stale sentence dropped.
+
+- **Round 11** (GPT-6.2 Sol on `029febaac`, the doc trims and the merge): 1 blocking: the trims dropped the rule that a facts record relies on no proposal and no identity on it (`refuseExamineReliance`). Restored in the processing guide's facts bullet, within its budget. The merge changed none of this change's code.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
