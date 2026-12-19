@@ -75,10 +75,14 @@ describe('sessions', () => {
     await mkdir(join(stateRoot, 'sessions'), { mode: 0o700 })
     await mkdir(sessionDirectory, { mode: 0o700 })
     /** The fake reads its mode from the private session directory it runs in. */
-    const deps = (mode: string, turnDeadlineMs?: number) => {
+    const deps = (
+      mode: string,
+      turnDeadlineMs?: number,
+      settings: Record<string, unknown> = {},
+    ) => {
       writeFileSync(
         join(sessionDirectory, 'fake-session.json'),
-        JSON.stringify({ mode, log: logFile }),
+        JSON.stringify({ ...settings, mode, log: logFile }),
       )
       return {
         pool: fixture.runner.pool,
@@ -184,6 +188,7 @@ describe('sessions', () => {
         )
         assert.strictEqual(outcome, 'finished', JSON.stringify(await admitted.events()))
         const started = (await admitted.events()).find((event) => event.event === 'builtins')
+        assert.strictEqual(started?.bare, false)
         assert.deepEqual(started?.tools, [
           'Bash',
           'Read',
@@ -210,6 +215,46 @@ describe('sessions', () => {
       }
     },
   )
+
+  for (const guestTools of [false, true]) {
+    test(
+      `claude: an API-key session ${guestTools ? 'on the VM' : 'on the host'} runs only on the key`,
+      { timeout: 60000 },
+      async () => {
+        const keyed = await sessionHarness('claude', { guestTools })
+        try {
+          const outcome = await runSessionTurn(
+            keyed.deps(guestTools ? 'guest-tools' : 'normal'),
+            keyed.session.attempt,
+            new AbortController().signal,
+          )
+          assert.strictEqual(outcome, 'finished', JSON.stringify(await keyed.events()))
+          const started = (await keyed.events()).find((event) => event.event === 'builtins')
+          assert.strictEqual(started?.bare, !guestTools)
+        } finally {
+          await keyed.dispose()
+        }
+        const signedIn = await sessionHarness('claude', { guestTools })
+        try {
+          const outcome = await runSessionTurn(
+            signedIn.deps(guestTools ? 'guest-tools' : 'normal', undefined, {
+              apiKeySource: 'none',
+            }),
+            signedIn.session.attempt,
+            new AbortController().signal,
+          )
+          assert.strictEqual(outcome, 'failed', JSON.stringify(await signedIn.events()))
+          const retained = await signedIn.fixture.db.pool.query(
+            'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+            [signedIn.session.attempt],
+          )
+          assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_policy_refused')
+        } finally {
+          await signedIn.dispose()
+        }
+      },
+    )
+  }
 
   for (const provider of ['claude', 'codex'] as const) {
     test(

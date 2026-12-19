@@ -26,6 +26,7 @@ import {
   requireClaudeSessionVersion,
   requireClaudeSessionConfig,
 } from './session-admission.ts'
+import { claudeBareMode, requireClaudeKeySource } from './claude-auth.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { sleep } from '#/time/clock.ts'
 
@@ -193,7 +194,7 @@ export async function runClaudeSession(
     turn.instructions,
     ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId]),
   ]
-  if (selection.authentication === 'api_key') {
+  if (claudeBareMode(selection, Boolean(host.guestTools))) {
     args.push('--bare')
   }
   const local = new AbortController()
@@ -262,6 +263,7 @@ export async function runClaudeSession(
     if (!onlyAppTools) {
       throw new NativeSessionError('agent_tool_refused')
     }
+    requireClaudeKeySource(selection, message)
     return message.model
   }
 

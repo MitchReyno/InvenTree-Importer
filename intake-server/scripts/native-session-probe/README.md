@@ -18,7 +18,7 @@ Inspect fresh and resumed request tool lists, actual MCP call receipts, planted-
 
 Each process has a 60-second outer deadline and its children are killed on exit. The stub captures request shapes and tool names; results may contain temporary filesystem paths and synthetic conversation text. Never point the model endpoint at a live service or inject real provider credentials.
 
-The selected offline policy pins Codex 0.166.0 and Claude 2.1.319. Codex requires both disabled code mode and disabled skill instructions. Claude uses an empty built-in tool set, strict MCP configuration, empty setting sources, disabled slash commands and the intake allowlist; API-key turns additionally use bare mode. Unknown versions are refused by production admission. All live provider/model/authentication combinations remain native_unverified.
+The selected offline policy pins Codex 0.166.0 and Claude 2.1.319. Codex requires both disabled code mode and disabled skill instructions. Claude uses an empty built-in tool set, strict MCP configuration, empty setting sources, disabled slash commands and the intake allowlist; API-key turns additionally use bare mode, except in a guest tool session. Unknown versions are refused by production admission. All live provider/model/authentication combinations remain native_unverified.
 
 For Claude controls, `SPIKE_CLAUDE_ARGS` is a JSON array of extra flags, `SPIKE_CLAUDE_BARE=0` tests non-bare fresh/resume, and `SPIKE_TOOL_CALL=DeferredToolPlaceholder` deliberately calls the deferred placeholder from the stub. Inspect the returned no-such-tool result and unchanged tool surface; its description alone is not evidence of inert behavior.
 
