@@ -91,7 +91,7 @@ The synthetic profile's one-line packs say nothing about these fields and stay a
 
 ### D7. The sources summary is computed in `contracts`
 
-`RecordProposedValue` and the step origin gain `confidence` and `sources`: `count`, `kinds`, `conflict`, the resolved entries themselves for the popover, and, for a conflict, each different value once with every stage or alternative that gave it and their sources (D2). The projection passes the field's comparison (part number, company or exact) with the value. `kinds` come from the source entries (photo, document, observation, note, answer, web page), not from the agent's `source_kind`, which stays as the agent's description of the medium and is shown in the popover. The frontend renders the summary and computes nothing.
+`RecordProposedValue` and the step origin gain `confidence` and `sources`: `count`, `kinds`, `conflict`, the resolved entries themselves for the popover, and, for a conflict, each different value once with every stage or alternative that gave it and their sources (D2). The projection passes the field's comparison (part number, company or exact) with the value. `kinds` come from the source entries (photo, document, observation, note, answer, web page), not from the agent's `source_kind`, which stays as the agent's description of the medium and is shown in the popover. A value the operator confirmed keeps, on its step origin, the level and summary its proposed value showed: the projection takes both from the same candidate (`partProposedValues`'s `confirmed`), so confirming a value never drops a conflict. The frontend renders the summary and computes nothing.
 
 ### D8. Research's brief carries the lot's facts
 

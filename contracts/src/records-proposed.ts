@@ -196,6 +196,44 @@ interface Candidate {
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
+  /** The stage and proposal behind an MPN's manufacturer, whose evidence is `evidence.manufacturer`. */
+  maker?: { step: RecordProposedValueDto['step']; proposal_id: string }
+}
+
+/**
+ * A value the Part's spec already holds as a stage proposed it: the stage, proposal and evidence
+ * its record field shows, the same the proposed value showed.
+ */
+export interface ConfirmedValue {
+  field: RecordProposedValueDto['field']
+  template_pk?: string
+  step: RecordProposedValueDto['step']
+  proposal_id: string
+  evidence: Evidence
+  /** An MPN's manufacturer, which the spec holds with it. */
+  maker?: { step: RecordProposedValueDto['step']; proposal_id: string; evidence: Evidence }
+}
+
+function confirmedValue(candidate: Candidate): ConfirmedValue {
+  const { manufacturer, ...evidence } = candidate.evidence
+  return {
+    field: candidate.field,
+    ...(candidate.template_pk ? { template_pk: candidate.template_pk } : {}),
+    step: candidate.step,
+    proposal_id: candidate.proposal_id,
+    evidence,
+    ...(candidate.maker && manufacturer
+      ? {
+          maker: {
+            ...candidate.maker,
+            evidence: {
+              ...(manufacturer.confidence ? { confidence: manufacturer.confidence } : {}),
+              ...(manufacturer.sources ? { sources: manufacturer.sources } : {}),
+            },
+          },
+        }
+      : {}),
+  }
 }
 
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
@@ -585,6 +623,7 @@ function mpnCandidate(
           }
         : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
     ...(differs ? { identityCorrection: true as const } : {}),
+    ...(maker ? { maker: { step: maker.step, proposal_id: maker.proposal_id } } : {}),
   }
 }
 
@@ -618,6 +657,8 @@ function proposedValue(
 export function partProposedValues(input: PartInput): {
   values: RecordProposedValueDto[]
   confirmAll?: RecordConfirmChangeDto
+  /** The candidates the spec already holds, for its fields' origins. */
+  confirmed?: ConfirmedValue[]
 } {
   const candidates = candidatesOf(input)
   if (!candidates.length) {
@@ -627,10 +668,12 @@ export function partProposedValues(input: PartInput): {
   if (choice.mode === 'create') {
     const spec = choice.spec
     const values: RecordProposedValueDto[] = []
+    const confirmed: ConfirmedValue[] = []
     let next = spec
     for (const candidate of candidates) {
       const own = candidate.current(spec)
       if (own === candidate.value) {
+        confirmed.push(confirmedValue(candidate))
         continue
       }
       const state = own === undefined ? 'proposed' : 'suggestion'
@@ -641,6 +684,7 @@ export function partProposedValues(input: PartInput): {
     }
     return {
       values,
+      confirmed,
       ...(next !== spec
         ? {
             confirmAll: { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: next } },

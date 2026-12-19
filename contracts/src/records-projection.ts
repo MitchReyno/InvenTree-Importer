@@ -26,6 +26,7 @@ import {
   lotEstimate,
   lotProposedValues,
   partProposedValues,
+  type ConfirmedValue,
   proposedLocations,
   researchCatalogue,
 } from './records-proposed.ts'
@@ -476,6 +477,52 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
   }
 }
 
+/** A field's origin as its proposal gave it, keeping the alternatives that proposal listed. */
+function confirmedOrigin(
+  origin: Origin,
+  found: Pick<ConfirmedValue, 'step' | 'proposal_id' | 'evidence'> | undefined,
+): Origin {
+  if (!found) {
+    return origin
+  }
+  const listed =
+    origin.kind === 'step' && origin.proposal_id === found.proposal_id
+      ? {
+          ...(origin.alternatives ? { alternatives: origin.alternatives } : {}),
+          ...(origin.chosen_because ? { chosen_because: origin.chosen_because } : {}),
+        }
+      : {}
+  return {
+    kind: 'step',
+    step: found.step,
+    proposal_id: found.proposal_id,
+    ...found.evidence,
+    ...listed,
+  }
+}
+
+/**
+ * A Part's field origins, each value the spec holds as a current stage proposed it showing what
+ * its proposed value showed, so confirming a value keeps its level and conflicts.
+ */
+function confirmedOrigins(
+  origins: ReturnType<typeof originsFor>,
+  confirmed: readonly ConfirmedValue[],
+): ReturnType<typeof originsFor> {
+  const of = (field: ConfirmedValue['field'], templatePk?: string) =>
+    confirmed.find((item) => item.field === field && item.template_pk === templatePk)
+
+  return {
+    ...origins,
+    description: () => confirmedOrigin(origins.description(), of('description')),
+    category: () => confirmedOrigin(origins.category(), of('category')),
+    parameter: (templatePk, value) =>
+      confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
+    mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
+    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('mpn')?.maker),
+  }
+}
+
 /** The nearest supported choice for each unsupported value, offered with it. */
 const NEAREST: Record<CatalogueUnsupportedReason, string> = {
   new_category: 'Choose one of the existing categories.',
@@ -836,9 +883,8 @@ export function projectRecords({
       : undefined
   }
 
-  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
-  const proposedOf = (part: (typeof parts)[number]) => {
-    const { values, confirmAll } = partProposedValues({
+  const proposedFor = (part: (typeof parts)[number]) =>
+    partProposedValues({
       media: mediaKinds,
       part,
       subjects: [part.id, ...lotsOf([part.id])],
@@ -847,6 +893,9 @@ export function projectRecords({
       capture,
       label,
     })
+
+  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
+  const proposedOf = (part: (typeof parts)[number], { values, confirmAll } = proposedFor(part)) => {
     return {
       ...(values.length ? { proposed_values: values.slice(0, 64) } : {}),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
@@ -1035,11 +1084,15 @@ export function projectRecords({
   for (const part of parts) {
     if (part.choice.mode === 'create') {
       const spec = part.choice.spec
+      const proposed = proposedFor(part)
       // A lot's proposal can set its Part's values (suggested tags), so those count too.
-      const origin = originsFor(
-        spec,
-        [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
-        mediaKinds,
+      const origin = confirmedOrigins(
+        originsFor(
+          spec,
+          [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
+          mediaKinds,
+        ),
+        proposed.confirmed ?? [],
       )
       record({
         key: `part:${part.id}`,
@@ -1061,7 +1114,7 @@ export function projectRecords({
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
-        ...proposedOf(part),
+        ...proposedOf(part, proposed),
       })
       if (spec.manufacturer) {
         record({

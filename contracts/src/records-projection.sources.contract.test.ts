@@ -478,7 +478,7 @@ test('a quantity Examine could not determine says so, with why', () => {
   assert.strictEqual(proposedOf(stock, 'quantity'), undefined)
 })
 
-test('a confirmed description or MPN keeps the conflict its alternatives give', () => {
+test('a confirmed value shows the level and conflicts its proposed value showed', () => {
   const output = research({
     manufacturer: {
       company: {
@@ -512,25 +512,52 @@ test('a confirmed description or MPN keeps the conflict its alternatives give', 
   }
   const confirmed = capture()
   confirmed.parts = [{ ...confirmed.parts[0], choice: { mode: 'create', spec } }] as never
+  const examine = examineIdentity({
+    candidates: [{ mpn: 'LM317T', confidence: 'high', sources: [photoReference] }],
+  })
   const all = records({
     capture: confirmed,
-    processing: processing([job(701, 'research', [proposal(720, output)])]),
+    processing: processing([
+      job(700, 'examine', [proposal(600, examine)]),
+      job(701, 'research', [proposal(720, output)]),
+    ]),
+    match: match([{ field: 'mpn', value: 'LM317T', stage: 'examine', proposal_id: id(600) }]),
   })
   const origin = (key: string, name: string) =>
     byKey(all, key).fields.find((field) => field.name === name)?.origin as {
       kind: string
+      confidence?: string
       sources?: { conflict: boolean; others: { value: string }[] }
     }
-  for (const [key, name, other] of [
-    [`part:${part}`, 'description', 'Positive adjustable regulator.'],
-    [`manufacturer_part:${part}`, 'mpn', 'LM337K'],
+  assert.deepEqual(
+    origin(`manufacturer_part:${part}`, 'mpn')?.sources?.others.map((item) => item.value),
+    ['LM317T', 'LM337K'],
+  )
+
+  // The same values still proposed, on a spec that holds neither yet.
+  const open = capture()
+  const { manufacturer: _m, description: _d, ...bare } = spec
+  open.parts = [{ ...open.parts[0], choice: { mode: 'create', spec: bare } }] as never
+  const proposed = byKey(
+    records({
+      capture: open,
+      processing: processing([
+        job(700, 'examine', [proposal(600, examine)]),
+        job(701, 'research', [proposal(720, output)]),
+      ]),
+      match: match([{ field: 'mpn', value: 'LM317T', stage: 'examine', proposal_id: id(600) }]),
+    }),
+    `part:${part}`,
+  )
+  for (const [key, name] of [
+    [`part:${part}`, 'description'],
+    [`manufacturer_part:${part}`, 'mpn'],
   ]) {
+    const shown = proposedOf(proposed, name)
+    assert.ok(shown, name)
     assert.strictEqual(origin(key, name)?.kind, 'step', name)
+    assert.strictEqual(origin(key, name)?.confidence, shown.confidence, name)
+    assert.deepEqual(origin(key, name)?.sources, shown.sources, name)
     assert.strictEqual(origin(key, name)?.sources?.conflict, true, name)
-    assert.deepEqual(
-      origin(key, name)?.sources?.others.map((item) => item.value),
-      [other],
-      name,
-    )
   }
 })
