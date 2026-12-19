@@ -281,7 +281,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
 
-- [ ] 9.5 Run the verification commands and the search check.
+- [x] 9.5 Run the verification commands and the search check.
 
 ## 10. Sync specs and archive
 
