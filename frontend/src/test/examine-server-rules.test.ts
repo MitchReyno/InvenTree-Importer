@@ -29,4 +29,23 @@ describe('examineRefusals', () => {
       `lot ${examineIds.lot}'s observation set is not at version 1`,
     ])
   })
+
+  it('refuses a match note citing a note the batch lacks', () => {
+    const noted = {
+      ...examinedIdentity,
+      match_notes: [
+        {
+          kind: 'alias' as const,
+          text: 'Same packet as the reel.',
+          sources: [
+            { kind: 'note' as const, note_id: examineIds.evidence, text_sha256: 'd'.repeat(64) },
+          ],
+        },
+      ],
+    }
+
+    expect(examineRefusals(noted, examinedBatch)).toEqual([
+      `note ${examineIds.evidence} is not in the batch`,
+    ])
+  })
 })

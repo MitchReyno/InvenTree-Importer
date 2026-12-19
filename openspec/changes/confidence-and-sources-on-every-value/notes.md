@@ -263,6 +263,7 @@ Deferred, filed as known issues:
 - [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record. Older than this change. `TODO(#1108)` in `ProposalDetails`.
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". `TODO(#1109)` at `entrySource`.
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. `TODO(#1110)` in `SourceEntry`.
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. `TODO(#1111)` at `versionKind`.
 
 Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
 
@@ -313,6 +314,11 @@ Review round 6 (GPT-6.2 Sol on `d09900119`): 1 blocking, 2 non-blocking.
 
 Impact check: `examineRecords` also decides which lots Examine lists (`examined` in `ExamineView`) and which summary lines it hides; a lot whose only identity is markings-only is listed only for its facts, and its summary line still shows.
 
+Review round 7 (GPT-6.2 Sol on `b0743668a`; the first six tries read nothing until the prompt was cut to one instruction): 1 blocking as reported, 1 non-blocking.
+
+1. Filed, judged non-blocking: a removed photo's source reads "Document", as the media read leaves out removed files and `versionKind` counts an unseen version as a document. The source, its count and its link are right; only the kind's word is wrong, on a stale record, and changing it needs a new kind in the record contract that PR-A set. [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low), `TODO(#1111)` at `versionKind`.
+2. Fixed: the rules helper now checks notes an identity's match notes cite, as `proposalCitations` does.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
@@ -324,6 +330,8 @@ Impact check: `examineRecords` also decides which lots Examine lists (`examined`
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation"; `TODO(#1109)` at `entrySource`.
 
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; `TODO(#1110)` in `SourceEntry`.
+
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; `TODO(#1111)` at `versionKind`.
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 

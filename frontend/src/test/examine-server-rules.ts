@@ -138,8 +138,13 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
       refusals.push(`lot ${source.lot_id}'s observation set is not at version ${source.version}`)
     }
   }
-  // requireDeliveredSources: a cited note is the batch's.
-  for (const source of [...value.sources, ...sources]) {
+  // requireDeliveredSources over proposalCitations (processing/provenance.ts): a cited note is the
+  // batch's, at the top level, in reliance, or in an identity's match notes.
+  const matchNotes =
+    value.schema_version === 'examine-identity/2'
+      ? (value.match_notes ?? []).flatMap((note) => note.sources ?? [])
+      : []
+  for (const source of [...value.sources, ...sources, ...matchNotes]) {
     if (source.kind === 'note' && !batch.notes.some((note) => note.id === source.note_id)) {
       refusals.push(`note ${source.note_id} is not in the batch`)
     }

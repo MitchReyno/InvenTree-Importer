@@ -20,6 +20,7 @@ export function mediaKindsOf(evidence: readonly MediaEvidenceDto[]): MediaKinds 
   return kinds
 }
 
+// TODO(#1111): a removed photo is not in the read, so its source reads as a document.
 /** A version the read can't see is not known to be a photo, so it counts as a document. */
 function versionKind(media: MediaKinds, versionId: string) {
   return media.get(versionId) ?? 'document'
