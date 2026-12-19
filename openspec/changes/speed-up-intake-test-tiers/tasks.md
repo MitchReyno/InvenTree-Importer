@@ -22,7 +22,7 @@ These apply to tasks 2–9 and are not repeated in each.
   - `pnpm test`, `pnpm test:obligations`, `pnpm typecheck:intake` and `pnpm lint:readability`;
   - each touched or new integration and functional file via `pnpm db:intake test:files <file>...`;
   - full tiers in CI;
-  - a `Tier baseline` comparison showing every case runs once with the same outcome.
+  - a `Tier baseline` comparison in which every existing case either runs once with the same outcome, or is a documented removal: the PR body names the removed case and the kept case that proves the same assertion.
 
 ## Task map and dependencies
 
@@ -113,10 +113,10 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 - Prerequisites: None.
 
 - Acceptance:
-  - Every listed case runs once, in its new file, with the same outcome.
+  - Every listed case runs once, in its new file, with the same outcome, except removals documented under the shared rules.
   - The flows named in design.md (`approval-prepare`, `capture-archive-resume`, `target-protection`, `apply-run`, `apply-cancel-recover`) keep valid evidence.
 
-- TDD approach: characterization. Run the cases in place, move them, and run them again; the tier baseline proves each runs once. New unit tests are written RED-first against a deliberately wrong expectation, then corrected.
+- TDD approach: characterization. Run the cases in place, move them, and run them again; the tier baseline proves each runs once, or names its documented removal. New unit tests are written RED-first against a deliberately wrong expectation, then corrected.
 
 - Verification: shared rules.
 
@@ -177,9 +177,8 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 - Scope and approach:
   - Design D3: an optional `apply` dependency on `executeManualDispatch`, defaulting to `superviseApply`, and a test-support in-process apply through `executeRun`.
   - Move:
-    - the apply cases of `stage-preparation`, `record-effects`, `supported-effects` and `effects-cutover`;
+    - the apply cases of `stage-preparation`, `record-effects`, `supported-effects` and `effects-cutover`, except the two child cases design.md keeps for `apply-attachments`;
     - `effects-activation` (26 cases; keep the shipped command case);
-    - `manual.functional`'s two dispatch cases;
     - `media-executor.functional` (with the seeded attachment).
 
 - Prerequisites: None.
@@ -213,7 +212,7 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
   - `stale-slots`: the 3 recheck cases via `recoverHeldCapacity` with a driving set. Keep the worker-timer case. Planned fix for part of #1001.
   - `session-worker-main.media-removal`: one case, in process via `triggerExamine` and `runSessionTurn`.
   - `vm-agent-drain-workers`: remove the two cases that duplicate `vm-agent-drain.integration` rules, after confirming the admit wiring is covered by the cases kept.
-  - `stop-report`: extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep the two process cases.
+  - `stop-report`: extract the stop handler from `src/dev/media-main.ts` and unit-test its 7 error shapes. Keep its three process cases: the two that run the development decoder as a subprocess, and the local decoder owner case that checks the message channel.
 
 - Prerequisites: None.
 
@@ -314,13 +313,15 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 
 - Outcome: Seeded harnesses take their CI count from the run profile, Deep runs at least today's corpus, and CI runs the lower counts in design D7.
 
-- Scope and approach: `test-kit/src/profile.ts`, the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml`, and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep).
+- Scope and approach: `test-kit/src/profile.ts`, the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and a step that comments a nightly failure on the "Nightly Deep failures" tracking issue), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
 
 - Prerequisites: None.
 
 - Acceptance:
   - Each harness's env variable still overrides.
-  - Deep runs each harness at no less than its CI count today times ten.
+  - Deep runs each harness at no less than its CI count today times ten. A job that would outrun its timeout is split or given a longer timeout, never a lower count.
+  - Deep runs every send-gate event pair nightly.
+  - A failed nightly Deep run comments on the "Nightly Deep failures" tracking issue, naming the run and its failed jobs; a deliberately failing manual dispatch run is checked to do the same.
   - The executed-tuples report names each harness.
 
 - TDD approach: `test-kit/src/profile.test.ts` covers the counts and any `deep` override; each harness runs locally at `quick`, `ci` and `deep`.
@@ -331,13 +332,15 @@ PR-A to PR-H are independent of each other and may merge in any order. A PR that
 
 - [ ] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
 
-- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them to `deep.yml`.
+- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to `deep.yml`'s matrix.
 
 - [ ] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [ ] 8.4 Run each harness at `deep` locally, then the shared verification.
+- [ ] 8.4 Add the Deep failure-recording step, and check it on a deliberately failing manual dispatch run.
 
-- [ ] 8.5 After merge, check the first nightly Deep run and record it in `notes.md`.
+- [ ] 8.5 Run each harness at `deep` locally, then the shared verification.
+
+- [ ] 8.6 After merge, check the first nightly Deep run and record it in `notes.md`.
 
 ## 9. Shrink arranges and rebalance shards
 

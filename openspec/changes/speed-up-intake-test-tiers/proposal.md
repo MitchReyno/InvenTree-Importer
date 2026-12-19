@@ -52,7 +52,7 @@ In scope, all under `intake-server/` tests, its test support, `test-kit` profile
   - an in-process decoder for the stand-in dispatcher;
   - an in-process `SessionImageOperations` fake.
 - Replace real waits with the test clock, awaited events or a smaller configurable limit. Where a limit is hard-coded in production code (`createServer`'s timeouts, the relay's `STATUS_START_MS`, `TurnTiming` defaults), make it configurable with today's value as the default.
-- Move the four env-counted sequence tests onto the run profile and into Deep, then lower CI counts.
+- Move the four env-counted sequence tests and send-gate's event pairs onto the run profile and into Deep, then lower CI counts. A failed nightly Deep run comments on a "Nightly Deep failures" tracking issue, because nothing records a nightly failure today.
 - Shrink arranges: share batch templates, seed fillers in bulk, hard-code fixed generated inputs.
 - Find the cause of the slow Processing read and tool-server close in tests, and fix it where the cause is in test support. A cause in production code is recorded as a known issue, or fixed in this change only when the fix is small and behavior-preserving.
 - Add the owed unit tests for the pure functions the moves expose (`validationFindings`, `briefPages`, `openingBrief`, `projectBrief`, `stop-report.ts`).
@@ -113,3 +113,4 @@ None. `skip_specs: true`: the change moves and speeds up tests without changing 
   - Commit the test certificate fixture.
   - Lower CI seed counts where Deep runs the test at ten times the count. A test not yet in Deep is added there before its CI count drops.
 - Assumption: the per-case costs measured locally (Processing read, tool-server close) match CI's. Task 1 measures them before any fix is chosen.
+- Assumption: recording nightly Deep failures on a tracking issue (design D7) is in scope, since the approved seed-count cut relies on Deep. The maintainer can drop it before task 8 starts.
