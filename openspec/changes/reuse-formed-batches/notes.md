@@ -89,3 +89,17 @@ The first ready CI run failed **Changed paths**: `test_a_selected_rollup_always_
 ## Pre-review, task 4
 
 Scope is duration shards and the public rename of the functional tier. Non-goals: shrinking one bulky case, changing functional concurrency, changing the production 45s defaults, renaming the placement capability `process`, and rewriting archived OpenSpec history. A blocking finding is a file run twice or not at all, a shard the collection check misses, a remaining caller of a removed script name, or a CI rollup that cannot find its reports.
+
+## 2026-12-19T13:16+11:00
+
+CI run [50427416359](https://github.com/MitchReyno/InvenTree-Importer/actions/runs/50427416359) on `ca02ddee2` passed after Functional (4/4) was rerun. The first attempt of that job sat on `actions/setup-node@v6` for more than ten minutes. The rerun finished that step in four seconds and the shard passed. Integration shards took 4m05s, 2m58s, 2m58s and 2m40s of test time. Functional parallel shards took 4m23s, 4m55s, 3m34s and 4m12s.
+
+Adversarial pass before review of `ca02ddee2`. The four integration shards list 129 files, each once. The four functional shards list 101 files, each once. Serial and `vm-mounted` files are absent from the functional lists. Every current file has a recorded duration. Predicted shard totals are equal: 633s integration and 523s functional. `0/4`, `5/4`, `1/0`, `1`, `1/4/1` and `01/4` are refused. An empty `INTAKE_TEST_SHARD` lists every functional file. Living files no longer name `test:process`. The collection check, placement check and `tooling/tests/duration-shard.test.mjs` passed on this commit. Full tiers were left to CI.
+
+## Review round 1, commit ca02ddee2
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking. `pnpm tier:reports` downloaded pre-rename `intake-shard-process-*` artifacts, then rejected their `test:process:parallel` and `test:process:serial` metadata. A baseline of that commit then called `test:functional:*` on a checkout that does not have those scripts. `problems()` now counts both spellings as the same shard. The shard step runs the old script when the measured `package.json` lacks the new name. A complete old-format run is reused and starts no new baseline.
+
+Below the bar. `tooling/tests/duration-shard.test.mjs` takes its expected file list from the same `projectFiles()` helper the runner uses. The collection check and the CI rollup still compare against Vitest's own list. Left here.

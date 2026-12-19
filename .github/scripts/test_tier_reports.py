@@ -121,6 +121,18 @@ class FindReportsTests(unittest.TestCase):
         self.assertEqual(github.dispatched, [])
         self.assertEqual(self.clock.sleeps, 0)
 
+    def test_a_pre_rename_run_with_every_report_is_reused(self):
+        def old_reports(directory):
+            shards = tuple(
+                (script.replace("test:functional:", "test:process:"), shard)
+                for script, shard in EXPECTED_SHARDS
+            )
+            write_reports(directory, shards=shards)
+
+        github = FakeGithub([[run(1)]], {1: old_reports})
+        self.assertEqual(self.find(github).name, "1-1")
+        self.assertEqual(github.dispatched, [])
+
     def test_a_run_that_failed_a_case_is_still_reused(self):
         github = FakeGithub([[run(1, conclusion="failure")]], {1: write_reports})
         self.assertEqual(self.find(github).name, "1-1")

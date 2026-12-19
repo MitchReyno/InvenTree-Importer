@@ -25,6 +25,16 @@ EXPECTED_SHARDS = (
     ("test:functional:parallel", "4/4"),
     ("test:functional:serial", ""),
 )
+# Reports from before the functional rename still name the old scripts.
+SCRIPT_ALIASES = {
+    "test:process:parallel": "test:functional:parallel",
+    "test:process:serial": "test:functional:serial",
+}
+
+
+def canonical_script(script: str) -> str:
+    """The current name of a shard script, including a report written before the rename."""
+    return SCRIPT_ALIASES.get(script, script)
 
 
 def problems(
@@ -38,7 +48,7 @@ def problems(
     issues = []
     for metadata in sorted(report_dir.glob("*/shard.json")):
         shard = json.loads(metadata.read_text(encoding="utf-8"))
-        found[(shard.get("script", ""), shard.get("shard", ""))] += 1
+        found[(canonical_script(shard.get("script", "")), shard.get("shard", ""))] += 1
         name = shard.get("name", metadata.parent.name)
         if shard.get("sha") != expected_sha:
             issues.append(f"{name} measured {shard.get('sha')!r}, not {expected_sha}")

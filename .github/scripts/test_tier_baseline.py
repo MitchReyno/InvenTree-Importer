@@ -100,6 +100,18 @@ class TierBaselineTests(unittest.TestCase):
         self.assertTrue(writes_inventory(package))
         self.assertTrue(writes_inventory(package.replace("INTAKE_TEST_INVENTORY", "X")))
 
+    def test_a_pre_rename_report_counts_as_the_functional_shard(self):
+        shards = tuple(
+            (
+                script.replace("test:functional:", "test:process:"),
+                shard,
+            )
+            for script, shard in EXPECTED_SHARDS
+        )
+        with TemporaryDirectory() as directory:
+            write_shards(Path(directory), [SHA] * COUNT, shards=shards)
+            self.assertEqual(problems(Path(directory), SHA), [])
+
     def test_a_missing_shard_fails(self):
         with TemporaryDirectory() as directory:
             write_shards(Path(directory), [SHA] * (COUNT - 1))
@@ -146,6 +158,8 @@ class TierBaselineTests(unittest.TestCase):
         )
         self.assertEqual(checkouts, ["", "", "${{ inputs.ref }}", "", ""])
         self.assertIn("steps: *intake-shard-steps", workflow)
+        self.assertIn("test:process:parallel", workflow)
+        self.assertIn("test:process:serial", workflow)
 
     def test_the_run_measures_and_checks_the_requested_commit(self):
         workflow = (WORKFLOWS / "tier-baseline.yml").read_text(encoding="utf-8")

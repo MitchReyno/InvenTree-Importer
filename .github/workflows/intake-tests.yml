@@ -253,7 +253,16 @@ jobs:
           # the tier's level. A tier baseline measures another commit, so it never does.
           TEST_COVERAGE_DIR: ${{ !inputs.baseline && contains(fromJSON(inputs.coverage-kinds), matrix.tier.level) && format('{0}/coverage/intake-server/{1}/{2}', github.workspace, matrix.tier.level, matrix.tier.part) || '' }}
           TIER_SCRIPT: ${{ matrix.tier.script }}
-        run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+        run: |
+          # A baseline of a commit from before the rename still has the old script names.
+          script="$TIER_SCRIPT"
+          if ! node -e 'process.exit(require("./intake-server/package.json").scripts?.[process.argv[1]] ? 0 : 1)' "$script"; then
+            case "$script" in
+              test:functional:parallel) script=test:process:parallel ;;
+              test:functional:serial) script=test:process:serial ;;
+            esac
+          fi
+          pnpm --filter @invimport/intake-server run "$script"
       # The serial job also runs the files kept on the built-in runner, which report beside
       # its own files. A measured commit from before that has neither the tool nor the files.
       - name: Join the mounted files' report to the shard's
