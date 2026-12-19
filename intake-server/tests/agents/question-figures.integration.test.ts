@@ -58,7 +58,6 @@ import {
 import { runFigureRenderConsumer } from '#/media/figure-renders/figure-render-consumer.ts'
 import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
-import { stageEvidence } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -69,8 +68,9 @@ describe('question-figures', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
   type Setup = Awaited<ReturnType<typeof figureSession>> & { fixture: Fixture; root: string }
 
-  const VM_PROFILE = {
-    id: 'shared-vm-agent/3' as const,
+  /** The VM relay without the larger frame. */
+  const V1_PROFILE = {
+    id: 'shared-vm-agent/1' as const,
     agent: {
       provider: 'codex' as const,
       authentication: 'subscription' as const,
@@ -79,10 +79,7 @@ describe('question-figures', () => {
     settingsRevision: '1',
   }
 
-  /** `true` for the `shared-vm-agent/3` relay; `'v1'` for the older relay without the larger frame. */
-  type FigureSessionOptions = { vm?: boolean | 'v1' }
-
-  const V1_PROFILE = 'shared-vm-agent/1' as const
+  type FigureSessionOptions = { vm?: 'v1' }
 
   /**
    * A lot session whose manifest holds a 320 × 240 photo and a two-page document (400 × 300 and
@@ -123,9 +120,7 @@ describe('question-figures', () => {
       fixture,
       capture,
       capture.packetA,
-      options.vm
-        ? { profile: { ...VM_PROFILE, id: options.vm === 'v1' ? V1_PROFILE : VM_PROFILE.id } }
-        : {},
+      options.vm ? { profile: V1_PROFILE } : {},
     )
     const token = await transaction(fixture.runner.pool, (client) =>
       issueSessionCapability(client, session.attempt),
@@ -134,7 +129,6 @@ describe('question-figures', () => {
       pool: fixture.runner.pool,
       config: fixture.config,
       store,
-      evidenceImage: options.vm ? 'original' : undefined,
       evidenceDelivery: 'inline',
       statusIntervalMs: 0,
       imageBudget: new Map(),
@@ -452,93 +446,6 @@ describe('question-figures', () => {
       accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
     })
   })
-
-  for (const delivery of ['file', 'inline'] as const) {
-    test(`VM ${delivery} delivery: the release receipt binds the fetched page, and figures wait for its confirmation`, async () => {
-      await withFigureSession(
-        async (setup) => {
-          const { tools, token, lot, pageTwoFigure, context } = setup
-          const output = await tools.fetch_evidence(token, {
-            evidence_id: setup.document.evidence,
-            version_id: setup.document.version,
-            page: 2,
-          })
-          const sent = accepted(output)
-          assert.strictEqual(sent.delivered?.page, 2)
-          assert.strictEqual(context.deliveredMedia.size, 0, 'the VM path defers the citation')
-
-          const beforeConfirm = refusal(
-            await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])),
-          )
-          assert.strictEqual(beforeConfirm.error, 'source_not_delivered')
-          assert.strictEqual(
-            refusal(await tools.propose(token, citing(lot, setup.document.source))).error,
-            'source_not_delivered',
-          )
-
-          // The coordinator keeps a receipt from the trusted reply; the guest stages the image and
-          // acknowledges only the opaque release ID.
-          const body = JSON.stringify({
-            jsonrpc: '2.0',
-            id: 7,
-            result: {
-              content: [
-                { type: 'text', text: JSON.stringify(output.result) },
-                ...output.images!.map((image) => ({
-                  type: 'image',
-                  data: image.base64,
-                  mimeType: image.mediaType,
-                })),
-              ],
-              structuredContent: output.result,
-            },
-          })
-          const releases = new TurnEvidenceReleases()
-          const { releaseId } = releases.prepare(7, body, 'current')
-          const staging = await realpath(await mkdtemp(join(setup.root, 'guest-')))
-          const staged = JSON.parse(
-            await stageEvidence(7, body, async () => staging, delivery, 'current'),
-          ).result
-          const imageItems = staged.content.filter(
-            (item: { type: string }) => item.type === 'image',
-          )
-          assert.strictEqual(imageItems.length, delivery === 'inline' ? 1 : 0)
-          assert.strictEqual(
-            sha256Hex(await readFile(staged.structuredContent.local_file.path)),
-            sent.delivered!.sha256,
-          )
-          const granted: unknown[] = []
-          releases.confirm(releaseId, (release) => {
-            granted.push(release)
-            recordMediaDelivery(
-              context.deliveredMedia,
-              setup.session.job,
-              release.version,
-              release.page === undefined
-                ? undefined
-                : { attemptId: setup.session.attempt, page: release.page },
-            )
-          })
-          assert.deepEqual(granted, [{ version: setup.document.version, page: 2 }])
-
-          const otherPage = refusal(
-            await tools.ask(
-              token,
-              figureQuestion(lot, [
-                pageTwoFigure(),
-                pageTwoFigure({ page: 1, region: { x: 0, y: 0, width: 200, height: 150 } }),
-              ]),
-            ),
-          )
-          assert.strictEqual(otherPage.error, 'source_not_delivered')
-          assert.strictEqual(otherPage.issues?.[0]?.path, '/figures/1/source/page')
-          accepted(await tools.propose(token, citing(lot, setup.document.source)))
-          accepted(await tools.ask(token, figureQuestion(lot, [pageTwoFigure()])))
-        },
-        { vm: true },
-      )
-    })
-  }
 
   test('a valid ask stores its question, figures and view renders in one transaction, including a version announced after the manifest', async () => {
     await withFigureSession(async (setup) => {

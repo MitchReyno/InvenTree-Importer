@@ -16,17 +16,12 @@ import {
   issueSessionCapability,
   revokeSessionCapability,
 } from '#/agents/tools/capability.service.ts'
-import { TurnEvidenceReleases } from '#/agents/shared-vm/evidence/evidence-release.ts'
-import {
-  recordMediaDelivery,
-  sessionTools,
-  SESSION_IMAGE_BUDGET_BYTES,
-} from '#/agents/tools/handlers.service.ts'
+import { sessionTools, SESSION_IMAGE_BUDGET_BYTES } from '#/agents/tools/handlers.service.ts'
 
 useSystemClock()
 
 describe('session-evidence-citations', () => {
-  for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
+  for (const mode of ['manifest', 'notice', 'lead'] as const) {
     test(`${mode}: fetched source cites original bytes and needs actual delivery`, async () => {
       const fixture = await processingFixture()
       const root = await realpath(await mkdtemp(join(tmpdir(), 'citation-test-')))
@@ -37,10 +32,7 @@ describe('session-evidence-citations', () => {
         })
           .png()
           .toBuffer()
-        const preview = await sharp(original)
-          .resize(mode === 'original' ? 64 : 32, mode === 'original' ? 48 : 24)
-          .png({ compressionLevel: 9 })
-          .toBuffer()
+        const preview = await sharp(original).resize(32, 24).png({ compressionLevel: 9 }).toBuffer()
         const store = await BlobStore.initialize(
           join(root, 'blobs'),
           await readMediaStoreIdentity(fixture.db.pool),
@@ -52,7 +44,7 @@ describe('session-evidence-citations', () => {
         const photo = await seedPhoto(
           fixture,
           capture.batch.id,
-          mode === 'original' ? { width: 64, height: 48 } : { width: 32, height: 24 },
+          { width: 32, height: 24 },
           'Test photo',
           0,
           { original, preview },
@@ -72,24 +64,7 @@ describe('session-evidence-citations', () => {
         const session =
           mode === 'lead'
             ? await leadSession(fixture, capture)
-            : await lotSession(
-                fixture,
-                capture,
-                capture.packetA,
-                mode === 'original'
-                  ? {
-                      profile: {
-                        id: 'shared-vm-agent/3',
-                        agent: {
-                          provider: 'codex',
-                          authentication: 'subscription',
-                          model: 'fixture',
-                        },
-                        settingsRevision: '1',
-                      },
-                    }
-                  : {},
-              )
+            : await lotSession(fixture, capture, capture.packetA)
         if (mode !== 'manifest') {
           await fixture.db.pool.query(
             "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key) VALUES($1,$2,1,'evidence',$3,$4)",
@@ -108,7 +83,6 @@ describe('session-evidence-citations', () => {
           pool: fixture.runner.pool,
           config: fixture.config,
           store,
-          evidenceImage: 'original' as const,
           evidenceDelivery: 'inline' as const,
           statusIntervalMs: 0,
           imageBudget: new Map<string, number>(),
@@ -143,41 +117,6 @@ describe('session-evidence-citations', () => {
         }
         assert.deepEqual(fetched.result.source, source)
         assert.notStrictEqual(source.sha256, sha256Hex(preview))
-        if (mode === 'original') {
-          assert.deepEqual(Buffer.from(fetched.images![0]!.base64, 'base64'), original)
-          assert.strictEqual(fetched.result.delivered?.scale, 1)
-          assert.strictEqual(fetched.result.delivered?.sha256, sha256Hex(original))
-          const releases = new TurnEvidenceReleases()
-          const { releaseId } = releases.prepare(
-            1,
-            JSON.stringify({
-              id: 1,
-              result: {
-                content: [{ type: 'image' }],
-                structuredContent: fetched.result,
-              },
-            }),
-            'current',
-          )
-          const confirm = () =>
-            releases.confirm(releaseId, (release) =>
-              recordMediaDelivery(
-                context.deliveredMedia,
-                session.job,
-                release.version,
-                release.page === undefined
-                  ? undefined
-                  : { attemptId: session.attempt, page: release.page },
-              ),
-            )
-          assert.strictEqual((await tools.propose(token, proposal())).result.ok, false)
-          confirm()
-          confirm()
-          assert.throws(
-            () => new TurnEvidenceReleases().confirm(releaseId, () => {}),
-            /unknown_evidence_release/,
-          )
-        }
         const wrong = await tools.propose(
           token,
           proposal({ ...source, sha256: sha256Hex(preview) }),
@@ -241,8 +180,8 @@ describe('session-evidence-citations', () => {
             y: 0,
             width: 16,
             height: 12,
-            source_width: mode === 'original' ? 64 : 32,
-            source_height: mode === 'original' ? 48 : 24,
+            source_width: 32,
+            source_height: 24,
           },
         })
         assert.ok(cropped.result.ok)
@@ -250,12 +189,7 @@ describe('session-evidence-citations', () => {
           assert.deepEqual(cropped.result.source, source)
         }
         assert.strictEqual(cropped.images?.length, 1)
-        assert.strictEqual(
-          (await restarted.propose(token, proposal())).result.ok,
-          mode !== 'original',
-        )
-        if (mode === 'original')
-          assert.notDeepEqual(Buffer.from(cropped.images![0]!.base64, 'base64'), original)
+        assert.strictEqual((await restarted.propose(token, proposal())).result.ok, true)
         const read = await fixture.http(`/batches/${capture.batch.id}/processing`)
         assert.strictEqual(read.status, 200, 'a delivered citation keeps Processing readable')
         if (mode === 'notice') {

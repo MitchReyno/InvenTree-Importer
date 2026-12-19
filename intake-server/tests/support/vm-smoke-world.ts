@@ -222,7 +222,7 @@ export async function smokeWorld(t: TestHooks, options: SmokeWorldOptions) {
     process.env.INTAKE_VM_PAIR!,
     bridgePort,
     // The smoke turns reach no deployment, so nothing needs protecting.
-    { protectedHosts: [], confirmEvidence: server.confirmEvidence },
+    { protectedHosts: [] },
     undefined,
     undefined,
     { ...DEFAULT_TURN_TIMING, ...options.timing },

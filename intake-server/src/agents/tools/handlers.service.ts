@@ -198,7 +198,6 @@ export function evidenceImageMode(value: string | undefined) {
 }
 
 export interface SessionToolContext {
-  evidenceImage?: ReturnType<typeof evidenceImageMode>
   /**
    * How a tool-capable VM guest presents images. Omitted means `file`: the guest writes
    * a path and the run's byte budget does not count or withhold the image. `inline`
@@ -353,8 +352,6 @@ async function fetchEvidenceImage(
         versionId: string
         source: ProcessingMediaSourceDto
         preview: { id: string; page: number; width: number; height: number; digest: string }
-        originalType?: DeliveredImage['mediaType']
-        deferCitation: boolean
         examine: boolean
         /** A `/7` session cites a view only once its release is recorded, so it learns the view. */
         stageInput: boolean
@@ -421,15 +418,7 @@ async function fetchEvidenceImage(
         attemptId: principal.attemptId,
         versionId: version!.version_id,
         preview: preview!,
-        originalType:
-          context.evidenceImage === 'original' &&
-          principal.manifest.profile_id === 'shared-vm-agent/3' &&
-          !request.region &&
-          (original!.media_type === 'image/jpeg' || original!.media_type === 'image/png')
-            ? original!.media_type
-            : undefined,
         region: request.region,
-        deferCitation: principal.manifest.profile_id === 'shared-vm-agent/3',
         examine: (principal.manifest.stage as string) === 'examine',
         stageInput: principal.manifest.schema_version === 'bench-intake-input/7',
       }
@@ -455,35 +444,27 @@ async function fetchEvidenceImage(
 
   const source = () => context.store!.read(preview.digest)
 
-  const delivered = plan.originalType
-    ? {
-        bytes: await context.store.read(plan.source.sha256),
-        mediaType: plan.originalType,
-        width: preview.width,
-        height: preview.height,
-        scale: 1,
-      }
-    : region
-      ? await boundedImage(
-          (
-            await regionCropCache(context.cropCacheDir!).crop(
-              { versionId: plan.versionId, page: preview.page },
-              { kind: 'pixels', ...region },
-              source,
-            )
-          ).bytes,
-          region,
-          AGENT_IMAGE_LONG_EDGE,
-          region.width <= AGENT_IMAGE_LONG_EDGE && region.height <= AGENT_IMAGE_LONG_EDGE,
-        )
-      : plan.examine
-        ? await boundedImage(await source(), preview, LEAD_PREVIEW_LONG_EDGE, true)
-        : await boundedImage(
-            await source(),
-            preview,
-            AGENT_IMAGE_LONG_EDGE,
-            preview.width <= AGENT_IMAGE_LONG_EDGE && preview.height <= AGENT_IMAGE_LONG_EDGE,
+  const delivered = region
+    ? await boundedImage(
+        (
+          await regionCropCache(context.cropCacheDir!).crop(
+            { versionId: plan.versionId, page: preview.page },
+            { kind: 'pixels', ...region },
+            source,
           )
+        ).bytes,
+        region,
+        AGENT_IMAGE_LONG_EDGE,
+        region.width <= AGENT_IMAGE_LONG_EDGE && region.height <= AGENT_IMAGE_LONG_EDGE,
+      )
+    : plan.examine
+      ? await boundedImage(await source(), preview, LEAD_PREVIEW_LONG_EDGE, true)
+      : await boundedImage(
+          await source(),
+          preview,
+          AGENT_IMAGE_LONG_EDGE,
+          preview.width <= AGENT_IMAGE_LONG_EDGE && preview.height <= AGENT_IMAGE_LONG_EDGE,
+        )
   // An image too large to send at any quality comes back as metadata, like an exhausted budget.
   // The budget is reserved before the final transaction, so concurrent fetches can't overspend.
   const image =
@@ -541,7 +522,7 @@ async function fetchEvidenceImage(
     return { result: { ...authorized.result, pending_inbox: finished.pending } }
   }
   // A `/7` citation needs the view's recorded release instead.
-  if (!plan.deferCitation && !plan.stageInput) {
+  if (!plan.stageInput) {
     recordMediaDelivery(context.deliveredMedia, plan.jobId, plan.versionId, {
       attemptId: plan.attemptId,
       page: preview.page,
@@ -583,23 +564,18 @@ export interface DeliveredPage {
   page: number
 }
 
-/**
- * Records a delivered version and page. A delivery from a host that didn't report its page
- * proves the version for citations but grants no page for a figure.
- */
+/** Records a delivered version and page. */
 export function recordMediaDelivery(
   media: DeliveredMedia,
   job: string,
   version: string,
-  delivered?: DeliveredPage,
+  delivered: DeliveredPage,
 ) {
   const versions = media.get(job) ?? new Map<string, DeliveredPages>()
   const attempts = versions.get(version) ?? new Map<string, Set<number>>()
-  if (delivered) {
-    const pages = attempts.get(delivered.attemptId) ?? new Set<number>()
-    pages.add(delivered.page)
-    attempts.set(delivered.attemptId, pages)
-  }
+  const pages = attempts.get(delivered.attemptId) ?? new Set<number>()
+  pages.add(delivered.page)
+  attempts.set(delivered.attemptId, pages)
   versions.set(version, attempts)
   media.set(job, versions)
 }

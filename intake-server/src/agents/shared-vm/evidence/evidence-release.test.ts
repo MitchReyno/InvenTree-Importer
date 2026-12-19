@@ -1,0 +1,61 @@
+import { assert, describe, test } from 'vitest'
+import {
+  requireReleasedView,
+  TurnEvidenceReleases,
+  type EvidenceRelease,
+} from './evidence-release.ts'
+
+describe('evidence-release', () => {
+  function fetchBody(id: number, structured: Record<string, unknown>) {
+    return JSON.stringify({
+      id,
+      result: {
+        content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }],
+        structuredContent: {
+          ok: true,
+          source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1' },
+          ...structured,
+        },
+      },
+    })
+  }
+
+  function confirmed(releases: TurnEvidenceReleases, releaseId: unknown) {
+    const granted: EvidenceRelease[] = []
+    releases.confirm(releaseId, (release) => granted.push(release))
+    return granted
+  }
+
+  test('a fetched image is released by the view its reply names, once', () => {
+    const releases = new TurnEvidenceReleases()
+    const { releaseId } = releases.prepare(3, fetchBody(3, { view_seq: '42' }), 'current')
+
+    const granted = confirmed(releases, releaseId)
+    assert.deepEqual(granted, [{ viewSeq: '42' }])
+    requireReleasedView(granted[0]!)
+    assert.strictEqual(granted[0]!.viewSeq, '42')
+    // A repeated acknowledgement grants nothing more.
+    assert.deepEqual(confirmed(releases, releaseId), [])
+  })
+
+  test('a release whose reply names no valid view is refused when granted', () => {
+    const releases = new TurnEvidenceReleases()
+    for (const structured of [{}, { view_seq: 'not-a-seq' }, { view_seq: 42 }]) {
+      const { releaseId } = releases.prepare(4, fetchBody(4, structured), 'current')
+      const [release] = confirmed(releases, releaseId)
+      assert.deepEqual(release, {})
+      assert.throws(() => requireReleasedView(release!), /unexpected_evidence_release/)
+    }
+  })
+
+  test('a reply without an image prepares no release, and an unknown release is refused', () => {
+    const releases = new TurnEvidenceReleases()
+    const text = JSON.stringify({ id: 5, result: { content: [{ type: 'text', text: 'x' }] } })
+    assert.deepEqual(releases.prepare(5, text, 'current'), {})
+    assert.throws(() => confirmed(releases, 'unknown'), /unknown_evidence_release/)
+    assert.throws(
+      () => releases.prepare(6, fetchBody(6, { view_seq: '1' }), 'other'),
+      /invalid_evidence_format/,
+    )
+  })
+})

@@ -16,7 +16,7 @@ export function sessionAttempt(
     session_state: 'running',
     queued_at: '2026-11-24T00:00:00.000Z',
     started_because: 'first',
-    profile_id: 'shared-vm-agent/3',
+    profile_id: 'shared-vm-agent/4',
     runs_on: 'agent_vm',
     selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
     actual_model: 'claude-opus-5-5',

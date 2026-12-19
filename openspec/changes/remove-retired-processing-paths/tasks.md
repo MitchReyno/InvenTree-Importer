@@ -275,11 +275,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
 
-- [ ] 9.2 RED: the config and launcher tests.
+- [x] 9.2 RED: the config and launcher tests.
 
-- [ ] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
+- [x] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
 
-- [ ] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
+- [x] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
 
 - [ ] 9.5 Run the verification commands and the search check.
 

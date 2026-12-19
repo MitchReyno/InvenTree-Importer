@@ -272,12 +272,6 @@ async function main() {
           return (fact) => observeDefault(db.pool, { provider, authentication }, fact, requested)
         },
         selectVersion: (kind) => dispatchVersion(db.pool, kind),
-        confirmEvidence: (job, version, delivered) => {
-          if (!tools) {
-            throw new Error('session_tools_unavailable')
-          }
-          tools.confirmEvidence(job, version, delivered)
-        },
       })
     }
     // Held slots are checked through the bridge, so it starts first; nothing has run yet.
@@ -348,7 +342,6 @@ async function main() {
         )
       : undefined
     tools = await startSessionToolServer({
-      evidenceImage,
       evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
       writerPool: writer?.pool,
@@ -468,7 +461,6 @@ async function main() {
             ? bridge.driver
             : syntheticSessionDriver,
         'shared-vm-agent/1': bridge?.driver,
-        'shared-vm-agent/3': bridge?.driver,
         'shared-vm-agent/4': bridge?.driver,
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.

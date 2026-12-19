@@ -19,12 +19,7 @@ import { stageOnlyProfile } from './stage-policy.service.ts'
 /** The profile, selection and sealed settings a session input records. */
 export type SessionInputProfile =
   | {
-      id:
-        | 'native-agent/2'
-        | 'shared-vm-agent/1'
-        | 'shared-vm-agent/2'
-        | 'shared-vm-agent/3'
-        | 'shared-vm-agent/4'
+      id: 'native-agent/2' | 'shared-vm-agent/1' | 'shared-vm-agent/4'
       agent: AgentSelectionDto
       settingsRevision: string
       /** Sealed with the attempt, so a later save can't change what a queued session reads. */

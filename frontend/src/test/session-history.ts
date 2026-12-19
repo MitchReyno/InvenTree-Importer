@@ -50,7 +50,7 @@ export function attemptHeader(
     session_state: 'running',
     queued_at: at(1),
     started_because: 'first',
-    profile_id: 'shared-vm-agent/3',
+    profile_id: 'shared-vm-agent/4',
     runs_on: 'agent_vm',
     selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
     actual_model: 'claude-opus-5-5',

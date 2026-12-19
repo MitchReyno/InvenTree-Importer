@@ -4,9 +4,9 @@ import { evidenceFormatHeader } from './evidence/evidence-release.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
-import { EventEmitter, once } from 'node:events'
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect as netConnect, createServer, type AddressInfo, type Socket } from 'node:net'
@@ -23,15 +23,11 @@ import {
   laneTurn,
 } from '#test/support/vm-lanes.ts'
 import { GUEST_LANE } from '#test/support/vm-hops.ts'
-import sharp from 'sharp'
 import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
-import { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
-import { transaction } from '#/db/database.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { leadSession, lotSession, seedPhoto, triggeredLeads } from '#test/support/sessions.ts'
+import { leadSession, triggeredLeads } from '#test/support/sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
@@ -74,8 +70,8 @@ describe('shared-vm-policy', () => {
   }
 
   /**
-   * One tool turn from a real coordinator to the real supervisor handler, with a fake provider:
-   * a `/4` Examine lead's, or a `/3` lot session's for the deferred citation only `/3` has.
+   * One tool turn of a `/4` Examine lead, from a real coordinator to the real supervisor handler,
+   * with a fake provider.
    */
   async function pairedToolTurn(
     t: TestHooks,
@@ -86,8 +82,8 @@ describe('shared-vm-policy', () => {
       job: string,
       root: string,
     ) => Promise<TurnToolServer>,
-    profileId: 'shared-vm-agent/3' | 'shared-vm-agent/4' = 'shared-vm-agent/4',
   ) {
+    const profileId = 'shared-vm-agent/4'
     const own = ownedResources(t)
     const root = await mkdtemp(join(tmpdir(), 'bench-policy-'))
     own(() => rm(root, { recursive: true, force: true }))
@@ -99,13 +95,7 @@ describe('shared-vm-policy', () => {
     const fixture = await processingFixture({ profileId })
     own(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { job, attempt } =
-      profileId === 'shared-vm-agent/4'
-        ? await queuedLead(fixture, capture)
-        : await lotSession(fixture, capture, capture.packetA, {
-            state: 'queued',
-            profile: { id: profileId, agent: SELECTION, settingsRevision: '1' },
-          })
+    const { job, attempt } = await queuedLead(fixture, capture)
     const toolServer = await setup?.(fixture, capture, job, root)
     if (toolServer) {
       own(() => toolServer.close())
@@ -113,7 +103,6 @@ describe('shared-vm-policy', () => {
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts,
-      confirmEvidence: toolServer?.confirmEvidence,
     })
     own(async () => {
       bridge.close()
@@ -180,128 +169,6 @@ describe('shared-vm-policy', () => {
       failureCodes: failures.rows.map((row) => row.code),
     }
   }
-
-  test(
-    'only a released VM fetch permits a subsequent proposal through the coordinator',
-    { timeout: 60000 },
-    async (t) => {
-      let evidence: { evidence_id: string; version_id: string }
-      let subject: string
-      const original = await sharp({
-        create: { width: 24, height: 12, channels: 3, background: 'blue' },
-      })
-        .png()
-        .toBuffer()
-      const preview = await sharp(original).png({ compressionLevel: 9 }).toBuffer()
-      const { outcome } = await pairedToolTurn(
-        t,
-        (root) => ({
-          policyPath: join(root, 'policy', 'policy.json'),
-          runNative: async (_context, _opening, request) => {
-            await request({ provider: { providerSessionId: randomUUID(), actualModel: 'haiku' } })
-            let id = 0
-            const provider = new EventEmitter()
-            const prepared = once(provider, 'prepared')
-            const disconnected = once(provider, 'disconnected')
-            let loseResponse = true
-            let proxy = await startMcpProxy(
-              async (operation) => {
-                const reply = await request(operation)
-                if (loseResponse && operation.mcp) {
-                  loseResponse = false
-                  provider.emit('prepared')
-                  await disconnected
-                }
-                return reply
-              },
-              true,
-              'file',
-            )
-            const call = async (name: string, args: unknown) => {
-              const response = await fetch(proxy.toolUrl, {
-                method: 'POST',
-                headers: { authorization: 'Bearer ' + proxy.capability },
-                body: JSON.stringify({
-                  jsonrpc: '2.0',
-                  id: ++id,
-                  method: 'tools/call',
-                  params: { name, arguments: args },
-                }),
-              })
-              assert.strictEqual(response.status, 200)
-              return (await response.json()).result
-            }
-            const source = {
-              kind: 'media_version',
-              ...evidence,
-              sha256: createHash('sha256').update(original).digest('hex'),
-            }
-            const propose = async () =>
-              (
-                await call('propose', {
-                  proposal: {
-                    schema_version: 'bench-intake-proposal/5',
-                    subject_id: subject,
-                    summary: 'Observed quantity',
-                    sources: [source],
-                    quantity: { value: '20', status: 'estimated' },
-                    relies_on: { fields: ['quantity'], sources: [source] },
-                  },
-                })
-              ).structuredContent
-            try {
-              const failed = expect(call('fetch_evidence', evidence)).rejects.toThrow()
-              await prepared
-              await proxy.close()
-              await failed
-              proxy = await startMcpProxy(request, true, 'file')
-              provider.emit('disconnected')
-              assert.strictEqual((await propose()).error, 'source_not_delivered')
-              const result = await call('fetch_evidence', evidence)
-              assert.deepEqual(await readFile(result.structuredContent.local_file.path), original)
-              assert.strictEqual((await propose()).ok, true)
-            } finally {
-              provider.emit('disconnected')
-              await proxy.close()
-            }
-          },
-        }),
-        async (fixture, capture, job, root) => {
-          const store = await BlobStore.initialize(
-            join(await realpath(root), 'blobs'),
-            await readMediaStoreIdentity(fixture.db.pool),
-          )
-          await transaction(fixture.db.pool, async (client) => {
-            await store.publish(client, original)
-            await store.publish(client, preview)
-          })
-          const photo = await seedPhoto(
-            fixture,
-            capture.batch.id,
-            { width: 24, height: 12 },
-            'Test photo',
-            0,
-            { original, preview },
-          )
-          subject = capture.packetA.id
-          evidence = { evidence_id: photo.evidence, version_id: photo.version }
-          await fixture.db.pool.query(
-            "INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key) VALUES($1,$2,1,'evidence',$3,$4)",
-            [randomUUID(), job, evidence, photo.version],
-          )
-          return startSessionToolServer({
-            pool: fixture.runner.pool,
-            config: fixture.config,
-            store,
-            evidenceImage: 'original',
-          })
-        },
-        // The coordinator's deferred citation and whole-original delivery exist only on `/3`.
-        'shared-vm-agent/3',
-      )
-      assert.strictEqual(outcome, 'done')
-    },
-  )
 
   test(
     'only explicitly legacy preview bytes can omit a rendition digest across a paired bridge',
@@ -378,7 +245,6 @@ describe('shared-vm-policy', () => {
           await once(encoder, 'listening')
           return {
             url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
-            confirmEvidence: () => assert.fail('a /7 view is released by its view_seq'),
             releaseView: (seq) => {
               assert.strictEqual(seq, viewSeq)
               grants++

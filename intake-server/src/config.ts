@@ -79,9 +79,7 @@ export function bootstrap(
 /** Server-only profile choice. No credential or native executable crosses this boundary. */
 export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): ProcessingConfig {
   const profileId = env.INTAKE_PROCESSING_PROFILE ?? 'synthetic-session/1'
-  // `shared-vm-agent/2` stays a known session profile so its retained attempts can be settled,
-  // but no worker serves it.
-  if (!isSessionProfile(profileId) || profileId === 'shared-vm-agent/2') {
+  if (!isSessionProfile(profileId)) {
     throw new Error('unsupported_processing_profile')
   }
   const syntheticRoute = env.INTAKE_SYNTHETIC_ROUTE ?? 'local'

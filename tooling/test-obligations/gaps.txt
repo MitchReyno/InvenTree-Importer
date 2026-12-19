@@ -475,7 +475,6 @@ intake-server/src/agents/session/slots.repository.ts unit-test
 intake-server/src/agents/session/slots.service.ts unit-test
 intake-server/src/agents/session/synthetic-turn.ts unit-test
 intake-server/src/agents/session/turn/turn-runtime.ts unit-test
-intake-server/src/agents/session/worker-profiles.ts unit-test
 intake-server/src/agents/settings.repository.ts integration-test
 intake-server/src/agents/settings.repository.ts unit-test
 intake-server/src/agents/settings.service.ts unit-test
@@ -491,7 +490,6 @@ intake-server/src/agents/shared-vm/credentials/credential-import.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-intent.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-rollback.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-start.ts unit-test
-intake-server/src/agents/shared-vm/evidence/evidence-release.ts unit-test
 intake-server/src/agents/shared-vm/evidence/evidence-request.ts unit-test
 intake-server/src/agents/shared-vm/evidence/stage-evidence.ts unit-test
 intake-server/src/agents/shared-vm/guest-memory.ts unit-test

@@ -275,8 +275,8 @@ describe('shared-vm-tool-images', () => {
   }
 
   /**
-   * A fetch_evidence reply delivering `image` whole, as original mode sends a JPEG original, in the
-   * tool server's shape (`tools/server.ts` `toolResult`, `tools/handlers.ts` fetch result).
+   * A fetch_evidence reply delivering `image` as a JPEG, in the tool server's shape
+   * (`tools/server.ts` `toolResult`, `tools/handlers.service.ts` fetch result).
    */
   function fetchReply(id: number, image: Buffer) {
     const digest = sha256Hex(image)
@@ -340,12 +340,10 @@ describe('shared-vm-tool-images', () => {
     const address = tools.address()
     assert.ok(address && typeof address === 'object')
 
-    const confirmed: string[] = []
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       evidenceImage: options.evidenceImage,
       protectedHosts: [],
-      confirmEvidence: (_job, version) => confirmed.push(version),
     })
     testCleanup(t).after(() => bridge.close())
     // Greets once the turn starts it.
@@ -358,7 +356,7 @@ describe('shared-vm-tool-images', () => {
     )
 
     const manifest = {
-      profile_id: 'shared-vm-agent/3',
+      profile_id: 'shared-vm-agent/4',
       agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
     } as unknown as SessionDriverContext['manifest']
     const turn = {
@@ -383,7 +381,7 @@ describe('shared-vm-tool-images', () => {
     const { frames } = await greeted
     // The guest reads the turn's opening before it calls tools.
     await frames.read()
-    return { frames, running, confirmed }
+    return { frames, running }
   }
 
   test('the coordinator carries a montage over the normal frame limit and prepares no release for it', async (t) => {
@@ -392,7 +390,7 @@ describe('shared-vm-tool-images', () => {
     const montageBody = toolImageReply(11, { crops: [{ name: 'front' }] }, montage)
     assert.ok(Buffer.byteLength(montageBody) > 4 * 1024 * 1024)
     assert.ok(Buffer.byteLength(montageBody) < evidenceReplyLimit)
-    const { frames, running, confirmed } = await bridgeTurn(t, {
+    const { frames, running } = await bridgeTurn(t, {
       fetchBody: fetchReply(12, Buffer.from('fetched')),
       otherBody: montageBody,
     })
@@ -409,14 +407,13 @@ describe('shared-vm-tool-images', () => {
     assert.strictEqual(typeof fetchedReply.releaseId, 'string')
     await frames.send({ done: true })
     await running
-    assert.deepEqual(confirmed, [])
   })
 
-  // An original whose base64 reply is just over the preview mode's evidence frame; uploads allow 20 MiB.
-  const LARGE_ORIGINAL = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
+  // An image whose base64 reply is just over the preview mode's evidence frame.
+  const LARGE_IMAGE = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
 
-  test('in original mode the coordinator carries a fetched original over the preview limit', async (t) => {
-    const fetchBody = fetchReply(13, LARGE_ORIGINAL)
+  test('in original mode the coordinator carries a fetched reply over the preview limit', async (t) => {
+    const fetchBody = fetchReply(13, LARGE_IMAGE)
     assert.ok(Buffer.byteLength(fetchBody) > evidenceReplyLimit)
     const { frames, running } = await bridgeTurn(t, { fetchBody }, { evidenceImage: 'original' })
 
@@ -435,7 +432,7 @@ describe('shared-vm-tool-images', () => {
     // Without a terminal probe the coordinator fails the turn at once rather than awaiting a probe.
     const { frames, running } = await bridgeTurn(
       t,
-      { fetchBody: fetchReply(14, LARGE_ORIGINAL) },
+      { fetchBody: fetchReply(14, LARGE_IMAGE) },
       { evidenceImage: 'preview', greeting: { ...CLAUDE_TOOL_GUEST, terminalProbe: false } },
     )
 

@@ -259,7 +259,7 @@ describe('shared-vm-tools', () => {
           process.env.INTAKE_VM_PAIR!,
           Number(process.env.INTAKE_VM_PORT),
           // The qualification turn reaches no deployment, so nothing needs protecting.
-          { protectedHosts: [], confirmEvidence: server.confirmEvidence },
+          { protectedHosts: [] },
         )
         own(async () => {
           bridge.close()
