@@ -33,6 +33,8 @@
     "hooks:install": "uv run --project backend pre-commit install",
     "hooks:check": "uv run --project backend pre-commit run --all-files",
     "impact": "node tooling/impact-analysis/cli.cjs",
+    "docs:check": "node tooling/docs/cli.cjs",
+    "docs:report": "node tooling/docs/cli.cjs --report",
     "coverage": "node tooling/test-coverage/run.cjs",
     "test:obligations": "node tooling/test-obligations/check.cjs",
     "tier:reports": "python3 .github/scripts/tier_reports.py",
@@ -74,15 +76,18 @@
     "@stylistic/eslint-plugin": "5.10.0",
     "eslint": "10.14.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "github-slugger": "2.0.0",
     "globals": "17.13.0",
     "knip": "6.42.1",
     "prettier": "3.9.10",
     "remark-cli": "12.0.1",
     "remark-frontmatter": "5.0.0",
     "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
     "remark-preset-lint-recommended": "7.0.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1",
+    "unified": "11.0.5",
     "vitest": "5.0.5"
   }
 }

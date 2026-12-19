@@ -269,3 +269,16 @@ The follow-up pass traced PR and push comparisons, refreshed merges, cutover ord
 GPT-6.2 Sol accepted the guide comparison on `fbf4601c4` and found that a damaged parent could become the reference for the frozen register. Accepted. Both rounds involved choosing the right comparison revision. The design now separates moving guide budgets from the fixed historical record.
 
 The pre-review pass searched for “snapshot”, “notice”, “freeze” and “recovery” across the plan. It traced initial retirement, stale edits, intervening pushes, marker loss and exact restoration. Task 3.5.2 tests the shared invariant across sequences instead of adding a repair bypass.
+
+## 2026-12-19T17:42+11:00 — Tasks 1–2 (PR-A)
+
+Implementation began after the plan merged. The user reserved each subsequent merge for approval. The local checkout uses an isolated implementation branch.
+
+The standalone Node API of [remark-validate-links](https://github.com/remarkjs/remark-validate-links) does not validate headings across documents. Use the existing unified and Remark parser versions directly with [github-slugger 2.0.0](https://github.com/Flet/github-slugger) for heading identities. This keeps both sides of a comparison in memory and avoids reading linked files from a different checkout. The slugger is ISC-licensed with no runtime dependencies.
+
+## 2026-12-19T17:52+11:00 — PR-A impact and review scope
+
+Block on reproducible failures of tasks 1–2, including lost instructions, misleading counts, unsafe reads, regressions escaping CI or broken impact acknowledgement. Register migration, shortening and strict enforcement have later owners.
+
+Traced the reading lists, parser dependencies, both CLI consumers, CI events and the hook. Counting nested READMEs on the old tree hid new obligations, so the initial comparison now follows the original package-level rule.
+Knip needed the parser as an entry. Tried divergent histories, missing objects, stale exceptions, moved code, unstaged fixes, deleted images, duplicate headings, cycles and symlinks. The fixture now counts the title text without the Markdown heading marker.

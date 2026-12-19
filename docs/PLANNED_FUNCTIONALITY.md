@@ -380,10 +380,10 @@ Developers have no real InvenTree to run Bench Intake or the importer against lo
 
 #### BI-074 — Keep documentation focused
 
-Give agents clear guidance on what each document should include and exclude, and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
+Define guide ownership and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
 
 - Change: `guide-documentation`
-- Status: Proposed
+- Status: In progress
 - Size: L — shared tooling and a cross-application documentation pass.
 - Prerequisites: None. The existing Markdown job and project workflow can be extended independently of product changes.
 - OpenSpec: [guide-documentation](../openspec/changes/guide-documentation/)

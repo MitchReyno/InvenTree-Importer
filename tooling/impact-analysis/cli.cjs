@@ -14,6 +14,7 @@ const {
   changedFiles,
   searchTracked,
   repositoryRoot,
+  readTrackedText,
   stagedSource,
 } = require('./git.cjs')
 const { buildGraph, importerLayers } = require('./graph.cjs')
@@ -95,6 +96,19 @@ async function status(root) {
 async function report(root, options) {
   const source = options.base ? branchSource(root, options.base) : stagedSource(root)
   const result = await buildReport(root, source, { full: options.full, depth: options.depth })
+  const revision = source.kind === 'index' ? '' : source.head
+  const policyPath = 'tooling/docs/policy.json'
+  if (readTrackedText(root, source, policyPath) !== null) {
+    const { analyse, render } = require('../docs/report.cjs')
+    const { trees } = require('../docs/snapshot.cjs')
+    const optionsForDocs = revision ? { base: source.base, head: revision } : { staged: true }
+    const documentation = analyse(trees(root, optionsForDocs))
+    if (options.json) {
+      result.documentation = documentation
+    } else {
+      console.log('## Documentation impact\n' + render(documentation))
+    }
+  }
   if (source.kind === 'index') {
     // Every staged report replaces the last, an empty one included.
     writeRecord(root, 'report', { entries: entriesOf(result.needed) })

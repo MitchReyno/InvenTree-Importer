@@ -63,7 +63,6 @@ Type-aware rules in `tooling/eslint/typed-rules.mjs` cover `src` in every TypeSc
 
 Generated contracts, exact vectors, preserved fixtures, immutable migrations and design references are excluded from this source-style check. Their owning validation still applies. The check does not infer functions returned by factories such as `useCallback`, inspect object-method spacing or decide whether a function has too many responsibilities: reviewers must check those explicitly. A green formatter/linter is necessary, not sufficient.
 
-
 ### Patterns to avoid
 
 - **Positional or indirect API types**, such as `Parameters<typeof answerQuestion>[6]`. Use a named domain type such as `ProcessingAnswerDto`, so a reader can understand the argument without counting another function's parameters.
@@ -107,7 +106,7 @@ If a utility consumes application TypeScript through pinned Node's native type s
 
 ### Make Markdown readable
 
-Lead with the document's purpose and current status. Give each paragraph one connected idea; separate prerequisites, actions, outcomes and exceptions when they need different attention. A paragraph that is hard to scan needs editing, not fixed-width wrapping.
+Lead with the document's purpose and current status. Give each paragraph one connected idea; separate prerequisites, actions, outcomes and exceptions when they need different attention. Use [the writing guide](DOCUMENTATION.md) to decide what belongs here and when to wrap prose.
 
 Use descriptive headings for distinct topics, lists for parallel rules or ordered steps, and tables for real comparisons. Prefer direct verbs and specific nouns. Remove repeated explanations while keeping the owning rule explicit; retain necessary qualifications rather than burying them in a long sentence.
 
@@ -121,7 +120,7 @@ Use paragraph size as a review signal, not a word quota. Check the rendered read
 
 ### Preserve source and meaning
 
-Write each paragraph/list item on one source line and rely on soft wrap. Preserve list nesting, code blocks, tables, frontmatter, raw HTML, intentional hard breaks and semantic whitespace. Use Markdown-aware tooling and verify meaning after reflow.
+Wrap prose at natural pauses where it improves reading. Preserve list nesting, code blocks, tables, frontmatter, raw HTML, intentional hard breaks and semantic whitespace. Use Markdown-aware tooling and verify meaning after reflow.
 
 Keep shared architecture/guidance at root and application contracts in their owning documents. Audit active links and anchors when moving sections. Keep the distinction between plans, observed behavior and untested capability. Architecture documents describe the current code; put validation results in the PR description and implementation history in the owning change's `notes.md`.
 

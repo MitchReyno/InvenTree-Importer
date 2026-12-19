@@ -24,6 +24,8 @@ Distinguish pre-existing or environment-gated skips from a changed-boundary gap.
 
 Reconcile material discoveries into the plan within authorized scope before continuing. A meaningful scope, compatibility or product decision requires the user; a routine correction does not require another permission round. Reassess repeated failures and report the actual blocker without a fixed three-attempt rule that abandons recoverable work.
 
+Correct affected guidance in place. Review [scope and safeguards](../../../../DOCUMENTATION.md) alongside the change. Accurate guidance can stay unchanged.
+
 ## Completion and commit ordering
 
 Before committing a completed checkbox item's work:

@@ -44,24 +44,24 @@ needed.
 PR-A. Editorial work uses source comparisons and reader walkthroughs. A shorter guide must preserve
 every applicable constraint.
 
-- [ ] 1.1 Capture the pre-change routes and triggered instructions from the original tree, including
+- [x] 1.1 Capture the pre-change routes and triggered instructions from the original tree, including
   package READMEs and test guides. Compare the audit estimates with parsed counts.
-- [ ] 1.2 Write DOCUMENTATION.md with the ownership matrix, visible scope example, exclusions and
+- [x] 1.2 Write DOCUMENTATION.md with the ownership matrix, visible scope example, exclusions and
   when to leave accurate guidance unchanged. Align agent, shared and application rules without
   copying procedures.
-  - [ ] 1.2.1 Define when a module README earns its place, ancestor reading for authors and
+  - [x] 1.2.1 Define when a module README earns its place, ancestor reading for authors and
     reviewers, and which rationale or operational history to preserve. Demonstrate a useful test
     fixture guide and a simple directory that needs none.
-  - [ ] 1.2.2 Add the source hierarchy, conflict handling, editing questions, deletion and
+  - [x] 1.2.2 Add the source hierarchy, conflict handling, editing questions, deletion and
     consolidation rules, example and diagram guidance and safeguard review. Test the advice
     against conflicting spec and implementation evidence.
-  - [ ] 1.2.3 Replace the one-line rule in shared guidelines and update the root README. Demonstrate
+  - [x] 1.2.3 Replace the one-line rule in shared guidelines and update the root README. Demonstrate
     readable prose and nested steps in raw and rendered views. Keep author wrapping distinct
     from hook behaviour.
-- [ ] 1.3 Add concise prompts to OpenSpec planning, apply, review and archive guidance. Declare
+- [x] 1.3 Add concise prompts to OpenSpec planning, apply, review and archive guidance. Declare
   required edges and optional triggers. Verify that a cosmetic edit needs no architecture
   narration and an ownership change updates its callers.
-- [ ] 1.4 Check links, rendered scope and instruction consistency. Run `pnpm lint:markdown` and
+- [x] 1.4 Check links, rendered scope and instruction consistency. Run `pnpm lint:markdown` and
   `openspec schema validate bench-intake --json`.
 
 ## 2. Detect growth and broken navigation
@@ -69,39 +69,39 @@ every applicable constraint.
 PR-A after 1. Exercise the [checker design](design.md#one-checker-for-local-work-impact-and-ci) on
 disposable snapshots. Avoid accidental reads of working files during staged checks.
 
-- [ ] 2.1 Prove Remark collection and cross-file anchors on the pinned toolchain. Check candidate
+- [x] 2.1 Prove Remark collection and cross-file anchors on the pinned toolchain. Check candidate
   licence, advisories and lockfile cost before adoption. Capture the original baseline in the
   PR.
-- [ ] 2.2 RED — add adjacent unit tests and `tooling/tests/docs-check.test.mjs` fixtures.
+- [x] 2.2 RED — add adjacent unit tests and `tooling/tests/docs-check.test.mjs` fixtures.
   Demonstrate missing diagnostics for empty scope labels, oversized additions, growth after
   shrinkage, renamed files, broken inbound anchors, changed images and invalid exceptions.
-  - [ ] 2.2.1 RED — exercise missing intermediate READMEs, unrelated siblings, shared ancestors,
+  - [x] 2.2.1 RED — exercise missing intermediate READMEs, unrelated siblings, shared ancestors,
     changed parents, colocated tests and moved modules. Show that the existing route count
     misses nested guidance.
-  - [ ] 2.2.2 RED — exercise the 1,500-word boundary, boilerplate, parent duplication and historical
+  - [x] 2.2.2 RED — exercise the 1,500-word boundary, boilerplate, parent duplication and historical
     prose. Include legitimate upgrade advice, quoted examples, code and archived records to test
     warning severity and exclusions.
-  - [ ] 2.2.3 RED — exercise report ordering, missing history, policy changes and a removed guide
+  - [x] 2.2.3 RED — exercise report ordering, missing history, policy changes and a removed guide
     with surviving callers. Verify that clear prose over 300 characters on one line produces
     no diagnostic or failure solely because of its length.
-- [ ] 2.3 GREEN — implement classification, budgets, scope, local links, route traversal, warnings
+- [x] 2.3 GREEN — implement classification, budgets, scope, local links, route traversal, warnings
   and staged comparisons. Cover cycles, duplicate links, escaped paths, repeated headings, code
   samples, optional splits, unclassified guides and missing bases.
-  - [ ] 2.3.1 GREEN — calculate path totals, detect likely stranded guides and implement advisory
+  - [x] 2.3.1 GREEN — calculate path totals, detect likely stranded guides and implement advisory
     module and history checks. Assert that absent optional files and advisory findings alone
     leave the exit status successful.
-  - [ ] 2.3.2 GREEN — share diagnostics with `pnpm docs:report`. Compare two local revisions,
+  - [x] 2.3.2 GREEN — share diagnostics with `pnpm docs:report`. Compare two local revisions,
     confirm counts agree with the checker, and verify that the report writes nothing.
-  - [ ] 2.3.3 Extend the formatting fixture to prove the hook preserves wrapped paragraphs, nested
+  - [x] 2.3.3 Extend the formatting fixture to prove the hook preserves wrapped paragraphs, nested
     tasks, code, links and intentional hard breaks across two passes. Retain the unwrapped
     probe. Run `pnpm test:formatting` and compare OpenSpec task discovery before and after
     reflow.
-- [ ] 2.4 Integrate impact reporting, CI revision selection and path filters. Prove staged and
+- [x] 2.4 Integrate impact reporting, CI revision selection and path filters. Prove staged and
   unstaged changes differ, existing violations can shrink and new violations fail. Test push,
   PR, checker-only edits and deleted link targets.
-  - [ ] 2.4.1 In a divergent Git fixture, reduce a guide on the target from 5,000 to 4,000 words against a 3,000-word budget.
+  - [x] 2.4.1 In a divergent Git fixture, reduce a guide on the target from 5,000 to 4,000 words against a 3,000-word budget.
     Merge a stale branch adding 100 words elsewhere in the guide. Prove the 4,100-word result fails against the target parent, an unchanged guide passes and missing history fails clearly.
-- [ ] 2.5 Refactor shared parsing and run
+- [x] 2.5 Refactor shared parsing and run
   `node --test tooling/tests/docs-check.test.mjs tooling/tests/impact-analysis.test.cjs`,
   adjacent tests, `python3 -m unittest discover -s .github/scripts -p test_ci_paths.py`,
   `pnpm lint:backend`, `pnpm lint:tooling`, `pnpm test:obligations` and `pnpm docs:check`.
