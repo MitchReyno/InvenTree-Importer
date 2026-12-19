@@ -240,7 +240,7 @@
     "file": "tests/capture/capture-process.functional.test.ts",
     "reason": "cross-area",
     "areas": [".", "capture"],
-    "why": "one case asserts Capture batches and the rotated command token across a restart of the real web process; the other asserts startup itself reads the drain fence under a Capture-only role and that an earlier build refuses to start"
+    "why": "asserts Capture batches and the rotated command token across a restart of the real web process"
   },
   {
     "file": "tests/db/table-ownership.policy.test.ts",

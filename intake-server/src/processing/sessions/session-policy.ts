@@ -1,7 +1,7 @@
 /**
  * Session profiles share one handler; each has its own instruction digest and tool profile.
  * The VM tool profile `shared-vm-agent/4` has the web tool surface. It is the stage profile: it
- * seals only `/7` inputs, and only under the test-only stage input switch until switch-on.
+ * seals only `/7` inputs (`configuredInputVersion`).
  */
 export const sessionHandlerVersion = 'processing/5'
 export const sessionCommandQueue = 'bench-sessions'

@@ -275,16 +275,18 @@ describe('shared-vm-tool-images', () => {
   }
 
   /**
-   * A fetch_evidence reply delivering `image` as a JPEG, in the tool server's shape
-   * (`tools/server.ts` `toolResult`, `tools/handlers.service.ts` fetch result).
+   * A `/7` fetch_evidence reply delivering `image` as a JPEG, in the tool server's shape
+   * (`tools/server.ts` `toolResult`, `tools/handlers.service.ts` `fetchEvidenceImage`, which names
+   * the recorded view as `view_seq` for a `/7` input).
    */
-  function fetchReply(id: number, image: Buffer) {
+  function fetchReply(id: number, image: Buffer, viewSeq = String(id + 900)) {
     const digest = sha256Hex(image)
     const structured = {
       ok: true,
       id: 'v1',
       pages: [{ page: 1, width: 8160, height: 6144 }],
       pending_inbox: 0,
+      view_seq: viewSeq,
       source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
       delivered: {
         page: 1,
@@ -366,6 +368,7 @@ describe('shared-vm-tool-images', () => {
       toolUrl: 'http://127.0.0.1:' + address.port + '/mcp',
       capability: 'c',
     } as unknown as SessionTurn
+    const released: string[] = []
     const context: SessionDriverContext = {
       identity: {
         attemptId: '00000000-0000-4000-8000-000000000001',
@@ -376,12 +379,16 @@ describe('shared-vm-tool-images', () => {
       cwd: '/unused',
       signal: AbortSignal.timeout(10_000),
       recordChild: async () => {},
+      // In the runner's place (`session-runner.service.ts` records the photo release).
+      releaseView: async (viewSeq) => {
+        released.push(viewSeq)
+      },
     }
     const running = bridge.driver(turn, context)
     const { frames } = await greeted
     // The guest reads the turn's opening before it calls tools.
     await frames.read()
-    return { frames, running }
+    return { frames, running, released }
   }
 
   test('the coordinator carries a montage over the normal frame limit and prepares no release for it', async (t) => {
@@ -390,8 +397,8 @@ describe('shared-vm-tool-images', () => {
     const montageBody = toolImageReply(11, { crops: [{ name: 'front' }] }, montage)
     assert.ok(Buffer.byteLength(montageBody) > 4 * 1024 * 1024)
     assert.ok(Buffer.byteLength(montageBody) < evidenceReplyLimit)
-    const { frames, running } = await bridgeTurn(t, {
-      fetchBody: fetchReply(12, Buffer.from('fetched')),
+    const { frames, running, released } = await bridgeTurn(t, {
+      fetchBody: fetchReply(12, Buffer.from('fetched'), '912'),
       otherBody: montageBody,
     })
 
@@ -405,6 +412,11 @@ describe('shared-vm-tool-images', () => {
     await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: 'e1' }) })
     const fetchedReply = await frames.read(guestEvidenceReplyLimit)
     assert.strictEqual(typeof fetchedReply.releaseId, 'string')
+    assert.deepEqual(released, [], 'no view is released before the guest acknowledges')
+    // The guest's acknowledgement releases the fetched view and nothing for the montage.
+    await frames.send({ releaseId: fetchedReply.releaseId })
+    assert.deepEqual(await frames.read(), { ok: true })
+    assert.deepEqual(released, ['912'])
     await frames.send({ done: true })
     await running
   })

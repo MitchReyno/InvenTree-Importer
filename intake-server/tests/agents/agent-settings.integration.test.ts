@@ -17,6 +17,8 @@ import {
 import { observeDefault } from '#/agents/credentials/credential-default.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto, triggeredLeads } from '#test/support/sessions.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
 import {
@@ -1040,64 +1042,85 @@ describe('agent-settings', () => {
     return false
   }
 
-  test('a VM web session opens with its sealed web research, outside the instructions', async () => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    const root = await mkdtemp(join(tmpdir(), 'web-research-'))
-    try {
-      const turns: { text: string; instructions: string }[] = []
-      const deps = {
-        pool: fixture.runner.pool,
-        config: fixture.config,
-        host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
-        toolUrl: 'http://127.0.0.1:1/unused',
-        drivers: {
-          'shared-vm-agent/4': async (turn: { text: string; instructions: string }) => {
-            turns.push({ text: turn.text, instructions: turn.instructions })
-            throw new Error('stop after the opening turn')
-          },
+  test('a VM web session opens with its sealed web research, outside the instructions', async (t) => {
+    // A `/4` batch whose lead formed lots and whose Match searches settled, so its lots can run.
+    const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    const { fixture, batchId } = formed
+    const turns: { text: string; instructions: string }[] = []
+    const deps = {
+      ...formed.deps,
+      drivers: {
+        'shared-vm-agent/4': async (turn: { text: string; instructions: string }) => {
+          turns.push({ text: turn.text, instructions: turn.instructions })
+          throw new Error('stop after the opening turn')
         },
-      }
-      // Each opening is a new batch's Examine lead, the session a `/4` batch can start at once.
-      const opening = async (web: { public_pages: boolean; prefer_datasheets: boolean }) => {
-        const revision = (await readAgentSettings(fixture.api.pool, fixture.config)).revision
-        await saveAgentSettings(fixture.api.pool, fixture.config, {
-          ...bothProviders(revision),
-          web,
-        })
-        const capture = await fixture.seedCapture()
-        const [lead] = await triggeredLeads(fixture, [capture.batch.id])
-        // The opposite values saved while it waits for a slot never reach its opening message.
-        await saveAgentSettings(fixture.api.pool, fixture.config, {
-          ...bothProviders((BigInt(revision) + 1n).toString()),
-          web: { public_pages: !web.public_pages, prefer_datasheets: !web.prefer_datasheets },
-        })
-        await runSessionTurn(deps, lead.attempt, new AbortController().signal)
-        const turn = turns.at(-1)!
-        // A `/7` turn's instructions are the profile's digest-verified bytes, then its stage
-        // pack's (session-runner.service.ts, `runSessionTurn`).
-        assert.ok(
-          sealedPair(
-            turn.instructions,
-            sessionProfiles['shared-vm-agent/4'].instructionDigest,
-            stagePacks['shared-vm-agent/4']!.examine,
-          ),
-        )
-        assert.notMatch(turn.instructions, /Public web pages are|Prefer manufacturer datasheets/)
-        return (JSON.parse(turn.text) as { instructions: string }).instructions
-      }
-      // Mixed pairs, so each line follows its own setting.
-      const pagesOnly = await opening({ public_pages: true, prefer_datasheets: false })
-      assert.match(pagesOnly, /Public web pages are allowed/)
-      assert.notMatch(pagesOnly, /Prefer manufacturer datasheets/)
-      const datasheetsOnly = await opening({ public_pages: false, prefer_datasheets: true })
-      assert.match(datasheetsOnly, /Public web pages are not available/)
-      assert.match(datasheetsOnly, /rely on search results and the staged evidence/)
-      assert.match(datasheetsOnly, /Prefer manufacturer datasheets over distributor pages/)
-      assert.strictEqual(turns.length, 2)
-    } finally {
-      await fixture.dispose()
-      await rm(root, { recursive: true, force: true })
+      },
     }
+    type Web = { public_pages: boolean; prefer_datasheets: boolean }
+    const saveWeb = async (web: Web) => {
+      const revision = (await readAgentSettings(fixture.api.pool, fixture.config)).revision
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
+        ...bothProviders(revision),
+        // Room to start at once beside the formed batch's other queued lot sessions.
+        session_concurrency: 8,
+        web,
+      })
+    }
+    // A lot's stage started again through the Start route, then claimed, which seals its input
+    // with the settings saved now and the lot's settled Match outcome.
+    const startedLot = async (stage: 'research' | 'images') => {
+      const lot = await formed.lot('led 0603 red')
+      const started = await fixture.http(`/batches/${batchId}/processing`, {
+        schema_version: 'bench-intake-processing/1',
+        expected_capture_revision: (await formed.read()).revision,
+        subject_ids: [lot.id],
+        stages: [stage],
+      })
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+      const [attempt] = await receiptAttempts(fixture, started.value)
+      return attempt
+    }
+    // A new batch's Examine lead, sealed by the Examine trigger.
+    const lead = async () => {
+      const capture = await fixture.seedCapture()
+      const [examine] = await triggeredLeads(fixture, [capture.batch.id])
+      return examine.attempt
+    }
+    const opening = async (web: Web, stage: 'research' | 'images' | 'examine') => {
+      await saveWeb(web)
+      const attempt = stage === 'examine' ? await lead() : await startedLot(stage)
+      // The opposite values saved while it waits for a slot never reach its opening message.
+      await saveWeb({ public_pages: !web.public_pages, prefer_datasheets: !web.prefer_datasheets })
+      const opened = turns.length
+      const result = await runSessionTurn(deps, attempt, new AbortController().signal)
+      assert.strictEqual(turns.length, opened + 1, `${stage} did not open: ${String(result)}`)
+      const turn = turns.at(-1)!
+      // A `/7` turn's instructions are the profile's digest-verified bytes, then its stage
+      // pack's, for a lot group as for a lead (session-runner.service.ts, `runSessionTurn`).
+      assert.ok(
+        sealedPair(
+          turn.instructions,
+          sessionProfiles['shared-vm-agent/4'].instructionDigest,
+          stagePacks['shared-vm-agent/4']![stage],
+        ),
+        stage,
+      )
+      assert.notMatch(turn.instructions, /Public web pages are|Prefer manufacturer datasheets/)
+      return (JSON.parse(turn.text) as { instructions: string }).instructions
+    }
+    // Mixed pairs, so each line follows its own setting.
+    const pagesOnly = await opening({ public_pages: true, prefer_datasheets: false }, 'research')
+    assert.match(pagesOnly, /Public web pages are allowed/)
+    assert.notMatch(pagesOnly, /Prefer manufacturer datasheets/)
+    const datasheetsOnly = await opening({ public_pages: false, prefer_datasheets: true }, 'images')
+    assert.match(datasheetsOnly, /Public web pages are not available/)
+    assert.match(datasheetsOnly, /rely on search results and the staged evidence/)
+    assert.match(datasheetsOnly, /Prefer manufacturer datasheets over distributor pages/)
+    // The batch's lead opens with its own sealed web research as well.
+    const leadOpening = await opening({ public_pages: true, prefer_datasheets: false }, 'examine')
+    assert.match(leadOpening, /Public web pages are allowed/)
+    assert.notMatch(leadOpening, /Prefer manufacturer datasheets/)
+    assert.strictEqual(turns.length, 3)
   })
 
   test('a session without VM tools opens with no web research lines', async () => {
