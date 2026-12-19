@@ -29,6 +29,19 @@ Departures from the plan:
 - **Match's identifier rules moved to `identifiers.ts`.** `partNumber` and `companiesAgree` were private to `records-proposed.ts`. The sources summary needs them, and PR-B makes `records-proposed.ts` import the summary, so they moved to a module both import, unchanged.
 - **The refinement rule, pinned (CS-6).** A part number refines an earlier one when, after normalisation, it begins with it; a later value that drops a suffix is a conflict. A manufacturer follows Match's company rule, which is symmetric. A declared alternative is always a conflict.
 
+#### PR-A review
+
+Scope: the task 1 types, the two Examine schemas, the sources summary and the move of the identifier rules. Non-goals: registering the kinds, the server, the display (PR-B and PR-C). The bar: nothing deployed reads this code, so a blocking finding is one PR-B would build on. That is a schema that accepts a record the design refuses or refuses one it accepts, a summary result against CS-1 to CS-6, or any change to a registered contract's generated schema. Wording and test-style findings are batched.
+
+Pre-review adversarial pass on `0d519ac70` (mine):
+
+- **Facts records.** A record with no field, a quantity with no source or no basis, an identity field among the facts, duplicate references, a value beside `determined: false`, and `undefined` written out. All are refused. Mutations removing the at-least-one rule and making quantity sources optional were each caught.
+- **Identity.** A candidate with no sources, a bad NSN and a fact inside the identity are refused. The V1 refactor leaves the generated schema byte-identical.
+- **Summary.** Reversing the refinement was caught by three tests. Suffix-dropping counts as a conflict.
+- **Sibling search** (NFKC, `companyWords` and suffix lists in `contracts`, `intake-server` and `frontend`). It found Match's own copy in `match/keys.ts`, which has drifted. Filed as #1061.
+
+Rounds:
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
