@@ -208,6 +208,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 13** (GPT-6.2 Sol on `0e3fce8cf`): 1 blocking: the restored bullet said a regroup leaves the identity current; a regroup stales both. Reworded so only a quantity edit or answer leaves the identity current. The exception and the test fixture changes checked out.
 
+- **Round 14** (GPT-6.2 Sol on `771d6ed08`): 1 blocking: the facts bullet left out that a facts record must cite its own lot's current observation set (`requireOwnObservationSet`), which is why a regroup reaches it. Added. This round and the three before it found only wording in that one guide, which counts as doc drift by the agreed bar, so the fix ships without another round.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
