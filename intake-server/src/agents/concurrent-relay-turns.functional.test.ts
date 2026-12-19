@@ -301,7 +301,9 @@ exit 2
       assert.deepEqual(await heldSlots(fixture), [])
       // The VM tests key a session's files by `LotSession.lineage`: the guest must run there.
       // It differs from the job, so keying by the job would fail here.
-      for (const session of lotSessions) assert.notStrictEqual(session.lineage, session.job)
+      for (const session of lotSessions) {
+        assert.notStrictEqual(session.lineage, session.job)
+      }
       assert.deepEqual(
         await commandLineages(root),
         new Map(lotSessions.map((session) => [session.attempt, session.lineage])),

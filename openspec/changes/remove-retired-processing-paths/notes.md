@@ -323,6 +323,8 @@ Bar: a finding blocks when the plan, followed as written, would break the build 
 
 - **PR-I, round 4 (`490ae3a45`), 1 blocking, 1 non-blocking, both fixed:** the new admission case's stub answered `tools/list` with names only, while the real server sends each tool's description and input schema. The case now runs the fake against the real tool server for a `/4` Research session, and with a fixed list it still fails with `agent_tool_refused`. The non-blocking note: these notes still said `configureFakeCli` pins the Research tools. Impact check: the other fake-CLI tests point it at the real tool server or pin their tools; no other scripted `tools/list` answer exists in the tests.
 
+- **PR-I, round 5 (`2f08019f9`), 1 blocking, fixed:** round 4's fixes hold. The new lineage assertion in `concurrent-relay-turns` was an unbraced `for` loop, which the shared guidelines' brace rule forbids; it now has braces. A search of this branch's added lines found no other unbraced branch or loop. Round 6 reviews the fix.
+
 ## Open items
 
 - [#1042](https://github.com/MitchReyno/InvenTree-Importer/issues/1042): Auto tags has no effect on session profiles (found in task 1; the setting and its requirement stay).
