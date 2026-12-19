@@ -69,7 +69,7 @@ class ShardRollupTests(unittest.TestCase):
             workflow,
         )
         self.assertIn("pattern: intake-shard-pg-*", workflow)
-        self.assertIn("pattern: intake-shard-process-*", workflow)
+        self.assertIn("pattern: intake-shard-functional-*", workflow)
 
     def test_a_selected_rollup_always_gives_its_verdict(self) -> None:
         # A skipped required check passes. So a rollup skips only on the condition that
@@ -149,13 +149,15 @@ class ShardRollupTests(unittest.TestCase):
         scripts = json.loads(PACKAGE.read_text(encoding="utf-8"))["scripts"]
         # The files kept on the built-in runner report beside the serial job's own files,
         # and the shard step joins the two.
-        mounted = scripts["test:process:mounted"]
+        mounted = scripts["test:functional:mounted"]
         self.assertIn("--test-reporter-destination=$INTAKE_TEST_JUNIT.mounted", mounted)
         self.assertIn(
             "--test-reporter-destination=$INTAKE_TEST_INVENTORY.mounted", mounted
         )
         self.assertTrue(
-            scripts["test:process:serial"].endswith("&& pnpm run test:process:mounted")
+            scripts["test:functional:serial"].endswith(
+                "&& pnpm run test:functional:mounted"
+            )
         )
         workflow = INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
@@ -188,11 +190,22 @@ class ShardRollupTests(unittest.TestCase):
             "test:unit",
             "test:policy",
             "test:pg",
-            "test:process:parallel",
-            "test:process:serial",
+            "test:functional:parallel",
+            "test:functional:serial",
         ):
             with self.subTest(script=script):
-                self.assertIn("vitest run --project ", scripts[script])
+                if script == "test:pg":
+                    self.assertEqual(
+                        scripts[script],
+                        "node scripts/run-duration-shard.cjs integration",
+                    )
+                elif script == "test:functional:parallel":
+                    self.assertEqual(
+                        scripts[script],
+                        "node scripts/run-duration-shard.cjs functional",
+                    )
+                else:
+                    self.assertIn("vitest run --project ", scripts[script])
                 self.assertNotIn("--test-reporter", scripts[script])
 
     def test_intake_tests_are_their_own_actions_group(self) -> None:
@@ -254,8 +267,8 @@ class ShardRollupTests(unittest.TestCase):
         self.assertEqual(
             labels,
             [(shard, shard, "pg") for shard in quarters]
-            + [(shard, shard, "process") for shard in quarters]
-            + [("serial", "", "process")],
+            + [(shard, shard, "functional") for shard in quarters]
+            + [("serial", "", "functional")],
         )
         ci = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("\n  intake-tests:\n    name: Intake Tests\n", ci)

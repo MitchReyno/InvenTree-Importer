@@ -291,7 +291,8 @@ class ShardArtifactsTests(unittest.TestCase):
             return {"name": name, "expired": expired}
 
         listed = [
-            artifact("intake-shard-process-4"),
+            artifact("intake-shard-functional-4"),
+            artifact("intake-shard-process-3"),
             artifact("intake-shard-pg-0"),
             # A rerun uploads the same name again.
             artifact("intake-shard-pg-0"),
@@ -300,7 +301,12 @@ class ShardArtifactsTests(unittest.TestCase):
             artifact("test-speed-intake-pg"),
         ]
         self.assertEqual(
-            shard_artifacts(listed), ["intake-shard-pg-0", "intake-shard-process-4"]
+            shard_artifacts(listed),
+            [
+                "intake-shard-functional-4",
+                "intake-shard-pg-0",
+                "intake-shard-process-3",
+            ],
         )
 
 

@@ -75,3 +75,15 @@ Opening the pull request, marking it ready, and reopening it produced no Actions
 ## 2026-12-19T00:55+11:00
 
 Merged `main`. `claimLotGroups` now takes a pacing argument, and every lot-groups call passes `UNPACED`, including the two in `tests/support/lot-groups.ts`. There are 25 calls, the same number as the single file on `main`. The placement entries for `processing-worker.functional.test.ts` and `processing.integration.test.ts` went with those files. The four split files stay.
+
+## 2026-12-19T12:30+11:00
+
+Task 4 assigns the integration and functional shards by duration. Vitest 5 does not split the sorted path list: it hashes each path and slices that list by count. `test:pg` and `test:functional:parallel` now call `scripts/run-duration-shard.cjs`. The seconds come from the Intake Tests speed reports of `main` at `a59b169f7`, run 50370014390. A file with no recorded time takes the median of the files that have one. The longest file goes to the shard whose files so far take the least time. Serial files and the `vm-mounted` files stay out of the functional shards. The collection check and the placement check read the new script as the whole project. A tier baseline still treats that script as a Vitest run, because the shared configuration writes the case list.
+
+The public names of the functional tier used to say process. The intake scripts are now `test:functional`, `test:functional:parallel`, `test:functional:serial` and `test:functional:mounted`. Root `test:intake:process` is gone. `pnpm db:intake test:functional` runs the tier. CI artifacts are `intake-shard-functional-*` and `test-speed-intake-functional`. The media suite is `all-functional`. The placement capability `process` stays, because that word means starting a child. Archived OpenSpec history keeps the old names. `tier_reports.py` still downloads `intake-shard-process-*`, so a reused CI run from before the rename still yields its reports. A baseline started for such a commit uses this workflow, which now names the new scripts, so that measurement needs the reused run.
+
+Local format, markdown lint, the collection check, the placement check and `lint:tooling` passed. The machine was overloaded, so the test suites are left to CI. A draft pull request skips the intake jobs; marking it ready runs them.
+
+## Pre-review, task 4
+
+Scope is duration shards and the public rename of the functional tier. Non-goals: shrinking one bulky case, changing functional concurrency, changing the production 45s defaults, renaming the placement capability `process`, and rewriting archived OpenSpec history. A blocking finding is a file run twice or not at all, a shard the collection check misses, a remaining caller of a removed script name, or a CI rollup that cannot find its reports.

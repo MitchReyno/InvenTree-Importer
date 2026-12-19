@@ -149,7 +149,7 @@ pnpm dev:intake            # standalone API with source-only reload; no workers
 pnpm typecheck:intake      # contracts, media-decoder and intake-server
 pnpm contracts:check       # generated OpenAPI/DTO/client drift
 pnpm db:intake test        # explicit owned local PostgreSQL qualification
-pnpm db:intake test:process # explicit synthetic DBOS process qualification
+pnpm db:intake test:functional # explicit synthetic DBOS functional qualification
 pnpm db:intake e2e         # build the UI and run the end-to-end journeys
 pnpm backend --help        # unchanged invimport CLI
 pnpm demo --help           # synthetic loopback demonstration commands

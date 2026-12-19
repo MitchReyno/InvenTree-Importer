@@ -39,8 +39,8 @@ const namedExpected = {
   'test:unit': ['x'],
   'test:policy': ['x.policy'],
   'test:pg': ['x.integration'],
-  'test:process:parallel': ['x.functional'],
-  'test:process:serial': ['x.functional.serial'],
+  'test:functional:parallel': ['x.functional'],
+  'test:functional:serial': ['x.functional.serial'],
 }
 
 function tierFixture(named) {
@@ -72,8 +72,8 @@ const INTAKE_VITEST_SCRIPTS = [
   'test:unit',
   'test:policy',
   'test:pg',
-  'test:process:parallel',
-  'test:process:serial',
+  'test:functional:parallel',
+  'test:functional:serial',
 ]
 
 // What each script's projects select from the fixture. Every package selects by suffix; the
@@ -189,8 +189,8 @@ test('run-media-pg lists every PG file for all-pg', () => {
   assert.deepEqual([...listed].sort(), intakeTier('pg').sort())
 })
 
-test('run-media-pg lists every process file for all-process, serial files last', () => {
-  const listed = mediaPgList('all-process')
+test('run-media-pg lists every functional file for all-functional, serial files last', () => {
+  const listed = mediaPgList('all-functional')
   const parallel = intakeTier('process').sort()
   const serial = intakeTier('serial').sort()
   assert.ok(parallel.length > 0 && serial.length > 0)
@@ -214,9 +214,8 @@ test('intake type commands preserve the database runners and functional ordering
     )
   }
   assert.equal(intake['test:integration'], 'pnpm run test:pg')
-  assert.equal(intake['test:functional'], 'pnpm run test:process')
   assert.equal(
-    intake['test:process'],
-    'pnpm run test:process:parallel && pnpm run test:process:serial',
+    intake['test:functional'],
+    'pnpm run test:functional:parallel && pnpm run test:functional:serial',
   )
 })

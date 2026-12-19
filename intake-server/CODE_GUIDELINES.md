@@ -81,6 +81,6 @@ Run `pnpm lint:readability` for the shared runtime TypeScript check, which also 
 
 ## Verify changes
 
-Behavior changes require the applicable typecheck, fast/contract and PG/process tiers in [TESTING.md](TESTING.md). Formatting-only edits need stability, generated-byte checks, types and affected tests; selected hosted CI remains merge evidence.
+Behavior changes require the applicable typecheck, fast/contract and PG/functional tiers in [TESTING.md](TESTING.md). Formatting-only edits need stability, generated-byte checks, types and affected tests; selected hosted CI remains merge evidence.
 
 Preserve protected-target guards, retained identities/bytes and no-retry behavior during conflict resolution. Apply shared Markdown readability rules to server documentation, keeping observed evidence distinct from proposed capability.

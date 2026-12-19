@@ -32,7 +32,7 @@ const {
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
 /** Tiers that run against the disposable test server rather than the shared one. */
-const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
+const TEST_ACTIONS = { test: 'test:pg', 'test:functional': 'test:functional' }
 
 /** Named files against the test server: what a change runs locally, since CI runs the tiers. */
 const TEST_FILES = 'test:files'
@@ -45,7 +45,7 @@ const ACTIONS = [
   TEST_FILES,
   'e2e',
   'migrate',
-  'test:process',
+  'test:functional',
   'preview:manual',
   'preview:attachments',
 ]

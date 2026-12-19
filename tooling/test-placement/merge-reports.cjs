@@ -2,7 +2,7 @@
 'use strict'
 
 // Joins the report of the files kept on the built-in runner to the report of the Vitest run in
-// the same job, so the job uploads one case list and one JUnit file. `test:process:mounted`
+// the same job, so the job uploads one case list and one JUnit file. `test:functional:mounted`
 // writes its reports beside the job's own, under the same names plus `.mounted`.
 //
 //   node tooling/test-placement/merge-reports.cjs <inventory.jsonl> <junit.xml>

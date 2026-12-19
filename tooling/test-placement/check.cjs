@@ -12,7 +12,7 @@ const ts = require('typescript')
 const { headerAllowances } = require('./allow.cjs')
 const { COVERAGE } = require('./coverage.cjs')
 const { subjectPlacement } = require('./intake-rules.cjs')
-const { isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
+const { durationShardProject, isVitestRun, vitestCommand, words } = require('./node-collection.cjs')
 const { PROJECTS, keptOnNodeTest } = require('./node-projects.cjs')
 const { RETIRED_DIRECTORIES, testKind } = require('./test-kind.cjs')
 
@@ -548,8 +548,8 @@ const TEST_LIKE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 const TIER_SCRIPTS = {
   local: 'test',
   pg: 'test:pg',
-  process: 'test:process:parallel',
-  serial: 'test:process:serial',
+  process: 'test:functional:parallel',
+  serial: 'test:functional:serial',
 }
 
 // Intake has separate unit and policy owners. Other packages use their aggregate script.
@@ -558,8 +558,8 @@ const CI_TEST_SCRIPTS = [
   'test',
   'test:deep',
   'test:pg',
-  'test:process:parallel',
-  'test:process:serial',
+  'test:functional:parallel',
+  'test:functional:serial',
 ]
 
 // A deep test is too slow for the local loop: CI runs it through `test:deep`, and `test` leaves it out.
@@ -569,20 +569,33 @@ const INTAKE_CI_SCRIPTS = [
   'test:unit',
   'test:policy',
   'test:pg',
-  'test:process:parallel',
-  'test:process:serial',
+  'test:functional:parallel',
+  'test:functional:serial',
 ]
 
 /**
- * The globs of the Vitest projects a script runs: those it names with `--project`, or every
- * project of the package. A file kept on the built-in runner is inside them and no project runs
- * it, so `collectors` leaves it to the script that names it.
+ * The globs of the Vitest projects a script runs: those it names with `--project`, the project
+ * a duration shard runner names, or every project of the package. A file kept on the built-in
+ * runner is inside them and no project runs it, so `collectors` leaves it to the script that
+ * names it.
  */
 function vitestGlobs(script, packageName) {
   const projects = PROJECTS[packageName] ?? []
   const globs = []
   for (const command of script.split('&&')) {
     const parsed = words(command)
+    const sharded = durationShardProject(parsed)
+    if (sharded !== null) {
+      // A refused shard command owns no file, the same as a Vitest argument the check cannot read.
+      if (sharded.refused) {
+        continue
+      }
+      const project = projects.find((candidate) => candidate.name === sharded.project)
+      if (project) {
+        globs.push(...project.include)
+      }
+      continue
+    }
     if (!isVitestRun(parsed.tokens)) {
       continue
     }

@@ -367,7 +367,7 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
 
   for (const [action, args, rest = []] of [
     ['test', ['--filter', '@invimport/intake-server', 'test:pg']],
-    ['test:process', ['--filter', '@invimport/intake-server', 'test:process']],
+    ['test:functional', ['--filter', '@invimport/intake-server', 'test:functional']],
     ['e2e', ['--filter', '@invimport/e2e', 'test']],
     [
       'e2e',

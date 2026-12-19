@@ -274,7 +274,7 @@ The authorized live qualification flow is reproducible with [the qualification d
 
 ## Verification
 
-`pnpm test:dev` checks source-byte filtering and owned-child shutdown. The process tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown. Run the [PG/process tiers](../intake-server/TESTING.md) under the shared service allocation, with any running full-stack app stopped first.
+`pnpm test:dev` checks source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown. Run the [PG/functional tiers](../intake-server/TESTING.md) under the shared service allocation, with any running full-stack app stopped first.
 
 ## Connection status and Capture uploads
 

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const {
+  assignShards,
+  fileSeconds,
+  parseShard,
+  projectFiles,
+  selectedFiles,
+} = require('../../intake-server/scripts/run-duration-shard.cjs')
+
+const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
+const runner = join(root, 'intake-server/scripts/run-duration-shard.cjs')
+
+test('every file lands in one shard, and the longer files are spread', () => {
+  const files = ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts']
+  const seconds = new Map([
+    ['a.test.ts', 10],
+    ['b.test.ts', 8],
+    ['c.test.ts', 3],
+    ['d.test.ts', 1],
+  ])
+  const shards = assignShards(files, seconds, 2)
+  assert.deepEqual(shards.flat().sort(), files)
+  assert.equal(new Set(shards.flat()).size, files.length)
+  const totals = shards.map((shard) => shard.reduce((sum, file) => sum + seconds.get(file), 0))
+  assert.deepEqual(totals, [11, 11])
+  assert.deepEqual(shards[0], ['a.test.ts', 'd.test.ts'])
+  assert.deepEqual(shards[1], ['b.test.ts', 'c.test.ts'])
+})
+
+test('a file with no recorded duration takes the median', () => {
+  const seconds = fileSeconds(['known.test.ts', 'also.test.ts', 'new.test.ts'], {
+    'known.test.ts': 10,
+    'also.test.ts': 4,
+    'gone.test.ts': 100,
+  })
+  assert.equal(seconds.get('new.test.ts'), 7)
+  assert.equal(seconds.get('known.test.ts'), 10)
+})
+
+test('a shard name that is not index/total is refused', () => {
+  assert.throws(() => parseShard('1'), /index/)
+  assert.throws(() => parseShard('3/2'), /past the total/)
+  assert.deepEqual(parseShard('2/4'), { index: 2, total: 4 })
+})
+
+test('the four shards of each project list every file once', () => {
+  for (const project of ['integration', 'functional']) {
+    const listed = []
+    for (const index of [1, 2, 3, 4]) {
+      const output = execFileSync(process.execPath, [runner, project, '--list'], {
+        cwd: join(root, 'intake-server'),
+        encoding: 'utf8',
+        env: { ...process.env, INTAKE_TEST_SHARD: `${index}/4` },
+      })
+      const files = output.trim().split('\n')
+      assert.ok(files.length > 0, `${project} ${index}/4`)
+      listed.push(...files)
+    }
+    const expected = projectFiles(project, join(root, 'intake-server'))
+    assert.deepEqual([...listed].sort(), expected)
+    assert.equal(new Set(listed).size, listed.length)
+  }
+})
+
+test('an unset shard lists every file of the project', () => {
+  const env = { ...process.env }
+  delete env.INTAKE_TEST_SHARD
+  const files = selectedFiles('integration', env, join(root, 'intake-server'))
+  assert.deepEqual(files, projectFiles('integration', join(root, 'intake-server')))
+})
+
+test('a duration that is not a number of seconds is refused', () => {
+  assert.throws(
+    () => fileSeconds(['a.test.ts'], { 'a.test.ts': 'slow' }),
+    /not a number of seconds/,
+  )
+})

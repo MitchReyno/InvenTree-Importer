@@ -115,7 +115,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: Durations move. The assignment uses the last recorded times, and a new file starts with no history.
 
-- [ ] 4.1 Assign the intake integration and functional shards by duration.
+- [x] 4.1 Assign the intake integration and functional shards by duration.
 
 ## 5. Archive the change
 

@@ -19,11 +19,11 @@ EXPECTED_SHARDS = (
     ("test:pg", "2/4"),
     ("test:pg", "3/4"),
     ("test:pg", "4/4"),
-    ("test:process:parallel", "1/4"),
-    ("test:process:parallel", "2/4"),
-    ("test:process:parallel", "3/4"),
-    ("test:process:parallel", "4/4"),
-    ("test:process:serial", ""),
+    ("test:functional:parallel", "1/4"),
+    ("test:functional:parallel", "2/4"),
+    ("test:functional:parallel", "3/4"),
+    ("test:functional:parallel", "4/4"),
+    ("test:functional:serial", ""),
 )
 
 
@@ -77,7 +77,8 @@ def writes_inventory(manifest: str) -> bool:
     """Whether the measured checkout's tier scripts list their cases.
 
     A built-in-runner script names the list's variable itself. A Vitest script names nothing:
-    its shared configuration always writes the list.
+    its shared configuration always writes the list. The duration shard runner starts that
+    same Vitest run.
     """
     if "INTAKE_TEST_INVENTORY" in manifest:
         return True
@@ -88,16 +89,20 @@ def writes_inventory(manifest: str) -> bool:
     tiers = [
         scripts.get(script) for script in sorted({name for name, _ in EXPECTED_SHARDS})
     ]
-    return all(isinstance(script, str) and runs_vitest(script) for script in tiers)
+    return all(
+        isinstance(script, str) and writes_vitest_inventory(script) for script in tiers
+    )
 
 
-def runs_vitest(script: str) -> bool:
-    """Whether a package script starts Vitest's `run` command."""
+def writes_vitest_inventory(script: str) -> bool:
+    """Whether a package script starts Vitest, directly or through the duration shard runner."""
     words = script.split()
-    return any(
+    if any(
         word == "vitest" and following == "run"
         for word, following in itertools.pairwise(words)
-    )
+    ):
+        return True
+    return words[:2] == ["node", "scripts/run-duration-shard.cjs"] and len(words) == 3
 
 
 def main() -> int:

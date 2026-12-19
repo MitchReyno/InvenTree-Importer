@@ -32,7 +32,7 @@ const PACKAGES = [
   { name: 'test-kit', complete: ['test'] },
   { name: 'media-decoder', complete: ['test'] },
   { name: 'contracts', complete: ['test', 'test:deep'] },
-  { name: 'intake-server', complete: ['test:unit', 'test:policy', 'test:pg', 'test:process'] },
+  { name: 'intake-server', complete: ['test:unit', 'test:policy', 'test:pg', 'test:functional'] },
 ]
 
 const TEST_SCRIPT = /^test(?::|$)/
@@ -156,6 +156,23 @@ function isVitestRun(tokens) {
   return tokens[0] === 'vitest' && tokens[1] === 'run'
 }
 
+const DURATION_SHARD = 'scripts/run-duration-shard.cjs'
+const DURATION_SHARD_PROJECTS = new Set(['integration', 'functional'])
+
+/**
+ * The intake shard runner. It runs one Vitest project: every file when no shard is set, and one
+ * duration shard when `INTAKE_TEST_SHARD` is set. The check reads the script as the whole project.
+ */
+function durationShardProject({ tokens, conditional }) {
+  if (tokens[0] !== 'node' || tokens[1] !== DURATION_SHARD) {
+    return null
+  }
+  if (conditional.length > 0 || tokens.length !== 3 || !DURATION_SHARD_PROJECTS.has(tokens[2])) {
+    return { refused: tokens.slice(2).join(' ') || DURATION_SHARD }
+  }
+  return { project: tokens[2] }
+}
+
 function isNodeTest(tokens) {
   return ['tsx', 'node'].includes(tokens[0]) && tokens.includes('--test')
 }
@@ -202,6 +219,20 @@ function scriptRuns(context, packageName, scriptName, seen = []) {
         }
         for (const file of matching(pkg.directory, project.include, pkg.kept)) {
           runs.push({ package: packageName, runner: VITEST, project: project.name, file })
+        }
+      }
+    } else if (durationShardProject(parsed) !== null) {
+      const read = durationShardProject(parsed)
+      if (read.refused) {
+        refuse([read.refused])
+      } else {
+        const project = pkg.projects.find((candidate) => candidate.name === read.project)
+        if (!project) {
+          refuse([read.project])
+        } else {
+          for (const file of matching(pkg.directory, project.include, pkg.kept)) {
+            runs.push({ package: packageName, runner: VITEST, project: project.name, file })
+          }
         }
       }
     } else if (isNodeTest(tokens)) {
@@ -532,6 +563,7 @@ module.exports = {
   PACKAGES,
   checkCollection,
   compareWithVitest,
+  durationShardProject,
   isVitestRun,
   scriptRuns,
   vitestCommand,

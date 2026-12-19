@@ -8,7 +8,7 @@ The bar agreed before the first round. Then each round: who reviewed, what was f
 
 ## Verification
 
-Commands run, their results, and the commit they were run on when it is not this head. Say what was not run locally and is left to CI, including the full PostgreSQL and process tiers when they apply.
+Commands run, their results, and the commit they were run on when it is not this head. Say what was not run locally and is left to CI, including the full PostgreSQL and functional tiers when they apply.
 
 - [ ] The checks named above were run
 

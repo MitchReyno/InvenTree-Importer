@@ -11,7 +11,7 @@ A test sits beside its subject in `src`, named for it, and its suffix names its 
 - `pnpm --filter @invimport/media-decoder exec vitest run --project unit src/grid.test.ts` runs one file. Name the file's own project.
 - `pnpm typecheck:intake` type-checks it with the contracts and the intake server.
 
-The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and process tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.
+The decoder's container, its resource limits and its dispatch are tested in the intake server's PostgreSQL and functional tiers, as [its testing guide](../intake-server/TESTING.md#which-decoder-a-test-uses) describes.
 
 ## Parity fixtures
 

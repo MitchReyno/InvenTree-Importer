@@ -296,17 +296,27 @@ test('every script that measures a level runs exactly that level’s projects', 
     for (const [level, { job, runs, ciOnly, projects: tierProjects }] of Object.entries(levels)) {
       assert.ok(Object.hasOwn(JOBS, job), `${suite} ${level}: ${job}`)
       if (ciOnly) {
-        // A tier's runs are its shards: each runs one of the tier's projects, and only a run
-        // with a shard hands Vitest one.
+        // A tier's runs are its shards: each runs one of the tier's projects. A sharded run
+        // goes through the duration assignment; the serial run stays one Vitest project.
         const seen = new Set()
         for (const run of runs) {
-          const [vitest] = manifest.scripts[run.script].split(' && ')
-          const projects = [...vitest.matchAll(/--project (\S+)/g)].map((match) => match[1])
+          const [command] = manifest.scripts[run.script].split(' && ')
+          if (run.shard) {
+            const project = run.script === 'test:pg' ? 'integration' : 'functional'
+            assert.equal(
+              command,
+              `node scripts/run-duration-shard.cjs ${project}`,
+              `${suite} ${run.script}: its shard`,
+            )
+            seen.add(project)
+            continue
+          }
+          const projects = [...command.matchAll(/--project (\S+)/g)].map((match) => match[1])
           assert.equal(projects.length, 1, `${suite} ${run.script}`)
           seen.add(projects[0])
           assert.equal(
-            vitest.includes('${INTAKE_TEST_SHARD:+--shard=$INTAKE_TEST_SHARD}'),
-            Boolean(run.shard),
+            command.includes('run-duration-shard'),
+            false,
             `${suite} ${run.script}: its shard`,
           )
         }
@@ -856,7 +866,7 @@ const MEASURING_JOBS = {
     id: 'functional',
     called: 'intake-tests',
     output: 'functional',
-    group: 'process',
+    group: 'functional',
   },
 }
 

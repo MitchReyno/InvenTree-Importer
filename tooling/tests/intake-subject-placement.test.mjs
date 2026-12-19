@@ -15,7 +15,7 @@ const scripts = {
     "node --test 'src/**/!(*.policy|*.integration|*.functional).test.ts' 'tests/**/!(*.policy|*.integration|*.functional).test.ts'",
   'test:policy': "node --test 'src/**/*.policy.test.ts' 'tests/**/*.policy.test.ts'",
   'test:pg': "node --test 'src/**/*.integration.test.ts' 'tests/**/*.integration.test.ts'",
-  'test:process:parallel':
+  'test:functional:parallel':
     "node --test 'src/**/*.functional.test.ts' 'tests/**/*.functional.test.ts'",
 }
 const SERVER = "import { createServer } from '#/api/server.ts'"

@@ -33,7 +33,8 @@ DOWNLOAD_SECONDS = 900
 BASELINE_WORKFLOW = "tier-baseline.yml"
 CI_WORKFLOW = "ci.yml"
 CI_WORKFLOW_PATH = f".github/workflows/{CI_WORKFLOW}"
-SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process)-\d+")
+# Older runs still upload intake-shard-process-*; reuse of those reports has to find them.
+SHARD_ARTIFACT = re.compile(r"intake-shard-(pg|process|functional)-\d+")
 
 
 @dataclass(frozen=True)

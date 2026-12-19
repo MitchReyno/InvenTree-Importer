@@ -42,7 +42,7 @@ The transport uses core Node HTTP with no proxy discovery, pooling, retry or red
 
 ## Reproducible checks
 
-From the repository root, pinned `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process`, `pnpm typecheck` and `pnpm contracts:check` exercise the public module seams, PG constraints/permissions, real TCP COMMIT-ACK loss, actual killed/surviving processes and owned HTTP. Follow the service ledger before running database tiers. `tests/fixtures/inventory-fake.ts` persists wire requests, stock and fault controls in owned PG, retains them across listener restart and does not stand in for production persistence. Independent literal request bodies/counts/PKs distinguish duplicate creation from a merely successful status. These are real PG/process/HTTP with a deliberately controlled inventory fake, not real InvenTree or a T04 end-to-end browser flow.
+From the repository root, pinned `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:functional`, `pnpm typecheck` and `pnpm contracts:check` exercise the public module seams, PG constraints/permissions, real TCP COMMIT-ACK loss, actual killed/surviving processes and owned HTTP. Follow the service ledger before running database tiers. `tests/fixtures/inventory-fake.ts` persists wire requests, stock and fault controls in owned PG, retains them across listener restart and does not stand in for production persistence. Independent literal request bodies/counts/PKs distinguish duplicate creation from a merely successful status. These are real PG/functional/HTTP with a deliberately controlled inventory fake, not real InvenTree or a T04 end-to-end browser flow.
 
 ## Additive retained attachment children
 

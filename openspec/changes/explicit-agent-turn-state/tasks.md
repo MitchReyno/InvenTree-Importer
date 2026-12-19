@@ -83,7 +83,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - TDD approach: refactor under characterization. New unit tests for `applyLeadEvent` and the codec are written first, against the new module's interface, and fail until it exists.
 
-- Verification: the lead tests; the fast suite; typecheck; `pnpm lint:readability`; `pnpm format:check`; the PG and process tiers, which run synthetic sessions (`pnpm db:intake test`, `pnpm db:intake test:process`).
+- Verification: the lead tests; the fast suite; typecheck; `pnpm lint:readability`; `pnpm format:check`; the PG and process tiers, which run synthetic sessions (`pnpm db:intake test`, `pnpm db:intake test:functional`).
 
 - Risks and decisions: a fix for one of the lead's known issues may land first; then rebase and keep its behaviour, adding its state as a status. The refactor does not fix those issues.
 
@@ -204,7 +204,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - TDD approach: characterization. Show one new test discriminates by temporarily retaining the failure on the stale path, restoring from a backup.
 
-- Verification: `pnpm db:intake test` and `pnpm db:intake test:process`, with a hard deadline.
+- Verification: `pnpm db:intake test` and `pnpm db:intake test:functional`, with a hard deadline.
 
 - Risks and decisions: none beyond BI-029's merge.
 

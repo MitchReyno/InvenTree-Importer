@@ -98,7 +98,7 @@ These tiers hold most of the intake server's route and database coverage, and th
 
 **Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, so the second step adds no clause and no coverage shards: the existing shards set `TEST_COVERAGE_DIR` and the one `Coverage` job gathers their reports ([task 4](tasks.md)). The text below is the first plan, kept for its reasoning.
 
-The second step adds the same `COVERAGE_DIR` clause to `test:pg`, `test:process:parallel` and `test:process:serial`, with a report name per script and shard, and coverage shards that upload one flag each. Two layouts are open:
+The second step adds the same `COVERAGE_DIR` clause to `test:pg`, `test:functional:parallel` and `test:functional:serial`, with a report name per script and shard, and coverage shards that upload one flag each. Two layouts are open:
 
 - An input on `intake-tests.yml` that adds coverage shards beside the existing ones, reusing its service, environment and step anchors.
 - The shards in `coverage.yml`, repeating that setup.

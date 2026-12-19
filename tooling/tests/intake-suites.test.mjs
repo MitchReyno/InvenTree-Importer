@@ -54,7 +54,7 @@ for (const [label, source] of Object.entries({
       INTAKE_TEST_INVENTORY: join(base, 'inventory.jsonl'),
     }
     delete env.NODE_TEST_CONTEXT
-    const result = spawnSync('sh', ['-c', scripts['test:process:mounted']], {
+    const result = spawnSync('sh', ['-c', scripts['test:functional:mounted']], {
       cwd,
       env,
       encoding: 'utf8',
