@@ -101,6 +101,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Scope and approach: split per design D1. Candidates, each confirmed before moving:
   - `stage-preparation.functional`: the 20 preparation-only cases.
+  - `record-effects.functional`: the cases that start no apply child, such as the /2 capability and supplier-draft review cases (task 4 moves the apply-dependent ones).
   - `raw-output/storage.service.functional`: 35 of 38 cases (keep the `docker logs` and `pg_dump` cases); move its `intake/raw-output-storage` seeded harness to the new integration file, and change that `deep.yml` matrix entry's file path and kind to match. The PR's Deep run (it changes `deep.yml`) must report `intake/raw-output-storage`.
   - `manual.functional`: 8 no-child cases.
   - `effects-activation.functional`: 4 no-child cases.
@@ -314,7 +315,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Outcome: Seeded harnesses take their CI count from the run profile, Deep runs at least today's corpus, and CI runs the lower counts in design D7.
 
-- Scope and approach: `test-kit/src/profile.ts`, the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and the `report` job in design D7), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
+- Scope and approach: `test-kit/src/profile.ts`, `TESTING.md`'s run-profile section and `test-kit/README.md` (for the per-harness `deep` overrides), the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and the `report` job in design D7), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
 
 - Prerequisites: None.
 

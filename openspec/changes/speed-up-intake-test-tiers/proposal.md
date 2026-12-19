@@ -24,7 +24,7 @@ All figures are CI case times from the run above unless marked as local.
 
 - **Tier concurrency.** Integration shards run four files at once and functional shards two (`intake-server/scripts/run-duration-shard.cjs:16`). The same file time costs about half as much wall time in integration.
 - **Incidental processes force the functional tier.** The placement guard fails a functional file that starts no process, and a unit or integration file that starts one (`tooling/test-placement/intake-guard.mjs:205-250`).
-  - `pairedCertificates()` runs `openssl` through `execFileSync` (`intake-server/tests/support/vm-pairing.ts:10`). 26 functional files reach it through `laneWorld`, `guestRoot`, `bridgeFixture` and `guestTurn`; the VM support helpers start nothing else.
+  - `pairedCertificates()` runs `openssl` through `execFileSync` (`intake-server/tests/support/vm-pairing.ts:10`). 26 functional files reach it through `laneWorld`, `guestRoot`, `bridgeFixture` and `guestTurn`; apart from `openssl`, the VM support helpers start nothing, except that `guestTurn` can also start a native agent child (cases that use it are checked under task 3's process accounting).
   - `executeManualDispatch` starts the physical apply child through `superviseApply` → `startApply` (`intake-server/src/review/runner/runner.service.ts:183`). The integration support files apply in process with `executeRun` (`intake-server/tests/support/fourth-effects.ts`, `stage-effects.ts`).
   - The lot-groups helper starts the decoder child in one case per file so that "a functional file that starts none" does not fail the guard (`intake-server/tests/support/lot-groups.ts:283-284`).
 - **Real waits.** Examples:

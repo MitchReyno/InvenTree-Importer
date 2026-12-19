@@ -117,6 +117,17 @@ One blocking finding, accepted: design's verification strategy sent unit files t
 
 Impact check before round 10: searched the change for `test:files` and `vitest run`. Every match is scoped to the right kinds.
 
+### Round 10 (GPT-6.2 Sol via Codex, plan commit `6dd1c41b`)
+
+One blocking finding, accepted: design gave `record-effects`' non-child cases to task 2, but task 2 did not list them. Task 2 now does.
+
+Two non-blocking findings, both taken:
+
+- The proposal's claim that the VM helpers start nothing else now notes that `guestTurn` can start a native agent child.
+- Task 8 now updates `TESTING.md` and `test-kit/README.md` for the per-harness `deep` overrides.
+
+Impact check before round 11: compared every file named in design's core-flow table against the task that moves it. Each is now listed by the task the table names.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
