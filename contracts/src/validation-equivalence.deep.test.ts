@@ -40,6 +40,10 @@ const REQUIRED_ACCEPTED: [string, string][] = [
   ['BatchActivity', '"id":"outbox:'],
   // A crop region, whose numeric bounds a wrong reference would change.
   ['MediaEdit', '"kind":"select_images"'],
+  // The at-least-one-field rule beside the facts' properties, and a field not determined.
+  ['ExamineFactsV1', '"determined":false'],
+  // An MPN with the evidence its dependency requires.
+  ['ResearchIdentityV1', '"mpn_evidence":{'],
 ]
 
 test('validate and validationIssues behave exactly as validators compiled from the inlined schemas', () => {

@@ -295,13 +295,36 @@ describe('RecordsStage', () => {
     })
   })
 
-  it('says in words what a proposed value came from and how well its sources agree', async () => {
+  it('says in words what a proposed value came from and that its sources disagree', async () => {
     const user = userEvent.setup()
     const said = structuredClone(records)
     for (const record of said.records) {
       for (const field of record.fields) {
         if (field.name === 'category' && field.origin.kind === 'step') {
-          Object.assign(field.origin, { source_kind: 'distributor_page', agreement: 'disagree' })
+          Object.assign(field.origin, {
+            source_kind: 'distributor_page',
+            confidence: 'high',
+            sources: {
+              count: 1,
+              kinds: [{ kind: 'web_page', count: 1 }],
+              entries: [{ kind: 'web_page', url: 'https://example.com/carbon-film' }],
+              conflict: true,
+              conflicting: 2,
+              others: [
+                {
+                  value: 'Metal film resistor',
+                  from: [
+                    {
+                      step: 'research',
+                      proposal_id: field.origin.proposal_id,
+                      alternative: true,
+                      sources: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          })
         }
       }
     }
@@ -904,7 +927,7 @@ describe('RecordsStage', () => {
             value: 'Carbon',
             origin: {
               ...research,
-              agreement: 'disagree',
+              confidence: 'medium',
               alternatives: [{ value: 'Metal film' }],
             },
           },

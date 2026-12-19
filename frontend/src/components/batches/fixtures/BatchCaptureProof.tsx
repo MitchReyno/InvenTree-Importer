@@ -599,17 +599,17 @@ const region = (x: number) => ({
 if (agents) {
   Object.assign(batch, {
     evidence_observations: [
-      ['e1', 3, 40, ['100nF X7R 50V'], null, 'label', 'read', null],
-      ['e2', 3, 420, ['CL21B104KBCNNNC'], null, 'label', 'likely', null],
-      ['e3', 9, 60, ['1N4148'], lotId(4), 'handwriting', 'disagree', 200],
+      ['e1', 3, 40, ['100nF X7R 50V'], null, 'label', 'high', null],
+      ['e2', 3, 420, ['CL21B104KBCNNNC'], null, 'label', 'medium', null],
+      ['e3', 9, 60, ['1N4148'], lotId(4), 'handwriting', 'low', 200],
       // The same bag again, from closer; "Same item as…" counts it once.
-      ['e4', 10, 80, ['1N4148 bag, close'], lotId(4), 'handwriting', 'likely', 200],
-    ].map(([id, version, x, markings, lot, sourceKind, agreement, count]) => ({
+      ['e4', 10, 80, ['1N4148 bag, close'], lotId(4), 'handwriting', 'medium', 200],
+    ].map(([id, version, x, markings, lot, sourceKind, confidence, count]) => ({
       id: `e0000000-0000-4000-8000-0000000000${String(id).slice(1).padStart(2, '0')}`,
       evidence_version_id: versionId(version as number),
       page: 1,
       region: region(x as number),
-      readings: { markings, source_kind: sourceKind, agreement },
+      readings: { markings, source_kind: sourceKind, confidence },
       visible_count: count as number | null,
       status: 'active',
       origin: 'agent',

@@ -58,7 +58,12 @@ describe('processing-catalogue', () => {
   ) => ({ observation_id: id(n), target_context_id: context, model, pk })
 
   const applicable: CatalogueProposalDto = {
-    category: { choice: 'existing', reference: ref(1, 'category', '31'), sources },
+    category: {
+      choice: 'existing',
+      reference: ref(1, 'category', '31'),
+      sources,
+      confidence: 'high' as const,
+    },
     parameters: [
       {
         name: 'Resistance',
@@ -66,18 +71,31 @@ describe('processing-catalogue', () => {
         template: ref(2, 'parameter_template', '57'),
         category_mapping: ref(3, 'category_parameter', '203'),
         sources,
+        confidence: 'high' as const,
       },
     ],
     manufacturer: {
-      company: { choice: 'existing', reference: ref(4, 'company', '12'), sources },
+      company: {
+        choice: 'existing',
+        reference: ref(4, 'company', '12'),
+        sources,
+        confidence: 'high' as const,
+      },
       mpn: 'RC0603FR-071KL',
       sources,
+      confidence: 'high' as const,
     },
     supplier: {
-      company: { choice: 'existing', reference: ref(5, 'company', '19'), sources },
+      company: {
+        choice: 'existing',
+        reference: ref(5, 'company', '19'),
+        sources,
+        confidence: 'high' as const,
+      },
       sku: '311-1.00KHRCT-ND',
       price: null,
       sources,
+      confidence: 'high' as const,
     },
     description: null,
   }
@@ -117,21 +135,37 @@ describe('processing-catalogue', () => {
           name: 'Thick film',
           reason: 'Not in the tree.',
           sources,
+          confidence: 'high' as const,
         },
         parameters: [
-          { name: 'Tolerance', value: '1%', template: null, category_mapping: null, sources },
+          {
+            name: 'Tolerance',
+            value: '1%',
+            template: null,
+            category_mapping: null,
+            sources,
+            confidence: 'high' as const,
+          },
           {
             name: 'Resistance',
             value: '1k',
             template: ref(2, 'parameter_template', '57'),
             category_mapping: null,
             sources,
+            confidence: 'high' as const,
           },
         ],
         manufacturer: {
-          company: { choice: 'proposed_new', name: 'Yageo', reason: 'Logo on the reel.', sources },
+          company: {
+            choice: 'proposed_new',
+            name: 'Yageo',
+            reason: 'Logo on the reel.',
+            sources,
+            confidence: 'high' as const,
+          },
           mpn: 'RC0603FR-071KL',
           sources,
+          confidence: 'high' as const,
         },
         supplier: {
           company: {
@@ -139,12 +173,18 @@ describe('processing-catalogue', () => {
             name: 'Local shop',
             reason: 'Receipt header.',
             sources,
+            confidence: 'high' as const,
           },
           sku: null,
           price: { amount: '0.0123', currency: 'AUD' },
           sources,
+          confidence: 'high' as const,
         },
-        description: { text: 'Thick film resistor, 0603, 1%.', sources },
+        description: {
+          text: 'Thick film resistor, 0603, 1%.',
+          sources,
+          confidence: 'high' as const,
+        },
       }),
       {
         category: 'new_category',
@@ -162,7 +202,12 @@ describe('processing-catalogue', () => {
     assert.deepEqual(
       byPath({
         ...applicable,
-        category: { choice: 'existing', reference: ref(1, 'category', '32'), sources },
+        category: {
+          choice: 'existing',
+          reference: ref(1, 'category', '32'),
+          sources,
+          confidence: 'high' as const,
+        },
         parameters: [
           {
             name: 'Resistance',
@@ -170,18 +215,31 @@ describe('processing-catalogue', () => {
             template: ref(6, 'parameter_template', '58'),
             category_mapping: ref(3, 'category_parameter', '203'),
             sources,
+            confidence: 'high' as const,
           },
         ],
         manufacturer: {
-          company: { choice: 'existing', reference: ref(5, 'company', '19'), sources },
+          company: {
+            choice: 'existing',
+            reference: ref(5, 'company', '19'),
+            sources,
+            confidence: 'high' as const,
+          },
           mpn: 'X',
           sources,
+          confidence: 'high' as const,
         },
         supplier: {
-          company: { choice: 'existing', reference: ref(5, 'company', '19'), sources },
+          company: {
+            choice: 'existing',
+            reference: ref(5, 'company', '19'),
+            sources,
+            confidence: 'high' as const,
+          },
           sku: null,
           price: null,
           sources,
+          confidence: 'high' as const,
         },
       }),
       {
@@ -201,6 +259,7 @@ describe('processing-catalogue', () => {
             template: ref(6, 'parameter_template', '58'),
             category_mapping: ref(3, 'category_parameter', '203'),
             sources,
+            confidence: 'high' as const,
           },
           {
             name: 'Resistance',
@@ -208,6 +267,7 @@ describe('processing-catalogue', () => {
             template: ref(2, 'parameter_template', '57'),
             category_mapping: ref(7, 'category_parameter', '204'),
             sources,
+            confidence: 'high' as const,
           },
           {
             name: 'Power',
@@ -215,6 +275,7 @@ describe('processing-catalogue', () => {
             template: { ...ref(2, 'parameter_template', '57'), target_context_id: id(901) },
             category_mapping: ref(3, 'category_parameter', '203'),
             sources,
+            confidence: 'high' as const,
           },
         ],
       }),
@@ -258,6 +319,7 @@ describe('processing-catalogue', () => {
         name: 'Precision resistors',
         reason: 'Tighter tolerance',
         sources,
+        confidence: 'high' as const,
       },
     }
     assert.strictEqual(
@@ -269,19 +331,34 @@ describe('processing-catalogue', () => {
       ...applicable,
       parameters: [
         ...applicable.parameters,
-        { name: 'Power', value: '0.1W', template: null, category_mapping: null, sources },
+        {
+          name: 'Power',
+          value: '0.1W',
+          template: null,
+          category_mapping: null,
+          sources,
+          confidence: 'high' as const,
+        },
         {
           name: 'Tolerance',
           value: '1%',
           template: ref(2, 'parameter_template', '57'),
           category_mapping: null,
           sources,
+          confidence: 'high' as const,
         },
       ],
       manufacturer: {
-        company: { choice: 'proposed_new', name: 'Yageo', reason: 'Not on the server', sources },
+        company: {
+          choice: 'proposed_new',
+          name: 'Yageo',
+          reason: 'Not on the server',
+          sources,
+          confidence: 'high' as const,
+        },
         mpn: 'RC0603FR-071KL',
         sources,
+        confidence: 'high' as const,
       },
       supplier: {
         ...applicable.supplier!,
@@ -298,7 +375,8 @@ describe('processing-catalogue', () => {
 
   test('a description applies when it fits a Part description, and is unsupported otherwise', () => {
     const described = (text: string) =>
-      byPath({ ...applicable, description: { text, sources } }).description
+      byPath({ ...applicable, description: { text, sources, confidence: 'high' as const } })
+        .description
     assert.strictEqual(described('Thick film resistor, 0603, 1%.'), 'applicable')
     assert.strictEqual(described('x'.repeat(251)), 'description_unsupported')
     assert.strictEqual(described('Thick film\nresistor'), 'description_unsupported')
@@ -306,7 +384,14 @@ describe('processing-catalogue', () => {
 
   test('an applicable description is copied into the Part spec', () => {
     const spec = applicableCatalogueSpec(
-      { ...applicable, description: { text: 'Thick film resistor, 0603, 1%.', sources } },
+      {
+        ...applicable,
+        description: {
+          text: 'Thick film resistor, 0603, 1%.',
+          sources,
+          confidence: 'high' as const,
+        },
+      },
       context,
       observations,
       { name: 'RC0603 1k', tags: [] },

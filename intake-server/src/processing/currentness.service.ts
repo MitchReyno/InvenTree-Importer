@@ -548,8 +548,8 @@ export async function cascadeAll(
 }
 
 /**
- * After a regroup: results relying on the lot's stale identities are stale too. When the operator
- * regrouped, the session that published those identities is told, so it can publish again.
+ * After a regroup: results relying on the lot's stale identities and facts are stale too. When the
+ * operator regrouped, the session that published them is told, so it can publish again.
  */
 export async function lotRegroupedNotices(
   client: PoolClient,
@@ -570,10 +570,10 @@ export async function lotRegroupedNotices(
       row.lineage,
       `regrouped:${row.id}`,
       {
-        fields: ['identity'],
-        // Only the lead session publishes identities; a lot session revises what it found.
+        fields: [row.facts ? 'quantity' : 'identity'],
+        // Only the lead session publishes identities and facts; a lot session revises what it found.
         reason: row.lead
-          ? 'The operator changed this lot’s observations; publish its identity again.'
+          ? `The operator changed this lot’s observations; publish its ${row.facts ? 'facts' : 'identity'} again.`
           : 'The operator changed this lot’s observations; revise what relied on them.',
         changes: await staleChanges(client, [row.id], 'lot_regrouped'),
       },
@@ -719,6 +719,7 @@ export async function observationCorrected(
     input.alsoAlters ?? [],
   )
   const ids = relying.rows.map((row) => row.id)
+  // TODO(#1091): no test reaches this branch; only a `/6` proposal could rely on it unassigned.
   // A join is news only to what relied on the observation unassigned; the lot's set tells the rest.
   if (input.joined && !ids.length) {
     return { stale: [] as string[], notified: [] as string[] }

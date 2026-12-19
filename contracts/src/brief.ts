@@ -260,6 +260,17 @@ export const BriefIdentityEntry = object({
   proposal: RetainedSessionProposal,
 })
 
+/**
+ * Research: the lot's current facts record (Examine's quantity, packaging, date code, condition
+ * and NOS signals), by its id, with the proposal as published.
+ */
+export const BriefFactsEntry = object({
+  kind: Type.Literal('facts'),
+  proposal_id: Id,
+  stale: Type.Boolean(),
+  proposal: RetainedSessionProposal,
+})
+
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */
 export const BriefKeepOutEntry = object({
   kind: Type.Literal('keep_out'),
@@ -314,6 +325,7 @@ export const BriefEntry = Type.Union([
   BriefLotEntry,
   BriefPartEntry,
   BriefIdentityEntry,
+  BriefFactsEntry,
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,

@@ -385,12 +385,13 @@ test('a proposal’s structured values show with chips listing their own sources
         choice: 'proposed_new',
         name: 'Microchip',
         reason: 'Named on the datasheet.',
+        confidence: 'medium',
         sources: [citedPhoto],
       },
       mpn: 'ATmega328P-AU',
       sources: [citedPhoto],
       source_kind: 'label',
-      agreement: 'read',
+      confidence: 'high',
     },
     supplier: null,
     description: null,
@@ -402,7 +403,7 @@ test('a proposal’s structured values show with chips listing their own sources
   expect(expanded).toHaveTextContent('ATmega328P-AU')
   expect(expanded).toHaveTextContent('Relies on identity, from:')
   await user.click(
-    within(expanded).getByRole('button', { name: 'Source: Agent · Label, Read. Show details.' }),
+    within(expanded).getByRole('button', { name: 'Source: Agent · Label, Sure. Show details.' }),
   )
   expect(
     screen.getAllByRole('link', { name: 'Open MCU close-up in Capture' }).length,
@@ -421,8 +422,14 @@ test('an existing company or category is named by its InvenTree record, a new ca
     category,
     parameters: [],
     manufacturer: {
-      company: { choice: 'existing', reference: reference('company', '42'), sources: [citedPhoto] },
+      company: {
+        choice: 'existing',
+        reference: reference('company', '42'),
+        confidence: 'high',
+        sources: [citedPhoto],
+      },
       mpn: 'ATmega328P-AU',
+      confidence: 'high',
       sources: [citedPhoto],
     },
     supplier: null,
@@ -432,7 +439,12 @@ test('an existing company or category is named by its InvenTree record, a new ca
   const [base] = proposal(1, 1)
   const existing = withCatalogue(
     base,
-    catalogue({ choice: 'existing', reference: reference('category', '7'), sources: [citedPhoto] }),
+    catalogue({
+      choice: 'existing',
+      reference: reference('category', '7'),
+      confidence: 'high',
+      sources: [citedPhoto],
+    }),
     { summary: 'Proposed with an existing category' },
   )
   const created = withCatalogue(
@@ -441,6 +453,7 @@ test('an existing company or category is named by its InvenTree record, a new ca
       choice: 'proposed_new',
       name: 'Microcontrollers',
       reason: 'None fits.',
+      confidence: 'medium',
       sources: [citedPhoto],
     }),
     { id: `outbox:${H.attempt}:2`, summary: 'Proposed with a new category' },
@@ -464,7 +477,7 @@ test('an existing company or category is named by its InvenTree record, a new ca
   expect(shownExisting).toHaveTextContent('Existing InvenTree category #7')
   // Manufacturer, MPN and category each carry their own source chip.
   expect(
-    within(shownExisting).getAllByRole('button', { name: /^Source: Agent, Proposed/ }),
+    within(shownExisting).getAllByRole('button', { name: /^Source: Agent, Sure/ }),
   ).toHaveLength(3)
   const shownCreated = await expand('Proposed with a new category')
   expect(shownCreated).toHaveTextContent('Microcontrollers (new)')

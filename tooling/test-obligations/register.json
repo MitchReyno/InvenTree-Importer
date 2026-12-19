@@ -370,7 +370,10 @@
       "name": "An answer, an edit or removed evidence supersedes values and reworks only what relied on them",
       "specs": ["processing-lot-forming", "processing-stage-pipeline"],
       "process": true,
-      "server": [],
+      "server": [
+        "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
+        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts"
+      ],
       "ui": []
     },
     {

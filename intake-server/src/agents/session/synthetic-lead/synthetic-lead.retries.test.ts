@@ -266,7 +266,7 @@ describe('synthetic-lead.retries', () => {
     await withCwd(async (cwd) => {
       const counted: Photo = { evidenceId, versionId, note: 'LED 0603 red ×500' }
       const plain = { evidenceId: randomUUID(), versionId: randomUUID() }
-      const { call, proposals } = scripted(
+      const { call, proposals, facts } = scripted(
         [TOOL_FAILED, TOOL_FAILED, TOOL_FAILED, LOT_PAGE, LOT_PAGE],
         [EMPTY_BATCH],
         [],
@@ -286,7 +286,7 @@ describe('synthetic-lead.retries', () => {
       ])
 
       assert.strictEqual(proposals.length, 1)
-      assert.deepEqual((proposals[0].quantity as { value: string }).value, '500')
+      assert.deepEqual((facts[0].quantity as { value: string }).value, '500')
     })
   })
 

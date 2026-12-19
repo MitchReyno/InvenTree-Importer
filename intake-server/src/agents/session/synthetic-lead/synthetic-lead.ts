@@ -259,10 +259,16 @@ function ownsCount(read: BatchLots, counted: { id: string }) {
   return read.observed.has(counted.id) && !read.operatorEdited.has(counted.id)
 }
 
+/** A note the lead relies on, as a value names it. */
+const noteReference = (source: Record<string, unknown>) => ({
+  kind: 'note',
+  note_id: source.note_id,
+})
+
 /**
- * A `/7` lot's `examine-identity/1`: each observation's marking verbatim, the marking as its one
- * candidate, and the printed count as its estimate. It relies on the markings and identity only,
- * so an answer about the quantity leaves it current.
+ * A `/7` lot's `examine-identity/2`: each observation's marking verbatim, and the marking as its
+ * one candidate, read from the lot's notes. It relies on the markings and identity only, so an
+ * answer about the quantity leaves it current.
  */
 function examineIdentity(
   lotId: string,
@@ -271,10 +277,9 @@ function examineIdentity(
   readAs: ReadonlyMap<string, string>,
   noteSources: readonly Record<string, unknown>[],
   lotSources: readonly Record<string, unknown>[],
-  estimate: { quantity?: string; basis?: string },
 ) {
   return {
-    schema_version: 'examine-identity/1',
+    schema_version: 'examine-identity/2',
     subject_id: lotId,
     summary: `Identity from the label: ${marking}.`,
     sources: [...noteSources],
@@ -283,11 +288,40 @@ function examineIdentity(
       observation_id: id,
       text: [readAs.get(id) ?? marking],
     })),
-    candidates: [{ description: marking, confidence: 'low', reason: 'Read from the label.' }],
-    // A count of nothing isn't an estimate the contract takes.
-    ...(estimate.quantity && /[1-9]/.test(estimate.quantity) && estimate.basis
-      ? { quantity: { value: estimate.quantity, basis: estimate.basis } }
-      : {}),
+    candidates: [
+      {
+        description: marking,
+        confidence: 'low',
+        reason: 'Read from the label.',
+        sources: noteSources.map(noteReference),
+      },
+    ],
+  }
+}
+
+/** Whether a count is one the facts record takes: a count of nothing is not an estimate. */
+const countable = (estimate: { quantity?: string; basis?: string }) =>
+  Boolean(estimate.quantity && /[1-9]/.test(estimate.quantity) && estimate.basis)
+
+/** A `/7` lot's `examine-facts/1`: the printed count as its quantity, read from the lot's notes. */
+function examineFacts(
+  lotId: string,
+  noteSources: readonly Record<string, unknown>[],
+  lotSources: readonly Record<string, unknown>[],
+  estimate: { quantity: string; basis: string },
+) {
+  return {
+    schema_version: 'examine-facts/1',
+    subject_id: lotId,
+    summary: `Counted from the label: ${estimate.quantity}.`,
+    sources: [...noteSources],
+    relies_on: { fields: ['quantity'], sources: [...noteSources, ...lotSources] },
+    quantity: {
+      value: estimate.quantity,
+      basis: estimate.basis,
+      confidence: 'medium',
+      sources: noteSources.map(noteReference),
+    },
   }
 }
 
@@ -560,7 +594,7 @@ async function examinePhotos(
           source_width: page.width,
           source_height: page.height,
         },
-        readings: { markings: [entry.marking] },
+        readings: { markings: [entry.marking], confidence: 'medium' },
       })
       await turn.seeRevision(recorded.revision ?? turn.state.revision)
       if (!recorded.ok) {
@@ -789,6 +823,16 @@ async function applyNotices(turn: LeadTurn, inbox: readonly InboxItem[]) {
       if (change.kind === 'proposal' && change.state === 'stale' && lotId) {
         await store.apply({ kind: 'proposalStale', lotId })
       }
+      // A stale facts record is published again, even when its identity is restated unchanged.
+      const factsLot = Object.entries(turn.state.estimateSent).find(
+        ([, sent]) => sent.proposalId !== undefined && sent.proposalId === change.proposal_id,
+      )?.[0]
+      if (change.kind === 'proposal' && change.state === 'stale' && factsLot) {
+        await store.apply(
+          { kind: 'estimateWithdrawn', lotId: factsLot },
+          { kind: 'lotRequeued', lotId: factsLot },
+        )
+      }
     }
   }
   await store.apply({ kind: 'noticesApplied' })
@@ -966,11 +1010,14 @@ async function publishIdentities(
       .findLast((observation) => readings.includes(observation) && counts(observation))
   }
 
-  // Whether a `/6` estimate is due: the count to state is not the one the lot's estimate uses.
+  // Whether an estimate is due: the count to state is not the one the lot's estimate uses. A `/7`
+  // facts record relies on what the stated identity relies on, so each identity is followed by one.
   const estimateOwed = (lotId: string, readings: readonly Observation[]) => {
     const counted = countFor(lotId, readings)
+    const sent = turn.state.estimateSent[lotId]
     return (
-      !stageInput && counted !== undefined && turn.state.estimateSent[lotId]?.from !== counted.id
+      counted !== undefined &&
+      (sent?.from !== counted.id || (stageInput && sent.key !== statedFor(lotId)))
     )
   }
 
@@ -1308,8 +1355,8 @@ async function publishIdentities(
     }
     const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
     const marking = cited[0].key
-    // A `/7` identity states the lot's count. A `/6` estimate is its own proposal, which stands
-    // until the count to state changes or a removal makes it stale.
+    // The estimate is its own proposal (a `/7` facts record), which stands until the count to
+    // state or the identity it follows changes, or a removal makes it stale.
     const counted = countFor(lotId, cited)
     const quantity = stageInput || estimateOwed(lotId, cited) ? counted?.quantity : undefined
     const basis = quantity ? basisOf(cited) : undefined
@@ -1334,38 +1381,69 @@ async function publishIdentities(
       return
     }
     if (stageInput) {
-      if (published === stated()) {
-        await settle(lotId, hiddenNow())
-        return
+      // The count is the lot's facts record; a count of nothing isn't an estimate it takes.
+      const estimate = { quantity, basis }
+
+      const factsOwed = (key: string) => {
+        const sent = turn.state.estimateSent[lotId]
+        return countable(estimate) && (sent?.from !== counted?.id || sent?.key !== key)
       }
-      const identity = await call('propose', {
-        // A `/7` identity cites the note of the lot's own photo, when it was sealed.
-        proposal: examineIdentity(
-          lotId,
-          marking,
-          cited.map((observation) => observation.id),
-          new Map(cited.map((observation) => [observation.id, observation.marking])),
-          noteSources,
-          lotSources,
-          { quantity, basis },
-        ),
-      })
-      // A refused identity fails the turn rather than leaving the lot without one unseen.
-      if (!identity.ok) {
-        if (!(await replanned(identity))) {
-          await unpublishable(lotId, 'synthetic_identity_refused', identity)
+
+      if (published !== stated()) {
+        const identity = await call('propose', {
+          // A `/7` identity cites the note of the lot's own photo, when it was sealed.
+          proposal: examineIdentity(
+            lotId,
+            marking,
+            cited.map((observation) => observation.id),
+            new Map(cited.map((observation) => [observation.id, observation.marking])),
+            noteSources,
+            lotSources,
+          ),
+        })
+        // A refused identity fails the turn rather than leaving the lot without one unseen.
+        if (!identity.ok) {
+          if (!(await replanned(identity))) {
+            await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          }
+          return
         }
-        return
+        // One save, so a stop between writes never leaves the new identity's readings new. The lot
+        // stays pending while its facts record is owed, so a stop before it sends only that.
+        await store.apply({
+          kind: 'identityPublished',
+          lotId,
+          proposalId: proposalIdOf(identity),
+          key: published,
+          selectedFrom,
+          hidden: turn.atsOf(hiddenNow()),
+          held: factsOwed(published),
+        })
       }
-      // One save, so a stop between writes never leaves the new identity's readings new.
-      await store.apply({
-        kind: 'identityPublished',
-        lotId,
-        proposalId: proposalIdOf(identity),
-        key: published,
-        selectedFrom,
-        hidden: turn.atsOf(hiddenNow()),
-      })
+      if (factsOwed(published)) {
+        const facts = await call('propose', {
+          proposal: examineFacts(
+            lotId,
+            noteSources,
+            lotSources,
+            estimate as { quantity: string; basis: string },
+          ),
+        })
+        if (!facts.ok) {
+          if (!(await replanned(facts, true))) {
+            await unpublishable(lotId, 'synthetic_estimate_refused', facts)
+          }
+          return
+        }
+        await store.apply({
+          kind: 'estimateSent',
+          lotId,
+          from: counted!.id,
+          key: published,
+          proposalId: proposalIdOf(facts),
+        })
+      }
+      await settle(lotId, hiddenNow())
       return
     }
     // A failed estimate is retried on a later turn, since the count to state still differs.

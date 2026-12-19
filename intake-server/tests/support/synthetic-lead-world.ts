@@ -189,7 +189,9 @@ export const TOOL_FAILED: Reply = { ok: false, error: 'tool_failed' }
 /**
  * Answers the lead's tools, and its `read_batch` calls in the order given: those before the lot
  * forms from `openingReads`, the rest from `laterBatchReads`. A read beyond either list fails the
- * test, so a retry budget is pinned. `propose` answers from `proposeReplies`, then accepts;
+ * test, so a retry budget is pinned. `propose` answers from `proposeReplies`, then accepts, and
+ * keeps what it accepted in `proposals`; a `/7` facts record answers from `factsReplies` instead
+ * and is kept in `facts`, so `proposals` holds the identities and `/5` proposals;
  * `record_observation` likewise from `recordReplies`, where an empty slot accepts. A photo's note
  * comes from `notes` by version, else the default photo's; a version in `labels` has only a label.
  */
@@ -201,10 +203,12 @@ export function scripted(
     recordReplies = [],
     fetchReplies = [],
     lotReplies = [],
+    factsReplies = [],
     notes = {},
     labels = {},
   }: {
     recordReplies?: (Reply | undefined)[]
+    factsReplies?: Reply[]
     fetchReplies?: Reply[]
     lotReplies?: Reply[]
     notes?: Record<string, string>
@@ -212,6 +216,7 @@ export function scripted(
   } = {},
 ) {
   const proposals: Record<string, unknown>[] = []
+  const facts: Record<string, unknown>[] = []
   const batchReads: Record<string, unknown>[] = []
   const tools: string[] = []
   const markings: string[] = []
@@ -269,9 +274,11 @@ export function scripted(
         return reply
       }
       case 'propose': {
-        const reply = proposeReplies.shift() ?? { ok: true }
+        const proposal = args.proposal as Record<string, unknown>
+        const isFacts = proposal.schema_version === 'examine-facts/1'
+        const reply = (isFacts ? factsReplies : proposeReplies).shift() ?? { ok: true }
         if (reply.ok) {
-          proposals.push(args.proposal as Record<string, unknown>)
+          ;(isFacts ? facts : proposals).push(proposal)
         }
         return reply
       }
@@ -279,7 +286,7 @@ export function scripted(
         throw new Error(`unexpected tool ${name}`)
     }
   }
-  return { call, proposals, batchReads, tools, markings, versions, lotCalls, server }
+  return { call, proposals, facts, batchReads, tools, markings, versions, lotCalls, server }
 }
 
 export async function withCwd(run: (cwd: string) => Promise<void>) {

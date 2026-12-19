@@ -30,6 +30,18 @@
     "why": "seven cases call sweepStaleAllocations, withAdvisoryLock and STALE_ALLOCATION_POLICY, four call isolatedDatabase, migratedTemplateName and testAdminUrl from tests/support/database.ts; migrate() is called once with nothing asserted on it. Doubt: two support modules are the subjects and the register takes one path"
   },
   {
+    "file": "tests/processing/facts-identity-sequence.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records", "media"],
+    "why": "the seeded sequence publishes facts and identities through the session tools and runs Research turns (agents), removes and restores evidence with editMedia (media), and checks current facts, identities, Match's searches and successors (processing) and the records read's estimate (records) after every step"
+  },
+  {
+    "file": "tests/processing/examine-facts.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records"],
+    "why": "cases publish a lot's facts and identities through the session tools and assert currentLotFacts, stableIdentityOf, proposalCurrentnessFacts and Match's search generation (processing), the tools' refusals, the Research brief's facts entry and session history's links (agents), and the records read's withdrawn estimate (records)"
+  },
+  {
     "file": "tests/processing/lot-groups-more.functional.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "agents"],
@@ -40,6 +52,12 @@
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
+  },
+  {
+    "file": "tests/processing/research-value-sources.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents", "records"],
+    "why": "the case publishes Research values through the session tools and asserts the tools' web page refusal (agents) and the records read's level and conflicting sources (records) for a Processing proposal (processing)"
   },
   {
     "file": "tests/processing/stable-identity.integration.test.ts",

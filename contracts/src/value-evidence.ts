@@ -15,15 +15,6 @@ export const SourceKind = Type.Union(
   },
 )
 
-/** How far the sources behind a value agree: read plainly, likely, or in conflict. */
-export const SourceAgreement = Type.Union(
-  [Type.Literal('read'), Type.Literal('likely'), Type.Literal('disagree')],
-  {
-    description:
-      'read: stated plainly by its source; likely: inferred or partly legible; disagree: sources conflict.',
-  },
-)
-
 /** How sure the agent is of one value. Whether its sources agree is worked out apart from it. */
 export const Confidence = Type.Union(
   [Type.Literal('high'), Type.Literal('medium'), Type.Literal('low')],
@@ -56,13 +47,12 @@ export const ValueSourceReference = Type.Union(
   { description: 'An entry of this proposal’s relies_on.sources, by its kind and identifier.' },
 )
 
-/** Optional on every value, so readings and proposals retained before them stay valid. */
+/** Every agent value's level, and optionally the medium it was read from. */
 export const valueEvidence = {
+  confidence: Confidence,
   source_kind: Type.Optional(SourceKind),
-  agreement: Type.Optional(SourceAgreement),
 }
 
 export type SourceKindDto = Static<typeof SourceKind>
-export type SourceAgreementDto = Static<typeof SourceAgreement>
 export type ConfidenceDto = Static<typeof Confidence>
 export type ValueSourceReferenceDto = Static<typeof ValueSourceReference>

@@ -260,7 +260,15 @@ describe('stage-profile', () => {
       )
       assert.strictEqual(packs.rows[0].digest, stagePacks['shared-vm-agent/4']![stage])
     }
-    assert.match(await packText(fixture, 'shared-vm-agent/4', 'examine'), /examine-identity\/1/)
+    const examinePack = await packText(fixture, 'shared-vm-agent/4', 'examine')
+    const researchPack = await packText(fixture, 'shared-vm-agent/4', 'research')
+    assert.match(examinePack, /examine-identity\/2/)
+    assert.match(examinePack, /examine-facts\/1/)
+    for (const pack of [examinePack, researchPack]) {
+      assert.match(pack, /high when .*, medium when .*, low when /)
+      assert.notMatch(pack, /agreement|examine-identity\/1/)
+    }
+    assert.match(researchPack, /A value may cite a page listed there/)
     assert.match(
       await packText(fixture, 'shared-vm-agent/4', 'examine'),
       /Use web search only to read an unfamiliar logo or marking/,

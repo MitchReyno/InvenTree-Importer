@@ -36,9 +36,10 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
  *   region before and after and the proposals made stale (`processing/currentness.service.ts`
  *   `observationCorrected`, `notifyRevision`).
- * - A `/7` identity carrying a quantity sets its lot's estimate and basis at the next revision,
+ * - A `/7` facts record carrying a quantity sets its lot's estimate and basis at the next revision,
  *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.service.ts`
- *   `recordLotEstimate`).
+ *   `recordLotEstimate`). It makes the lot's earlier facts record stale, with no notice
+ *   (`processing/stable-identity.service.ts` `supersedeEarlierFacts`).
  * - Review removing a photo, or undoing that, advances the media revision and leaves the Capture
  *   revision the lead reads (`media/edit.service.ts`, `media/batches.service.ts` `advanceMediaRevision`). It
  *   tells the lead with the evidence removed and the proposals made stale under `/7`, naming the
@@ -160,7 +161,9 @@ interface Proposal {
   id: string
   kind: 'identity' | 'estimate'
   schema: string
+  /** The lot's name, as transcripts show it, and its id. */
   lot: string
+  subject: string
   value?: string
   cites: string
   observations: string[]
@@ -556,7 +559,7 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
         )
       }
     }
-    const identity = proposal.schema_version === 'examine-identity/1' || !proposal.quantity
+    const identity = proposal.schema_version === 'examine-identity/2' || !proposal.quantity
     const lot = lots.find((each) => each.id === proposal.subject_id)
     const name = lot?.name ?? 'unknown lot'
     const value =
@@ -571,11 +574,20 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
       .sort()
     const cites = `set ${set ? String(set.version) : '-'} [${[...new Set(read)].join(' ')}]`
     const id = nextId('b')
+    const typedEstimate = mode === 7 && proposal.schema_version === 'examine-facts/1'
+    if (typedEstimate) {
+      for (const earlier of proposals) {
+        if (earlier.schema === 'examine-facts/1' && earlier.subject === proposal.subject_id) {
+          earlier.stale = true
+        }
+      }
+    }
     proposals.push({
       id,
       kind: identity ? 'identity' : 'estimate',
       schema: proposal.schema_version,
       lot: name,
+      subject: proposal.subject_id,
       value,
       cites,
       observations: observationIds,
@@ -583,7 +595,6 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
       sets: sources.sets.map((each) => String(each.lot_id)),
       stale: false,
     })
-    const typedEstimate = mode === 7 && proposal.schema_version === 'examine-identity/1'
     const quantity = proposal.quantity as { value: string; basis: string } | undefined
     if (
       typedEstimate &&

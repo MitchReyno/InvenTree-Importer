@@ -1,7 +1,14 @@
-import { MAX_MATCH_KEYS, isDraftReference } from '@invimport/contracts'
+import {
+  MAX_MATCH_KEYS,
+  companiesAgree,
+  companyKey,
+  companyWords,
+  isDraftReference,
+  partNumber,
+} from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
-  ExamineIdentityV1Dto,
+  ExamineIdentityV2Dto,
   MatchKeyDto,
   IdentifierKindDto,
   MatchNoteDto,
@@ -12,70 +19,10 @@ import type {
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
 const KEY_MAX_CHARACTERS = 256
 
-/**
- * How Match compares part numbers: case and whitespace are ignored, punctuation is kept, since
- * `1N4148W-7-F` and `1N4148W7F` can be different orderable parts.
- */
-export function mpnKey(value: string) {
-  return value.normalize('NFKC').toUpperCase().replace(/\s+/g, '')
-}
+/** How Match compares part numbers: the contracts' rule, shared with Review's records. */
+export const mpnKey = partNumber
 
-const COMPANY_SUFFIXES = new Set([
-  'inc',
-  'incorporated',
-  'corp',
-  'corporation',
-  'co',
-  'company',
-  'ltd',
-  'limited',
-  'llc',
-  'gmbh',
-  'ag',
-  'sa',
-  'plc',
-  'nv',
-  'bv',
-  'semiconductor',
-  'semiconductors',
-  'electronics',
-  'technology',
-  'technologies',
-  'international',
-  'group',
-])
-
-/** A company name's case-folded words, without trailing legal or trade suffixes. */
-export function companyWords(name: string) {
-  const words = name
-    .normalize('NFKC')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
-    words.pop()
-  }
-  return words
-}
-
-/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
-export function companyKey(name: string) {
-  return companyWords(name).join('')
-}
-
-/** Two company names agree when their keys are equal or one starts the other (three or more). */
-export function companiesAgree(left: string, right: string) {
-  const a = companyKey(left)
-  const b = companyKey(right)
-  if (!a || !b) {
-    return false
-  }
-  if (a === b) {
-    return true
-  }
-  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a]
-  return shorter.length >= 3 && longer.startsWith(shorter)
-}
+export { companiesAgree, companyKey, companyWords }
 
 /** Whether a key alone can find the lot's Part: an MPN or type with its maker, NSN, IPN or SKU. */
 export function strongKey(key: MatchKeyDto) {
@@ -153,7 +100,7 @@ export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEY
 
 /** Keys from one of an Examine identity's ranked candidates. */
 function candidateKeys(
-  candidate: ExamineIdentityV1Dto['candidates'][number],
+  candidate: ExamineIdentityV2Dto['candidates'][number],
   maker: string | undefined,
 ): MatchKeyDto[] {
   const manufacturer = keyText(candidate.manufacturer) ?? maker
@@ -222,13 +169,13 @@ function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
  * The keys an Examine identity offers Match: each candidate's MPN (with the candidate's or the
  * lot's maker) and its type with a maker, a visible NSN, and the keys of its match notes.
  */
-export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
+export function examineKeys(identity: ExamineIdentityV2Dto): MatchKeyDto[] {
   const maker = keyText(identity.maker?.name)
   const keys: MatchKeyDto[] = identity.candidates.flatMap((candidate) =>
     candidateKeys(candidate, maker),
   )
   if (identity.nsn) {
-    keys.push({ kind: 'nsn', nsn: identity.nsn })
+    keys.push({ kind: 'nsn', nsn: identity.nsn.value })
   }
   for (const note of identity.match_notes ?? []) {
     keys.push(...noteKey(note, maker))

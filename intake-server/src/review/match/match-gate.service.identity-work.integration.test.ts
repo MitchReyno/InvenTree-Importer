@@ -81,6 +81,11 @@ describe('match-validation-identity', () => {
         ],
       },
       ...values,
+      // Each value carries its level and sources, as the contract requires.
+      ...(values.mpn ? { mpn_evidence: { confidence: 'high', sources: [source] } } : {}),
+      ...(values.manufacturer
+        ? { manufacturer_evidence: { confidence: 'high', sources: [source] } }
+        : {}),
     }
   }
 

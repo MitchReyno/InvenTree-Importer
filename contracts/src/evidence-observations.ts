@@ -1,6 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, Quantity, Revision } from './scalars.ts'
-import { valueEvidence } from './value-evidence.ts'
+import { Confidence, SourceKind } from './value-evidence.ts'
 import { unicodeText } from './unicode-text.ts'
 
 const object = <T extends TProperties>(properties: T) =>
@@ -28,12 +28,26 @@ export const EvidenceRegion = Type.Union([
   object({ kind: Type.Literal('lines'), from_line: line, to_line: line }),
 ])
 
-/** What the region shows: markings and label text. */
-export const EvidenceReadings = object({
+const readingProperties = {
   markings: Type.Array(label, { maxItems: 32 }),
   text: Type.Optional(unicodeText(1, 2048)),
-  ...valueEvidence,
+  source_kind: Type.Optional(SourceKind),
+}
+
+/**
+ * What the region shows: markings and label text. An agent's readings carry its level; the
+ * operator's carry none.
+ */
+export const EvidenceReadings = object({
+  ...readingProperties,
+  confidence: Type.Optional(Confidence),
 })
+
+/** The operator's readings in an edit: what they read, with no level. */
+export const OperatorEvidenceReadings = object(readingProperties)
+
+/** An agent's readings, which must say how sure it is of them. */
+export const AgentEvidenceReadings = object({ ...readingProperties, confidence: Confidence })
 
 export const EvidenceObservationStatus = Type.Union([
   Type.Literal('active'),
@@ -71,7 +85,7 @@ export const RecordObservationArgs = object({
   evidence_version_id: Id,
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
   region: EvidenceRegion,
-  readings: EvidenceReadings,
+  readings: AgentEvidenceReadings,
   visible_count: Type.Optional(Type.Integer({ minimum: 0, maximum: 1000000 })),
 })
 
@@ -93,7 +107,7 @@ export const ProposeLotArgs = object({
   separation_reason: Type.Optional(SeparationReason),
 })
 
-/** `propose_lot` in a `/7` session: the estimate is the lot's `examine-identity/1`'s instead. */
+/** `propose_lot` in a `/7` session: the estimate is the quantity of the lot's `examine-facts/1` instead. */
 const {
   estimated_quantity: _estimate,
   quantity_basis: _basis,
@@ -171,6 +185,7 @@ export const LotFormingConflict = object({
 export const evidenceObservationSchemas = {
   EvidenceRegion,
   EvidenceReadings,
+  AgentEvidenceReadings,
   CaptureEvidenceObservation,
   RecordObservationArgs,
   ProposeLotArgs,

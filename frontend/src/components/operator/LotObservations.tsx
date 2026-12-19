@@ -32,7 +32,7 @@ interface Props {
 function Reading({ observation, evidence }: { observation: Observation; evidence: ReactNode }) {
   const markings = observation.readings.markings.join(' · ')
   // Provenance shows when the reading said what it came from or how sure it is.
-  const said = observation.readings.source_kind || observation.readings.agreement
+  const said = observation.readings.source_kind || observation.readings.confidence
   return (
     <span>
       {markings || 'No markings read'}

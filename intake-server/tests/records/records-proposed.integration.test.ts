@@ -300,12 +300,14 @@ describe('records-proposed', () => {
     // The operator corrects the reel's label observation to another MPN; Part 3104 stays chosen.
     const current = await snapshot(fixture, batchId)
     const label = current.evidence_observations!.find((item) => item.lot_id === reel.id)!
+    // The operator's reading carries no level.
+    const { confidence: _level, ...read } = label.readings
     await edit(fixture, batchId, {
       kind: 'observation',
       observation_id: label.id,
       evidence_version_id: label.evidence_version_id,
       region: label.region,
-      readings: { ...label.readings, markings: ['1N4148WS-7-F'] },
+      readings: { ...read, markings: ['1N4148WS-7-F'] },
     })
     // Match's pins still read as the lot's: only the identity's evidence moved.
     const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!

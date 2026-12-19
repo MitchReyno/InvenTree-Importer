@@ -9,19 +9,30 @@ const photo = { kind: 'media_version', evidence_id: id(2), version_id: id(3), sh
 const reliesOn = { fields: ['identity'], sources: [note, photo] }
 const web = { kind: 'web_page', url: 'https://example.com/1n4148.pdf', title: 'Datasheet' }
 
+const photoReference = { kind: 'media_version', version_id: id(3) }
 const examine = {
-  schema_version: 'examine-identity/1',
+  schema_version: 'examine-identity/2',
   subject_id: id(10),
   summary: 'Reel of 1N4148 diodes.',
   sources: [photo],
   relies_on: reliesOn,
   markings: [{ observation_id: id(11), text: ['TK-1N4148', '2338'] }],
-  candidates: [{ mpn: '1N4148', manufacturer: 'Diodes Inc.', confidence: 'medium' }],
-  maker: { name: 'Diodes Inc.', method: 'logo_match', logo_id: 'diodes' },
-  packaging: { kind: 'reel', seal: 'sealed' },
-  date_code: '2338',
-  nsn: '5961-01-123-4567',
-  quantity: { value: '50', basis: 'Printed on the reel label.' },
+  candidates: [
+    {
+      mpn: '1N4148',
+      manufacturer: 'Diodes Inc.',
+      confidence: 'medium',
+      sources: [photoReference],
+    },
+  ],
+  maker: {
+    name: 'Diodes Inc.',
+    method: 'logo_match',
+    logo_id: 'diodes',
+    confidence: 'high',
+    sources: [photoReference],
+  },
+  nsn: { value: '5961-01-123-4567', confidence: 'high', sources: [photoReference] },
   match_notes: [
     {
       kind: 'alias',
@@ -29,6 +40,21 @@ const examine = {
       key: { kind: 'house_number', value: 'TK-1N4148' },
     },
   ],
+}
+const facts = {
+  schema_version: 'examine-facts/1',
+  subject_id: id(10),
+  summary: 'Fifty diodes on a sealed reel.',
+  sources: [photo],
+  relies_on: { fields: ['quantity'], sources: [photo] },
+  quantity: {
+    value: '50',
+    basis: 'Printed on the reel label.',
+    confidence: 'high',
+    sources: [photoReference],
+  },
+  packaging: { value: { kind: 'reel', seal: 'sealed' }, confidence: 'high' },
+  date_code: { determined: false, why: 'The date code is scratched off.' },
 }
 const researchIdentity = {
   schema_version: 'research-identity/1',
@@ -38,8 +64,10 @@ const researchIdentity = {
   relies_on: reliesOn,
   resolution: 'resolved',
   mpn: '1N4148W-7-F',
+  mpn_evidence: { confidence: 'high', sources: [web] },
   manufacturer: 'Diodes Incorporated',
-  aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [photo] }],
+  manufacturer_evidence: { confidence: 'high', sources: [photo] },
+  aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [photo], confidence: 'medium' }],
 }
 const research = {
   schema_version: 'research/1',
@@ -47,14 +75,15 @@ const research = {
   summary: 'Small-signal switching diode.',
   sources: [note, web],
   relies_on: { fields: ['research'], sources: [note] },
-  description: { text: 'Switching diode, 100 V, SOD-123.', sources: [note] },
+  description: { text: 'Switching diode, 100 V, SOD-123.', sources: [note], confidence: 'high' },
   parameters: [
     {
       name: 'Reverse voltage',
       value: '100 V',
       template: null,
       category_mapping: null,
-      sources: [note],
+      sources: [note, web],
+      confidence: 'high',
       pages: [2],
     },
   ],
@@ -94,12 +123,13 @@ const images = {
 }
 
 test('each stage has its own typed output, and readers accept every kind', () => {
-  for (const proposal of [examine, researchIdentity, research, images]) {
+  for (const proposal of [examine, facts, researchIdentity, research, images]) {
     validate('StageProposal', proposal)
     validate('RetainedSessionProposal', proposal)
   }
   // `propose` publishes Examine's and Research's kinds; images go through their own tool.
   validate('SessionStageProposeArgs', { proposal: examine })
+  validate('SessionStageProposeArgs', { proposal: facts })
   validate('SessionStageProposeArgs', { proposal: research })
   assert.throws(() => validate('SessionStageProposeArgs', { proposal: images }))
   // A `/6` session's propose still takes only `/5` and `/6`.
@@ -107,21 +137,55 @@ test('each stage has its own typed output, and readers accept every kind', () =>
   assert.throws(() => validate('SessionProposeArgs', { proposal: research }))
 })
 
-test('a typed output refuses fields of another kind and keeps web pages top-level', () => {
+test('a typed output refuses fields of another kind, and web pages stay Research’s', () => {
   assert.throws(() => validate('StageProposal', { ...examine, category: research.parameters }))
+  // The identity holds no facts, and the facts no identity field.
+  assert.throws(() => validate('StageProposal', { ...examine, quantity: facts.quantity }))
+  assert.throws(() => validate('StageProposal', { ...facts, maker: examine.maker }))
   assert.throws(() =>
-    validate('StageProposal', { ...examine, quantity: { value: '50', basis: '' } }),
+    validate('StageProposal', { ...examine, nsn: { ...examine.nsn, value: '5961011234567' } }),
   )
-  assert.throws(() => validate('StageProposal', { ...examine, nsn: '5961011234567' }))
-  // Examine cites delivered evidence only; Research may also cite an agent-reported page.
+  // Examine cites delivered evidence only; Research's values may also name a web page.
   assert.throws(() => validate('StageProposal', { ...examine, sources: [web] }))
+  validate('StageProposal', {
+    ...research,
+    description: { text: 'Diode', sources: [web], confidence: 'medium' },
+  })
+  assert.throws(() => validate('StageProposal', { ...researchIdentity, resolution: 'maybe' }))
+})
+
+test('every agent value carries a level, and Research’s identity values their evidence', () => {
+  const { confidence: _level, ...unlevelled } = research.description
+  assert.throws(() => validate('StageProposal', { ...research, description: unlevelled }))
   assert.throws(() =>
     validate('StageProposal', {
-      ...research,
-      description: { text: 'Diode', sources: [web] },
+      ...examine,
+      candidates: [{ mpn: '1N4148', sources: [photoReference] }],
     }),
   )
-  assert.throws(() => validate('StageProposal', { ...researchIdentity, resolution: 'maybe' }))
+  // An MPN needs its evidence, and evidence needs its value.
+  const { mpn_evidence: _mpn, ...bare } = researchIdentity
+  assert.throws(() => validate('StageProposal', bare))
+  const { mpn: _value, ...orphaned } = researchIdentity
+  assert.throws(() => validate('StageProposal', orphaned))
+  const { mpn: _m, mpn_evidence: _e, ...neither } = researchIdentity
+  validate('StageProposal', neither)
+  const { confidence: _alias, ...alias } = researchIdentity.aliases[0]
+  assert.throws(() => validate('StageProposal', { ...researchIdentity, aliases: [alias] }))
+  // An alias or a cross-reference found on a web page cites it, as an MPN may.
+  validate('StageProposal', {
+    ...researchIdentity,
+    aliases: [{ ...researchIdentity.aliases[0], sources: [web] }],
+    cross_references: [
+      { mpn: '1N4148WS', relation: 'similar', sources: [web], confidence: 'medium' },
+    ],
+  })
+  // So do a datasheet found through a page and a conflict between pages.
+  validate('StageProposal', {
+    ...research,
+    datasheet: { ...research.datasheet, sources: [web] },
+    conflicts: [{ ...research.conflicts[0], sources: [note, web] }],
+  })
 })
 
 test('an image recipe carries no marks', () => {

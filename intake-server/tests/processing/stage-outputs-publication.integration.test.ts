@@ -56,8 +56,9 @@ describe('stage-outputs-publication', () => {
       name: 'Crystals',
       reason: 'No observed category matches.',
       sources: [note],
+      confidence: 'medium',
     },
-    description: { text: '16 MHz crystal, HC-49 package.', sources: [note] },
+    description: { text: '16 MHz crystal, HC-49 package.', sources: [note], confidence: 'high' },
   })
 
   test('a /7 stage publishes only its own kind, and Research only what its mode allows', async (t) => {
@@ -80,7 +81,7 @@ describe('stage-outputs-publication', () => {
     const { note, reliesOn } = citations(manifest)
     const full = researchOutput(research.lot.id, manifest, CATEGORY_AND_DESCRIPTION(note))
     const identity = {
-      schema_version: 'examine-identity/1',
+      schema_version: 'examine-identity/2',
       subject_id: research.lot.id,
       summary: 'A crystal.',
       sources: [note],
@@ -200,10 +201,10 @@ describe('stage-outputs-publication', () => {
     assert.strictEqual(amendment.ok, true, JSON.stringify(amendment))
   })
 
-  test('a /7 lead forms a lot without a count, and its identity’s estimate reaches Review', async (t) => {
+  test('a /7 lead forms a lot without a count, and its facts’ estimate reaches Review', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadAttempt } = batch
-    // The synthetic lead formed the LED lot with no count and gave its estimate in the identity.
+    // The synthetic lead formed the LED lot with no count and gave its estimate in its facts.
     const led = await batch.lot('led 0603 red')
     assert.strictEqual(led.estimated_quantity, '500')
     assert.strictEqual(led.quantity_basis, 'label · one photo')
@@ -242,7 +243,7 @@ describe('stage-outputs-publication', () => {
           source_width: 768,
           source_height: 512,
         },
-        readings: { markings: ['1N4148'] },
+        readings: { markings: ['1N4148'], confidence: 'high' },
       }),
     )
     assert.strictEqual(recorded.ok, true, JSON.stringify(recorded))
@@ -272,43 +273,59 @@ describe('stage-outputs-publication', () => {
     const reel = String(formedLot.id)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const reelLot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === reel)!
-    const reelIdentity = (version: string, quantity: string) => ({
+    const reelSet = (version: string) => ({ kind: 'observation_set', lot_id: reel, version })
+    const reelIdentity = {
       proposal: {
-        schema_version: 'examine-identity/1',
+        schema_version: 'examine-identity/2',
         subject_id: reel,
         summary: 'A reel of 1N4148 diodes.',
         sources: [note],
         relies_on: {
           fields: ['markings', 'identity'],
-          sources: [note, { kind: 'observation_set', lot_id: reel, version }],
+          sources: [note, reelSet(reelLot.observation_set_version!)],
         },
         markings: [{ observation_id: String(recorded.id), text: ['1N4148'] }],
-        candidates: [{ mpn: '1N4148', confidence: 'medium' }],
-        quantity: { value: quantity, basis: 'Printed on the reel.' },
+        candidates: [
+          {
+            mpn: '1N4148',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: note.note_id }],
+          },
+        ],
+      },
+    }
+    const reelFacts = (quantity: string, reliedOn: object[]) => ({
+      proposal: {
+        schema_version: 'examine-facts/1',
+        subject_id: reel,
+        summary: `${quantity} on the reel.`,
+        sources: [note],
+        relies_on: { fields: ['quantity'], sources: [note, ...reliedOn] },
+        quantity: {
+          value: quantity,
+          basis: 'Printed on the reel.',
+          confidence: 'high',
+          sources: [{ kind: 'note', note_id: note.note_id }],
+        },
       },
     })
-    // An identity relying on another observation set than the lot's is refused as stale, and its
-    // estimate isn't kept; nor is one relying on an observation at another revision.
+    // Facts relying on another observation set than the lot's are refused as stale, and their
+    // estimate isn't kept; nor are facts relying on an observation at another revision.
     const otherSet = (BigInt(reelLot.observation_set_version!) + 5n).toString()
-    const stale = await result(session.propose(lead, reelIdentity(otherSet, '40')))
+    const stale = await result(session.propose(lead, reelFacts('40', [reelSet(otherSet)])))
     assert.strictEqual(stale.error, 'stale', JSON.stringify(stale))
     const future = await result(
-      session.propose(lead, {
-        proposal: {
-          ...reelIdentity(reelLot.observation_set_version!, '40').proposal,
-          relies_on: {
-            fields: ['markings'],
-            sources: [
-              note,
-              {
-                kind: 'evidence_observation',
-                evidence_observation_id: String(recorded.id),
-                revision: (BigInt(String(recorded.revision)) + 1n).toString(),
-              },
-            ],
+      session.propose(
+        lead,
+        reelFacts('40', [
+          reelSet(reelLot.observation_set_version!),
+          {
+            kind: 'evidence_observation',
+            evidence_observation_id: String(recorded.id),
+            revision: (BigInt(String(recorded.revision)) + 1n).toString(),
           },
-        },
-      }),
+        ]),
+      ),
     )
     assert.strictEqual(future.error, 'stale', JSON.stringify(future))
     assert.strictEqual(
@@ -317,9 +334,9 @@ describe('stage-outputs-publication', () => {
       undefined,
     )
 
-    // A stable identity queues its successors, which takes the photo's media lock, before the
-    // estimate publishes to the batch's stream: while another transaction holds that media lock,
-    // the waiting proposal holds no stream head, so a decode settling meanwhile can't deadlock it.
+    // A stable identity queues its successors, which takes the photo's media lock, before it
+    // publishes to the batch's stream: while another transaction holds that media lock, the
+    // waiting proposal holds no stream head, so a decode settling meanwhile can't deadlock it.
     const photo = await fixture.db.pool.query<{ digest: string; stream_id: string }>(
       `SELECT encode(v.blob_digest,'hex') AS digest, b.stream_id FROM media_version v
      JOIN capture_batch b ON b.id=v.batch_id WHERE v.id=$1`,
@@ -330,7 +347,7 @@ describe('stage-outputs-publication', () => {
     try {
       await holder.query('BEGIN')
       await lockBlob(holder, photo.rows[0].digest)
-      pending = result(session.propose(lead, reelIdentity(reelLot.observation_set_version!, '50')))
+      pending = result(session.propose(lead, reelIdentity))
       await waitForBlocked(fixture, holder)
       const probe = await fixture.db.pool.connect()
       try {
@@ -346,7 +363,12 @@ describe('stage-outputs-publication', () => {
       await holder.query('ROLLBACK')
       holder.release()
     }
-    const published = await pending!
+    const identified = await pending!
+    assert.strictEqual(identified.ok, true, JSON.stringify(identified))
+    // The identity carries no count; the facts record gives the estimate.
+    const published = await result(
+      session.propose(lead, reelFacts('50', [reelSet(reelLot.observation_set_version!)])),
+    )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const after = await snapshotOf(fixture, batchId)
     const lot = after.lots.find((item) => item.id === reel)!
@@ -398,7 +420,7 @@ describe('stage-outputs-publication', () => {
     const crystal = await batch.lot('16 mhz crystal')
     const identity = (cited: ReturnType<typeof source>) => ({
       proposal: {
-        schema_version: 'examine-identity/1',
+        schema_version: 'examine-identity/2',
         subject_id: crystal.id,
         summary: 'A crystal.',
         sources: [cited],
@@ -450,7 +472,7 @@ describe('stage-outputs-publication', () => {
     const cite = () =>
       researchOutput(crystal.id, manifest, {
         sources: [source(tray)],
-        description: { text: 'A crystal.', sources: [source(tray)] },
+        description: { text: 'A crystal.', sources: [source(tray)], confidence: 'high' },
       })
     assert.strictEqual((await result(restarted.propose(researcher, { proposal: cite() }))).ok, true)
     const next = await requeueLot(
@@ -481,10 +503,12 @@ describe('stage-outputs-publication', () => {
         )
       ).rows
     const lead = await kinds(batch.leadAttempt)
-    assert.deepEqual(
-      lead.map((row) => row.kind),
-      ['examine-identity/1', 'examine-identity/1'],
-    )
+    // An identity for each lot, and facts for the LED lot, the one with a printed count.
+    assert.deepEqual(lead.map((row) => row.kind).sort(), [
+      'examine-facts/1',
+      'examine-identity/2',
+      'examine-identity/2',
+    ])
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     assert.strictEqual(
@@ -552,7 +576,7 @@ describe('stage-outputs-publication', () => {
     const nested = await result(
       session.propose(researcher, {
         proposal: researchOutput(research.lot.id, manifest, {
-          description: { text: 'Crystal\u0000', sources: [note] },
+          description: { text: 'Crystal\u0000', sources: [note], confidence: 'high' },
         }),
       }),
     )
@@ -565,16 +589,17 @@ describe('stage-outputs-publication', () => {
     const basis = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-facts/1',
           subject_id: research.lot.id,
-          summary: 'A crystal.',
+          summary: 'Two crystals.',
           sources: [leadNote],
-          relies_on: { fields: ['markings'], sources: [leadNote] },
-          markings: [
-            { observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] },
-          ],
-          candidates: [],
-          quantity: { value: '2', basis: 'Printed \uD800 on the label' },
+          relies_on: { fields: ['quantity'], sources: [leadNote] },
+          quantity: {
+            value: '2',
+            basis: 'Printed \uD800 on the label',
+            confidence: 'high',
+            sources: [{ kind: 'note', note_id: leadNote.note_id }],
+          },
         },
       }),
     )
@@ -640,7 +665,7 @@ describe('stage-outputs-publication', () => {
         evidence_version_id: observation.evidence_version_id,
         page: observation.page,
         region: observation.region,
-        readings: { markings: ['16 MHz'] },
+        readings: { markings: ['16 MHz'], confidence: 'high' },
       }),
     )
     assert.ok(suggested.ok && suggested.suggested && suggested.id !== observation.id)
@@ -651,16 +676,19 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(row.rows[0].status, 'suggested')
     const leadNote = citations((await inputOf(fixture, leadAttempt)).manifest).note
+    const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === crystal.id)!
     const relying = await result(
       session.propose(lead, {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-facts/1',
           subject_id: crystal.id,
-          summary: 'A crystal.',
+          summary: 'Two crystals.',
           sources: [leadNote],
           relies_on: {
             fields: ['quantity'],
             sources: [
+              leadNote,
+              { kind: 'observation_set', lot_id: crystal.id, version: lot.observation_set_version },
               {
                 kind: 'evidence_observation',
                 evidence_observation_id: String(suggested.id),
@@ -668,8 +696,14 @@ describe('stage-outputs-publication', () => {
               },
             ],
           },
-          markings: [{ observation_id: observation.id, text: ['16.000 MHz ECS'] }],
-          candidates: [],
+          quantity: {
+            value: '2',
+            basis: 'Two on the tray.',
+            confidence: 'medium',
+            sources: [
+              { kind: 'evidence_observation', evidence_observation_id: String(suggested.id) },
+            ],
+          },
         },
       }),
     )
@@ -696,7 +730,7 @@ describe('stage-outputs-publication', () => {
     const republished = await result(
       runnerOnly.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs, another candidate.',
           sources: [note],
@@ -713,6 +747,32 @@ describe('stage-outputs-publication', () => {
       }),
     )
     assert.strictEqual(republished.error, 'tool_not_allowed', JSON.stringify(republished))
+    // Replacing the lot's facts, and with them its estimate, is the writer's too.
+    const recounted = await result(
+      runnerOnly.propose(await running(fixture, leadAttempt), {
+        proposal: {
+          schema_version: 'examine-facts/1',
+          subject_id: led.id,
+          summary: 'Red 0603 LEDs, recounted.',
+          sources: [note],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              note,
+              { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
+            ],
+          },
+          quantity: {
+            value: '400',
+            basis: 'Recounted from the label.',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: note.note_id }],
+          },
+        },
+      }),
+    )
+    assert.strictEqual(recounted.error, 'tool_not_allowed', JSON.stringify(recounted))
+    assert.strictEqual((await batch.lot('led 0603 red')).estimated_quantity, '500')
     // The identity Research is queued on stays the lot's, and nothing new was stored.
     assert.deepEqual(
       (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids,
@@ -735,13 +795,20 @@ describe('stage-outputs-publication', () => {
     const corrected = await result(
       session.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs, another part.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
           markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
-          candidates: [{ description: 'LED 0603 amber', confidence: 'low', reason: 'Read again.' }],
+          candidates: [
+            {
+              description: 'LED 0603 amber',
+              confidence: 'low',
+              reason: 'Read again.',
+              sources: [{ kind: 'note', note_id: note.note_id }],
+            },
+          ],
         },
       }),
     )
@@ -751,14 +818,18 @@ describe('stage-outputs-publication', () => {
     const byNsn = await result(
       session.propose(await running(fixture, leadAttempt), {
         proposal: {
-          schema_version: 'examine-identity/1',
+          schema_version: 'examine-identity/2',
           subject_id: led.id,
           summary: 'Red 0603 LEDs, by their stock number.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
           markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
           candidates: [],
-          nsn: '5961-01-234-5678',
+          nsn: {
+            value: '5961-01-234-5678',
+            confidence: 'medium',
+            sources: [{ kind: 'note', note_id: note.note_id }],
+          },
         },
       }),
     )

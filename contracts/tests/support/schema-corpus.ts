@@ -80,6 +80,11 @@ export function towards(target: string, branch: number): Choose {
   }
 }
 
+/** Whether a node's union branches sit beside properties of its own, as one-field-required rules do. */
+function besideProperties(node: SchemaNode) {
+  return isSchemaObjectNode(node.properties) && Object.keys(node.properties).length > 0
+}
+
 /** Every union's position in the schema, as `sample` names them, with its branch count. */
 export function unions(
   schema: unknown,
@@ -97,7 +102,10 @@ export function unions(
   if (Array.isArray(variants) && variants.length) {
     found.push([at, variants.length])
     variants.forEach((variant, index) => unions(variant, `${at}/${index}`, found))
-    return found
+    // Branches beside an object's own properties constrain it; the properties are still walked.
+    if (!besideProperties(node)) {
+      return found
+    }
   }
   for (const [key, child] of Object.entries((node.properties ?? {}) as SchemaNode)) {
     unions(child, `${at}/p:${key}`, found)
@@ -164,7 +172,13 @@ export function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Js
   const variants = (node.anyOf ?? node.oneOf) as unknown[] | undefined
   if (Array.isArray(variants) && variants.length) {
     const branch = choose(at, variants.length)
-    return sample(variants[branch], choose, depth + 1, `${at}/${branch}`)
+    const chosen = sample(variants[branch], choose, depth + 1, `${at}/${branch}`)
+    if (!besideProperties(node)) {
+      return chosen
+    }
+    // The object's own value, with whatever the chosen branch adds to it.
+    const { anyOf: _any, oneOf: _one, ...own } = node
+    return mergeSamples(sample(own, choose, depth, at), chosen)
   }
   // An intersection: one value for each member, merged when they are all objects.
   if (Array.isArray(node.allOf) && node.allOf.length) {

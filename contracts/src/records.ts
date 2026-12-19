@@ -1,7 +1,8 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
 import { InventoryPartSpec, PartDescription, mappedReference } from './effects.ts'
-import { valueEvidence } from './value-evidence.ts'
+import { Confidence, SourceKind } from './value-evidence.ts'
+import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import {
@@ -155,6 +156,73 @@ export const RECORD_TYPES = [
 export const RecordType = choice(RECORD_TYPES)
 /** Exists: already in InvenTree. Update: applied to records the batch creates. */
 export const RecordState = choice(['new', 'exists', 'update', 'choose', 'unsupported'])
+/**
+ * One source of a value, resolved from its proposal: an evidence observation (with its region,
+ * read through Capture), a photo or document version, a note, an operator's answer or reply, or a
+ * web page the agent reported reading, which nothing verified.
+ */
+export const RecordSourceEntry = Type.Union([
+  object({
+    kind: Type.Literal('observation'),
+    evidence_observation_id: Id,
+    revision: Revision,
+  }),
+  object({
+    kind: Type.Union([Type.Literal('photo'), Type.Literal('document')]),
+    evidence_id: Id,
+    version_id: Id,
+  }),
+  object({ kind: Type.Literal('note'), note_id: Id }),
+  object({ kind: Type.Literal('answer'), inbox_item_id: Id }),
+  object({
+    kind: Type.Literal('web_page'),
+    url: Type.String({ minLength: 1, maxLength: 2048 }),
+    title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  }),
+])
+const sourceEntries = Type.Array(RecordSourceEntry, { maxItems: 32 })
+const sourceSummaryKind = Type.Union(SOURCE_SUMMARY_KINDS.map((kind) => Type.Literal(kind)))
+
+/**
+ * A value's sources summary, worked out by the app: how many sources and of which kinds, and
+ * whether other values conflict with it. Each different value is listed once, with every stage
+ * or alternative that gave it; `conflicting` counts them with the shown one.
+ */
+export const RecordSources = object({
+  count: Type.Integer({ minimum: 0, maximum: 32 }),
+  kinds: Type.Array(
+    object({ kind: sourceSummaryKind, count: Type.Integer({ minimum: 1, maximum: 32 }) }),
+    { maxItems: SOURCE_SUMMARY_KINDS.length },
+  ),
+  entries: sourceEntries,
+  conflict: Type.Boolean(),
+  conflicting: Type.Integer({ minimum: 0, maximum: 9 }),
+  others: Type.Array(
+    object({
+      value: Type.String({ minLength: 1, maxLength: 256 }),
+      from: Type.Array(
+        object({
+          /** The stage that gave it: as its own value, or as an alternative of the shown one. */
+          step: choice(['examine', 'research', 'images', 'inventory']),
+          proposal_id: Id,
+          alternative: Type.Boolean(),
+          confidence: Type.Optional(Confidence),
+          sources: sourceEntries,
+        }),
+        { minItems: 1, maxItems: 8 },
+      ),
+    }),
+    { maxItems: 8 },
+  ),
+})
+
+/** What the agent said of a value: its level, the medium it read, and its sources summary. */
+const valueSaid = {
+  confidence: Type.Optional(Confidence),
+  source_kind: Type.Optional(SourceKind),
+  sources: Type.Optional(RecordSources),
+}
+
 /** Who set a value: the operator, or the processing step whose proposal it still matches. */
 export const RecordOrigin = Type.Union([
   object({ kind: Type.Literal('operator') }),
@@ -162,28 +230,36 @@ export const RecordOrigin = Type.Union([
     kind: Type.Literal('step'),
     step: choice(['examine', 'research', 'images', 'inventory']),
     proposal_id: Id,
-    /** What the matched value came from and how well its sources agree, when the step said. */
-    ...valueEvidence,
+    /** The matched value's level, medium and sources, when the step gave them. */
+    ...valueSaid,
     /** Other values the step's sources gave, and why it used this one. */
     alternatives: Type.Optional(
       Type.Array(
-        object({ value: Type.String({ minLength: 1, maxLength: 256 }), ...valueEvidence }),
-        {
-          minItems: 1,
-          maxItems: 4,
-        },
+        object({
+          value: Type.String({ minLength: 1, maxLength: 256 }),
+          confidence: Type.Optional(Confidence),
+          source_kind: Type.Optional(SourceKind),
+        }),
+        { minItems: 1, maxItems: 4 },
       ),
     ),
     chosen_because: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   }),
   /**
    * The Examine lead session's estimate, which the operator accepts or replaces; under `/7` it
-   * names the identity that gave it, and is withdrawn once that identity goes stale.
+   * names the facts record that gave it, and is withdrawn once that record stops being current.
    */
   object({
     kind: Type.Literal('estimate'),
     step: Type.Literal('examine'),
     proposal_id: Type.Optional(Id),
+  }),
+  /** Examine's current facts say it could not determine the value, and why. */
+  object({
+    kind: Type.Literal('undetermined'),
+    step: Type.Literal('examine'),
+    proposal_id: Id,
+    why: Type.String({ minLength: 1, maxLength: 512 }),
   }),
 ])
 export const RecordField = object({
@@ -354,7 +430,10 @@ export const RecordProposedValue = object({
   via: Type.Optional(Type.Literal('match')),
   /** The step's proposal; absent for context, which is no proposal. */
   proposal_id: Type.Optional(Id),
-  ...valueEvidence,
+  /** An agent's level, medium and sources summary; context and combined values carry none. */
+  ...valueSaid,
+  /** The manufacturer an MPN is proposed with, with its own level and sources summary. */
+  manufacturer: Type.Optional(object({ value: text, ...valueSaid })),
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
@@ -558,6 +637,7 @@ export const recordSchemas = {
   RecordField,
   RecordConfirmChange,
   RecordProposedValue,
+  RecordSources,
   RecordDraftOffer,
   BatchRecord,
   BatchRecords,
@@ -580,6 +660,8 @@ export type ConfirmLocationChangeDto = Static<typeof ConfirmLocationChange>
 export type FillSourceDto = Static<typeof FillSource>
 export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>
+export type RecordSourcesDto = Static<typeof RecordSources>
+export type RecordSourceEntryDto = Static<typeof RecordSourceEntry>
 export type BatchRecordDto = Static<typeof BatchRecord>
 export type RecordDraftOfferDto = Static<typeof RecordDraftOffer>
 export type BatchRecordsDto = Static<typeof BatchRecords>

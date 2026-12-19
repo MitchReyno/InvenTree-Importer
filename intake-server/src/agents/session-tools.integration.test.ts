@@ -780,6 +780,7 @@ describe('session-tools', () => {
               name: 'Resistors',
               reason: 'Seen on the label.',
               sources: [{ kind: 'note', note_id: randomUUID(), text_sha256: 'b'.repeat(64) }],
+              confidence: 'medium',
             },
             parameters: [],
             manufacturer: null,
@@ -968,17 +969,17 @@ describe('session-tools', () => {
               kind: 'clarification',
               subject_id: capture.packetA.id,
               prompt: `Question ${n}?`,
-              reason: 'Testing the limit.',
+              reason: 'Testing the limit. '.padEnd(1500, 'r'),
               fields: ['identity'],
-              assumption: 'Continuing as before.',
+              assumption: 'Continuing as before. '.padEnd(2000, 'a'),
             }),
           )
-        // Each question also reserves room for its answer's summary, so the batch budget binds
-        // before the per-job count of 100.
+        // Long questions, each also reserving room for its answer's summary, reach the batch
+        // budget before the per-job count of 100.
         let accepted = 0
         while ((await ask(accepted)).ok) {
           accepted += 1
-          assert.ok(accepted <= 100)
+          assert.ok(accepted < 100)
         }
         assert.ok(accepted >= 60, `accepted ${accepted}`)
         assert.strictEqual((await ask(accepted)).error, 'capacity_reached')
@@ -999,6 +1000,22 @@ describe('session-tools', () => {
       }
       let refused = -1
       try {
+        // Questions fill part of the budget first, so the proposals reach it before their count.
+        for (let n = 0; n < 40; n += 1) {
+          const asked = await call(
+            session,
+            'ask',
+            oneStepAsk({
+              kind: 'clarification',
+              subject_id: capture.packetA.id,
+              prompt: `Question ${n}?`,
+              reason: 'Filling the budget. '.padEnd(1500, 'r'),
+              fields: ['identity'],
+              assumption: 'Continuing as before. '.padEnd(2000, 'a'),
+            }),
+          )
+          assert.ok(asked.ok, `question ${n}`)
+        }
         for (let n = 0; n < 100; n += 1) {
           const result = await call(session, 'propose', {
             proposal: {
@@ -1055,7 +1072,7 @@ describe('session-tools', () => {
           await session.close()
         }
       }
-      // The answer-summary reserve per question keeps the total near 70 small questions.
+      // Each job's count of 100, or the answer-summary reserve per question, stops them first.
       assert.ok(accepted >= 60, `accepted ${accepted}`)
       const snapshot = await fixture.http(`/batches/${capture.batch.id}/processing`)
       assert.strictEqual(snapshot.status, 200)

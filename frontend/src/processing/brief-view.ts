@@ -22,6 +22,8 @@ export type BriefView = {
   /** The operator's instructions for this step, as the attempt was queued with them. */
   stepGuidance: Entry<'step_guidance'> | null
   identities: Entry<'identity'>[]
+  /** The lot's current facts record from Examine, in Research's brief. */
+  lotFacts: Entry<'facts'>[]
   observations: BriefObservationRow[]
   /** Corrections to observations the brief doesn't list, such as an Examine lead's. */
   corrections: Entry<'correction'>[]
@@ -65,6 +67,7 @@ export function briefView(brief: SessionBriefDto): BriefView {
     batch: ofKind(entries, 'batch')[0] ?? null,
     stepGuidance: ofKind(entries, 'step_guidance')[0] ?? null,
     identities: ofKind(entries, 'identity'),
+    lotFacts: ofKind(entries, 'facts'),
     observations,
     corrections: corrections.filter((entry) => !listed.has(entry.observation_id)),
     facts,

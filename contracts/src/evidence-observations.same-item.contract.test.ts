@@ -148,3 +148,19 @@ test('the batch list may carry step counts, evidence counts and possible duplica
   assert.throws(() => validate('InboxList', list({ possible_duplicates: -1 })))
   assert.throws(() => validate('InboxList', list({ evidence: { photos: 4 } })))
 })
+
+test('an operator’s reading carries no level; an agent’s must', () => {
+  const change = (readings: object) => ({
+    expected_revision: '1',
+    change: {
+      kind: 'observation',
+      observation_id: id(1),
+      evidence_version_id: id(50),
+      region: observation(1, null).region,
+      readings,
+    },
+  })
+  validate('CaptureEdit', change({ markings: ['1N4148'], source_kind: 'label' }))
+  assert.throws(() => validate('CaptureEdit', change({ markings: ['1N4148'], confidence: 'high' })))
+  assert.throws(() => validate('AgentEvidenceReadings', { markings: ['1N4148'] }))
+})
