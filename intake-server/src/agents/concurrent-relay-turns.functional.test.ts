@@ -9,9 +9,7 @@ import { freePort } from '@invimport/test-kit/io'
 import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { triggeredLeads } from '#test/support/sessions.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 
@@ -97,10 +95,11 @@ exit 2
   }
 
   /**
-   * Two queued Claude tool sessions, each its own batch's Examine lead, a coordinator and a relay
+   * Two queued Claude tool sessions, two lots' Research of one batch, a coordinator and a relay
    * whose guests behave as `guest` says.
    */
   async function twoSessions(t: TestHooks, guest: GuestOptions) {
+    // Before the batch, so the relay and the turns are released before its fixture.
     const own = ownedResources(t)
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/relay-turns-')
@@ -109,25 +108,13 @@ exit 2
     await mkdir(join(root, 'bin'))
     await writeFile(join(root, 'bin', 'limactl'), FAKE_LIMACTL)
     await chmod(join(root, 'bin', 'limactl'), 0o755)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-    own(() => fixture.dispose())
-    const selection = {
-      provider: 'claude',
-      authentication: 'subscription',
-      model: 'haiku',
-    } as const
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({
-        expected_revision: '0',
-        selection,
-        session_concurrency: 2,
-        web: { public_pages: false, prefer_datasheets: false },
-      }),
-    )
-    const batches = [(await fixture.seedCapture()).batch.id, (await fixture.seedCapture()).batch.id]
-    const sessions = (await triggeredLeads(fixture, batches)).map((lead) => lead.attempt)
+    const lots = await formedLotSessions(t, {
+      count: 2,
+      selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      sessionConcurrency: 2,
+    })
+    const fixture: Fixture = lots.fixture
+    const sessions = lots.sessions.map((session) => session.attempt)
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: [],

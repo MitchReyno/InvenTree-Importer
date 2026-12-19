@@ -5,12 +5,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { processingFixture } from '../support/processing.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
-import { triggeredLeads } from '../support/sessions.ts'
+import { formedLotSessions } from '../support/lot-sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { describe } from 'node:test'
 
@@ -26,24 +23,17 @@ describe('shared-vm-cancellation', () => {
     async (t) => {
       const root = await mkdtemp(join(tmpdir(), 'vm-lifecycle-'))
       t.after(() => rm(root, { recursive: true, force: true }))
+      // Before the batch, so the turns are joined before its fixture is released.
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
-      own(() => fixture.dispose())
-      const selection = {
-        provider: 'claude',
-        authentication: 'subscription',
-        model: 'haiku',
-      } as const
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          selection,
-          expected_revision: '0',
-          session_concurrency: 2,
-          web: { public_pages: false, prefer_datasheets: false },
-        }),
-      )
+      // Two lots' Research sessions of one batch, so cancelling one must leave its sibling.
+      const {
+        fixture,
+        sessions: [first, second],
+      } = await formedLotSessions(t, {
+        count: 2,
+        selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+        sessionConcurrency: 2,
+      })
       const bridge = await startSessionBridge(
         process.env.INTAKE_VM_PAIR!,
         Number(process.env.INTAKE_VM_PORT),
@@ -51,12 +41,6 @@ describe('shared-vm-cancellation', () => {
         { protectedHosts: [] },
       )
       t.after(() => bridge.close())
-      // Two batches' Examine leads: the sessions a `/4` batch can run before Match settles.
-      const batches = [
-        (await fixture.seedCapture()).batch.id,
-        (await fixture.seedCapture()).batch.id,
-      ]
-      const [first, second] = await triggeredLeads(fixture, batches)
       let finishSibling = false
       const driver: SessionDriver = (turn, context) =>
         bridge.driver(
