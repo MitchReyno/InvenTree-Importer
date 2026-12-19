@@ -40,7 +40,7 @@ async function finish(code, signal) {
     : undefined
   let leftoverProblem
   try {
-    leftoverProblem = await dropLeftovers(databaseLog)
+    leftoverProblem = await dropLeftovers(databaseLog, stop === 'started')
   } catch (error) {
     leftoverProblem = error instanceof Error ? error.message : String(error)
   }
@@ -62,7 +62,7 @@ async function finish(code, signal) {
   process.exit(0)
 }
 
-async function dropLeftovers(logPath) {
+async function dropLeftovers(logPath, allocationsMayStillCommit) {
   if (!existsSync(logPath) || !process.env.INTAKE_TEST_ADMIN_URL) {
     return undefined
   }
@@ -86,6 +86,9 @@ async function dropLeftovers(logPath) {
   })
   await client.connect()
   try {
+    if (allocationsMayStillCommit) {
+      await waitForLoggedAllocations(client, databases, roles)
+    }
     for (const name of databases) {
       await dropDatabase(client, name)
     }
@@ -96,6 +99,30 @@ async function dropLeftovers(logPath) {
     await client.end()
   }
   return undefined
+}
+
+async function waitForLoggedAllocations(client, databases, roles) {
+  // CREATE DATABASE can finish after the fixture is killed; an absent name is not yet gone.
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    let pending = false
+    for (const name of databases) {
+      const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
+      if (!found.rowCount) {
+        pending = true
+      }
+    }
+    for (const name of roles) {
+      const found = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name])
+      if (!found.rowCount) {
+        pending = true
+      }
+    }
+    if (!pending) {
+      return
+    }
+    await delay(200)
+  }
 }
 
 async function dropDatabase(client, name) {
