@@ -196,7 +196,7 @@ Archive rule after two rounds of the same class: a leftover in this change's not
 
 ## Pre-review, archive
 
-Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing the filed known issues, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, or a docs claim that no longer matches the tree.
+Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing the filed known issues, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, a docs claim that no longer matches the tree, or a TODO placed so it changes behaviour.
 
 Adversarial pass before review. The active directory is gone and the archived files are present. `tasks.md` has eight checked boxes and none unchecked. No living file still names `openspec/changes/reuse-formed-batches`. `docs/PLANNED_FUNCTIONALITY.md` has no link to update. The four TODOs sit on the sites the issues name, and the unset-shard test has the same `projectFiles()` comparison as the partition test. The collection check, the duration-shard tests, `pnpm test:known-issues` and the Python format check passed. Full tiers stay in CI.
 
@@ -234,10 +234,18 @@ Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-I
 
 No blocking findings. The change is archived, every task is checked, and every leftover from the earlier rounds is filed or dismissed for a reason the shared rule allows.
 
-Below the bar. The overlap-test dismissal now cites the dead-pid sweep in `design.md`. The round-2 and round-3 search records now name this change's TODO sites. The PR body's Not covered list now includes the `testCleanup` rule and the overlap-test dismissal. The PR title still follows `tasks.md`. #1076's issue text is unchanged.
+Below the bar. The overlap-test dismissal used a recovery argument instead of an allowed reason. The round-2 and round-3 search records claimed a repo-wide TODO search. The PR body's Not covered list left out two dismissals the notes give. Those notes and the PR body were corrected after this round. The PR title still follows `tasks.md`. #1076's issue text is unchanged.
 
 ## Pre-review impact check, archive round 4
 
 This commit only corrects the archived notes. No code reader changes. Search: the same TODO search as round 3, plus a read of the final open items against the shared rule.
 
 Adversarial pass. The overlap-test dismissal now uses an allowed reason. The search records name the files and the issue numbers. The Not covered dismissals in the notes still match the remaining code.
+
+## Review round 4, commit 0da22ba1d
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: approve. Not posted.
+
+No blocking findings. The change is archived, every task is checked, the eleven known issues are open with their fields set, and each TODO sits on the site its issue names.
+
+Below the bar. The PR title still follows `tasks.md`. #1076's issue text is unchanged. The round-3 notes paragraph now records the findings rather than the later corrections. The archive bar now includes a TODO that changes behaviour.
