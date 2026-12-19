@@ -946,10 +946,16 @@ test('each test job makes its measured runs once, each into its own part of cove
     assert.equal(existsSync(join(WORKFLOWS, gone)), false, gone)
   }
 
-  // The frontend's runner is handed the directory and names each project's part itself.
+  // Each frontend test job is handed the directory and names each project's part itself.
+  const frontendRunner =
+    /env:\n {10}COVERAGE_KINDS: \$\{\{ inputs\.coverage-kinds \}\}\n {8}run: node tooling\/test-budgets\/vitest-projects\.cjs "\$RUNNER_TEMP\/test-reports" "\$RUNNER_TEMP\/test-reports\/vitest-projects\.json" coverage "\$COVERAGE_KINDS"/
   assert.match(
-    jobOf(workflow('test.yml'), 'frontend'),
-    /env:\n {10}COVERAGE_KINDS: \$\{\{ inputs\.coverage-kinds \}\}\n {8}run: node tooling\/test-budgets\/vitest-projects\.cjs "\$RUNNER_TEMP\/test-reports" "\$RUNNER_TEMP\/test-reports\/vitest-projects\.json" coverage "\$COVERAGE_KINDS"\n/,
+    jobOf(workflow('test.yml'), 'frontend-other'),
+    new RegExp(`${frontendRunner.source} --except component\\n`),
+  )
+  assert.match(
+    jobOf(workflow('test.yml'), 'frontend-component'),
+    new RegExp(`${frontendRunner.source} --only component\\n`),
   )
 })
 
@@ -980,15 +986,31 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
     const variable = name.toUpperCase().replace('-', '_')
     assert.ok(coverage.includes(`--job "${name}=$${variable}"`), name)
     // The job runs exactly when its group is selected and the pull request is not a draft, so
-    // the collector may take a selected group's missing result for a fault.
+    // the collector may take a selected group's missing result for a fault. The frontend result
+    // is the rollup of the two jobs that measure; those children use the same selection.
     const { group } = JOBS[name]
-    assert.match(
-      jobOf(workflow(file), id),
-      new RegExp(
-        `\\n {4}if: \\$\\{\\{ inputs\\.${group} && !inputs\\.draft(?: && !inputs\\.baseline)? \\}\\}\\n`,
-      ),
-      `${name}: when it runs`,
-    )
+    if (name === 'frontend') {
+      assert.match(
+        jobOf(workflow(file), id),
+        /\n {4}if: \$\{\{ always\(\) && inputs\.frontend && !inputs\.draft \}\}\n/,
+        `${name}: when it runs`,
+      )
+      for (const child of ['frontend-other', 'frontend-component']) {
+        assert.match(
+          jobOf(workflow(file), child),
+          /\n {4}if: \$\{\{ inputs\.frontend && !inputs\.draft \}\}\n/,
+          `${child}: when it runs`,
+        )
+      }
+    } else {
+      assert.match(
+        jobOf(workflow(file), id),
+        new RegExp(
+          `\\n {4}if: \\$\\{\\{ inputs\\.${group} && !inputs\\.draft(?: && !inputs\\.baseline)? \\}\\}\\n`,
+        ),
+        `${name}: when it runs`,
+      )
+    }
     assert.match(
       jobOf(ci, called),
       new RegExp(
@@ -1012,14 +1034,27 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
     // replaces them. A failed upload does not fail the test job. A shard names its artifact for
     // its own part, and keeps one only when it measured.
     const tier = Object.hasOwn(MEASURING_JOBS[name], 'group')
-    const artifact = tier ? 'intake-${{ matrix.tier.level }}-${{ matrix.tier.part }}' : name
-    assert.match(
-      jobOf(text, tier ? 'integration' : id),
-      new RegExp(
-        `${tier ? escaped("if: ${{ !cancelled() && hashFiles('coverage/**') != '' }}\n        ") : ''}continue-on-error: true\\n {8}uses: actions/upload-artifact@v6\\n {8}with:\\n {10}name: coverage-part-${escaped(artifact)}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
-      ),
-      `${name}: its artifact`,
-    )
+    const uploads =
+      name === 'frontend'
+        ? [
+            ['frontend-other', 'frontend'],
+            ['frontend-component', 'frontend-component'],
+          ]
+        : [
+            [
+              tier ? 'integration' : id,
+              tier ? 'intake-${{ matrix.tier.level }}-${{ matrix.tier.part }}' : name,
+            ],
+          ]
+    for (const [jobId, artifact] of uploads) {
+      assert.match(
+        jobOf(text, jobId),
+        new RegExp(
+          `${tier ? escaped("if: ${{ !cancelled() && hashFiles('coverage/**') != '' }}\n        ") : ''}continue-on-error: true\\n {8}uses: actions/upload-artifact@v6\\n {8}with:\\n {10}name: coverage-part-${escaped(artifact)}\\n {10}path: coverage/\\n {10}if-no-files-found: warn\\n {10}overwrite: true\\n`,
+        ),
+        `${name}: its artifact`,
+      )
+    }
   }
   for (const group of GROUPS) {
     const variable = `SELECTED_${group.toUpperCase()}`
