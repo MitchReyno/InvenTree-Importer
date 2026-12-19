@@ -15,9 +15,9 @@ belongs there and catch renewed growth during review.
 
 ## Current behavior and evidence
 
-[AGENTS.md](../../../AGENTS.md#project-map) requires application guides.
-[Frontend guidance](../../../frontend/CODE_GUIDELINES.md) asks for architecture or README updates on
-behaviour changes. [Shared guidance](../../../CODE_GUIDELINES.md#documentation-and-review) already
+[AGENTS.md](../../../../AGENTS.md#project-map) requires application guides.
+[Frontend guidance](../../../../frontend/CODE_GUIDELINES.md) asks for architecture or README updates on
+behaviour changes. [Shared guidance](../../../../CODE_GUIDELINES.md#documentation-and-review) already
 covers readable prose and PR evidence. Yet
 [provider card styling](https://github.com/MitchReyno/InvenTree-Importer/blob/39eb84174/frontend/ARCHITECTURE.md#agent-settings-and-sessions) sits in
 architecture and
@@ -25,14 +25,14 @@ architecture and
 sit in testing policy. The existing Remark job checks syntax and style. Neither following every link
 nor counting whitespace alone measures mandatory reading.
 
-The [index](../../../docs/PLANNED_FUNCTIONALITY.md) duplicates change descriptions and requires
+The [index](../../../../docs/PLANNED_FUNCTIONALITY.md) duplicates change descriptions and requires
 manual status and archive updates. The CLI reports task progress, but a cancelled stub and a new
-idea can both show zero tasks. [Unused-code checks](../../../tooling/unused-code/check.mjs) also
+idea can both show zero tasks. [Unused-code checks](../../../../tooling/unused-code/check.mjs) also
 recognise BI references.
 
-[Shared source guidance](../../../CODE_GUIDELINES.md#preserve-source-and-meaning) requires each
+[Shared source guidance](../../../../CODE_GUIDELINES.md#preserve-source-and-meaning) requires each
 paragraph and list item on one line. The
-[formatting test](../../../tooling/tests/formatting.test.mjs) checks that the hook leaves long prose
+[formatting test](../../../../tooling/tests/formatting.test.mjs) checks that the hook leaves long prose
 alone. Contributors need readable source in terminals and diffs as well as readable rendered pages.
 
 ## Scope and non-goals
@@ -62,8 +62,8 @@ behaviour unchanged. Planning grants no implementation or release authority.
 
 ## Reuse and dependency assessment
 
-Checked 2026-12-19 against the [manifest](../../../package.json),
-[lockfile](../../../pnpm-lock.yaml) and [Markdown job](../../../.github/workflows/lint.yml).
+Checked 2026-12-19 against the [manifest](../../../../package.json),
+[lockfile](../../../../pnpm-lock.yaml) and [Markdown job](../../../../.github/workflows/lint.yml).
 
 | Option                                                                               | Fit and cost                                                                                                                          | Proof still needed                                                                               |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |

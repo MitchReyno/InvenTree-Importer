@@ -10,7 +10,7 @@ OpenSpec CLI. Internal tooling and editorial changes use `skip_specs: true`.
 
 ## Completion and commit ordering
 
-Follow [apply](../../schemas/bench-intake/guides/apply.md#completion-and-commit-ordering). Check
+Follow [apply](../../../schemas/bench-intake/guides/apply.md#completion-and-commit-ordering). Check
 verified actions and stage this file in the same commit as the work. Keep publication, review, CI
 and merge outcomes pending until observed. Maintain the canonical name in all branches and subjects.
 
@@ -193,18 +193,18 @@ PR-D after C. Complete the inherited readability work before removing transition
 ## 6. Sync specs and archive
 
 PR-Z after every other bundle merges. Follow the
-[archive guide](../../schemas/bench-intake/guides/archive.md).
+[archive guide](../../../schemas/bench-intake/guides/archive.md).
 
-- [ ] 6.1 Reconcile every preceding box with actual delivery. Resolve open items, check known-issue
+- [x] 6.1 Reconcile every preceding box with actual delivery. Resolve open items, check known-issue
   coverage and run `openspec validate guide-documentation --strict`.
-- [ ] 6.2 Run `pnpm openspec:overlap --change guide-documentation` and verify there are no deltas to
+- [x] 6.2 Run `pnpm openspec:overlap --change guide-documentation` and verify there are no deltas to
   sync.
-- [ ] 6.3 Record final open items in notes.md, archive, reconcile active pointers and verify
+- [x] 6.3 Record final open items in notes.md, archive, reconcile active pointers and verify
   historical lookup without updating the retired register. Check the archive PR head has no
   unchecked tasks.
 
 After PR-Z merges, follow
-[post-merge checkout cleanup](../../schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup)
+[post-merge checkout cleanup](../../../schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup)
 and report any unsafe or ambiguous checkout.
 
 ## Delivery evidence and lifecycle follow-up
