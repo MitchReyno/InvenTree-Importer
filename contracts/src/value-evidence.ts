@@ -1,4 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox'
+import { Id } from './scalars.ts'
 
 /** Where a reading or proposed value was taken from, so its provenance reads in words. */
 export const SourceKind = Type.Union(
@@ -23,6 +24,38 @@ export const SourceAgreement = Type.Union(
   },
 )
 
+/** How sure the agent is of one value. Whether its sources agree is worked out apart from it. */
+export const Confidence = Type.Union(
+  [Type.Literal('high'), Type.Literal('medium'), Type.Literal('low')],
+  {
+    description:
+      'high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.',
+  },
+)
+
+/**
+ * One of the sources a value's proposal relies on, named by its kind and identifier: an evidence
+ * observation, a version of an evidence file, a note, or an inbox item such as an answer.
+ */
+export const ValueSourceReference = Type.Union(
+  [
+    Type.Object(
+      { kind: Type.Literal('evidence_observation'), evidence_observation_id: Id },
+      { additionalProperties: false },
+    ),
+    Type.Object(
+      { kind: Type.Literal('media_version'), version_id: Id },
+      { additionalProperties: false },
+    ),
+    Type.Object({ kind: Type.Literal('note'), note_id: Id }, { additionalProperties: false }),
+    Type.Object(
+      { kind: Type.Literal('inbox_item'), inbox_item_id: Id },
+      { additionalProperties: false },
+    ),
+  ],
+  { description: 'An entry of this proposal’s relies_on.sources, by its kind and identifier.' },
+)
+
 /** Optional on every value, so readings and proposals retained before them stay valid. */
 export const valueEvidence = {
   source_kind: Type.Optional(SourceKind),
@@ -31,3 +64,5 @@ export const valueEvidence = {
 
 export type SourceKindDto = Static<typeof SourceKind>
 export type SourceAgreementDto = Static<typeof SourceAgreement>
+export type ConfidenceDto = Static<typeof Confidence>
+export type ValueSourceReferenceDto = Static<typeof ValueSourceReference>

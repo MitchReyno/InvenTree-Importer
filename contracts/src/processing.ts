@@ -1,10 +1,10 @@
-import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureSnapshot } from './capture.ts'
 import { captureTags } from './capture-primitives.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { mappedReference } from './effects.ts'
-import { valueEvidence } from './value-evidence.ts'
+import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { SessionContinuation } from './session-continuation.ts'
@@ -540,6 +540,34 @@ export const MatchNote = object({
 })
 const matchNotes = Type.Optional(Type.Array(MatchNote, { minItems: 1, maxItems: 16 }))
 
+const examineMarkings = Type.Array(
+  object({
+    observation_id: Id,
+    text: Type.Array(stageNote, { minItems: 1, maxItems: 32 }),
+  }),
+  { minItems: 1, maxItems: 100 },
+)
+const candidateNames = {
+  mpn: Type.Optional(stageText),
+  manufacturer: Type.Optional(stageText),
+  type: Type.Optional(stageText),
+  description: Type.Optional(stageText),
+}
+const makerFound = {
+  name: stageText,
+  /** The logo set's identifier, when a logo was matched. */
+  logo_id: Type.Optional(stageText),
+  method: Type.Union(
+    (['text', 'logo', 'logo_match', 'inferred'] as const).map((method) => Type.Literal(method)),
+  ),
+}
+const packagingFound = object({
+  kind: stageText,
+  seal: Type.Union([Type.Literal('sealed'), Type.Literal('opened'), Type.Literal('unknown')]),
+})
+const nosSignals = Type.Array(stageText, { minItems: 1, maxItems: 8 })
+const nsnText = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$' })
+
 /**
  * Examine's finding for one lot: each observation's markings verbatim, ranked identity
  * candidates, the maker, packaging, date code, condition, NOS signals, a visible NSN and the
@@ -549,49 +577,113 @@ export const ExamineIdentityV1 = object({
   schema_version: Type.Literal('examine-identity/1'),
   ...stageBase,
   sources: stageSources,
-  markings: Type.Array(
-    object({
-      observation_id: Id,
-      text: Type.Array(stageNote, { minItems: 1, maxItems: 32 }),
-    }),
-    { minItems: 1, maxItems: 100 },
-  ),
+  markings: examineMarkings,
   /** Most likely first. */
   candidates: Type.Array(
     object({
-      mpn: Type.Optional(stageText),
-      manufacturer: Type.Optional(stageText),
-      type: Type.Optional(stageText),
-      description: Type.Optional(stageText),
+      ...candidateNames,
       confidence: Type.Union([Type.Literal('high'), Type.Literal('medium'), Type.Literal('low')]),
       reason: Type.Optional(stageNote),
     }),
     { maxItems: 8 },
   ),
-  maker: Type.Optional(
-    object({
-      name: stageText,
-      /** The logo set's identifier, when a logo was matched. */
-      logo_id: Type.Optional(stageText),
-      method: Type.Union(
-        (['text', 'logo', 'logo_match', 'inferred'] as const).map((method) => Type.Literal(method)),
-      ),
-    }),
-  ),
-  packaging: Type.Optional(
-    object({
-      kind: stageText,
-      seal: Type.Union([Type.Literal('sealed'), Type.Literal('opened'), Type.Literal('unknown')]),
-    }),
-  ),
+  maker: Type.Optional(object(makerFound)),
+  packaging: Type.Optional(packagingFound),
   date_code: Type.Optional(stageText),
   condition: Type.Optional(stageText),
-  nos_signals: Type.Optional(Type.Array(stageText, { minItems: 1, maxItems: 8 })),
-  nsn: Type.Optional(Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$' })),
+  nos_signals: Type.Optional(nosSignals),
+  nsn: Type.Optional(nsnText),
   /** An estimate for the operator to accept or replace, never a count. */
   quantity: Type.Optional(object({ value: Quantity, basis: stageNote })),
   match_notes: matchNotes,
 })
+
+/** A value's own sources: entries of its proposal's `relies_on.sources`, named by reference. */
+const valueSources = Type.Array(ValueSourceReference, {
+  minItems: 1,
+  maxItems: 32,
+  uniqueItems: true,
+})
+
+/** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
+export const ExamineIdentityV2 = object({
+  schema_version: Type.Literal('examine-identity/2'),
+  ...stageBase,
+  sources: stageSources,
+  markings: examineMarkings,
+  /** Most likely first. */
+  candidates: Type.Array(
+    object({
+      ...candidateNames,
+      confidence: Confidence,
+      reason: Type.Optional(stageNote),
+      sources: valueSources,
+    }),
+    { maxItems: 8 },
+  ),
+  maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
+  nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
+  match_notes: matchNotes,
+})
+
+/** A field Examine looked for and could not read, with why. */
+const undetermined = object({
+  determined: Type.Literal(false),
+  why: stageNote,
+})
+
+/** Other values the field's sources gave, each with the sources that gave it. */
+const factAlternatives = <T extends TSchema>(value: T) =>
+  Type.Optional(Type.Array(object({ value, sources: valueSources }), { minItems: 1, maxItems: 4 }))
+
+/** One of a lot's facts: a value with its level and, optionally, its sources; or not determined. */
+const fact = <T extends TSchema>(value: T) =>
+  Type.Union([
+    object({
+      value,
+      confidence: Confidence,
+      sources: Type.Optional(valueSources),
+      alternatives: factAlternatives(value),
+      why: Type.Optional(stageNote),
+    }),
+    undetermined,
+  ])
+
+const FACT_FIELDS = ['quantity', 'packaging', 'date_code', 'condition', 'nos_signals'] as const
+
+/**
+ * The rest of a lot's fields, apart from its identity. A field left out is not recorded yet, so
+ * each record repeats every field recorded before. A quantity is an estimate with its basis.
+ */
+export const ExamineFactsV1 = Type.Object(
+  {
+    schema_version: Type.Literal('examine-facts/1'),
+    ...stageBase,
+    sources: stageSources,
+    quantity: Type.Optional(
+      Type.Union([
+        object({
+          value: Quantity,
+          basis: stageNote,
+          confidence: Confidence,
+          sources: valueSources,
+          alternatives: factAlternatives(Quantity),
+          why: Type.Optional(stageNote),
+        }),
+        undetermined,
+      ]),
+    ),
+    packaging: Type.Optional(fact(packagingFound)),
+    date_code: Type.Optional(fact(stageText)),
+    condition: Type.Optional(fact(stageText)),
+    nos_signals: Type.Optional(fact(nosSignals)),
+  },
+  {
+    additionalProperties: false,
+    // A record with no field would replace the lot's facts with nothing.
+    anyOf: FACT_FIELDS.map((field) => ({ required: [field], properties: { [field]: true } })),
+  },
+)
 
 /**
  * Research's identity amendment: the canonical MPN, the manufacturer and every alias it sourced,
@@ -1122,6 +1214,8 @@ export type ProcessingRelianceDto = Static<typeof ProcessingReliance>
 export type CatalogueProposalDto = Static<typeof CatalogueProposal>
 export type ProcessingProposalV5Dto = Static<typeof ProcessingProposalV5>
 export type ExamineIdentityV1Dto = Static<typeof ExamineIdentityV1>
+export type ExamineIdentityV2Dto = Static<typeof ExamineIdentityV2>
+export type ExamineFactsV1Dto = Static<typeof ExamineFactsV1>
 export type ResearchIdentityV1Dto = Static<typeof ResearchIdentityV1>
 export type ResearchV1Dto = Static<typeof ResearchV1>
 export type StageProposalDto = Static<typeof StageProposal>

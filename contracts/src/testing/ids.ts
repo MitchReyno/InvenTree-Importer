@@ -10,6 +10,9 @@ export const TEST_IDS = {
   lot: '20000000-0000-4000-8000-00000000000a',
   /** The default lot's contribution key (`captureLot`). */
   note: '20000000-0000-4000-8000-000000000011',
+  evidence: '20000000-0000-4000-8000-000000000021',
+  version: '20000000-0000-4000-8000-000000000022',
+  observation: '20000000-0000-4000-8000-000000000023',
   contribution: 'dfffffff-ffff-4fff-8fff-fffffffffff5',
   job: '30000000-0000-4000-8000-000000000001',
   attempt: '30000000-0000-4000-8000-000000000002',

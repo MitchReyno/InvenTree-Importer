@@ -29,7 +29,6 @@ contracts/src/testing/checked.ts unit-test
 contracts/src/testing/ids.ts unit-test
 contracts/src/testing/live.ts unit-test
 contracts/src/testing/operations.ts unit-test
-contracts/src/testing/processing.ts unit-test
 contracts/src/testing/records.ts unit-test
 contracts/src/testing/server.ts unit-test
 contracts/src/testing/session.ts unit-test

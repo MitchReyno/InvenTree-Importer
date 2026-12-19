@@ -72,6 +72,7 @@ export * from './manual.ts'
 export * from './processing.ts'
 export * from './questions.ts'
 export * from './value-evidence.ts'
+export * from './sources-summary.ts'
 export * from './media.ts'
 export * from './operator-review.ts'
 

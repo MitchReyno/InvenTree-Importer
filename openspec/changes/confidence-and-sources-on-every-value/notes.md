@@ -14,7 +14,25 @@ Three options were drawn on the design canvas (Proposals page, board "Confidence
 
 Departures from the plan as first written, now folded into [design D9](design.md#d9-the-display-extends-the-source-chip) and the `ui-design-system` delta: an agent's value no longer names its source on the chip, since the sources half gives their number and the popover lists them; and Medium or Low confidence shows on the level mark, not as a `?` glyph. The chip is still a button that opens the popover, and no state relies on colour alone.
 
+## Implementation
+
+### PR-A: the types, the Examine schemas and the sources summary (task 1)
+
+Task 1.1 checked [proposal.md](proposal.md#current-behavior-and-evidence) against `main` at `099ec6f79` on 2026-12-19: every reader it names is where it says, `ExamineIdentityV1` holds the fields listed, and `SourceAgreement` is still optional on Research's values and readings. The lot's `quantity_basis` is free text of up to 512 characters, the same as the identity's quantity basis, so the facts record keeps that shape.
+
+Departures from the plan:
+
+- **The schemas are in `processing.ts`, not a new module.** They are built from `stageBase`, `stageSources` and `matchNotes`, which live there, and PR-B adds them to `StageProposal` in the same file. A separate module would import `processing.ts` and be imported back by it.
+- **An answer is named as an inbox item.** The relied-on sources have no answer kind: an answer reaches a session as an inbox item and is relied on as `inbox_item`. `ValueSourceReference` therefore names an evidence observation, a media version, a note or an inbox item, and the summary's `answer` kind comes from resolving an inbox item whose kind is an answer (PR-B).
+- **A facts record must hold at least one field.** An empty record would supersede the lot's earlier one and leave no facts.
+- **The schema does not name a disallowed field.** Every contract reports an unsupported field at its parent's path. The server's stage-field check (`agents/tools/stage-outputs.ts`, `VALUE_FIELDS`) names it, and PR-B extends that check to the new kinds, so the scenario "An identity field among the facts" is met there.
+- **Match's identifier rules moved to `identifiers.ts`.** `partNumber` and `companiesAgree` were private to `records-proposed.ts`. The sources summary needs them, and PR-B makes `records-proposed.ts` import the summary, so they moved to a module both import, unchanged.
+- **The refinement rule, pinned (CS-6).** A part number refines an earlier one when, after normalisation, it begins with it; a later value that drops a suffix is a conflict. A manufacturer follows Match's company rule, which is symmetric. A declared alternative is always a conflict.
+
 ## Open items
 
+- For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
+- For PR-B: [#1061](https://github.com/MitchReyno/InvenTree-Importer/issues/1061). The company rule in `identifiers.ts` has drifted from Match's in `match/keys.ts`. Fix it before the projection compares manufacturers with `summariseSources`, or names Match treats as one company will show a false conflict.
+- For PR-B: an inbox item a value cites may be an operator's reply rather than an answer. The resolver decides which summary kind such an entry counts as; the summary has no kind for a reply.
 - Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.
