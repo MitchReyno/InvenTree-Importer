@@ -1,4 +1,3 @@
-import { attemptProfileIn, attemptProfileNotIn } from './attempts/attempts.repository.ts'
 import { countAttemptProposals } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
 import { selectSessionInputVersion } from './inputs.repository.ts'
@@ -283,12 +282,4 @@ export function attemptProposalCount(client: PoolClient, attemptId: string) {
 
 export function jobQuestionCount(client: PoolClient, jobId: string) {
   return countJobQuestions(client, jobId)
-}
-
-export function attemptsSealedFor(profiles: string[]) {
-  return attemptProfileIn(profiles)
-}
-
-export function attemptsNotSealedFor(profiles: string[]) {
-  return attemptProfileNotIn(profiles)
 }

@@ -138,7 +138,7 @@ exec sleep 600
         })
       }
 
-      const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
+      const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
       own(() => fixture.dispose())
       const port = await freePort()
       const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)

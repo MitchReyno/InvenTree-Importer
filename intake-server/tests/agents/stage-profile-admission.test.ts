@@ -31,9 +31,10 @@ describe('stage-profile-admission', () => {
     )
   })
 
-  test('shared-vm-agent/4 has the web access /3 has: readiness, the egress policy and protected hosts', () => {
+  test('only shared-vm-agent/4 has web access: readiness, the egress policy and protected hosts', () => {
     assert.strictEqual(webAccess('shared-vm-agent/4'), 'available')
-    assert.strictEqual(webAccess('shared-vm-agent/3'), 'available')
+    assert.strictEqual(webAccess('shared-vm-agent/3'), 'unavailable')
+    assert.strictEqual(webAccess('shared-vm-agent/2'), 'unavailable')
     assert.strictEqual(webAccess('shared-vm-agent/1'), 'unavailable')
     assert.strictEqual(webAccess('synthetic-session/1'), 'unavailable')
 
@@ -48,11 +49,11 @@ describe('stage-profile-admission', () => {
 
     const env = { INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com' }
     assert.deepEqual(bridgeProtectedHosts(env, 'shared-vm-agent/4'), ['inventory.example.com'])
-    // A `/4` bridge, like `/3`, refuses to start without the origins it must protect.
+    // A `/4` bridge refuses to start without the origins it must protect.
     assert.throws(() => bridgeProtectedHosts({}, 'shared-vm-agent/4'))
   })
 
-  test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does', () => {
+  test('shared-vm-agent/4 reads subscription model lists in the guest', () => {
     assert.strictEqual(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
     assert.strictEqual(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
   })

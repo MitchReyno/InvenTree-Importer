@@ -1,4 +1,3 @@
-import { requireDrainComplete } from '#/agents/vm-drain.service.ts'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, link, lstat, readFile, realpath, rename, unlink } from 'node:fs/promises'
@@ -45,9 +44,7 @@ import { switchManualEffectsDeployment } from '#/review/cutover.service.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { parseRunnerConfig, readRunnerConfig } from '#/review/runner/runner-config.ts'
 
-/**
- * Whether this build can activate the stage effects deployment after drain admission.
- */
+/** Whether this build can activate the stage effects deployment. */
 export const EFFECTS_ACTIVATION_ENABLED = true
 
 export interface EffectsActivationInput {
@@ -135,7 +132,6 @@ export async function activateEffectsDeployment(
   const lock = await targetActivationLock(pool, earlier.profile.targetId)
   try {
     await requireRunnerDatabase(earlier, lock.identityKey)
-    await requireDrainComplete(pool, input.actorId, earlier.profile.targetId)
     return await activateHolding(pool, input, options, earlier)
   } finally {
     await lock.release()

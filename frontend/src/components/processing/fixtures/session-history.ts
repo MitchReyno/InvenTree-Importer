@@ -31,7 +31,7 @@ function attempt(ids: Ids, n: number, number: number, extra: Partial<SessionHist
     session_state: 'running',
     queued_at: at(number === 1 ? 0 : 10),
     started_because: number === 1 ? 'first' : null,
-    profile_id: 'shared-vm-agent/3',
+    profile_id: 'shared-vm-agent/4',
     runs_on: 'agent_vm',
     selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
     actual_model: 'claude-opus-5-5',

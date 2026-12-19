@@ -18,7 +18,7 @@ useSystemClock()
 
 describe('stage-cutover', () => {
   test(
-    'launcher setup preserves stock effects during drain and publishes both configurations on switch',
+    'launcher setup keeps stock effects on a reap launch and publishes both configurations on a normal one',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
@@ -68,53 +68,29 @@ describe('stage-cutover', () => {
       const app = join(root, 'app.json')
       const original = JSON.stringify(state)
       await writeFile(app, original, { mode: 0o600 })
-      const setup = (profile: string, drain: string, launch = '1') =>
+      const setup = (profile: string, launch = '1') =>
         ownedTask(own, (signal) =>
           promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/dev/setup.ts'], {
             cwd: fileURLToPath(new URL('../../', import.meta.url)),
             env: {
               ...env,
               INTAKE_PROCESSING_PROFILE: profile,
-              INTAKE_VM_AGENT_DRAIN: drain,
               INTAKE_DEV_STAGE_CUTOVER: launch,
             },
             signal,
           }),
         )
-      await expect(setup('shared-vm-agent/3', 'false', '')).rejects.toThrow(
+      await expect(setup('shared-vm-agent/4', '')).rejects.toThrow(
         /development_cutover_restart_required/,
       )
       assert.strictEqual(await readFile(app, 'utf8'), original)
-      await setup('shared-vm-agent/3', 'true')
-      assert.strictEqual(await readFile(app, 'utf8'), original)
-      const capture = await fixture.seedCapture()
-      const queued = await lotSession(
-        fixture,
-        { batch: capture.batch, packetA: capture.a },
-        capture.a,
-        {
-          state: 'queued',
-          profile: {
-            id: 'shared-vm-agent/3',
-            settingsRevision: '1',
-            agent: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
-          },
-        },
-      )
       const activation = join(fixture.gateRoot, 'activation.json')
       const oldActivation = await readFile(activation, 'utf8')
       // The recovery-only launch must reach the worker that can release held capacity.
-      await setup('shared-vm-agent/4', 'false', 'reap')
+      await setup('shared-vm-agent/4', 'reap')
       assert.strictEqual(await readFile(app, 'utf8'), original)
       assert.strictEqual(await readFile(activation, 'utf8'), oldActivation)
-      await expect(setup('shared-vm-agent/4', 'false')).rejects.toThrow(/vm_agent_drain_incomplete/)
-      assert.strictEqual(await readFile(app, 'utf8'), original)
-      assert.strictEqual(await readFile(activation, 'utf8'), oldActivation)
-      await fixture.db.pool.query(
-        "UPDATE agent_session SET session_state='finished', turn_count=1 WHERE attempt_id=$1",
-        [queued.attempt],
-      )
-      await setup('shared-vm-agent/4', 'false')
+      await setup('shared-vm-agent/4')
       const capacity = await fixture.db.pool.query<{ rolname: string; rolconnlimit: number }>(
         'SELECT rolname,rolconnlimit FROM pg_roles WHERE rolname=ANY($1)',
         [[fixture.scheduler.name, fixture.runner.name, fixture.apply.name]],
@@ -145,7 +121,7 @@ describe('stage-cutover', () => {
         [fixture.identity.actor, local.attempt],
       )
       const activeState = await readFile(app, 'utf8')
-      await setup('synthetic-session/1', 'false')
+      await setup('synthetic-session/1')
       assert.strictEqual(await readFile(app, 'utf8'), activeState)
       const held = await fixture.db.pool.query(
         'SELECT attempt_id FROM agent_slot WHERE actor_id=$1 AND slot_index=0',

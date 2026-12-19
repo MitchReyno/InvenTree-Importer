@@ -4,12 +4,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
+import { pairedCertificates } from '../support/vm-pairing.ts'
+import { freePort } from '@invimport/test-kit/io'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { describe } from 'node:test'
 
@@ -35,6 +37,47 @@ describe('session-worker', () => {
     }[]
   }
 
+  type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+  /**
+   * The synthetic session worker, paired with `pairing` when one is given. The worker refuses a
+   * pairing whose synthetic route disagrees, so the route is set from the pairing here, once.
+   */
+  function syntheticWorker(
+    fixture: Fixture,
+    root: string,
+    stateRoot: string,
+    pairing?: { pair: string; port: string },
+  ) {
+    return spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
+      ],
+      {
+        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        env: {
+          ...(pairing ? { INTAKE_VM_PAIR: pairing.pair, INTAKE_VM_PORT: pairing.port } : {}),
+          PATH: process.env.PATH,
+          HOME: root,
+          USER: process.env.USER,
+          INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
+          INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
+          INTAKE_AGENT_STATE_ROOT: stateRoot,
+          INTAKE_ACTOR_ID: fixture.config.actorId,
+          INTAKE_TARGET_ID: fixture.config.targetId,
+          INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
+          INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
+          INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
+          INTAKE_SYNTHETIC_ROUTE: pairing ? 'bridge' : 'local',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    )
+  }
+
   test(
     'the session worker runs a synthetic session, waits for an answer and resumes with it',
     { timeout: 120000 },
@@ -46,34 +89,13 @@ describe('session-worker', () => {
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
       const stateRoot = join(root, 'state')
       await mkdir(stateRoot, { mode: 0o700 })
-      const worker = spawn(
-        process.execPath,
-        [
-          '--import',
-          'tsx',
-          fileURLToPath(
-            new URL('../../src/agents/session/session-worker-main.ts', import.meta.url),
-          ),
-        ],
-        {
-          cwd: fileURLToPath(new URL('../../', import.meta.url)),
-          env: {
-            INTAKE_VM_PAIR: process.env.INTAKE_VM_PAIR,
-            INTAKE_VM_PORT: process.env.INTAKE_VM_PORT,
-            PATH: process.env.PATH,
-            HOME: root,
-            USER: process.env.USER,
-            INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
-            INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
-            INTAKE_AGENT_STATE_ROOT: stateRoot,
-            INTAKE_ACTOR_ID: fixture.config.actorId,
-            INTAKE_TARGET_ID: fixture.config.targetId,
-            INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
-            INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
-            INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
-          },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
+      const worker = syntheticWorker(
+        fixture,
+        root,
+        stateRoot,
+        process.env.INTAKE_VM_PAIR
+          ? { pair: process.env.INTAKE_VM_PAIR, port: process.env.INTAKE_VM_PORT! }
+          : undefined,
       )
       let output = ''
       worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
@@ -196,6 +218,36 @@ describe('session-worker', () => {
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
     },
   )
+
+  // The VM case above pairs only on a real VM; this runs its paired start everywhere.
+  test('a paired synthetic worker starts on the bridge route', { timeout: 60000 }, async (t) => {
+    const own = ownedResources(t)
+    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+    own(() => fixture.dispose())
+    const root = await mkdtemp(join(tmpdir(), 'session-worker-pair-'))
+    own(() => rm(root, { recursive: true, force: true }))
+    await pairedCertificates(root)
+    const stateRoot = join(root, 'state')
+    await mkdir(stateRoot, { mode: 0o700 })
+    const worker = syntheticWorker(fixture, root, stateRoot, {
+      pair: join(root, 'bench-coordinator'),
+      port: String(await freePort()),
+    })
+    let output = ''
+    worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+    worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+    own(stoppable(worker))
+    const deadline = Date.now() + 40000
+    while (
+      !output.includes('session supervisor ready') &&
+      worker.exitCode === null &&
+      Date.now() < deadline
+    ) {
+      await delay(200)
+    }
+    assert.ok(output.includes('session supervisor ready'), output)
+    assert.ok(!output.includes('session_agent_configuration_required'), output)
+  })
 
   test(
     'three sessions run at once through the real queue while a fourth waits for a slot',

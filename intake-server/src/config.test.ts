@@ -32,7 +32,6 @@ describe('config', () => {
       'synthetic-session/1',
       'native-agent/2',
       'shared-vm-agent/1',
-      'shared-vm-agent/3',
       'shared-vm-agent/4',
     ]) {
       assert.strictEqual(
@@ -46,6 +45,7 @@ describe('config', () => {
       'restricted-research-stub/1',
       'native-agent/1',
       'shared-vm-agent/2',
+      'shared-vm-agent/3',
       '',
     ]) {
       assert.throws(

@@ -79,9 +79,7 @@ export function bootstrap(
 /** Server-only profile choice. No credential or native executable crosses this boundary. */
 export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): ProcessingConfig {
   const profileId = env.INTAKE_PROCESSING_PROFILE ?? 'synthetic-session/1'
-  // `shared-vm-agent/2` stays a known session profile so its retained attempts can be settled,
-  // but no worker serves it.
-  if (!isSessionProfile(profileId) || profileId === 'shared-vm-agent/2') {
+  if (!isSessionProfile(profileId)) {
     throw new Error('unsupported_processing_profile')
   }
   const syntheticRoute = env.INTAKE_SYNTHETIC_ROUTE ?? 'local'
@@ -113,42 +111,4 @@ export function catalogueCreationSwitch(env: NodeJS.ProcessEnv, config: DevConfi
     throw new Error('unsupported_catalogue_creation_switch')
   }
   return true
-}
-
-/**
- * A start's part in the `shared-vm-agent/3` cutover: `drain` sets the actor's drain fence,
- * `switched` (the stage profile with the drain setting off) runs the drain's admission check, and
- * any other start takes no part. `enabled` is the build's `VM_AGENT_DRAIN_ENABLED`: without it a
- * drain setting refuses and nothing runs the check.
- */
-export type CutoverPhase = 'drain' | 'switched' | undefined
-
-export function cutoverPhase(env: NodeJS.ProcessEnv, enabled: boolean): CutoverPhase {
-  const drain = drainSetting(env.INTAKE_VM_AGENT_DRAIN)
-  if (drain && !enabled) {
-    throw new Error('vm_agent_drain_disabled')
-  }
-  if (!enabled) {
-    return undefined
-  }
-  const profileId = env.INTAKE_PROCESSING_PROFILE
-  if (drain) {
-    // Only the profile being retired drains; any other would never run its retained attempts.
-    if (profileId !== 'shared-vm-agent/3') {
-      throw new Error('unsupported_vm_agent_drain')
-    }
-    return 'drain'
-  }
-  return profileId === 'shared-vm-agent/4' ? 'switched' : undefined
-}
-
-/** `INTAKE_VM_AGENT_DRAIN`: `true` drains, unset, empty or `false` doesn't; anything else refuses. */
-function drainSetting(value: string | undefined) {
-  if (value === undefined || value === '' || value === 'false') {
-    return false
-  }
-  if (value === 'true') {
-    return true
-  }
-  throw new Error('invalid_vm_agent_drain')
 }

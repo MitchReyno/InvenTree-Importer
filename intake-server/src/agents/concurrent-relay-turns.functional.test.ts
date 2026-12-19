@@ -9,9 +9,7 @@ import { freePort } from '@invimport/test-kit/io'
 import { killedGroup, ownedResources, ownedTask, type Own } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { pairedCertificates } from '#test/support/vm-pairing.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
-import { lotSession } from '#test/support/sessions.ts'
-import { saveAgentSettings } from '#/agents/settings.service.ts'
+import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 
@@ -96,8 +94,12 @@ exit 2
     own(killedGroup(child, STOP_MS))
   }
 
-  /** Two queued Claude tool sessions, a coordinator and a relay whose guests behave as `guest` says. */
+  /**
+   * Two queued Claude tool sessions, two lots' Research of one batch, a coordinator and a relay
+   * whose guests behave as `guest` says.
+   */
   async function twoSessions(t: TestHooks, guest: GuestOptions) {
+    // Before the batch, so the relay and the turns are released before its fixture.
     const own = ownedResources(t)
     // Short: the pairing directory sits in it.
     const root = await mkdtemp('/tmp/relay-turns-')
@@ -106,24 +108,14 @@ exit 2
     await mkdir(join(root, 'bin'))
     await writeFile(join(root, 'bin', 'limactl'), FAKE_LIMACTL)
     await chmod(join(root, 'bin', 'limactl'), 0o755)
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    own(() => fixture.dispose())
-    const selection = {
-      provider: 'claude',
-      authentication: 'subscription',
-      model: 'haiku',
-    } as const
-    await saveAgentSettings(
-      fixture.api.pool,
-      fixture.config,
-      singleProvider({ expected_revision: '0', selection, session_concurrency: 2 }),
-    )
-    const capture = await fixture.seedCapture()
-    const profile = { id: 'shared-vm-agent/3' as const, agent: selection, settingsRevision: '1' }
-    const sessions = []
-    for (const lot of [capture.packetA, capture.packetB]) {
-      sessions.push((await lotSession(fixture, capture, lot, { state: 'queued', profile })).attempt)
-    }
+    const lots = await formedLotSessions(t, {
+      count: 2,
+      selection: { provider: 'claude', authentication: 'subscription', model: 'haiku' },
+      sessionConcurrency: 2,
+    })
+    const fixture: Fixture = lots.fixture
+    const sessions = lots.sessions.map((session) => session.attempt)
+    const lotSessions = lots.sessions
     const port = await freePort()
     const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
       protectedHosts: [],
@@ -157,7 +149,7 @@ exit 2
               codexExecutable: '/unused',
             },
             toolUrl: 'http://127.0.0.1:1',
-            drivers: { 'shared-vm-agent/3': driver },
+            drivers: { 'shared-vm-agent/4': driver },
             turnCapacity: bridge.turnCapacity,
           },
           attemptId,
@@ -165,7 +157,7 @@ exit 2
         ),
       )
 
-    return { root, fixture, sessions, run, port, releaseHold, releaseAdmit, entered }
+    return { root, fixture, sessions, lotSessions, run, port, releaseHold, releaseAdmit, entered }
   }
 
   async function sessionRow(fixture: Fixture, attemptId: string) {
@@ -206,7 +198,7 @@ exit 2
   async function turnLog(root: string) {
     const turns = new Map<string, Partial<Record<TurnEvent, number>>>()
     for (const [event, attemptId, at] of await logLines(root)) {
-      if (event === 'launch') {
+      if (event === 'launch' || event === 'lineage') {
         continue
       }
       const turn = turns.get(attemptId) ?? {}
@@ -214,6 +206,17 @@ exit 2
       turns.set(attemptId, turn)
     }
     return turns
+  }
+
+  /** The lineage each turn's command named, by attempt: the guest's session directory. */
+  async function commandLineages(root: string) {
+    const lineages = new Map<string, string>()
+    for (const [event, attemptId, lineage] of await logLines(root)) {
+      if (event === 'lineage') {
+        lineages.set(attemptId, lineage)
+      }
+    }
+    return lineages
   }
 
   /** Resolves once a process other than this one has a connection open to the coordinator. */
@@ -276,7 +279,7 @@ exit 2
     'two tool turns for one provider run at once through one relay',
     { timeout: 150_000 },
     async (t) => {
-      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+      const { root, fixture, sessions, lotSessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
       })
       const [first, second] = sessions
@@ -296,6 +299,15 @@ exit 2
         assert.deepEqual(await failureCodes(fixture, attemptId), [])
       }
       assert.deepEqual(await heldSlots(fixture), [])
+      // The VM tests key a session's files by `LotSession.lineage`: the guest must run there.
+      // It differs from the job, so keying by the job would fail here.
+      for (const session of lotSessions) {
+        assert.notStrictEqual(session.lineage, session.job)
+      }
+      assert.deepEqual(
+        await commandLineages(root),
+        new Map(lotSessions.map((session) => [session.attempt, session.lineage])),
+      )
     },
   )
 

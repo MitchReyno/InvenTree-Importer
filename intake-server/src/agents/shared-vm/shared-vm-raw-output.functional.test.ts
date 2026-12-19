@@ -444,7 +444,7 @@ describe('shared-vm-raw-output', () => {
       const peer = wire(supervisor)
       peer.send({
         credential: worker.credential,
-        manifest: guestManifest('shared-vm-agent/3', 'claude'),
+        manifest: guestManifest('shared-vm-agent/4', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
         opening: { text: 'Opening', instructions: 'Rules', tools: [] },
         ...(offered ? { raw_output: { cutoff_ms: 10_000 } } : {}),
@@ -474,7 +474,7 @@ describe('shared-vm-raw-output', () => {
       const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
-          manifest: guestManifest('shared-vm-agent/3', 'claude'),
+          manifest: guestManifest('shared-vm-agent/4', 'claude'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
           cwd: '/unused',
           signal: AbortSignal.timeout(10_000),
@@ -669,7 +669,7 @@ describe('shared-vm-raw-output', () => {
     const guestEvents = await dropEvents(async () => {
       const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
         {
-          manifest: guestManifest('shared-vm-agent/3', 'codex'),
+          manifest: guestManifest('shared-vm-agent/4', 'codex'),
           identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
           cwd: '/unused',
           signal: AbortSignal.timeout(10_000),
@@ -771,7 +771,7 @@ describe('shared-vm-raw-output', () => {
     const atGuest = new RawOutputSink(rawOutputCutoff(performance.now() + 10_000))
     const ended = await isolatedToolTurnAt(worker.socketPath, worker.credential)(
       {
-        manifest: guestManifest('shared-vm-agent/3', 'claude'),
+        manifest: guestManifest('shared-vm-agent/4', 'claude'),
         identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
         cwd: '/unused',
         signal: AbortSignal.timeout(10_000),
@@ -815,7 +815,7 @@ describe('shared-vm-raw-output', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
     await frames.send({
       credential: worker.credential,
-      manifest: guestManifest('shared-vm-agent/3', 'claude'),
+      manifest: guestManifest('shared-vm-agent/4', 'claude'),
       identity: { attemptId: randomUUID(), turn: '1', lineage: randomUUID() },
       opening: { text: 'Opening', instructions: 'Rules', tools: [] },
       raw_output: { cutoff_ms: 400 },

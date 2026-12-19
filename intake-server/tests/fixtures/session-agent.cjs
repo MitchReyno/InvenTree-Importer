@@ -183,14 +183,6 @@ const sessionsDir = process.env.CODEX_HOME
   : mode === 'resume-only'
     ? path.join(process.env.HOME, '.claude', 'projects')
     : path.join(process.cwd(), 'fake-sessions')
-const TOOLS = settings.tools ?? [
-  'ask',
-  'fetch_evidence',
-  'propose',
-  'read_inbox',
-  'reply',
-  'status',
-]
 
 if (mode === 'ignore-sigterm') {
   process.on('SIGTERM', () => log({ event: 'sigterm-ignored' }))
@@ -218,6 +210,47 @@ function toolTarget() {
 }
 
 let rpc = 0
+let listed
+/**
+ * The intake tools the CLI reports: the settings' `tools` when a test fixes them, else the tool
+ * server's `tools/list`, as the real CLIs read it, so the fake offers what the session's server
+ * does. A server the list cannot be read from is reported as failed, with no tools.
+ */
+function intakeTools() {
+  listed ??= settings.tools ? Promise.resolve(settings.tools) : listTools()
+  return listed
+}
+
+async function listTools() {
+  try {
+    const { url, token } = toolTarget()
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++rpc, method: 'tools/list' }),
+    })
+    const names = (await response.json()).result.tools.map((tool) => tool.name)
+    log({ event: 'tools-listed', tools: names })
+    return names
+  } catch (error) {
+    log({ event: 'tools-list-failed', error: String(error) })
+    return undefined
+  }
+}
+
+/** The intake server as `mcp_status` and the init frame report it, with its tools. */
+async function intakeServer() {
+  const tools = await intakeTools()
+  return {
+    status: tools ? 'connected' : 'failed',
+    tools: [...(tools ?? []), ...(tools && mode === 'extra-tool' ? ['shell'] : [])],
+  }
+}
+
 async function callTool(name, toolArgs) {
   const { url, token } = toolTarget()
   const payload = JSON.stringify({
@@ -706,9 +739,8 @@ if (args[0] === 'app-server') {
       })
     }
     if (frame.method === 'mcpServerStatus/list') {
-      const tools = Object.fromEntries(
-        [...TOOLS, ...(mode === 'extra-tool' ? ['shell'] : [])].map((name) => [name, {}]),
-      )
+      const intake = await intakeServer()
+      const tools = Object.fromEntries(intake.tools.map((name) => [name, {}]))
       reply({ data: [{ name: 'intake', tools }] })
     }
     if (frame.method === 'turn/start') {
@@ -906,18 +938,18 @@ if (args[0] === 'app-server') {
             ...(mode === 'extra-agent' ? ['backend-architect'] : []),
           ].map((name) => ({ name })),
         }
-      if (frame.request.subtype === 'mcp_status')
+      if (frame.request.subtype === 'mcp_status') {
+        const intake = await intakeServer()
         response = {
           mcpServers: [
             {
               name: 'intake',
-              status: 'connected',
-              tools: [...TOOLS, ...(mode === 'extra-tool' ? ['shell'] : [])].map((name) => ({
-                name,
-              })),
+              status: intake.status,
+              tools: intake.tools.map((name) => ({ name })),
             },
           ],
         }
+      }
       send({
         type: 'control_response',
         response: { subtype: 'success', request_id: frame.request_id, response },
@@ -945,8 +977,9 @@ if (args[0] === 'app-server') {
         ? (args[toolsFlag + 1] || '').split(',').filter((name) => CLAUDE_BUILTINS.has(name))
         : []
     log({ event: 'builtins', tools: builtins })
+    const intake = await intakeServer()
     const tools = [
-      ...TOOLS.map((name) => `mcp__intake__${name}`),
+      ...intake.tools.filter((name) => name !== 'shell').map((name) => `mcp__intake__${name}`),
       ...builtins,
       ...(mode === 'extra-tool' ? ['Bash'] : []),
       ...(mode === 'guest-extra-tool' ? ['NotebookEdit'] : []),
@@ -971,7 +1004,7 @@ if (args[0] === 'app-server') {
       session_id: sessionId,
       model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
       tools,
-      mcp_servers: [{ name: 'intake', status: 'connected' }],
+      mcp_servers: [{ name: 'intake', status: intake.status }],
     })
     if (mode === 'deferred-call')
       send({

@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  AgentSelectionDto,
+  CaptureSnapshotDto,
+  ProcessingInputV7Dto,
+  SessionBriefDto,
+} from '@invimport/contracts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
+import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
+import { sessionLeadInputManifest, stageInputManifest } from '#/processing/session-input.ts'
+import { stagePacks } from '#/processing/stage-policy.service.ts'
 
 /** Synthetic retained manual evidence. No inventory/provider connection is constructed. */
 export function manualInputFixture(): CaptureSnapshotDto {
@@ -57,4 +65,47 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
     }),
   )
   return decodeMediaInputs(bytes, sha256(bytes))
+}
+
+/**
+ * An Examine lead's `/7` input on the VM stage profile, built in memory by the builders
+ * `prepareSessionAttempt` uses (`src/processing/sessions/session-attempts.service.ts`): the lead's
+ * manifest over batch-scoped media, its stage pack's digest and a brief with no entries.
+ * `stageInputManifest` checks the result against `ProcessingInputV7`.
+ */
+export function stageLeadInputFixture(agent: AgentSelectionDto): ProcessingInputV7Dto {
+  const capture = manualInputFixture()
+  const media = canonicalMedia({
+    version: 'media-inputs/1',
+    batchId: capture.id,
+    subjectIds: [],
+    evidence: [],
+    attachments: [],
+    versions: [],
+  })
+  const base = sessionLeadInputManifest(
+    capture,
+    { manifest: media, sha256: sha256(Buffer.from(media)).toString('hex') },
+    {
+      id: 'shared-vm-agent/4',
+      agent,
+      settingsRevision: '1',
+      web: { public_pages: false, prefer_datasheets: false },
+    },
+  )
+  const brief: SessionBriefDto = {
+    schema_version: 'bench-intake-brief/1',
+    stage: 'examine',
+    lot_id: null,
+    revision: capture.revision,
+    sections: [{ name: 'batch', count: 0 }],
+    entries: [],
+  }
+  const pages = briefPages(brief)
+  return stageInputManifest(
+    base,
+    stagePacks['shared-vm-agent/4']!.examine,
+    sealBrief(brief, pages, pages.length),
+    undefined,
+  )
 }

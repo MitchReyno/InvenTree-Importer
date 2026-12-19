@@ -25,7 +25,11 @@ import { join } from 'node:path'
 import { connect, type TLSSocket } from 'node:tls'
 import { pairedCertificates } from './vm-pairing.ts'
 import { freePort } from '@invimport/test-kit/io'
-import { emptyProcessingMedia, manualInputFixture } from './processing-input.ts'
+import {
+  emptyProcessingMedia,
+  manualInputFixture,
+  stageLeadInputFixture,
+} from './processing-input.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import {
@@ -124,16 +128,26 @@ export class FakeKeeper {
   }
 }
 
-/** A sealed session input the guest accepts for the route: `/3` for tools, `/1` otherwise. */
+/**
+ * A sealed session input the guest accepts for the route: a `/7` Examine lead on
+ * `shared-vm-agent/4` for tools, a `/6` lot on `shared-vm-agent/1` otherwise.
+ */
 export function laneManifest(
   provider: LaneProvider,
   kind: LaneKind,
   authentication: 'api_key' | 'subscription' = 'subscription',
-) {
+): SessionDriverContext['manifest'] {
+  const agent = {
+    provider,
+    authentication,
+    model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
+  }
+  if (kind === 'tools') {
+    return stageLeadInputFixture(agent)
+  }
   const capture = manualInputFixture()
   const lot = capture.lots[0].id
   const media = emptyProcessingMedia(capture, lot)
-  const profile = kind === 'tools' ? 'shared-vm-agent/3' : 'shared-vm-agent/1'
   return sessionInputV6(
     sessionLotInputManifest(
       capture,
@@ -141,17 +155,13 @@ export function laneManifest(
       'research',
       { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
       {
-        id: profile,
-        agent: {
-          provider,
-          authentication,
-          model: provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5',
-        },
+        id: 'shared-vm-agent/1',
+        agent,
         settingsRevision: '1',
         web: { public_pages: false, prefer_datasheets: false },
       },
     ),
-  ) as unknown as SessionDriverContext['manifest']
+  )
 }
 
 export const laneTurn = {

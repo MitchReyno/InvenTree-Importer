@@ -251,9 +251,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: this sits beside the effects cutover, which is out of scope. Stop at the first reader that the cutover still uses.
 
-- [ ] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
+- [x] 8.1 Check BI-042's open work against the file list and decide: delete here, or hand to BI-011.
 
-- [ ] 8.2 Carry out that decision and run the verification commands.
+- [x] 8.2 Carry out that decision and run the verification commands.
 
 ## 9. Delete the cutover drain and the `/2` and `/3` profiles
 
@@ -273,15 +273,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: after this task, VM web tools exist only on the `/7` pipeline. A ported test whose guarantee holds only for `/6` with web tools is deleted with that reason in the PR body. `handlers.service.ts:427-433` defers citations for `/3` only; confirm `/4` never took that path. The PR body names the rows that stop loading (`/2` and `/3` sessions).
 
-- [ ] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
+- [x] 9.1 Confirm the fence checks and profile references by search, and list the callers of `requireDrainComplete`.
 
-- [ ] 9.2 RED: the config and launcher tests.
+- [x] 9.2 RED: the config and launcher tests.
 
-- [ ] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
+- [x] 9.3 GREEN: delete the drain, the fence checks and the two profiles, and regenerate contracts.
 
-- [ ] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
+- [x] 9.4 Delete the drain tests, port the other `/3` tests to `/4`, and update the registers and docs that name the drain.
 
-- [ ] 9.5 Run the verification commands and the search check.
+- [x] 9.5 Run the verification commands and the search check.
 
 ## 10. Sync specs and archive
 

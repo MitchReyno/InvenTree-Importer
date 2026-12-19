@@ -28,7 +28,6 @@ const {
   startSupervision,
   supervisedEnv,
   recoverOnlyEnv,
-  withoutDrain,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -213,10 +212,8 @@ async function main() {
     throw new Error('pinned_node_24_required')
   }
   const reapAgents = process.argv.includes('--reap-agents')
-  const loaded = await developmentEnvironment(repository)
-  registerEnvironmentSecrets(loaded)
-  // Dropped before the settings are resolved, so its checks can't refuse the recover-only launch.
-  const settings = reapAgents ? withoutDrain(loaded) : loaded
+  const settings = await developmentEnvironment(repository)
+  registerEnvironmentSecrets(settings)
   // The same state directory rule as the database identity; it holds the default VM pairing.
   const { stateDirectory: developmentStateDirectory } = await import(
     pathToFileURL(join(intake, 'src/dev/pg-identity.ts')).href
@@ -402,7 +399,6 @@ async function main() {
     const setupEnv = {
       ...env,
       INTAKE_PROCESSING_PROFILE: resolved.profile,
-      INTAKE_VM_AGENT_DRAIN: String(resolved.drain),
       INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
       INTAKE_DEV_STAGE_CUTOVER: reapAgents ? 'reap' : '1',
       INTAKE_TARGET_PROFILE: target.kind,

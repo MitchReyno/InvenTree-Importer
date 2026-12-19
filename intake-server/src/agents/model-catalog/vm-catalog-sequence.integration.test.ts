@@ -177,7 +177,7 @@ async function run(fixture: Fixture, seed: number, trace: string[], wait: (ms: n
 
 describe('vm-catalog-sequence', () => {
   test('seeded sequences of refreshes, sign-in changes and guest failures keep the scope-request rule', async (t) => {
-    const fixture = await processingFixture({ profileId: 'shared-vm-agent/3', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'shared-vm-agent/4', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     let waited = 0
     useClock(t, {

@@ -5,11 +5,17 @@ export const evidenceFormatHeader = 'x-intake-evidence-format'
 
 /** Receipts belong to one authenticated bridge turn and never enter the MCP response. */
 export interface EvidenceRelease {
-  version: string
-  /** The page the trusted tool server delivered; absent from a host that didn't report it. */
-  page?: number
-  /** A `/7` fetch's photo view, whose release a citation needs; absent before `/7`. */
+  /** The fetch's photo view, whose release a citation needs; absent when the reply names none. */
   viewSeq?: string
+}
+
+/** A tool worker's image fetch always names its view, so a release without one grants nothing. */
+export function requireReleasedView(
+  release: EvidenceRelease,
+): asserts release is EvidenceRelease & { viewSeq: string } {
+  if (release.viewSeq === undefined) {
+    throw new Error('unexpected_evidence_release')
+  }
 }
 
 export class TurnEvidenceReleases {
@@ -35,12 +41,9 @@ export class TurnEvidenceReleases {
     if (evidenceFormat !== 'legacy' && evidenceFormat !== 'current') {
       throw new Error('invalid_evidence_format')
     }
-    const page = result.structuredContent?.delivered?.page
     const viewSeq = result.structuredContent?.view_seq
     const releaseId = randomUUID()
     this.versions.set(releaseId, {
-      version: source.version_id,
-      ...(Number.isInteger(page) && page >= 1 ? { page: page as number } : {}),
       ...(typeof viewSeq === 'string' && /^[0-9]{1,19}$/.test(viewSeq) ? { viewSeq } : {}),
     })
     return { releaseId, evidenceFormat }
