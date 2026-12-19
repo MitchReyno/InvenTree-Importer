@@ -148,21 +148,21 @@ Preserve all historical identities and explicit acceptance evidence.
 PR-C after B. Verify meaning manually against source and owning specs. Prose edits use rendered
 comparisons in place of application test changes.
 
-- [ ] 4.1 Consolidate AGENTS, root and package guides. Keep mandatory triggers, testing
+- [x] 4.1 Consolidate AGENTS, root and package guides. Keep mandatory triggers, testing
   restrictions, data protections and pre-commit obligations. Link to detailed procedures.
-- [ ] 4.2 Shorten frontend, intake and agent architecture. Separate VM operations, diagnostics and
+- [x] 4.2 Shorten frontend, intake and agent architecture. Separate VM operations, diagnostics and
   feature details. Preserve freshness, credentials, state ownership and external-effect
   constraints.
-- [ ] 4.3 Separate testing policy from coverage internals and prior experiments. Extract backend CLI
+- [x] 4.3 Separate testing policy from coverage internals and prior experiments. Extract backend CLI
   reference material. Add tailored scope statements and repair active links in the same moves.
-  - [ ] 4.3.1 Move durable local knowledge into appropriate source and test READMEs. Reconcile
+  - [x] 4.3.1 Move durable local knowledge into appropriate source and test READMEs. Reconcile
     overlapping subsystem architecture files and repair links. Walk a nested source edit and
     fixture review, verifying ancestor discovery, rereads after changes, sibling selection and
     total reading cost.
-  - [ ] 4.3.2 Replace drift-prone inventories with direct lookups. Consolidate fragmented pages,
+  - [x] 4.3.2 Replace drift-prone inventories with direct lookups. Consolidate fragmented pages,
     remove obsolete diagrams and steps, and trace every affected high-stakes instruction through
     the resulting reader journey.
-- [ ] 4.4 Run `pnpm lint:markdown` and `pnpm docs:check`. Walk all four design examples, compare
+- [x] 4.4 Run `pnpm lint:markdown` and `pnpm docs:check`. Walk all four design examples, compare
   required words on equivalent routes against the original baseline and demonstrate a reduction
   for every application. Check all changed anchors and policy readers.
 

@@ -319,3 +319,32 @@ Rechecked lookup, CI validation, archive guidance and dependencies. Tried both m
 
 Sol confirmed the original fixes at d8c376bcd and identified two further instances of unfinished work losing its owner. Accepted both. The rule now covers every archived decision, independent of legacy IDs. Each transfer points to its immediate archived predecessor and legacy ownership must trace back to the original name.
 Checked archive instructions, both report modes, validation and CLI discovery. Tried multiple transfers, a missing or active predecessor, cycles, a moved blocked brief without an ID and an archive retaining evidence only.
+
+## 2026-12-19T19:29+11:00 — PR-C scope and impact before review
+
+The backend tests extracted examples by README headings. Move the stock reader with the reference, preserving both config validations and the parser flag check. Keep the public library surface with the README reader.
+Point historical examples in the proposal to the audited revision. The active guides now route directly to the moved sections.
+
+Trace a control from draft to command, a stopped turn to held capacity, an interrupted import to barcode reconciliation and an intake fixture to test-server isolation.
+Check the required reading graph, sibling and ancestor selection, headings, rendered lists, fenced examples and linked policy readers. Keep Processing responsible for group membership and Match, agents for worker authority and admission, and the executor for designation and effect certainty.
+
+Tried stale cache receipts, late acknowledgements after restore, a lost guest, a credential check without a page save, an ambiguous stock write and running full database tiers from quick starts.
+Remove unsafe shortcuts, distinguish designated writes from owned fixtures and require explicit authority before any external effect.
+Block review on lost safeguards, misleading current commands or ownership, broken readers, or a route that hides a requirement. Wider specialist cleanup and enforcement stay with PR-D.
+
+## 2026-12-19T19:35+11:00 — PR-C round 1 and second impact check
+
+Accepted all four findings on 34fbba350. Restore the sole transport and socket owners, Capture command exclusion and revision handoff, and the distinction between agent-reported URLs and delivered evidence. Reject credentials even in a well-shaped URL.
+The earlier root guides disagreed on required checks. The live main rules differ from both descriptions. Replace the frozen list with a direct lookup and retain the independent project merge gate.
+
+Checked source, policy readers and sibling actions for foreign targets, redirects, a late refresh after evidence changes, pending answer drafts, newer image revisions, credential-bearing citations and an optional failed job. Preserve explicit reconciliation and block merge on any selected failure.
+
+## 2026-12-19T19:37+11:00 — PR-C round 2 and integration impact
+
+Sol cleared all four corrections on 0805e17ad. Concurrent #1095 changed the Claude admission rules in the original architecture. Reconcile both paragraphs with the new session README and runtime guide.
+Check the guest tool exception to bare mode against host and subscription turns. A wrong key source still refuses every API-key turn before tool use. Keep upstream runtime and fixture changes unchanged.
+
+## 2026-12-19T23:00+11:00 — PR-C round 3 and integration impact
+
+Sol approved ee40ca38b. Before merge, #1094 split the frontend test jobs. Keep the updated runner and coverage owners in both guides. Link to the current budgets and live branch rules.
+Checked the failed-child and skipped-draft paths, request-target checks, artifact names and per-test versus scaled file limits. A workflow rollup does not establish branch protection. Keep upstream code and workflows unchanged.

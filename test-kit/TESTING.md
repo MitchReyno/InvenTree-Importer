@@ -1,6 +1,10 @@
 # Testing the test kit
 
-The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to `@invimport/test-kit`.
+**Purpose** — Help contributors select and run tests for the shared test helpers.
+
+**Include** — Package conventions for runner behaviour, resource cleanup and helper verification.
+
+**Exclude** — Follow [shared testing policy](../TESTING.md) for common obligations and [package setup](README.md) for installation and usage.
 
 ## Layout and commands
 
