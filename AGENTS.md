@@ -2,18 +2,29 @@
 
 ## Read the code guidelines first
 
-Agents must read the relevant code guidelines before writing, changing or reviewing any code, including tests and scripts. This is a requirement, not background reading:
+Before writing, changing or reviewing code (including tests and scripts) or documentation, read the applicable files below in this session. Read them before the first edit or finding. Reread changed files. A summary or earlier session cannot substitute.
+Name them in delegated briefs and require the same reading. Cite the rule behind each review finding.
 
-- Always read the [shared code guidelines](CODE_GUIDELINES.md).
-- Also read the guidelines of every application the work touches: [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) or [intake server](intake-server/CODE_GUIDELINES.md).
-- Packages without their own guidelines, such as `contracts`, `media-decoder` and `tooling`, follow the shared guidelines plus any guidelines their README names.
-- For work on tests, also read the [testing guide](TESTING.md) and the `TESTING.md` of every package the work touches.
+## Required reading
 
-Read them in the current session before the first edit or the first review finding. A summary, memory or earlier session does not count, and a file that changes during the work must be read again. When delegating implementation or review to a subagent or another agent, name these files in the brief and require it to read them. A review checks the change against the guidelines and cites the rule each finding breaks.
+Follow every applicable row. Combine paths for work across areas and read each file once unless it changes.
+
+- **Always** [Shared guidelines](CODE_GUIDELINES.md), [ownership](ARCHITECTURE.md) and [testing strategy](TESTING.md).
+- **Documentation** [Writing and reviewing guides](DOCUMENTATION.md).
+- **Backend** [Guidelines](backend/CODE_GUIDELINES.md), [README](backend/README.md) and [architecture](backend/ARCHITECTURE.md).
+- **Frontend** [Guidelines](frontend/CODE_GUIDELINES.md), [README](frontend/README.md) and [architecture](frontend/ARCHITECTURE.md).
+- **Frontend tests** [Test guide](frontend/TESTING.md).
+- **Intake-server** [Guidelines](intake-server/CODE_GUIDELINES.md), [README](intake-server/README.md) and [architecture](intake-server/ARCHITECTURE.md).
+- **Intake-server tests** [Test guide](intake-server/TESTING.md).
+- **Contracts tests** [Test guide](contracts/TESTING.md).
+- **Media-decoder tests** [Test guide](media-decoder/TESTING.md).
+- **Test-kit tests** [Test guide](test-kit/TESTING.md).
+
+For code and tests read existing READMEs from each package root through the affected directories. Include siblings when their responsibilities change. Follow package guidelines named there and every affected package’s TESTING.md for test work.
 
 ## Project map
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for application ownership, and [TESTING.md](TESTING.md) for the kinds of test and each package's testing guide. For work in an application, also read its README and architecture: [backend](backend/README.md), [backend architecture](backend/ARCHITECTURE.md); [frontend](frontend/README.md), [frontend architecture](frontend/ARCHITECTURE.md); [intake server](intake-server/README.md), [intake-server architecture](intake-server/ARCHITECTURE.md). Keep the owning architecture and active references current when boundaries change. Current required behavior is in the [main specs](openspec/specs/); backend import execution follows the [durable import execution spec](openspec/specs/durable-import-execution/spec.md) and its sibling import specs. Plan nontrivial work as an OpenSpec change (see [docs/openspec.md](docs/openspec.md)) and record departures from the plan, unexpected challenges and open items in that change's `notes.md` as they happen. A change that adds or alters persisted state (checkpoints, session `memory` fields, outbox or retry records) keeps a state table in its `design.md`: each field's meaning, what sets, clears and reads it, and the invariant it keeps. During review loops, record each round's findings, decisions and pre-review impact check in the change's `notes.md`. Do not write handover documents, even where an older plan under `docs/` still asks for one; this rule overrides those clauses. Put routine verification and review outcomes in the PR description, and attach evidence (screenshots, recordings, recorded output) there instead of committing it; see [evidence goes on the PR](CODE_GUIDELINES.md#evidence-goes-on-the-pr).
+Keep the owning architecture and active references current when boundaries change. Current required behavior is in the [main specs](openspec/specs/); backend import execution follows the [durable import execution spec](openspec/specs/durable-import-execution/spec.md) and its sibling import specs. Plan nontrivial work in named OpenSpec changes (see [docs/openspec.md](docs/openspec.md)) and record departures from the plan, unexpected challenges and open items in that change's `notes.md` as they happen. A change that adds or alters persisted state (checkpoints, session `memory` fields, outbox or retry records) keeps a state table in its `design.md`: each field's meaning, what sets, clears and reads it, and the invariant it keeps. During review loops, record each round's findings, decisions and pre-review impact check in the change's `notes.md`. Do not write handover documents, even where an older plan under `docs/` still asks for one; this rule overrides those clauses. Put routine verification and review outcomes in the PR description, and attach evidence (screenshots, recordings, recorded output) there instead of committing it; see [evidence goes on the PR](CODE_GUIDELINES.md#evidence-goes-on-the-pr).
 
 ## Portable paths
 
@@ -43,13 +54,10 @@ Agree a change's scope and the bar for a blocking review finding before the firs
 
 ## Impact analysis before committing
 
-Before every commit, make an impact analysis pass over the staged changes and record it. The `impact-analysis` commit hook refuses a commit until the pass is recorded for exactly the staged content, but the rule applies without the hook too.
+Before each commit, follow [impact analysis](docs/impact-analysis.md) for the final formatted index, even without the hook. Run `pnpm impact report`, check readers, siblings, order, state, tests and docs, then try to break the change.
+Do this yourself unless explicitly authorised to delegate. Fix findings, restage and repeat. Record both passes with `pnpm impact ack --summary "..." --adversarial "..."`. Editing a file voids its acknowledgement.
 
-1. Stage the final, formatted content.
-2. Run `pnpm impact report`. It lists each file's importers, the uses of the names the change touches, the code, configuration and docs that name the file, and the tests that reach it. Work through its checklist for every file: readers, siblings, order, state, tests and docs, and an adversarial pass that tries to break the change. Do that pass yourself. A subagent may do it only when you have been given permission for that pass. Fix what you find, re-stage and run the report again.
-3. Run `pnpm impact ack --summary "<what you checked, what you found and what you fixed>" --adversarial "<what you tried to break, and what you found>"`, then commit. Editing an acknowledged file afterwards voids its acknowledgement.
-
-Formatting-only code edits (Prettier formats both versions identically) and merge results taken unchanged from the merged branch skip the whole check. Test files, docs and OpenSpec plans that nothing else names or reads skip only the surface search; the judgment, including the adversarial pass, still applies, and active spec deltas under `openspec/changes/<change>/specs/` get the search because the overlap check reads them. `pnpm impact status` shows how each staged file is classed. Do not skip the hook (`SKIP=impact-analysis` or `--no-verify`) without explicit permission for that commit. Run the commands from the repository root, or as `pnpm -w impact` inside a package directory. The [impact analysis guide](docs/impact-analysis.md) has the commands, the classes and the tools' limits. A change's pre-review impact check still goes in its `notes.md`, as the project map says. When the impact check records the adversarial pass for a commit, that record is the pass for that commit.
+Use `pnpm impact status` for exemptions. Judgment-only files still need the adversarial pass. Record pre-review impact in change notes. Never bypass the hook without explicit permission for that commit.
 
 ## Testing
 
@@ -82,7 +90,7 @@ Leave all of this out of the change:
 - a rollback whose purpose is to keep those rows readable
 - a test whose only purpose is to prove an older stored shape still loads
 
-The rule stands until real batches exist. From then on, existing rows are migrated or the change stays compatible with them. Do not design or build that in the current change. [BI-011](docs/PLANNED_FUNCTIONALITY.md) is the later sweep of unused compatibility code, and it follows the same boundary.
+The rule stands until real batches exist. From then on, existing rows are migrated or the change stays compatible with them. Do not design or build that in the current change. [BI-011](openspec/changes/remove-unused-legacy-code/) is the later sweep of unused compatibility code, and it follows the same boundary.
 
 These stay in force:
 

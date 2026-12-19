@@ -252,8 +252,10 @@ test('a Vitest report without its package, or a frontend one without its project
 const {
   RUNS,
   mergeReports,
+  parseCli,
   planRuns,
   projectArguments,
+  selectedRuns,
 } = require('../test-budgets/vitest-projects.cjs')
 const { PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
@@ -320,6 +322,29 @@ test('a run names each of its projects', () => {
 
 test('every Vitest project is in exactly one CI run', () => {
   assert.deepEqual(RUNS.flat().sort(), [...PROJECTS].sort())
+})
+
+test('a CI job can run one project subset from the full collection list', () => {
+  assert.deepEqual(selectedRuns({ only: ['component'] }), [['component']])
+  assert.deepEqual(
+    selectedRuns({ except: ['component'] }),
+    RUNS.filter((projects) => !projects.includes('component')),
+  )
+  const collected = [
+    { file: 'src/a.test.ts', projectName: 'unit' },
+    { file: 'src/b.test.tsx', projectName: 'component' },
+  ]
+  assert.deepEqual(planRuns(collected, { runs: selectedRuns({ only: ['component'] }) }), {
+    planned: [['component']],
+    notes: [],
+    problems: [],
+  })
+  assert.deepEqual(parseCli(['out', 'list.json', 'coverage', '[]', '--only', 'component']).runs, [
+    ['component'],
+  ])
+  assert.throws(() => selectedRuns({ only: ['component'], except: ['unit'] }), /not both/)
+  assert.throws(() => selectedRuns({ only: ['nope'] }), /unknown project nope/)
+  assert.throws(() => parseCli(['out', 'list.json', '--only']), /needs a project name/)
 })
 
 test('a missing report is noted, not fatal', () => {

@@ -183,8 +183,9 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertEqual(coverage.count("github.event.pull_request.draft != true"), 1)
         self.assertEqual(ci.count("github.event.pull_request.draft != true"), 1)
         suites = workflows.joinpath("test.yml").read_text(encoding="utf-8")
-        # Backend, frontend, packages and tooling, and end-to-end.
-        self.assertEqual(suites.count("!inputs.draft"), 4)
+        # Backend, frontend other, frontend component, the frontend rollup, packages and
+        # tooling, and end-to-end.
+        self.assertEqual(suites.count("!inputs.draft"), 6)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
         # Unit, policy, the integration and functional shards, and their two rollups.
         self.assertEqual(intake.count("!inputs.draft"), 6)

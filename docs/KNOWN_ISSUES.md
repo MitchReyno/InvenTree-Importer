@@ -1,6 +1,6 @@
 # Known issues
 
-Known issues are defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here. Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)). Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); issues cross-link where they overlap.
+Known issues are defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here. Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)). Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [OpenSpec changes](openspec.md); issues cross-link where they overlap.
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
 
@@ -16,30 +16,30 @@ gh issue list --label known-issue --state open --limit 200
 
 The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list. The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
-| Field | Values |
-| --- | --- |
-| Type | Required. Bug, Performance, Missing Functionality or Testing. The form sets Bug; change it when the defect is a performance problem, missing functionality or a fault or gap in the tests. Task and Feature are not known issues. |
-| Priority | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
-| Effort | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation. |
-| Start date | Optional. Set it only when work is scheduled to begin. Most issues leave it empty. |
-| Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty. |
-| Area | The code and, where one applies, the spec capability whose behaviour the issue falls short of. |
-| Reached by | The sequence of events that reaches it. |
-| Impact | What goes wrong, and how likely it is in normal use. |
-| Direction | The likely fix, when known. Omit the heading when it is not. |
-| Found in | The change or pull request that found it. |
+| Field       | Values                                                                                                                                                                                                                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type        | Required. Bug, Performance, Missing Functionality or Testing. The form sets Bug; change it when the defect is a performance problem, missing functionality or a fault or gap in the tests. Task and Feature are not known issues.                                                                                                             |
+| Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
+| Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
+| Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
+| Target date | Optional. Set it only when there is a date the issue is expected to be finished. Most issues leave it empty.                                                                                                                                                                                                                                  |
+| Area        | The code and, where one applies, the spec capability whose behaviour the issue falls short of.                                                                                                                                                                                                                                                |
+| Reached by  | The sequence of events that reaches it.                                                                                                                                                                                                                                                                                                       |
+| Impact      | What goes wrong, and how likely it is in normal use.                                                                                                                                                                                                                                                                                          |
+| Direction   | The likely fix, when known. Omit the heading when it is not.                                                                                                                                                                                                                                                                                  |
+| Found in    | The change or pull request that found it.                                                                                                                                                                                                                                                                                                     |
 
 ## Estimating effort
 
 The person or agent who files an issue has just read the code around it, so that is the cheapest moment to size the fix. Set the Effort field then, from the issue's own Area and Direction and what the review already showed.
 
-| Effort | Roughly |
-| --- | --- |
-| XS | Under an hour: a line of documentation, one test, a one-site fix |
-| S | A few hours: one file or one helper, with its tests |
-| M | A day or two: several files, or a fixture or harness that other tests depend on |
-| L | Several days: crosses modules, or needs a plan of its own |
-| XL | A week or more |
+| Effort | Roughly                                                                         |
+| ------ | ------------------------------------------------------------------------------- |
+| XS     | Under an hour: a line of documentation, one test, a one-site fix                |
+| S      | A few hours: one file or one helper, with its tests                             |
+| M      | A day or two: several files, or a fixture or harness that other tests depend on |
+| L      | Several days: crosses modules, or needs a plan of its own                       |
+| XL     | A week or more                                                                  |
 
 Give the estimate only when it takes almost no extra work. Do not read more code, run anything or investigate in order to size an issue. Leave Effort unset when:
 
@@ -91,6 +91,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    ```
 
    Add a `### Direction` heading only when the likely fix is known. The form writes the same headings from its fields.
+
 3. Set the Priority field to the same value as the Priority heading. Do not add a `priority:` label. Estimate the effort and set the Effort field when the size is clear from what you already know ([Estimating effort](#estimating-effort)); otherwise leave it unset. Leave Start date and Target date empty unless a real date applies.
 
    ```sh
@@ -119,6 +120,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    ```
 
    Effort uses the same call with the Effort field and one of its options (XS, S, M, L or XL). A date field takes `dateValue` (`YYYY-MM-DD`) instead of `singleSelectOptionId`.
+
 4. Link the issues that belong together. A relationship is for an overlap: neither issue is part of the other, and neither has to be finished first. A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a defect that has several, and not for a cross-reference. `--parent` and `--blocked-by` on `gh issue create` set those at filing. For issues that already exist, `issueId` on `addSubIssue` is the parent:
 
    ```sh
@@ -131,6 +133,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    ```
 
    `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
+
 5. Mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same defect; the search in step 1 is what keeps the list to one issue each.

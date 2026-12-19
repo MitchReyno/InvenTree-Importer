@@ -269,3 +269,53 @@ The follow-up pass traced PR and push comparisons, refreshed merges, cutover ord
 GPT-6.2 Sol accepted the guide comparison on `fbf4601c4` and found that a damaged parent could become the reference for the frozen register. Accepted. Both rounds involved choosing the right comparison revision. The design now separates moving guide budgets from the fixed historical record.
 
 The pre-review pass searched for “snapshot”, “notice”, “freeze” and “recovery” across the plan. It traced initial retirement, stale edits, intervening pushes, marker loss and exact restoration. Task 3.5.2 tests the shared invariant across sequences instead of adding a repair bypass.
+
+## 2026-12-19T17:42+11:00 — Tasks 1–2 (PR-A)
+
+Implementation began after the plan merged. The user reserved each subsequent merge for approval. The local checkout uses an isolated implementation branch.
+
+The standalone Node API of [remark-validate-links](https://github.com/remarkjs/remark-validate-links) does not validate headings across documents. Use the existing unified and Remark parser versions directly with [github-slugger 2.0.0](https://github.com/Flet/github-slugger) for heading identities. This keeps both sides of a comparison in memory and avoids reading linked files from a different checkout. The slugger is ISC-licensed with no runtime dependencies.
+
+## 2026-12-19T17:52+11:00 — PR-A impact and review scope
+
+Block on reproducible failures of tasks 1–2, including lost instructions, misleading counts, unsafe reads, regressions escaping CI or broken impact acknowledgement. Register migration, shortening and strict enforcement have later owners.
+
+Traced the reading lists, parser dependencies, both CLI consumers, CI events and the hook. Counting nested READMEs on the old tree hid new obligations, so the initial comparison now follows the original package-level rule.
+Knip needed the parser as an entry. Tried divergent histories, missing objects, stale exceptions, moved code, unstaged fixes, deleted images, duplicate headings, cycles and symlinks. The fixture now counts the title text without the Markdown heading marker.
+
+## 2026-12-19T17:57+11:00 — PR-A review 1 and second impact check
+
+Sol found four issues on 36008f447. Accepted all four. Separate hard breaks and preserve inline word boundaries in cells. Count embedded HTML with the already locked MIT parser parse5. Combine documentation and area triggers, and include the frontend root README obligation on both sides of the transition.
+Layout references stay conditional. An invalid previous policy now produces a recovery warning while the repaired policy measures the original tree without historical exceptions.
+
+Rechecked parser and report consumers, dependency pins and the frontend reading list. Tried both hard-break forms, nested inline markup, HTML anchors and images, overlapping reading lists, malformed JSON and stale exceptions. A repair still rejects growth against actual base text.
+
+## 2026-12-19T18:35+11:00 — PR-B inventory and ownership
+
+At 7f6b38fc1 the 73 rows exclude the fenced example. BI-073 belongs to open #1092. The archived BI-022 proposal explicitly resolves the abandoned lot-session-handoff use of BI-020 in favour of the UI work. Four active changes have no row.
+BI-010, BI-026 and BI-027 have archived implementations with outstanding decisions or qualifications. No live work is authorised. BI-012 contains only its schema file and redirect.
+
+## 2026-12-19T18:44+11:00 — PR-B ownership decisions before cutover
+
+The migration rejects missing owners for BI-010, BI-026 and BI-027 together. Proposed separate follow-up briefs preserve the decision blocker and the outstanding hardware qualifications independently. The rehearsal used disposable owners only.
+The register remains live until the ownership choice and handling of the concurrent BI-073 writer in #1092 are resolved. Recheck main and open writers before freezing.
+
+## 2026-12-19T18:51+11:00 — PR-B migration and impact before review
+
+Separate briefs carry BI-010, BI-026 and BI-027 because the provider decision and two hardware checks have different completion criteria. Each names the archived implementation in `priorChange`. No archive was edited.
+BI-073 remains with #1092 and its existing brief. If it follows this cutover, refresh the branch, keep its brief, transfer the planning facts there and restore the frozen files. If it lands first, regenerate the snapshot and reconcile the added row before merging this PR.
+
+Block on lost ownership, changed intent or authority, broken lookup, validation or CI, and any surviving instruction to write the register. Checked all three CLI consumers, both skill trees, schema output, active tasks, historical links and the planned-code filter.
+Tried inherited register damage, partial repairs, stale additions, missing history, false delivery, overlapping identities and cancelled dependencies. Replaced a loose text match with an exact prior change name and archive check.
+
+## 2026-12-19T18:56+11:00 — PR-B round 1 and second impact check
+
+Sol found three gaps at 7825d41cb. Accepted all three. Reserve BI-073 for read-proposals-per-lot using its original branch commit as historical evidence until the actual owner arrives. Reject an unfinished migrated record disappearing into archive.
+Require an explicit delivery record with merged implementation reference and acceptance. Narrative evidence about a plan merge cannot set Done.
+
+Rechecked lookup, CI validation, archive guidance and dependencies. Tried both merge orders, a different claimant, a real directory move with missing approval, cancellation, and narrative plan acceptance without implementation. Only an explicit terminal decision closes migrated work.
+
+## 2026-12-19T18:58+11:00 — PR-B round 2 and third impact check
+
+Sol confirmed the original fixes at d8c376bcd and identified two further instances of unfinished work losing its owner. Accepted both. The rule now covers every archived decision, independent of legacy IDs. Each transfer points to its immediate archived predecessor and legacy ownership must trace back to the original name.
+Checked archive instructions, both report modes, validation and CLI discovery. Tried multiple transfers, a missing or active predecessor, cycles, a moved blocked brief without an ID and an archive retaining evidence only.

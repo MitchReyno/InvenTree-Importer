@@ -6,7 +6,7 @@ import { render } from '#/test/render'
 import { agentSettings } from '#/test/agent-settings'
 import { agentSettingsServer } from '#/test/agent-settings-server'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
-import { Settings } from './Settings'
+import { AgentsSection } from './AgentsSection'
 
 vi.mock('#/debug/useReadiness', () => ({
   useReadiness: () => ({ data: { web: 'available' } }),
@@ -22,19 +22,16 @@ const bothOn = agentSettings('7', claude, {
 
 type DirtyReport = { dirty: boolean; beforeLeave?: BeforeLeave }
 
-/** Renders Settings › Agents over the fake server, then moves to fake timers. */
+/** Renders the Agents page over the fake server, then moves to fake timers. */
 async function renderAgents(initial: AgentSettingsDto = agentSettings('7', claude)) {
   const server = agentSettingsServer(initial)
   const reports: DirtyReport[] = []
   const { unmount } = render(
-    <Settings
-      section="agents"
-      returnTo={undefined}
-      agents={server.asClient()}
+    <AgentsSection
+      client={server.asClient()}
       onDirtyChange={(dirty, beforeLeave) => {
         reports.push({ dirty, beforeLeave })
       }}
-      replaceSubsection={vi.fn()}
     />,
   )
   await screen.findByRole('group', { name: 'Claude' })

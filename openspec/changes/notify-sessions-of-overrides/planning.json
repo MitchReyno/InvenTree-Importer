@@ -1,0 +1,11 @@
+{
+  "legacyIds": ["BI-072"],
+  "type": "Feature",
+  "priority": "High",
+  "size": "Unknown",
+  "decision": "Idea",
+  "conditions": "BI-070 (`confidence-and-sources-on-every-value`) and BI-071 (`decide-fields-from-confidence`).",
+  "evidence": "Idea — brief recorded; not yet planned.",
+  "prerequisites": ["confidence-and-sources-on-every-value", "decide-fields-from-confidence"],
+  "intent": "When the operator overturns an agent's value, or an answer makes a different value the accepted one, the session that gave the value is told, and then every session that used it. Reliance is recorded per value, for identity and quantity first, so a changed quantity reaches a running session as a notice and release is left for real identity changes."
+}

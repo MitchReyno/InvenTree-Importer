@@ -13,7 +13,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { agentSettings, agentSettingsUpdate } from '#/test/agent-settings'
 import { modelCatalog } from '#/test/model-catalog'
-import { Settings } from './Settings'
+import { AgentsSection } from './AgentsSection'
 
 vi.mock('#/debug/useReadiness', () => ({ useReadiness: () => ({ data: { web: 'available' } }) }))
 
@@ -67,12 +67,9 @@ type Api = ReturnType<typeof client>
 
 function page(api: Api) {
   return (
-    <Settings
-      section="agents"
-      returnTo={undefined}
-      agents={api as unknown as ReturnType<typeof agentsClient>}
+    <AgentsSection
+      client={api as unknown as ReturnType<typeof agentsClient>}
       onDirtyChange={vi.fn()}
-      replaceSubsection={vi.fn()}
     />
   )
 }

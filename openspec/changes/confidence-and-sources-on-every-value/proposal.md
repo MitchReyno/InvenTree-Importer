@@ -27,7 +27,7 @@ This change is display and recording only. It does not change what is accepted, 
 ## Change identity and linked items
 
 - Canonical change name: `confidence-and-sources-on-every-value`. Branches `<type>/confidence-and-sources-on-every-value-<suffix>`; subjects `type(confidence-and-sources-on-every-value): …`.
-- Linked BI items: [BI-070 — Confidence and sources on every value](../../../docs/PLANNED_FUNCTIONALITY.md#bi-070--confidence-and-sources-on-every-value).
+- Linked BI items: [BI-070 — Confidence and sources on every value](planning.json).
 - Origin: Mitch's notes of 2026-12-18 on confidence levels, and the decisions made with them that day: keep the names High, Medium and Low; one scale on every field; sources shown apart from confidence; Examine's fields recorded individually with the identity fields kept together.
 
 ## Current behavior and evidence

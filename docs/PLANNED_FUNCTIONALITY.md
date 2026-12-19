@@ -1,3 +1,6 @@
+> **Retired.** This historical copy is read-only. All instructions below applied before retirement. Use [OpenSpec planning](openspec.md) and `pnpm openspec:backlog` for current work.
+> [Original register and relative links](https://github.com/MitchReyno/InvenTree-Importer/blob/7f6b38fc111e293061d1e6e312513ac86e31a5fb/docs/PLANNED_FUNCTIONALITY.md)
+
 # Planned Bench Intake functionality
 
 This repository index tracks requested future features, fixes, improvements and maintenance for the interactive app on `main`. Each item links directly to its OpenSpec change for details. Plans are not implementation or release commitments.
@@ -390,10 +393,10 @@ Developers have no real InvenTree to run Bench Intake or the importer against lo
 
 #### BI-074 — Keep documentation focused
 
-Give agents clear guidance on what each document should include and exclude, and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
+Define guide ownership and check documentation growth locally and in CI. Retire this register in favour of OpenSpec changes while preserving existing references. Shorten required reading, make focused references easy to find and complete the wider Markdown readability work from [BI-012](#bi-012--improve-markdown-readability).
 
 - Change: `guide-documentation`
-- Status: Proposed
+- Status: In progress
 - Size: L — shared tooling and a cross-application documentation pass.
 - Prerequisites: None. The existing Markdown job and project workflow can be extended independently of product changes.
 - OpenSpec: [guide-documentation](../openspec/changes/guide-documentation/)
@@ -764,10 +767,10 @@ BI-066 lists the source files and core flows that lack a required test, reports 
 Bench Intake built and tested an older one-shot Processing pipeline beside agent sessions, although no instance depended on it. This change removes that pipeline with its worker, runner contracts and research broker, the read paths for stored shapes nothing writes any more, and the `shared-vm-agent/3` cutover drain with the `/2` and `/3` profiles. No fallback is kept: batches holding those rows are cleared with `pnpm dev:wipe-batches` before the app runs, as [database contents](../AGENTS.md#database-contents) allows until real batches exist. It takes over the three leftovers BI-011 listed from BI-040; the effects cutover, the `/6` pipeline and the old-link and old-image guards stay with BI-011.
 
 - Change: `remove-retired-processing-paths`
-- Status: In progress — plan merged in #1037; tasks 1 and 2 of 10 merged in #1045 and #1050; tasks 3 to 5 (the server's one-shot code, the contracts and frontend, the docs) in delivery.
+- Status: Done — plan merged in #1037; tasks 1 to 9 merged in #1045, #1050, #1052, #1055, #1057, #1059, #1060 and #1063, with real-VM qualification of the offline rows and the live-tools rows run on PR-I (the L1 and L3 live rows were left out); specs synced and the change archived in its final PR.
 - Size: L — mostly deletion across the intake server, contracts, launcher and frontend, with about 30 test files moved to a session profile, in nine PRs after the plan.
 - Prerequisites: None. Coordinates with BI-040 (`save-agent-settings-together`), BI-029 (`capture-agent-raw-output`), BI-042 (`write-to-real-inventree`) and BI-033 (`provision-grants-once`), which touch the same files or requirements: whichever merges second adapts.
-- OpenSpec: [remove-retired-processing-paths](../openspec/changes/remove-retired-processing-paths/)
+- OpenSpec: [remove-retired-processing-paths](../openspec/changes/archive/2026-12-19-remove-retired-processing-paths/)
 
 #### BI-053 — Module public surfaces
 

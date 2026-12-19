@@ -24,7 +24,7 @@ Mitch chose this direction on 2026-12-11. The four decisions were:
 
 The canonical change name is `write-to-real-inventree`. Every delivering branch and every commit or PR subject carries it, as in `feat(write-to-real-inventree): link stock barcodes after create`.
 
-This change delivers [BI-042](../../../docs/PLANNED_FUNCTIONALITY.md#bi-042--write-approved-imports-to-a-real-inventree). [BI-043](../../../docs/PLANNED_FUNCTIONALITY.md#bi-043--import-parity-with-the-cli) (`import-parity-with-cli`) builds on the plan version and capability manifest introduced here. The repository index owns current priority, size, prerequisites and status.
+This change delivers [BI-042](planning.json). [BI-043](../import-parity-with-cli/) (`import-parity-with-cli`) builds on the plan version and capability manifest introduced here. `planning.json` owns current priority, size, prerequisites and status.
 
 ## Current behavior and evidence
 

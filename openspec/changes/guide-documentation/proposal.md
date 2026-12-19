@@ -9,8 +9,8 @@ belongs there and catch renewed growth during review.
 ## Change identity and linked items
 
 - Canonical change name: `guide-documentation`.
-- [BI-074](../../../docs/PLANNED_FUNCTIONALITY.md#bi-074--keep-documentation-focused) absorbs
-  [BI-012](../../../docs/PLANNED_FUNCTIONALITY.md#bi-012--improve-markdown-readability), including
+- [BI-074](planning.json) absorbs
+  [BI-012](planning.json), including
   its wider readability pass. Preserve the replacement relationship through retirement.
 
 ## Current behavior and evidence
@@ -92,6 +92,4 @@ Use the existing Node and pnpm workspace.
 
 ## Open decisions and assumptions
 
-Treat budgets as initial calibration values. Preserve medium priority from BI-012. Use current index
-conventions until the migration lands. Prefer a local summary from change files over another
-maintained service or committed report.
+Treat budgets as initial calibration values. Preserve medium priority from BI-012. Use the local summary of change files. Keep the historical snapshot read-only.

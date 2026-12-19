@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test, describe } from 'vitest'
 import {
+  DockerNotRunningError,
   dockerDaemonDown,
-  dockerNotRunning,
-  isDockerNotRunning,
   requireDockerDaemon,
   runner,
 } from '#/dev/docker-cli.ts'
@@ -56,10 +55,8 @@ exit 1
         thrown = error
       }
       assert.strictEqual(didThrow, true)
-      assert.strictEqual(
-        ((error) => isDockerNotRunning(error) && error.explained === false)(thrown),
-        true,
-      )
+      assert.ok(thrown instanceof DockerNotRunningError)
+      assert.strictEqual(thrown.explained, false)
     }
 
     const denied = await fakeDocker(`#!/bin/sh
@@ -90,7 +87,7 @@ exit 1
         thrown = error
       }
       assert.strictEqual(didThrow, true)
-      assert.strictEqual(isDockerNotRunning(thrown), true)
+      assert.ok(thrown instanceof DockerNotRunningError)
     }
 
     const missing = await fakeDocker(`#!/bin/sh
@@ -107,13 +104,12 @@ exit 1
         thrown = error
       }
       assert.strictEqual(didThrow, true)
-      assert.strictEqual(((error) => !isDockerNotRunning(error))(thrown), true)
+      assert.strictEqual(thrown instanceof DockerNotRunningError, false)
     }
   })
 
   test('an explained refusal is the same code with the sentence already printed', () => {
-    const error = dockerNotRunning(true)
-    assert.strictEqual(isDockerNotRunning(error), true)
+    const error = new DockerNotRunningError(true)
     assert.strictEqual(error.explained, true)
     assert.strictEqual(error.message, 'docker_not_running')
   })

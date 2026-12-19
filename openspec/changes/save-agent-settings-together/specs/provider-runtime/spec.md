@@ -67,7 +67,7 @@ For existing host profiles a provider child SHALL receive only `PATH`, `HOME`, `
 
 ### Requirement: Provider default sealed at queue time
 
-No provider or model SHALL be selected implicitly: queuing a `native-agent/1` attempt without a saved Agent settings default MUST fail with `agent_default_required`. The saved default is a default provider that is on.
+No provider or model SHALL be selected implicitly: sealing a provider session attempt whose stage resolves to no provider and model MUST fail with `agent_settings_required` (409). A start that seals its attempt at once SHALL be refused with that error. A `/7` lot stage, which is queued unclaimed and sealed only when a lot group claims it, SHALL stay unclaimed while its stage resolves to no provider and model, and no attempt is sealed for it. The saved default is a default provider that is on. A `synthetic-session/1` attempt seals no selection and needs no default.
 
 **Resolution.** Each attempt SHALL seal the provider, authentication mode and model resolved for its stage, plus the settings revision it read:
 
@@ -83,13 +83,19 @@ Later settings changes SHALL neither rewrite nor invalidate a sealed attempt.
 - a provider that is on, or a step choice, has a model that doesn't match the model ID pattern;
 - a step names a provider that is off.
 
-Saved settings with no provider on remain valid to load, and queuing then fails as with no saved default. A page save (`page_save: 1`) SHALL also be refused when no provider is on, so a new write can't store that state.
+Saved settings with no provider on remain valid to load, and queuing then behaves as with no saved default, in each of the two cases above. A page save (`page_save: 1`) SHALL also be refused when no provider is on, so a new write can't store that state.
 
 #### Scenario: No default saved
 
-- **GIVEN** the `native-agent/1` profile and no saved Agent settings
-- **WHEN** the operator starts Processing
-- **THEN** the start fails with `agent_default_required` and nothing is queued.
+- **GIVEN** the `native-agent/2` profile and no saved Agent settings
+- **WHEN** the operator starts Research for a lot
+- **THEN** the start fails with `agent_settings_required` and nothing is queued.
+
+#### Scenario: A `/7` lot waits for settings
+
+- **GIVEN** the `shared-vm-agent/4` profile, a `/7` lot whose Research was started, and saved settings in which Research resolves to no provider and model
+- **WHEN** the session worker looks for lots to claim
+- **THEN** the lot stays unclaimed and no attempt is sealed, and it is claimed once the settings resolve.
 
 #### Scenario: Default changed after queuing
 

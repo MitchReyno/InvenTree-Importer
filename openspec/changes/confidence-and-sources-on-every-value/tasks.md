@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `confidence-and-sources-on-every-value` (appears in every delivering branch and commit/PR subject).
-- Linked items: [BI-070 — Confidence and sources on every value](../../../docs/PLANNED_FUNCTIONALITY.md#bi-070--confidence-and-sources-on-every-value).
+- Linked items: [BI-070 — Confidence and sources on every value](planning.json).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `processing-workspace` and `ui-design-system`.
 - Reuse decision: no package. Facts are proposals of a new kind, an Examine value cites observations for its regions, and the display extends the existing source chip.
 - Open before delivery: the rest of the display drawings (task 6.3), before PR-C. CS-2 was decided on 2026-12-19 and is recorded in [notes.md](notes.md). CS-1 and CS-3 to CS-6 were decided on 2026-12-18 and are recorded in [design.md](design.md#risks-and-open-decisions).
@@ -256,10 +256,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.2 Run `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, then sync the delta specs into the main specs.
 
-- [ ] 9.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+- [ ] 9.3 Record final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
 ## Delivery evidence and lifecycle follow-up
 
-Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-index-updates` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.
+Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.

@@ -610,7 +610,6 @@ intake-server/src/db/stream.repository.ts unit-test
 intake-server/src/db/targets.repository.ts integration-test
 intake-server/src/db/targets.repository.ts unit-test
 intake-server/src/dev/connection-limit.ts unit-test
-intake-server/src/dev/docker-cli.ts unit-test
 intake-server/src/dev/effects-migration.ts unit-test
 intake-server/src/dev/fake-main.ts unit-test
 intake-server/src/dev/local-inventree.ts unit-test

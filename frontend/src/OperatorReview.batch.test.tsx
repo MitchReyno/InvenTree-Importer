@@ -1,0 +1,524 @@
+import { sessionList } from '#/test/agent-sessions'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { fixtureScope } from '#/test/render'
+import { expect, test, vi } from 'vitest'
+import { type MediaSnapshotDto } from '@invimport/contracts'
+import type { ProcessingClient } from '#/processing/types'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { render } from '#/test/render'
+import { Batch } from '#/components/batches/Batch'
+import type { Client } from '#/capture/client'
+import type { MediaClient } from '#/media/types'
+import { ApiClientsProvider } from '#/context'
+import {
+  a,
+  batch,
+  batchId,
+  installOperatorReviewTest,
+  lot,
+  manualClient,
+  operatorClient,
+  operatorLot,
+  operatorReview,
+  savedRevision,
+  workspace,
+} from '#/test/operator-review'
+
+installOperatorReviewTest()
+
+test('an actual Batch revision conflict retains the compared shared Part choice', async () => {
+  history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
+  const user = userEvent.setup()
+  const client = {
+    read: vi.fn(async () => batch),
+    edit: vi.fn(async () => {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }),
+  } as unknown as Client
+  render(
+    <ApiClientsProvider value={{ operator: operatorClient() }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/lots/${a}`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
+  await user.click(screen.getByRole('radio', { name: /^#31/ }))
+  await user.click(screen.getByRole('button', { name: 'Use #31 for 2 lots' }))
+  await screen.findByText(/Another client saved first/)
+  expect(screen.getByRole('dialog', { name: 'Compare matches · Shared resistor' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Use #31 for 2 lots' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
+  expect(client.edit).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Discard Part choice' }))
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('Batch keeps an autosaved instruction draft after a foreign revision and recovers only explicitly', async () => {
+  history.replaceState(null, '', `#${batchId}`)
+  const cache = createServerQueryClient()
+  const user = userEvent.setup()
+  const client = { read: vi.fn(async () => batch), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+  vi.mocked(operator.instruct).mockRejectedValue(new IntakeRequestError(412, 'revision_conflict'))
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={cache}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+
+  render(
+    <ApiClientsProvider value={{ operator }}>
+      <Batch
+        id={batchId}
+        route={batchId}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    { wrapper: Wrapper },
+  )
+  const input = await screen.findByLabelText('Custom instructions')
+  await user.type(input, 'Retain instructions')
+  await waitFor(() => expect(operator.instruct).toHaveBeenCalledOnce())
+  expect(vi.mocked(operator.instruct).mock.calls[0][1]).toEqual({
+    expected_revision: batch.revision,
+    group_id: null,
+    text: 'Retain instructions',
+  })
+  expect(await screen.findByRole('alert')).toHaveTextContent('another change was saved first')
+  expect(input).toHaveValue('Retain instructions')
+  await user.type(input, ' still')
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  expect(operator.instruct).toHaveBeenCalledOnce()
+  vi.mocked(operator.read).mockResolvedValue({ ...operatorReview, revision: '13' })
+  vi.mocked(client.read).mockResolvedValue({ ...batch, revision: '13' })
+  await user.click(screen.getByRole('button', { name: 'Reload saved values and discard my edits' }))
+  await waitFor(() => expect(savedRevision('Batch settings')).toBe('13'))
+  expect(screen.getByLabelText('Custom instructions')).toHaveValue('')
+  expect(operator.instruct).toHaveBeenCalledOnce()
+})
+
+test('a polled operator projection at a newer revision keeps the instruction draft until explicit reload', async () => {
+  history.replaceState(null, '', `#${batchId}`)
+  const cache = createServerQueryClient()
+  const user = userEvent.setup()
+  const client = { read: vi.fn(async () => batch), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+  vi.mocked(operator.instruct).mockImplementation(() => new Promise(() => undefined))
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={cache}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+
+  render(
+    <ApiClientsProvider value={{ operator }}>
+      <Batch
+        id={batchId}
+        route={batchId}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    { wrapper: Wrapper },
+  )
+  const input = await screen.findByLabelText('Custom instructions')
+  await user.type(input, 'Retain instructions')
+  vi.mocked(operator.read).mockResolvedValue({ ...operatorReview, revision: '13' })
+  vi.mocked(client.read).mockResolvedValue({ ...batch, revision: '13' })
+  await act(async () => {
+    cache.setQueryData(serverQueryKey(fixtureScope, 'operator-review', batchId), {
+      ...operatorReview,
+      revision: '13',
+    })
+  })
+  expect(input).toHaveValue('Retain instructions')
+  const reload = await screen.findByRole('button', {
+    name: 'Discard local edits and load saved values',
+  })
+  await user.click(reload)
+  await waitFor(() => expect(screen.getByLabelText('Custom instructions')).toHaveValue(''))
+})
+
+test('a lot the lead session forms waits behind a dirty Review draft, then appears once clean', async () => {
+  const e = '30000000-0000-4000-8000-000000000007'
+  history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
+  const cache = createServerQueryClient()
+  const user = userEvent.setup()
+  const client = { read: vi.fn(async () => batch), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+  const manual = manualClient()
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={cache}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+
+  render(
+    <ApiClientsProvider value={{ operator }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/lots/${a}`}
+        client={client}
+        manual={manual}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    { wrapper: Wrapper },
+  )
+  await screen.findByRole('checkbox', { name: 'Select Packet A' })
+  const next = {
+    capture: {
+      ...batch,
+      revision: '13',
+      lots: [
+        ...batch.lots,
+        {
+          ...lot(e, 'LED reel', '70000000-0000-4000-8000-000000000013', null),
+          origin: 'agent' as const,
+          agent_session_id: '80000000-0000-4000-8000-000000000008',
+        },
+      ],
+    },
+    operator: {
+      ...operatorReview,
+      revision: '13',
+      lots: [...operatorReview.lots, operatorLot(e, 'LED reel', {})],
+    },
+  }
+
+  const publish = async () => {
+    vi.mocked(client.read).mockResolvedValue(next.capture)
+    vi.mocked(operator.read).mockResolvedValue(next.operator)
+    // The server's manual workspace follows the batch revision, as on a real refetch.
+    vi.mocked(manual.workspace).mockResolvedValue({ ...workspace, revision: '13' })
+    await act(async () => {
+      cache.setQueryData(serverQueryKey(fixtureScope, 'operator-review', batchId), next.operator)
+      cache.setQueryData(serverQueryKey(fixtureScope, 'capture', batchId), next.capture)
+    })
+  }
+
+  await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
+  const quantity = screen.getByLabelText('Exact pieces')
+  await user.clear(quantity)
+  await user.type(quantity, '123')
+  await publish()
+  // The draft keeps its revision: no live lot, and the input is untouched.
+  expect(screen.getByLabelText('Exact pieces')).toHaveValue('123')
+  expect(screen.queryByRole('checkbox', { name: 'Select LED reel' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Discard lot edits' }))
+  const row = await screen.findByRole('checkbox', { name: 'Select LED reel' })
+  expect(row.closest('li, div')?.parentElement).toHaveTextContent('＋New')
+  // A live update must not leave Review read-only.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit lot values' })).toBeEnabled())
+})
+
+test('saved values that can’t be read name the unsaved lot change, and Discard drops only it', async () => {
+  history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
+  const cache = createServerQueryClient()
+  const user = userEvent.setup()
+  const client = { read: vi.fn(async () => batch), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={cache}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+
+  render(
+    <ApiClientsProvider value={{ operator }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/lots/${a}`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    { wrapper: Wrapper },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
+  const quantity = screen.getByLabelText('Exact pieces')
+  await user.clear(quantity)
+  await user.type(quantity, '123')
+
+  // The saved batch can't be read now, while its review has moved on.
+  vi.mocked(client.read).mockRejectedValue(new Error('server_unreachable'))
+  vi.mocked(operator.read).mockResolvedValue({ ...operatorReview, revision: '13' })
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope) })
+  })
+  const notice = (await screen.findByText(/Couldn’t load the latest values/)).closest(
+    '[role="status"]',
+  )!
+  expect(notice).toHaveTextContent(
+    'Couldn’t load the latest values. Your unsaved changes to Packet A · quantity are kept.',
+  )
+  expect(within(notice as HTMLElement).getByRole('button', { name: 'Try now' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: /Discard local edits/ })).not.toBeInTheDocument()
+  // The batch's operator review banner, with its Discard, waits behind the notice.
+  expect(screen.queryByText(/Local input is retained until exact retry/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  // A read that works now is not adopted under the draft, though the notice clears.
+  const newer = { ...batch, revision: '13', title: 'Operator review fixture, newer' }
+  vi.mocked(client.read).mockResolvedValue(newer)
+  await user.click(within(notice as HTMLElement).getByRole('button', { name: 'Try now' }))
+  await waitFor(() =>
+    expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument(),
+  )
+  expect(screen.getByLabelText('Exact pieces')).toHaveValue('123')
+  expect(screen.queryByRole('heading', { name: newer.title })).not.toBeInTheDocument()
+
+  // It fails again; Discard drops exactly the named change, then the latest read is adopted.
+  vi.mocked(client.read).mockRejectedValue(new Error('server_unreachable'))
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
+  })
+  vi.mocked(client.read).mockResolvedValue(newer)
+  await user.click(await screen.findByRole('button', { name: 'Discard my changes' }))
+  expect(await screen.findByRole('heading', { name: newer.title })).toBeInTheDocument()
+  expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument()
+})
+
+test('a failed delivery of saved instructions keeps its retry after the save reloads Processing', async () => {
+  history.replaceState(null, '', `#${batchId}/processing/overview`)
+  const cache = createServerQueryClient()
+  const user = userEvent.setup()
+  let current = batch
+  const client = { read: vi.fn(async () => current), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+  vi.mocked(operator.instruct).mockImplementation(async () => {
+    current = { ...batch, revision: '13' }
+    return { ...operatorReview, revision: '13' }
+  })
+  const processing = {
+    read: vi.fn(async () => ({
+      batch_id: batchId,
+      capture_revision: current.revision,
+      runner_status: 'fixture_only',
+      cursor: batch.cursor,
+      jobs: [],
+    })),
+  } as unknown as ProcessingClient
+  const deliverInstructions = vi
+    .fn<(batchId: string) => Promise<{ sessions: number; woken: number }>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ sessions: 2, woken: 1 })
+
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={cache}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+
+  render(
+    <ApiClientsProvider
+      value={{
+        operator,
+        processing,
+        agents: {
+          sessions: vi.fn(async () => sessionList()),
+          settings: vi.fn(async () => ({
+            revision: '1',
+            selection: null,
+            session_concurrency: 1,
+          })) as never,
+          deliverInstructions,
+        },
+      }}
+    >
+      <Batch
+        id={batchId}
+        route={`${batchId}/processing/overview`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    { wrapper: Wrapper },
+  )
+  const field = await screen.findByLabelText('Instructions for the whole batch')
+  await waitFor(() => expect(field).toBeEnabled())
+  await user.type(field, 'Keep packets apart.')
+  await user.click(screen.getByRole('button', { name: 'Save instructions' }))
+  await waitFor(() => expect(client.read).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(/Saved, but the agents could not be told yet/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Send to the agents again' }))
+  expect(deliverInstructions).toHaveBeenCalledTimes(2)
+  expect(
+    await screen.findByText('Sent to 2 sessions; 1 finished one is woken to apply it.'),
+  ).toBeVisible()
+})
+
+test('Batch sends the region move for a new lot at the revision that made the lot', async () => {
+  const e = '30000000-0000-4000-8000-000000000007'
+  const region = {
+    id: '90000000-0000-4000-8000-000000000001',
+    evidence_version_id: '90000000-0000-4000-8000-000000000002',
+    page: 1,
+    region: {
+      kind: 'pixels',
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      source_width: 9,
+      source_height: 9,
+    },
+    readings: { markings: ['16 MHz crystal'] },
+    visible_count: null,
+    status: 'active',
+    supersedes_observation_id: null,
+    origin: 'agent',
+    agent_session_id: '90000000-0000-4000-8000-000000000003',
+    operator_edited: false,
+    revision: '12',
+    lot_id: a,
+    suggested_lot_ids: [],
+  }
+  const regioned = { ...batch, evidence_observations: [region] } as typeof batch
+  const withLot = {
+    ...regioned,
+    revision: '13',
+    lots: [
+      ...regioned.lots,
+      lot(e, '16 MHz crystal', '70000000-0000-4000-8000-000000000013', null),
+    ],
+  }
+  history.replaceState(null, '', `#${batchId}/review/map`)
+  const user = userEvent.setup()
+  const client = {
+    read: vi.fn(async () => regioned),
+    edit: vi.fn(async (_id: string, request: { change: { kind: string } }) =>
+      request.change.kind === 'add_lot' ? withLot : { ...withLot, revision: '14' },
+    ),
+  } as unknown as Client
+  const media: MediaClient = {
+    removalImpact: vi.fn(),
+    snapshot: vi.fn(
+      async () =>
+        ({
+          batch_id: batchId,
+          revision: '9',
+          groups: [],
+          evidence: [
+            {
+              id: '90000000-0000-4000-8000-000000000004',
+              label: 'Front label',
+              linked_subject_ids: [a],
+              versions: [
+                {
+                  id: region.evidence_version_id,
+                  evidence_id: '90000000-0000-4000-8000-000000000004',
+                  kind: 'original',
+                  state: 'ready',
+                  pages: [
+                    {
+                      page: 1,
+                      width: 900,
+                      height: 600,
+                      preview_id: '90000000-0000-4000-8000-000000000005',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          attachments: [],
+          derivations: [],
+        }) as unknown as MediaSnapshotDto,
+    ),
+    edit: vi.fn(),
+    upload: vi.fn(),
+  }
+  render(
+    <ApiClientsProvider value={{ media }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/map`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+  )
+  await user.click(
+    await screen.findByRole('button', { name: 'New lot from region: 16 MHz crystal' }),
+  )
+  await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
+  const [made, moved] = vi.mocked(client.edit).mock.calls
+  expect(made[1]).toEqual({
+    expected_revision: '12',
+    change: {
+      kind: 'add_lot',
+      label: '16 MHz crystal',
+      note: 'Made from region “16 MHz crystal”.',
+      part_subject_id: null,
+    },
+  })
+  expect(moved[1]).toEqual({
+    expected_revision: '13',
+    change: { kind: 'observation_move', observation_id: region.id, lot_id: e },
+  })
+})
+
+test('Review shows no unavailable banner while the operator review is first read, only once that read fails', async () => {
+  history.replaceState(null, '', `#${batchId}/review/lots`)
+  const client = { read: vi.fn(async () => batch), edit: vi.fn() } as unknown as Client
+  const operator = operatorClient()
+  let failRead: ((reason: unknown) => void) | undefined
+  vi.mocked(operator.read).mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        failRead = reject
+      }),
+  )
+  render(
+    <ApiClientsProvider value={{ operator }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/lots`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+  )
+  const mark = await screen.findByRole('button', { name: 'Mark selected reviewed' })
+  // The batch's operator review banner, with its Discard, waits behind the notice.
+  expect(screen.queryByText(/Local input is retained until exact retry/)).not.toBeInTheDocument()
+  expect(mark).toHaveAttribute('aria-disabled', 'true')
+  expect(mark).toHaveAccessibleDescription('Updating…')
+
+  await act(async () => failRead!(new Error('offline')))
+  expect(await screen.findByText(/operator review is unavailable or changed/)).toBeVisible()
+})
