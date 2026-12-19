@@ -179,86 +179,30 @@ def _summary(sha: str, rejected: dict[tuple[int, int], list[str]]) -> str:
     )
 
 
-def git_output(args: list[str]) -> str:
-    result = subprocess.run(
-        ["git", *args],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=GH_SECONDS,
-    )
-    return result.stdout
-
-
-def default_branch_name(git: Callable[[list[str]], str] = git_output) -> str:
-    ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"]).strip()
-    return ref.split("/", 1)[-1]
-
-
-def measured_scripts(
-    sha: str, git: Callable[[list[str]], str] = git_output
-) -> set[str]:
-    package = json.loads(git(["show", f"{sha}:intake-server/package.json"]))
-    scripts = package.get("scripts", {})
+def scripts_from_package(text: str) -> set[str]:
+    scripts = json.loads(text).get("scripts", {})
     return set(scripts) if isinstance(scripts, dict) else set()
 
 
-def workflow_at(
-    ref: str, git: Callable[[list[str]], str] = git_output
-) -> tuple[set[str], str]:
-    text = git(["show", f"origin/{ref}:.github/workflows/intake-tests.yml"])
-    return set(WORKFLOW_SCRIPT.findall(text)), text
-
-
-def workflow_can_measure(
-    ref: str, sha: str, git: Callable[[list[str]], str] = git_output
-) -> bool:
-    """Whether that ref's shard workflow can run the measured checkout's scripts."""
-    have = measured_scripts(sha, git)
-    needed, text = workflow_at(ref, git)
-    for script in needed:
+def workflow_can_measure(workflow: str, package: str) -> bool:
+    """Whether that workflow can run the measured checkout's scripts."""
+    have = scripts_from_package(package)
+    for script in WORKFLOW_SCRIPT.findall(workflow):
         if script in have:
             continue
         fallback = SCRIPT_FALLBACK.get(script)
-        if fallback and fallback in have and fallback in text:
+        if fallback and fallback in have and f"{script}) script={fallback}" in workflow:
             continue
         return False
     return True
 
 
-def remote_branches_containing(
-    sha: str, git: Callable[[list[str]], str] = git_output
-) -> list[str]:
-    names = []
-    for line in git(["branch", "-r", "--contains", sha]).splitlines():
-        name = line.strip()
-        if name.startswith("origin/") and "->" not in name:
-            names.append(name.split("/", 1)[1])
-    return names
-
-
-def compatible_workflow_ref(
-    sha: str,
-    explicit: str | None = None,
-    git: Callable[[list[str]], str] = git_output,
-) -> str | None:
-    """The pushed workflow a baseline of `sha` should use.
-
-    `--workflow-ref` wins. Otherwise the default branch is kept when it can run
-    the measured scripts. A pull-request head uses a branch that contains it and
-    whose workflow matches those scripts, because GitHub would otherwise start
-    the default branch's workflow.
-    """
-    if explicit:
-        return explicit
-    containing = remote_branches_containing(sha, git)
-    default = default_branch_name(git)
-    if default in containing and workflow_can_measure(default, sha, git):
-        return None
-    for branch in containing:
-        if branch != default and workflow_can_measure(branch, sha, git):
-            return branch
-    return None
+def unique(names: list[str]) -> list[str]:
+    seen = []
+    for name in names:
+        if name not in seen:
+            seen.append(name)
+    return seen
 
 
 class GithubCli:
@@ -267,7 +211,7 @@ class GithubCli:
     def __init__(self, workflow_ref: str | None = None):
         self.workflow_ref = workflow_ref
 
-    def _api(self, path: str) -> dict:
+    def _api(self, path: str) -> dict | list:
         result = subprocess.run(
             ["gh", "api", path],
             check=True,
@@ -276,6 +220,53 @@ class GithubCli:
             timeout=GH_SECONDS,
         )
         return json.loads(result.stdout)
+
+    def _raw(self, path: str) -> str:
+        result = subprocess.run(
+            ["gh", "api", "-H", "Accept: application/vnd.github.raw", path],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=GH_SECONDS,
+        )
+        return result.stdout
+
+    def candidate_refs(self, sha: str) -> list[str]:
+        """Branches GitHub can start a baseline from for this commit."""
+        default = self._api("repos/{owner}/{repo}")["default_branch"]
+        heads = [
+            entry["name"]
+            for entry in self._api(
+                f"repos/{{owner}}/{{repo}}/commits/{sha}/branches-where-head"
+            )
+        ]
+        pulls = [
+            entry["head"]["ref"]
+            for entry in self._api(f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls")
+        ]
+        return unique([default, *heads, *pulls])
+
+    def verified_workflow_ref(self, sha: str) -> str:
+        """A pushed workflow that can run the measured scripts, or a refusal."""
+        package = self._raw(
+            f"repos/{{owner}}/{{repo}}/contents/intake-server/package.json?ref={sha}"
+        )
+        candidates = (
+            [self.workflow_ref] if self.workflow_ref else self.candidate_refs(sha)
+        )
+        for ref in candidates:
+            workflow = self._raw(
+                "repos/{owner}/{repo}/contents/.github/workflows/"
+                f"intake-tests.yml?ref={ref}"
+            )
+            if workflow_can_measure(workflow, package):
+                return ref
+        wanted = self.workflow_ref or ", ".join(candidates) or "none"
+        raise NoReports(
+            f"No pushed workflow can measure {sha}. Checked: {wanted}. "
+            "Pass --workflow-ref with a branch whose intake-tests.yml can run "
+            "that commit's scripts."
+        )
 
     def runs(self, sha: str) -> list[Run]:
         commit_runs = self._api(
@@ -320,9 +311,7 @@ class GithubCli:
 
     def dispatch(self, sha: str) -> None:
         command = ["gh", "workflow", "run", BASELINE_WORKFLOW, "-f", f"sha={sha}"]
-        ref = compatible_workflow_ref(sha, self.workflow_ref)
-        if ref:
-            command += ["--ref", ref]
+        command += ["--ref", self.verified_workflow_ref(sha)]
         subprocess.run(
             command, check=True, capture_output=True, text=True, timeout=GH_SECONDS
         )

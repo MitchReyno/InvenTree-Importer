@@ -123,3 +123,17 @@ Below the bar, unchanged from round 1: the duration-shard partition test still t
 The dispatch path now chooses a workflow ref. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged: a compatible ref is chosen only when a baseline starts. `TESTING.md` describes the default. An explicit `--workflow-ref` still wins.
 
 Adversarial pass before the next review. `main`'s workflow can measure `main` and cannot measure this head. This branch's workflow can measure both. The chosen ref for this head is `test/reuse-formed-batches-shards`. The chosen ref for `main` stays the default. The GitHub script tests passed. Full tiers stay in CI.
+
+## Review round 3, commit 4cc864a46
+
+Read-only review by GPT 6.2. Verdict: request changes. Not posted.
+
+Blocking, same class as rounds 1 and 2. If the topic branch was missing from local tracking refs, the selector returned the same empty result it uses for a verified default, and dispatch started `main`'s workflow. Three rounds found the same class: a baseline can start on a workflow that cannot run the measured scripts. The shared rule is that a baseline starts only after a workflow has been verified against those scripts. The design now asks GitHub for the default branch, branches where the commit is head, and pull-request heads. It reads each candidate workflow and the measured `package.json` from GitHub. Dispatch always passes a verified `--ref`. If none can run the scripts, the command stops. An explicit `--workflow-ref` is checked the same way. A comment that only names the old script no longer counts as a fallback.
+
+Below the bar, unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## Pre-review impact check, round 4
+
+Dispatch now verifies a workflow on GitHub before it starts a baseline. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged. `TESTING.md` describes the lookup and the refusal.
+
+Adversarial pass. This head verifies as `test/reuse-formed-batches-shards`. `main` verifies as `main`. An explicit `main` for this head is refused. A missing local tracking ref is no longer consulted. The GitHub script tests passed. Full tiers stay in CI.
