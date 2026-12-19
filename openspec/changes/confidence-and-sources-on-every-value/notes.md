@@ -228,6 +228,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 20** (GPT-6.2 Sol on `1b244421b`): 1 blocking, the same class a third time. Research's stock notes have no confidence either. The claim is now the round's exhaustive table, checked field by field against `contracts/src/processing.ts`. Free text and lists (markings, match notes, notes, conflict lists, the datasheet link, `visible_count`, image recipes) are named as having no level.
 
+- **Round 21** (GPT-6.2 Sol on `71135cb1f`): 1 blocking, the same class a fourth time (a catalogue choice's alternative has no confidence), and lot notes were missing from D1. **Not converging, so the approach changed.** Rounds 18–21 each found one more field that a hand-written list of confidence-bearing fields got wrong. The guide and D1 no longer restate the list. They point at the contract (`Confidence` and `valueEvidence` in `contracts/src/processing.ts`) as its only source, and give the fields without one as examples, not a list.
+
 ## Open items
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
