@@ -105,6 +105,12 @@ Task 4 names the logo case as an example.
 
 Impact check before round 8: searched the moved apply files for `decodeQueuedMedia`, `pairedCertificates` and worker starts. `record-effects`, `supported-effects` and `media-executor` also decode media. Task 4 names them, and the per-case process list each PR must now make catches the rest; `stale-slots` starts workers, which task 5 owns.
 
+### Round 8 (GPT-6.2 Sol via Codex, plan commit `aa08647c`)
+
+One blocking finding, accepted: task 8.6 asked for post-merge evidence inside PR-H. That check is now task 9.4. PR-I already requires PR-H merged.
+
+Impact check before round 9: searched the change for `after merge` and `post-merge`. The only other match is PR-Z's checkout cleanup, which the planning guide places there.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
