@@ -148,7 +148,7 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 ## Open items
 
-- For PR-B review: under `/7` no proposal can rely on an observation that belongs to no lot (lot sessions rely only on their lot's members, and the lead's Examine kinds only on their own lot's), so the `joined` branch in `currentness.service.ts` and `evidence-observations.service.ts` is unreachable for `/7` proposals. The stale-edits test that exercised it now asserts the refusal instead. Decide whether to remove the branch or file it before PR-B is ready.
+- [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091) (Testing, Low): under `/7` no proposal can rely on an observation in no lot, so the `joined` branch in `currentness.service.ts` is reached only by a `/6` proposal, and no test shows one can. Kept, with a `TODO(#1091)`, because `/6` still runs; the stale-edits test that reached it on `/7` now asserts the refusal.
 - [#1085](https://github.com/MitchReyno/InvenTree-Importer/issues/1085) (Testing, Low): "Mode changed by a new decision" and "Unchanged lot passes the gate" have no test of their THEN; found by task 3.2, older than this change.
 - [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
 - Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.

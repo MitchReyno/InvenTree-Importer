@@ -719,6 +719,7 @@ export async function observationCorrected(
     input.alsoAlters ?? [],
   )
   const ids = relying.rows.map((row) => row.id)
+  // TODO(#1091): no test reaches this branch; only a `/6` proposal could rely on it unassigned.
   // A join is news only to what relied on the observation unassigned; the lot's set tells the rest.
   if (input.joined && !ids.length) {
     return { stale: [] as string[], notified: [] as string[] }
