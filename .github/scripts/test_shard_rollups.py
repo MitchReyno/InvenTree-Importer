@@ -84,7 +84,7 @@ class ShardRollupTests(unittest.TestCase):
         )
         for shard_job, group, kinds in (
             ("integration", "pg", "integration"),
-            ("functional", "process", "functional serial"),
+            ("functional", "functional", "functional serial"),
         ):
             with self.subTest(shard_job=shard_job):
                 shards, rollup = jobs[shard_job], jobs[shard_job + "-report"]

@@ -84,6 +84,8 @@ The public names of the functional tier used to say process. The intake scripts 
 
 Local format, markdown lint, the collection check, the placement check and `lint:tooling` passed. The machine was overloaded, so the test suites are left to CI. A draft pull request skips the intake jobs; marking it ready runs them.
 
+The first ready CI run failed **Changed paths**: `test_a_selected_rollup_always_gives_its_verdict` still counted `group: 'process'` after the workflow group became `functional`. That assertion now names `functional`.
+
 ## Pre-review, task 4
 
 Scope is duration shards and the public rename of the functional tier. Non-goals: shrinking one bulky case, changing functional concurrency, changing the production 45s defaults, renaming the placement capability `process`, and rewriting archived OpenSpec history. A blocking finding is a file run twice or not at all, a shard the collection check misses, a remaining caller of a removed script name, or a CI rollup that cannot find its reports.
