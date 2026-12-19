@@ -667,6 +667,7 @@ export async function isolatedDatabase(
       return role
     })
     await db.close()
+    // TODO(#1079): a failed retain after the pool is closed can leave the lead's roles.
     await statementWithoutOtherSessions(
       admin,
       name,

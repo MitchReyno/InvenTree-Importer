@@ -187,12 +187,16 @@ Each open item about merged behaviour has an open known issue:
 - [#1076](https://github.com/MitchReyno/InvenTree-Importer/issues/1076) (Low): the lot-groups and stage-briefs placement lines name the wrong helpers. `placement.json` cannot carry a `TODO`.
 - [#1077](https://github.com/MitchReyno/InvenTree-Importer/issues/1077) (Low): the baseline workflow test only checks that the old script names appear. `TODO(#1077)` at that assertion.
 - [#1078](https://github.com/MitchReyno/InvenTree-Importer/issues/1078) (Low): a baseline workflow check ignores whether the shard step runs the fallback. `TODO(#1078)` at `workflow_can_measure`. Related to #1070.
+- [#1079](https://github.com/MitchReyno/InvenTree-Importer/issues/1079) (Low): a failed formed-batch seal can leave the lead's runtime roles. `TODO(#1079)` at `retainAsTemplate`.
+- [#1080](https://github.com/MitchReyno/InvenTree-Importer/issues/1080) (Low): two `formedBatch` keys started together can deadlock in `namesToKeep`. `TODO(#1080)` at `namesToKeep`.
 
-Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. The owner drop no longer takes the sweep lock, so the old "fallback unlock while the other drop is still going" item is gone. The overlap test's `finally` still swallows a failed drop of its own databases; that leftover is the same class as a killed process. `testCleanup` still stops at the first hook that throws; that is the kit's rule. Two `formedBatch` keys started in the same turn can wait on each other in `namesToKeep`; no caller does that. A failed `COMMENT` after the rename can leave the renamed database until a later drop; it does not leave a session on the template. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.
+Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. The owner drop no longer takes the sweep lock, so the old "fallback unlock while the other drop is still going" item is gone. The overlap test's `finally` still swallows a failed drop of its own databases; those names use fake pids, and a later abandoned-template drop removes them. `testCleanup` still stops at the first hook that throws; that is the kit's rule. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.
+
+Archive rule after two rounds of the same class: a leftover in this change's notes that is still present in merged code is a known issue when it is a defect or unhandled case. That no current caller reaches it is not a reason to dismiss it. A dismissal needs the behaviour to be gone, to be another owner's documented rule, or not to be a defect.
 
 ## Pre-review, archive
 
-Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing #1069–#1072, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, or a docs claim that no longer matches the tree.
+Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, recording the leftover defects, and marking each one-site defect. Non-goals: fixing the filed known issues, removing worktrees before the archive PR merges, and rewriting the delivered code. A blocking finding is an unchecked task, a leftover active change directory, a missing known issue for an open merged-code defect, a `TODO(#n)` that names a closed or missing issue, or a docs claim that no longer matches the tree.
 
 Adversarial pass before review. The active directory is gone and the archived files are present. `tasks.md` has eight checked boxes and none unchecked. No living file still names `openspec/changes/reuse-formed-batches`. `docs/PLANNED_FUNCTIONALITY.md` has no link to update. The four TODOs sit on the sites the issues name, and the unset-shard test has the same `projectFiles()` comparison as the partition test. The collection check, the duration-shard tests, `pnpm test:known-issues` and the Python format check passed. Full tiers stay in CI.
 
@@ -209,3 +213,17 @@ Below the bar. #1071's TODO sat on `candidate_refs`; it now sits on the contents
 The new TODOs are comments. Readers of `database.ts`, `lot-pipeline.ts`, `tier_reports.py` and `test_tier_baseline.py` still see the same behaviour. Search: `rg "TODO\\(#107"`. Matches are the nine TODO sites. `placement.json` has no comment syntax, as with #928.
 
 Adversarial pass. Each leftover from the round notes was checked against the tree. The probe, the retry list, the placement text, the old-name assertions and the run-line gap are still present. The owner-drop lock item is gone. The retry claim matches `testCleanup`'s note that Vitest reuses the context and drops the previous hooks.
+
+## Review round 2, commit 5c8e9a039
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: request changes. Not posted.
+
+Blocking, same class as round 1. Two leftovers dismissed as not defects are still unhandled fixture cases: a failed `retainAsTemplate` can leave the lead's roles, and two `formedBatch` keys started together can deadlock in `namesToKeep`. Those are now #1079 and #1080. Rounds 1 and 2 both found leftover merged-code items that the notes had not filed. The shared rule is written above.
+
+Below the bar. The pre-review non-goal still named only #1069–#1072. #1076's issue text is slightly broader than the `-more` placement line. The PR title still follows `tasks.md`.
+
+## Pre-review impact check, archive round 3
+
+The new TODOs are comments on `retainAsTemplate` and `namesToKeep`. Readers still see the same retain and cache behaviour. Search: `rg "TODO\\(#10"`. Matches are the TODO sites for #1069–#1072, #1074, #1075 and #1077–#1080.
+
+Adversarial pass. `retainAsTemplate` closes the pool before the rename and the `COMMENT`. A throw leaves `retained` false and `runtimeRoles` filled, and `disposeAllocated` then queries the closed pool. `namesToKeep` walks the live map and awaits other pending builds. Two new keys can each see the other. The remaining dismissals were checked again against the shared rule.
