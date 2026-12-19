@@ -10,6 +10,8 @@ Separate observed behavior from desired behavior and untested claims. Record use
 
 Honor the user's existing scope and authorization. A planning-only request stops with a reviewable plan. A request that already authorizes implementation can continue through apply after planning without repeating permission. Recording a future item grants no implementation authority, and no schema grants provider usage, live inventory operations, deployment or external messaging permission.
 
+Identify the [owner of any durable guidance](../../../../DOCUMENTATION.md) that will become inaccurate, what to replace and what to remove.
+
 ## Change identity and linked items
 
 Use one short descriptive kebab-case change name, read from the CLI change identity (for example `add-bulk-lot-editing`). Check active and archived changes for collisions, and keep the chosen name stable once referenced.

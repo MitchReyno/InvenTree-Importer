@@ -1,0 +1,27 @@
+{
+  "entry": "AGENTS.md",
+  "areas": [
+    "backend",
+    "frontend",
+    "intake-server",
+    "contracts",
+    "media-decoder",
+    "test-kit",
+    "e2e",
+    "tooling"
+  ],
+  "budgets": {
+    "instructions": 1500,
+    "writing": 1500,
+    "map": 2500,
+    "architecture": 5000,
+    "subsystem": 4000,
+    "readme": 2500,
+    "module": 1500,
+    "guidelines": 3000,
+    "testing": 3000,
+    "reference": 5000
+  },
+  "exceptions": {},
+  "rollout": "regressions"
+}

@@ -1090,6 +1090,18 @@ TEST_COMMANDS = (
 
 
 class WorkflowRouteTests(unittest.TestCase):
+    def test_docs_check_covers_non_markdown_targets_and_checker_changes(self):
+        for path in (
+            "figure.png",
+            "tooling/docs/report.cjs",
+            "tooling/docs/policy.json",
+            "README.md",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("pnpm docs:check --ci", ci_commands([path]))
+        self.assertIn("pnpm lint:markdown", ci_commands(["README.md"]))
+        self.assertNotIn("pnpm lint:markdown", ci_commands(["figure.png"]))
+
     def assert_runs(self, commands, expected, absent=()):
         for command in expected:
             with self.subTest(command=command):
