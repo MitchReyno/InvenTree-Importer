@@ -1085,7 +1085,7 @@ TEST_COMMANDS = (
     FRONTEND_TESTS,
     INTAKE_UNIT,
     "pnpm --filter @invimport/intake-server test",
-    'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
+    'pnpm --filter @invimport/intake-server run "$script"',
 )
 
 
@@ -1135,6 +1135,10 @@ class WorkflowRouteTests(unittest.TestCase):
         )
         for job, count in (("integration", 4), ("functional", 5)):
             self.assertEqual(jobs[job].count("{ label: '"), count)
+        self.assertIn(
+            'pnpm --filter @invimport/intake-server run "$script"',
+            jobs["integration"],
+        )
         deep = workflow_jobs("deep.yml")
         for kind in ("unit", "policy"):
             self.assertIn(

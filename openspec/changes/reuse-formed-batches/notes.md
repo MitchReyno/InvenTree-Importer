@@ -137,3 +137,15 @@ Below the bar, unchanged from round 1: the duration-shard partition test still t
 Dispatch now verifies a workflow on GitHub before it starts a baseline. Readers are `GithubCli.dispatch` and `pnpm tier:reports`. Reuse is unchanged. `TESTING.md` describes the lookup and the refusal.
 
 Adversarial pass. This head verifies as `test/reuse-formed-batches-shards`. `main` verifies as `main`. An explicit `main` for this head is refused. A missing local tracking ref is no longer consulted. The GitHub script tests passed. Full tiers stay in CI.
+
+## Review round 4, commit eb19e5a7d
+
+Read-only review by GPT 6.2. Verdict: approve. Not posted.
+
+No blocking findings. Dispatch always passes a GitHub-verified `--ref`, and it refuses when no candidate workflow can run the measured scripts.
+
+Below the bar, same compatibility class as rounds 1–3. `workflow_can_measure` returns true when the workflow names no shard script, so a malformed workflow would pass the check. `candidate_refs` keeps a closed pull request's head branch, and a deleted branch then fails the raw contents read instead of being skipped. Unchanged from round 1: the duration-shard partition test still takes its expected list from `projectFiles()`. Left here.
+
+## 2026-12-19T13:37+11:00
+
+CI on `eb19e5a7d` failed **Test / Packages and tooling**: `coverage.test.cjs` still required the shard step to be the one-line `run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"`. The fallback added for a pre-rename baseline made that step a script, which starts from `$TIER_SCRIPT` and then runs `"$script"`. The coverage test now checks that pair. **Test / End-to-end** failed after all five journeys passed, with `e2e_runner_not_drained:SIGTERM`, which is [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910). Intake integration and functional shards passed.
