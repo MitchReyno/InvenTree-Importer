@@ -149208,7 +149208,7 @@
                 "type": "string"
               },
               "key": {
-                "pattern": "^sk-ant-(?!oat[0-9]*-|admin[0-9]*-)[a-z]+[0-9]*-[A-Za-z0-9_-]{10,2048}$",
+                "pattern": "^sk-ant-(?!(?:oat|ort|sid|admin)[0-9]*-)[a-z]+[0-9]*-[A-Za-z0-9_-]{10,2048}$",
                 "type": "string"
               }
             }

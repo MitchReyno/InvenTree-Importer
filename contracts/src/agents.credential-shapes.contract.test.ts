@@ -44,6 +44,8 @@ describe('credential check shapes', () => {
       `sk-ant-oat-${body}`,
       `sk-ant-admin01-${body}`,
       `sk-ant-admin-${body}`,
+      `sk-ant-ort01-${body}`,
+      `sk-ant-sid01-${body}`,
       'sk-ant-usr-short',
       `sk-ant-${body}`,
       `sk-ant-USR-${body}`,

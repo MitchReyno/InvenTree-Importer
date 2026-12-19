@@ -3444,15 +3444,26 @@ One finding called blocking and three not blocking, all on `askKeyStatus` and it
 
 ## 2026-12-19 — Qualification: a personal Claude Console key is refused by its shape
 
-During task 11.2 on the real VM, Mitch pasted a new Claude Console API key starting `sk-ant-usr-`, and the dialog refused it before sending ("That doesn’t look like a key"). The change had taken `sk-ant-api03-` as the only key shape, and three places enforced it: the contract's `CLAUDE_API_KEY_PATTERN` (so the dialog and the API), and the guest's own copy in `credential-command.ts`. Anthropic's API keys page now describes personal and service-account keys beside the legacy workspace keys and does not list their prefixes; Mitch's key shows `sk-ant-usr-` is one of them.
+During task 11.2 on the real VM, Mitch pasted a new Claude Console API key starting `sk-ant-usr-`, and the dialog refused it before sending ("That doesn’t look like a key"). The change had taken `sk-ant-api03-` as the only key shape, and two copies of the rule enforced it: the contract's `CLAUDE_API_KEY_PATTERN` (which the dialog and the API check) and the guest's own copy in `credential-command.ts`. Anthropic's API keys page now describes personal and service-account keys beside the legacy workspace keys and does not list their prefixes; Mitch's key shows `sk-ant-usr-` is one of them.
 
-**Fix (follow-up PR from `main`).** The contract's pattern accepts any `sk-ant-<letters><digits>-` key with a body of 10 to 2048 characters, except setup tokens (`oat…`) and Admin API keys (`admin…`), which also start `sk-ant-`. The guest now builds its key patterns from the contract's, so the dialog, the API and the guest share one rule. The token dialog's guess that a pasted text is an API key now covers any non-token `sk-ant-` text. The setup steps say the key starts `sk-ant-`, and ask for a key scoped to one workspace. The guest runs this check, so the VM image needs a refresh (`pnpm vm:setup`) before the new shape is accepted end to end. Regression tests: the contract's shapes, the guest command's shapes and the dialog; each fails with the old pattern restored.
+**Fix (follow-up PR from `main`).** The contract's pattern accepts any `sk-ant-<letters><digits>-` key with a body of 10 to 2048 characters, except setup tokens (`oat…`), OAuth refresh tokens (`ort…`), session keys (`sid…`) and Admin API keys (`admin…`), which also start `sk-ant-`. The guest now builds its key patterns from the contract's, so the dialog, the API and the guest share one rule. The token dialog's guess that a pasted text is an API key is now the contract's key pattern itself. The setup steps say the key starts `sk-ant-`, and ask for a key scoped to one workspace. The guest runs this check, so the VM image needs a refresh (`pnpm vm:setup`) before the new shape is accepted end to end. Regression tests: the contract's shapes, the guest command's shapes and the dialog; each fails with the old pattern restored.
 
 **A limit found beside it.** Anthropic answers 400 to an organisation-scoped key that sends no `anthropic-workspace-id`, and the app never sends one, so such a key cannot be used and its check reads as unavailable. Filed as #1065 (Medium, Missing Functionality), with `TODO(#1065)` at the header in `model-catalog/readers.ts`. The design artifact's copy of the setup steps is not edited; it changes only when Mitch asks.
 
 ### Key-shape fix: review round 1 (GPT-6.2 Sol, 60d2b260c)
 
 Bar: a current Console key of an ordinary type refused, a setup token or Admin API key accepted as an API key, a token or OpenAI key regression, or the guest failing to load the contract import. Two earlier attempts at the round made no tool calls and reviewed nothing; the third ran. No blocking finding. One Low finding, fixed: an Admin API key pasted as a subscription token was told to switch to API key authentication, which refuses it. The other-method guess now leaves out `admin` as well as `oat`, and the dialog test pastes an Admin API key into the token field (it fails with the old guess). Pre-review impact check for the fix: the guess has one reader (`credentialProblem` in the same module); no sibling guess sets Admin API keys apart.
+
+### Key-shape fix: review round 2 (e6b8e2d2e)
+
+The GPT-6.2 Sol reviewer declined this round twice without opening a file ("exploit-oriented review", then "cannot qualify the credential-type distinctions"), as it nearly did in round 1. A fresh read-only Claude reviewer ran it with the same brief and bar. No blocking finding; four not blocking:
+
+- **Fixed — the token dialog's API key guess was a second copy of the key rule.** It now is the contract's key pattern, so "looks like an API key" means the key field would accept it; a short `sk-ant-usr-` text in the token field now gets the plain not-a-token message (tested).
+- **Fixed — other `sk-ant-` credentials were taken for API keys.** OAuth refresh tokens (`ort…`) and session keys (`sid…`) join setup tokens and Admin API keys on the refused list (contract and guest tests).
+- **Fixed — notes wording.** The entry above said "three places" for two copies and described the round-1 guess.
+- **Filed — an older guest image fails the new shape as a generic error.** It closes the connection on a command it cannot parse, and both sides still speak `/3`, so the host cannot say the image is outdated. Until `pnpm vm:setup` it is a retry loop with no hint. #1067 (Low, related to #476), `TODO(#1067)` at the guest's handler. The protocol is not bumped here: that would refuse every credential command to an outdated guest, wider than this fix.
+
+Pre-review impact check: the key pattern's readers are the contract schema (dialog and API), the guest's `credentialCommand` and now the token dialog's guess; the redaction patterns match any `sk-ant-` text and are unaffected; `CLAUDE_TOKEN_PATTERN` in the guest is still its own copy, left as it was.
 
 ## Open items
 
@@ -3474,3 +3485,4 @@ Bar: a current Console key of an ordinary type refused, a setup token or Admin A
 - \#1031 — the readiness strip says "credential", not which sign-in can't run. Low.
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
+- \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.

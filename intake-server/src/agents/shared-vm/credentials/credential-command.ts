@@ -936,6 +936,7 @@ export async function serveCredentialCommands(options: CommandServiceOptions): P
         }
       },
       // A refused peer, a closed connection or a bad request ends that connection only.
+      // TODO(#1067): a command this guest cannot parse gets no answer, so a host ahead of it can't say it is outdated.
       (_error, connection) => connection.destroy(),
     ),
   )

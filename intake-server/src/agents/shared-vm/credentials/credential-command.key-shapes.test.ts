@@ -19,6 +19,7 @@ describe('shared-vm-credential-command-key-shapes', () => {
     for (const key of [
       `sk-ant-oat01-${body}`,
       `sk-ant-admin01-${body}`,
+      `sk-ant-ort01-${body}`,
       'sk-ant-usr-short',
       `sk-proj-${body}`,
     ]) {

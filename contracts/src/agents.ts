@@ -446,10 +446,11 @@ export const CREDENTIAL_CLIENT_MARGIN_MS = 5_000
 export const CLAUDE_TOKEN_PATTERN = '^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$'
 /**
  * A Claude Console API key's shape: legacy (`sk-ant-api03-`) and newer personal or service-account
- * keys. Setup tokens and Admin API keys also start `sk-ant-`, and are refused.
+ * keys. Setup tokens, OAuth refresh tokens, session keys and Admin API keys also start `sk-ant-`,
+ * and are refused.
  */
 export const CLAUDE_API_KEY_PATTERN =
-  '^sk-ant-(?!oat[0-9]*-|admin[0-9]*-)[a-z]+[0-9]*-[A-Za-z0-9_-]{10,2048}$'
+  '^sk-ant-(?!(?:oat|ort|sid|admin)[0-9]*-)[a-z]+[0-9]*-[A-Za-z0-9_-]{10,2048}$'
 /** An OpenAI API key's shape: any `sk-` key that is not Anthropic's. */
 export const OPENAI_API_KEY_PATTERN = '^sk-(?!ant-)[A-Za-z0-9_-]{10,2048}$'
 /** A ChatGPT device sign-in's id, as the guest's Codex reports it. */
