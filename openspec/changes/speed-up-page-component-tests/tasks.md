@@ -5,7 +5,7 @@
 - Change name: `speed-up-page-component-tests` (appears in every delivering branch and commit/PR subject).
 - Linked items: None. Test-suite maintenance, not a Bench Intake functionality item.
 - Artifacts: `proposal.md`, `design.md`, `skip_specs: true`.
-- Reuse decision: existing Vitest projects, `src/test/` support and RecordsStage-style splits. No new package.
+- Reuse decision: existing Vitest projects, `src/test/` support, RecordsStage-style splits, and the intake rollup pattern. No new package.
 
 ## Completion and commit ordering
 
@@ -18,14 +18,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | 1    | Test                      | Agents suites mount AgentsSection; Leave/Return remounts it                                                         | None                  |
 | 2    | Test                      | OperatorReview and Processing page tests use the narrowest mount that still asserts the rule; oversized files split | Task 1                |
 | 3    | Verification and delivery | Affected tests, lint, typecheck and file times; draft PR                                                            | Tasks 1 and 2         |
-| 4    | Sync and archive          | Specs synced and change archived                                                                                    | Every other PR merged |
+| 4    | CI                        | Component tests run in their own job; `Test / Frontend` stays the required rollup                                   | Task 3                |
+| 5    | Sync and archive          | Specs synced and change archived                                                                                    | Every other PR merged |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                        | Prerequisites and merge order | Base, branch and subject                                                                                                                | Verification and merge gates                                                                                                |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | Cheaper Settings, Review and Processing page-level component tests                                                        | Tasks 1–3               | One cohesive test-speed change                       | None                          | Base `main`; branch `test/speed-up-page-component-tests`; subject `test(speed-up-page-component-tests): mount page subjects`            | Affected component tests, `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:tests`; review; CI                             |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 4                  | Closes the change once all delivered work has merged | PR-A merged                   | Base `main`; branch `docs/speed-up-page-component-tests-archive`; subject `docs(speed-up-page-component-tests): sync specs and archive` | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
+| PR-A   | Cheaper Settings, Review and Processing page-level component tests, and a CI job for the component project                | Tasks 1–4               | One cohesive test-speed change                       | None                          | Base `main`; branch `test/speed-up-page-component-tests`; subject `test(speed-up-page-component-tests): mount page subjects`            | Affected component tests, coverage and CI path tests, `pnpm typecheck`, `pnpm lint:frontend`, `pnpm lint:tests`; review; CI |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 5                  | Closes the change once all delivered work has merged | PR-A merged                   | Base `main`; branch `docs/speed-up-page-component-tests-archive`; subject `docs(speed-up-page-component-tests): sync specs and archive` | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. Mount AgentsSection in the Agents suites
 
@@ -107,7 +108,33 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.3 Commit, push and open a draft PR against `main`.
 
-## 4. Sync specs and archive
+## 4. Put component tests in their own CI job
+
+- PR delivery: PR-A.
+
+- Outcome: CI runs the component project in `Frontend component`, the other frontend projects in `Frontend other`, and `Test / Frontend` remains the required rollup of both.
+
+- Scope and approach: `vitest-projects.cjs` accepts `--only` and `--except`. `test.yml` splits the current Frontend job. Coverage still reads the rollup result. Each child uploads its own speed and coverage artifacts. Path, coverage and budget tests follow the new commands. Guides name the two jobs.
+
+- Prerequisites: Task 3.
+
+- Acceptance: a frontend code change still runs typecheck once and both project subsets; a draft still skips them; the rollup fails unless both children succeeded; Coverage still sees one frontend result; local `pnpm coverage frontend` still runs every project.
+
+- TDD approach: extend the existing coverage, budget and CI path tests to the new commands and rollup, then change the workflow and runner to match.
+
+- Verification: `node --test tooling/tests/coverage.test.cjs tooling/tests/test-budgets.test.mjs`, `python3 .github/scripts/test_ci_paths.py`, and `node tooling/test-budgets/vitest-projects.cjs` usage for the new flags.
+
+- Risks and decisions: the rollup must use `always()` so a failed child cannot skip a required check into a pass. Do not rename `Test / Frontend`.
+
+- [x] 4.1 Teach `vitest-projects.cjs` to run a project subset, and cover `--only` and `--except` in the budget tests.
+
+- [x] 4.2 Split `test.yml` into `Frontend other`, `Frontend component` and the `Frontend` rollup, with distinct speed and coverage artifacts.
+
+- [x] 4.3 Update coverage, CI path and guide text so they follow the two jobs and the rollup result.
+
+- [ ] 4.4 Run the owning tooling and CI path tests, then commit, push and update the draft PR.
+
+## 5. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
 
@@ -117,11 +144,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change speed-up-page-component-tests`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 4.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 4.2 Run `pnpm openspec:overlap --change speed-up-page-component-tests`, then sync the delta specs into the main specs (`skip_specs: true` changes have none).
+- [ ] 5.2 Run `pnpm openspec:overlap --change speed-up-page-component-tests`, then sync the delta specs into the main specs (`skip_specs: true` changes have none).
 
-- [ ] 4.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+- [ ] 5.3 Record final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

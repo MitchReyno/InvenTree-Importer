@@ -10,7 +10,9 @@
 // have files and has none fails before anything is timed, and a declared-empty one is skipped.
 //
 // Usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list>
-//   [<coverage directory> [<kinds, a JSON list>]]
+//   [<coverage directory> [<kinds, a JSON list>]] [--only <project>]... [--except <project>]...
+// `--only` runs just those projects; `--except` runs every project but those. A CI job that
+// owns one subset still plans from the full collection list.
 
 const { spawnSync } = require('node:child_process')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
@@ -102,8 +104,70 @@ function mergeReports(reports) {
   }
 }
 
-function main(outputDirectory, collectionList, coverage, kinds = null) {
-  const { planned, notes, problems } = planRuns(JSON.parse(readFileSync(collectionList, 'utf8')))
+/** The CI runs a job asked for: every run, only the named projects, or every run but those. */
+function selectedRuns({ only = [], except = [], runs = RUNS } = {}) {
+  if (only.length > 0 && except.length > 0) {
+    throw new Error('use --only or --except, not both')
+  }
+  const named = only.length > 0 ? only : except
+  for (const project of named) {
+    if (!PROJECTS.includes(project)) {
+      throw new Error(`unknown project ${project}`)
+    }
+  }
+  if (only.length > 0) {
+    return runs.filter((projects) => projects.every((project) => only.includes(project)))
+  }
+  if (except.length > 0) {
+    return runs.filter((projects) => projects.every((project) => !except.includes(project)))
+  }
+  return runs
+}
+
+const USAGE =
+  'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory> [<kinds>]] [--only <project>]... [--except <project>]...'
+
+/** Positional runner arguments, then optional `--only` or `--except` project names. */
+function parseCli(argv) {
+  const positional = []
+  const only = []
+  const except = []
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]
+    if (argument === '--only' || argument === '--except') {
+      const project = argv[index + 1]
+      if (!project || project.startsWith('-')) {
+        throw new Error(`${argument} needs a project name`)
+      }
+      if (argument === '--only') {
+        only.push(project)
+      } else {
+        except.push(project)
+      }
+      index += 1
+    } else if (argument.startsWith('-')) {
+      throw new Error(`unknown option ${argument}`)
+    } else {
+      positional.push(argument)
+    }
+  }
+  const [outputDirectory, collectionList, coverage, kinds] = positional
+  if (!outputDirectory || !collectionList || positional.length > 4) {
+    throw new Error(USAGE)
+  }
+  return {
+    outputDirectory,
+    collectionList,
+    coverage,
+    kinds,
+    runs: selectedRuns({ only, except }),
+  }
+}
+
+function main(outputDirectory, collectionList, coverage, kinds = null, runs = RUNS) {
+  const { planned, notes, problems } = planRuns(JSON.parse(readFileSync(collectionList, 'utf8')), {
+    runs,
+  })
   for (const note of notes) {
     console.log(note)
   }
@@ -151,21 +215,29 @@ function main(outputDirectory, collectionList, coverage, kinds = null) {
   }
 }
 
-module.exports = { RUNS, coveragePart, isMeasured, mergeReports, planRuns, projectArguments }
+module.exports = {
+  RUNS,
+  coveragePart,
+  isMeasured,
+  mergeReports,
+  parseCli,
+  planRuns,
+  projectArguments,
+  selectedRuns,
+}
 
 if (require.main === module) {
-  const [outputDirectory, collectionList, coverage, kinds] = process.argv.slice(2)
-  if (!outputDirectory || !collectionList) {
-    console.error(
-      'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory> [<kinds>]]',
-    )
-    process.exitCode = 2
-  } else {
+  try {
+    const options = parseCli(process.argv.slice(2))
     main(
-      resolve(outputDirectory),
-      resolve(collectionList),
-      coverage && resolve(coverage),
-      kinds === undefined ? null : readKindList(kinds, 'kinds'),
+      resolve(options.outputDirectory),
+      resolve(options.collectionList),
+      options.coverage && resolve(options.coverage),
+      options.kinds === undefined ? null : readKindList(options.kinds, 'kinds'),
+      options.runs,
     )
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 2
   }
 }

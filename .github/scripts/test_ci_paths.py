@@ -819,15 +819,15 @@ class CommentOnlySelectionTests(unittest.TestCase):
 WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 ROOT = Path(__file__).resolve().parents[2]
 CONDITION_TOKEN = re.compile(
-    r"\s*(\(|\)|&&|\|\||!|true\b|false\b|cancelled\(\)|inputs\.[a-z][\w-]*)"
+    r"\s*(\(|\)|&&|\|\||!|true\b|false\b|always\(\)|cancelled\(\)|inputs\.[a-z][\w-]*)"
 )
 
 
 def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
-    """`inputs.x`, `!`, `&&`, `||`, parentheses, boolean literals and `cancelled()`.
+    """`inputs.x`, `!`, `&&`, `||`, parentheses, boolean literals, `always()` and `cancelled()`.
 
-    The routes modelled here are runs nobody cancelled, so `cancelled()` is false. Anything else
-    fails.
+    The routes modelled here are runs nobody cancelled, so `cancelled()` is false and `always()`
+    is true. Anything else fails.
     """
     tokens = []
     position = 0
@@ -865,6 +865,8 @@ def evaluate(expression: str, inputs: dict[str, bool]) -> bool:
             return value, index + 1
         if token in ("true", "false"):
             return token == "true", index + 1
+        if token == "always()":
+            return True, index + 1
         if token == "cancelled()":
             return False, index + 1
         if token.startswith("inputs."):
@@ -1070,11 +1072,14 @@ def missing_audits(script, package=ROOT / "intake-server"):
 
 
 FRONTEND_TYPECHECK = "pnpm --filter @invimport/frontend typecheck"
-FRONTEND_TESTS = (
+FRONTEND_TEST_RUN = (
     "node tooling/test-budgets/vitest-projects.cjs"
     ' "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json"'
     ' coverage "$COVERAGE_KINDS"'
 )
+FRONTEND_OTHER_TESTS = FRONTEND_TEST_RUN + " --except component"
+FRONTEND_COMPONENT_TESTS = FRONTEND_TEST_RUN + " --only component"
+FRONTEND_TESTS = (FRONTEND_OTHER_TESTS, FRONTEND_COMPONENT_TESTS)
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
     'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
@@ -1082,7 +1087,7 @@ INTAKE_UNIT = (
 )
 TEST_COMMANDS = (
     "uv run pytest",
-    FRONTEND_TESTS,
+    *FRONTEND_TESTS,
     INTAKE_UNIT,
     "pnpm --filter @invimport/intake-server test",
     'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
@@ -1124,6 +1129,37 @@ class WorkflowRouteTests(unittest.TestCase):
         suites = workflow_jobs("test.yml")
         self.assertNotIn("intake", suites)
         self.assertNotIn("needs.*.result", "".join(suites.values()))
+        self.assertIn("name: Frontend other\n", suites["frontend-other"])
+        self.assertIn("name: Frontend component\n", suites["frontend-component"])
+        self.assertIn("name: Frontend\n", suites["frontend"])
+        self.assertIn(
+            "needs: [frontend-other, frontend-component]\n", suites["frontend"]
+        )
+        self.assertIn(
+            "    if: ${{ always() && inputs.frontend && !inputs.draft }}\n",
+            suites["frontend"],
+        )
+        selected_frontend = {"frontend": True, "draft": False}
+        self.assertEqual(
+            commands_run("test.yml", selected_frontend, ("frontend-other",)).count(
+                FRONTEND_OTHER_TESTS
+            ),
+            1,
+        )
+        self.assertEqual(
+            commands_run("test.yml", selected_frontend, ("frontend-component",)).count(
+                FRONTEND_COMPONENT_TESTS
+            ),
+            1,
+        )
+        self.assertEqual(
+            commands_run(
+                "test.yml",
+                {"frontend": True, "draft": True},
+                ("frontend-other", "frontend-component", "frontend"),
+            ),
+            [],
+        )
         packages = suites["intake-packages"]
         self.assertIn("name: Packages and tooling\n", packages)
         self.assertNotIn("@invimport/intake-server test", packages)
@@ -1190,7 +1226,7 @@ class WorkflowRouteTests(unittest.TestCase):
                 )
         self.assert_runs(
             ci_commands(["frontend/src/main.ts"]),
-            [FRONTEND_TYPECHECK, FRONTEND_TESTS],
+            [FRONTEND_TYPECHECK, *FRONTEND_TESTS],
         )
 
     def test_python_comments_run_the_same_checks_as_code(self):
@@ -1210,7 +1246,8 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertTrue(
             evaluate("inputs.a && !(inputs.b || false)", {"a": True, "b": False})
         )
-        for expression in ("inputs.a == 'true'", "always()", "inputs.a &&"):
+        self.assertTrue(evaluate("always() && inputs.a", {"a": True}))
+        for expression in ("inputs.a == 'true'", "inputs.a &&"):
             with (
                 self.subTest(expression=expression),
                 self.assertRaises((ValueError, IndexError)),
