@@ -78,7 +78,12 @@ async function dropLeftovers(logPath) {
   if (databases.length === 0 && roles.length === 0) {
     return undefined
   }
-  const client = new Client({ connectionString: process.env.INTAKE_TEST_ADMIN_URL })
+  const client = new Client({
+    connectionString: ownedAdminUrl(),
+    connectionTimeoutMillis: 60_000,
+    statement_timeout: 120_000,
+    query_timeout: 130_000,
+  })
   await client.connect()
   try {
     for (const name of databases) {
@@ -111,6 +116,20 @@ async function dropRole(client, name) {
     return
   }
   await client.query(`DROP ROLE ${quoteIdent(name)}`)
+}
+
+function ownedAdminUrl() {
+  const url = process.env.INTAKE_TEST_ADMIN_URL
+  if (!url || process.env.INTAKE_TEST_ALLOW_CREATE_DATABASE !== 'owned-sandbox') {
+    throw new Error('explicit_owned_test_database_required')
+  }
+  const parsed = new URL(url)
+  const postgresScheme = ['postgres:', 'postgresql:'].includes(parsed.protocol)
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+  if (!postgresScheme || !loopback || parsed.search !== '' || parsed.pathname !== '/postgres') {
+    throw new Error('test_database_must_be_local_admin')
+  }
+  return parsed.toString()
 }
 
 function quoteIdent(name) {

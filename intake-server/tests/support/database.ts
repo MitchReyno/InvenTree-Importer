@@ -615,6 +615,14 @@ function logDatabase(name: string) {
   }
 }
 
+/** Test-only: names a role before it is created, so a killed fixture can still drop it. */
+export function logTestRole(name: string) {
+  const log = process.env.INTAKE_TEST_DATABASE_LOG
+  if (log) {
+    appendFileSync(log, `role ${name}\n`)
+  }
+}
+
 /**
  * Clones migrated databases from one template per migrations digest instead of replaying every
  * migration per database. Historical-upgrade fixtures pass `migrate: false` for an empty database.

@@ -155,7 +155,6 @@ async function start() {
       faulty,
       CHILD_GRACE_MS,
     )
-    logOwnedRoles(made)
     await holdFor('acquisition')
     return made
   })
@@ -298,16 +297,6 @@ async function main() {
   // Test-only: a handle left open after every release, so the process never exits.
   if (fault === 'linger') {
     setInterval(() => {}, 1000)
-  }
-}
-
-function logOwnedRoles(made: Awaited<ReturnType<typeof manualProcess>>) {
-  const log = process.env.INTAKE_TEST_DATABASE_LOG
-  if (!log) {
-    return
-  }
-  for (const role of [made.api, made.runner, made.apply, made.scheduler]) {
-    appendFileSync(log, `role ${role.name}\n`)
   }
 }
 

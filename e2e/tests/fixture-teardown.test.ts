@@ -115,7 +115,11 @@ async function lines(path: string) {
 
 /** The databases and processes a run left behind, from what it recorded as it went. */
 async function leftovers(files: { databaseLog: string; stateFile: string }) {
-  const databases = (await lines(files.databaseLog)).filter((line) => !line.startsWith('role '))
+  const logged = await lines(files.databaseLog)
+  const databases = logged.filter((line) => !line.startsWith('role '))
+  const roles = logged
+    .filter((line) => line.startsWith('role '))
+    .map((line) => line.slice('role '.length))
   const state = (await lines(files.stateFile)).map((line) => JSON.parse(line) as object)
   const pids = state
     .flatMap((entry: { fixture?: number; child?: number }) => [entry.fixture, entry.child])
@@ -127,8 +131,15 @@ async function leftovers(files: { databaseLog: string; stateFile: string }) {
       remainingDatabases.push(name)
     }
   }
+  const remainingRoles = []
+  for (const name of roles) {
+    const found = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name])
+    if (found.rowCount) {
+      remainingRoles.push(name)
+    }
+  }
   const livePids = pids.filter((pid) => alive(pid as number))
-  return { databases, pids, remainingDatabases, livePids }
+  return { databases, roles, pids, remainingDatabases, remainingRoles, livePids }
 }
 
 function alive(pid: number) {
@@ -221,10 +232,15 @@ function playwright(env: NodeJS.ProcessEnv) {
 async function assertNothingLeft(
   files: { databaseLog: string; stateFile: string },
   output: string,
+  { roles = true }: { roles?: boolean } = {},
 ) {
   const left = await leftovers(files)
   assert.equal(left.databases.length, 1, `one database was created\n${output}`)
+  if (roles) {
+    assert.ok(left.roles.length > 0, `roles were recorded\n${output}`)
+  }
   assert.deepEqual(left.remainingDatabases, [], `the database was dropped\n${output}`)
+  assert.deepEqual(left.remainingRoles, [], `the roles were dropped\n${output}`)
   assert.deepEqual(left.livePids, [], `no fixture process remains\n${output}`)
   return left
 }
@@ -276,7 +292,7 @@ test('a setup failure inside manualFixture drops the database it made', async ()
   const fixtureRun = fixture({ ...files.env, INTAKE_E2E_FAULT: 'after-database' })
   assert.equal(await exitCode(fixtureRun), 1, fixtureRun.output)
   assert.match(fixtureRun.output, /startup failed: e2e_fault_after_database/)
-  await assertNothingLeft(files, fixtureRun.output)
+  await assertNothingLeft(files, fixtureRun.output, { roles: false })
 })
 
 test('a listener that takes the app port after the check is sent no request', async () => {
