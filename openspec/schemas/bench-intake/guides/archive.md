@@ -2,6 +2,8 @@
 
 Read and follow this guide when executing a change's final sync-and-archive task (`PR-Z`), when running `openspec-archive-change`, and after the sync-and-archive pull request has merged into `main`.
 
+Reconcile [current guidance](../../../../DOCUMENTATION.md) with the delivered boundaries. Repair active references and leave implementation history in the change.
+
 ## Final step: sync and archive
 
 Every change ends with a sync-and-archive task, delivered as its own final pull request (`PR-Z`) once every other task is complete and its pull requests have merged. The branch is `docs/<change-name>-archive` and the subject is `docs(<change-name>): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions.

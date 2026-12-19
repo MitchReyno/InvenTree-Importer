@@ -635,3 +635,17 @@ test('intake test names and support aliases reach the impact report', (t) => {
     /Direct \(1\):\n  intake-server\/src\/x\.integration\.test\.ts/,
   )
 })
+
+test('impact report shows staged reading changes and ignores an unstaged replacement', (t) => {
+  const { write, git, impact } = repository(t, {
+    'tooling/docs/policy.json': readFileSync(join(ROOT, 'tooling/docs/policy.json'), 'utf8'),
+    'AGENTS.md': '# Rules\n\n## Required reading\n\n- **Always** [Guide](README.md)\n',
+    'README.md': '# Guide\n',
+  })
+  write('README.md', '# Guide\n\nTwo words\n')
+  git('add', 'README.md')
+  write('README.md', '# Unstaged\n')
+  const report = JSON.parse(impact(['report', '--json']))
+  assert.equal(report.documentation.guides.find((g) => g.path === 'README.md').delta, 2)
+  assert.equal(report.documentation.routes.find((r) => r.path === 'frontend').delta, 2)
+})
