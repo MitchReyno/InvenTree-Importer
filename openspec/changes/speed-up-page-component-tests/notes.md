@@ -31,3 +31,7 @@ The user asked to put the component tests in their own CI job on this PR. The pl
 `vitest-projects.cjs` now takes `--only` and `--except`. CI runs `Frontend other` and `Frontend component` in parallel; `Frontend` is the rollup that keeps the required check name. Coverage still reads that rollup's result. Each child uploads its own speed and coverage artifacts.
 
 Owning checks: `tooling/tests/coverage.test.cjs`, `tooling/tests/test-budgets.test.mjs` and `tooling/tests/direct-runner-calls.test.mjs` passed (88 tests); `.github/scripts/test_ci_paths.py` passed (71 tests, 10 skipped without the pinned TypeScript). The impact pass found `.github/scripts/test_changes_code.py` still expected four `!inputs.draft` guards in `test.yml`; that count is now six, and the GitHub script tests passed. `pnpm lint:tooling`, `pnpm lint:markdown`, `pnpm format:check` and `pnpm lint:backend` passed. The first `pnpm test:tooling` run was aborted at 180 s and killed six files; those six files were rerun and passed. Full `pnpm test:frontend` and the new CI jobs are left to GitHub Actions.
+
+## 2026-12-19T19:05+11:00 — Draft PR update
+
+Commit `f6d1f0531` is on `test/speed-up-page-component-tests`. Draft PR [#1094](https://github.com/MitchReyno/InvenTree-Importer/pull/1094) now describes the component CI job. Review has not started.

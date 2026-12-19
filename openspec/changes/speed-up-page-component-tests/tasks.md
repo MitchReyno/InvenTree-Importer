@@ -132,7 +132,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.3 Update coverage, CI path and guide text so they follow the two jobs and the rollup result.
 
-- [ ] 4.4 Run the owning tooling and CI path tests, then commit, push and update the draft PR.
+- [x] 4.4 Run the owning tooling and CI path tests, then commit, push and update the draft PR.
 
 ## 5. Sync specs and archive
 
