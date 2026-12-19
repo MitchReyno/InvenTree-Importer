@@ -216,6 +216,8 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **CI on `e89fc70ea` found what the local runs had not reached.** Six PostgreSQL test files built `/5` and `/6` catalogue values, readings and `research-identity/1` amendments without the `confidence` and evidence this change makes required; each fixture now carries them. The deep fast-check run of the synthetic lead found that a stale notice naming a `/7` facts record changed nothing: the lead mapped only identities to lots, so after Undo it restated the identity and never sent the facts again. `estimateSent` now keeps the facts record's proposal ID, and a stale notice naming it withdraws the estimate and requeues the lot; the shrunk tape is kept as a regression. The frontend unit-dom gate failure was a slow runner ([#1081](https://github.com/MitchReyno/InvenTree-Importer/issues/1081)). `docs/PLANNED_FUNCTIONALITY.md` is back to main's frozen copy, with BI-073 moved to `read-proposals-per-lot`'s `planning.json`.
 
+- **Round 16** (GPT-6.2 Sol on `8787df36e`, the CI fixes and the BI-073 move): nothing found. After it, `afec4c64e` only pointed `design.md`'s BI-073 link at `read-proposals-per-lot/planning.json`, since `docs:check` refused the old anchor in the retired register. The intake Unit job's first attempt on that head failed on a slow runner only ([#1101](https://github.com/MitchReyno/InvenTree-Importer/issues/1101)) and passed on rerun.
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
