@@ -202,6 +202,10 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **Round 11** (GPT-6.2 Sol on `029febaac`, the doc trims and the merge): 1 blocking: the trims dropped the rule that a facts record relies on no proposal and no identity on it (`refuseExamineReliance`). Restored in the processing guide's facts bullet, within its budget. The merge changed none of this change's code.
 
+- **Round 12** (GPT-6.2 Sol on `0b2ab1d79`): 1 blocking, the same class as round 11: the trims also dropped that publishing a facts record tells no session and that Research's brief carries the current one. Round 12 checked every other trimmed sentence against the code and found it sound.
+
+- **Not converging, so the approach changed.** Rounds 11 and 12 each found one more rule lost by squeezing the processing guide, which owns the facts record's lifecycle, back under a budget it already exceeded. Rather than restore one sentence per round, the guide's facts bullet is restored in full, and `tooling/docs/policy.json` gives that one guide a reviewed size exception (5,000 words, with its reason and review trigger), as `DOCUMENTATION.md` provides. The docs tool's tests copied the real policy into synthetic trees, so any real exception failed them. They now take the real budgets without the repository's exceptions (`policy.test.cjs`, `docs-check.test.mjs`, `impact-analysis.test.cjs`).
+
 ## Open items
 
 - [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.

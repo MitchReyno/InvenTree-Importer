@@ -22,6 +22,12 @@
     "testing": 3000,
     "reference": 5000
   },
-  "exceptions": {},
+  "exceptions": {
+    "intake-server/src/processing/ARCHITECTURE.md": {
+      "max": 5000,
+      "reason": "Owns the Processing lifecycle rules, including the lot facts record's reliance, supersession and notices; trimming to the 4,000-word budget dropped rules agents and reviewers rely on.",
+      "review": "When the guide is split by lifecycle (stable identity, regrouping, facts, Match) or passes 5,000 words."
+    }
+  },
   "rollout": "regressions"
 }
