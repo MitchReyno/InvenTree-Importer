@@ -570,10 +570,10 @@ export async function lotRegroupedNotices(
       row.lineage,
       `regrouped:${row.id}`,
       {
-        fields: ['identity'],
-        // Only the lead session publishes identities; a lot session revises what it found.
+        fields: [row.facts ? 'quantity' : 'identity'],
+        // Only the lead session publishes identities and facts; a lot session revises what it found.
         reason: row.lead
-          ? 'The operator changed this lot’s observations; publish its identity again.'
+          ? `The operator changed this lot’s observations; publish its ${row.facts ? 'facts' : 'identity'} again.`
           : 'The operator changed this lot’s observations; revise what relied on them.',
         changes: await staleChanges(client, [row.id], 'lot_regrouped'),
       },

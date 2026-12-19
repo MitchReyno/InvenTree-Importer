@@ -91,8 +91,10 @@ export function selectProposalsCitingProposals(
 }
 
 export function selectProposalLineages(client: PoolClient, staleIds: readonly string[]) {
-  return client.query<{ id: string; lineage: string; lead: boolean }>(
-    `SELECT p.id, j.id AS lineage, (j.subject_id IS NULL) AS lead FROM public.processing_proposal p
+  return client.query<{ id: string; lineage: string; lead: boolean; facts: boolean }>(
+    `SELECT p.id, j.id AS lineage, (j.subject_id IS NULL) AS lead,
+       convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1' AS facts
+     FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE p.id = ANY($1::uuid[])`,
     [[...staleIds]],

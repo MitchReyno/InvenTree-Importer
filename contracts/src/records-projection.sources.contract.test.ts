@@ -688,6 +688,7 @@ const MAKERS = ['National Semiconductor', 'Texas Instruments', 'Unknown Maker Co
 const level = fc.constantFrom('high', 'medium', 'low')
 const index = (length: number) => fc.integer({ min: 0, max: length - 1 })
 
+// TODO(#1100): no parameters, Research amendments or several proposals per Part are drawn.
 const world = fc.record({
   research: fc.option(
     fc.record({

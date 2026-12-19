@@ -786,6 +786,7 @@ test('a confirmed stock field credits Examine only with the level and summary it
         continue
       }
       // Several tags: the lowest level, and every tag's conflict.
+      // TODO(#1100): sources and conflicting values of several tags are not compared.
       const levels = shown.map((value) => value.confidence)
       assert.strictEqual(
         origin.confidence,

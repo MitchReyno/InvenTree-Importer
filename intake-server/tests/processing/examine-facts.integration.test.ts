@@ -193,6 +193,34 @@ describe('examine-facts', () => {
     assert.strictEqual(await lotFacts(batch, led.lot.id), undefined)
   })
 
+  test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const session = tools(batch)
+    const lead = await running(batch.fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const crystal = await batch.lot('16 mhz crystal')
+    const told = (await revisions(batch.fixture, batch.leadJob)).length
+
+    await edit(batch.fixture, batch.batchId, {
+      kind: 'observation_move',
+      observation_id: crystal.evidence_observation_ids![0],
+      lot_id: led.lot.id,
+    })
+
+    assert.strictEqual(await staleReason(batch, String(published.id)), 'lot_regrouped')
+    const notices = (await revisions(batch.fixture, batch.leadJob)).slice(told)
+    const notice = notices.find((item) =>
+      item.changes.some(
+        (change) => change.kind === 'proposal' && change.proposal_id === published.id,
+      ),
+    )
+    assert.ok(notice, JSON.stringify(notices))
+    assert.deepEqual(notice.fields, ['quantity'])
+    assert.match(notice.reason, /publish its facts again/u)
+  })
+
   test('facts and identities refuse to rely on each other, or on another lot’s observation', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const session = tools(batch)

@@ -187,11 +187,27 @@ Design D10 said the change stops here for a plan revision. Mitch chose to raise 
 
 - **The D7 rule tested directly.** Rounds 3 to 8 each found one more case of the same rule, so review was not converging on it. Two seeded generator tests (`contracts/confirmed-origins`, 200 runs in `ci`) now check it over random outputs and specs. The `part` variant draws Research name, category (two sharing a name), description, manufacturer and MPN with alternatives, Examine's MPN and maker (resolved or not), Match's merge, and the confirmed spec. For each Part field that credits a stage, it asserts the level and sources summary equal what that field's proposed value shows once the spec no longer holds it. The `stock` variant does the same for batch, packaging, condition and tags over random facts with alternatives, NOS and NSN. Each asserts every field was credited in some run. The `part` variant fails with round 5's and round 8's fixes removed, the `stock` variant with round 7's; both pass at `deep` (2,000 runs). The one counterexample found while writing them was a fault in the test (tags compared with tags the field did not hold). Their "every field credited" check flaked at `quick` (about 20 runs, about one failure in 15), so it now runs only at `ci` and deeper, where ten runs of each passed.
 
+- **Round 9** (GPT-6.2 Sol on `1aac4ddf7`): nothing blocking, so the loop has converged. Three non-blocking findings:
+  - The `part` generator never draws parameters, Research amendments or several proposals per Part.
+  - The `stock` variant compares only the level and conflict flag of several tags.
+
+    Both are filed as #1100 (Testing, Medium, M), with `TODO(#1100)` at each generator.
+  - A stale facts record's regroup notice named `identity` and said to publish the identity. Fixed: `selectProposalLineages` now returns whether the proposal is a facts record; the notice names `quantity` and says to publish its facts. The Examine pack (migration 0079, new in this change) and the lead's instructions now say to publish facts again after a regroup when they cited the set. A new PostgreSQL test moves another lot's observation into the facts' lot and checks the notice; it fails with the old fields.
+
+- **Impact check (round 9 fix).** `selectProposalLineages` has one reader, `lotRegroupedNotices`. A search for the regroup wording (`publish its identity again`, `after you regroup a lot`) found the pack migration and `LEAD_INSTRUCTIONS`, both updated, and no test pinning either. Older migration 0044 keeps its text, since it is applied. The notice already sent for a cited observation leaving the lot (`evidence_removed`) named `quantity` before this fix.
+
 ## Open items
 
+- [#1100](https://github.com/MitchReyno/InvenTree-Importer/issues/1100) (Testing, Medium): the confirmed-origin generators draw no parameters, Research amendments or several proposals per Part, and compare only the level and conflict flag of several tags; `TODO(#1100)` at each generator.
+
 - [#1093](https://github.com/MitchReyno/InvenTree-Importer/issues/1093) (Bug, Low): a lot's `examine-identity/2` may also rely on another lot's observation set, so a regroup of that lot reworks it. Older than this change, which refuses the same on facts; `TODO(#1093)` at the identity branch of `refuseExamineReliance`.
+
 - [#1091](https://github.com/MitchReyno/InvenTree-Importer/issues/1091) (Testing, Low): under `/7` no proposal can rely on an observation in no lot, so the `joined` branch in `currentness.service.ts` is reached only by a `/6` proposal, and no test shows one can. Kept, with a `TODO(#1091)`, because `/6` still runs; the stale-edits test that reached it on `/7` now asserts the refusal.
+
 - [#1085](https://github.com/MitchReyno/InvenTree-Importer/issues/1085) (Testing, Low): "Mode changed by a new decision" and "Unchanged lot passes the gate" have no test of their THEN; found by task 3.2, older than this change.
+
 - [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
+
 - Still to draw before PR-C (task 6.3): the could-not-determine state, the Examine field list, observation readings and session history, in both themes. The board shows the light theme, Review › Records and the parameter table only.
+
 - Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.
