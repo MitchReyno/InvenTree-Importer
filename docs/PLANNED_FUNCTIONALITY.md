@@ -348,6 +348,16 @@ Settings › Agents saves each control as it changes and each credential as its 
 
 ### Medium
 
+#### BI-073 — Read proposal values per lot
+
+The Processing snapshot carries every retained proposal's value for the whole batch, and a per-batch retained-results budget keeps it under the snapshot limit, so batch size bounds how much the agents can publish. Research's outputs count toward the same budget as Examine's. BI-070 adds a facts record per lot, and its 33-lot measurement needed the limits raised as a stopgap (snapshot 240 → 512 KiB, retained results 120 → 384 KiB). This item moves proposal values out of the batch snapshot into per-lot reads with a per-lot budget, so a larger batch no longer runs out of room.
+
+- Change: `read-proposals-per-lot`
+- Status: Proposed — captured as a follow-up; planned in full when picked up.
+- Size: L — the Processing read, the results budget and every frontend reader of proposal values.
+- Prerequisites: [BI-070](#bi-070--confidence-and-sources-on-every-value) (`confidence-and-sources-on-every-value`) PR-B, which raises the limits this replaces.
+- OpenSpec: [read-proposals-per-lot](../openspec/changes/read-proposals-per-lot/)
+
 #### BI-044 — Frame photos by shape
 
 Photos arrive portrait, landscape, as tall document pages and as wide strips, and each image surface sizes itself differently, so Capture's grid goes ragged, large previews waste space or need scrolling, question pictures grow very tall and thin regions are cut to slivers. Every photo is instead framed by where it is shown: tiles that fill a fixed shape, a stage that fits the whole photo over its own blurred copy, region chips whose width follows the region, and Capture in justified rows of whole photos. The evidence viewer fits by the page's shape and places a lot's observations beside portrait pages. Frontend only; padding around region crops and scrolling to a cited line are deferred.

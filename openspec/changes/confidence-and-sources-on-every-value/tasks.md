@@ -104,7 +104,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: every read that assumed one Examine proposal per lot is found by search and listed in `notes.md` with whether it filters by kind or by `relies_on`.
 
-- [ ] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit.
+- [x] 3.1 Measure the 33-lot case of design D10 with full-size fixture values before any other server work, and stop for a plan revision if it does not fit. It did not fit; design D10 was revised to raise the limits.
+
+- [ ] 3.1a Raise the limits as design D10 now says (snapshot 512 KiB, retained results 384 KiB, the input's own 240 KiB constant), add the 33-lot measurement as an integration test against the new budget, and resize the tests that fill a batch to it.
 
 - [ ] 3.2 List in `notes.md` each spec delta scenario no task names (scenarios carried over unchanged from the main specs), with the existing test that covers it, and add a test where a changed fixture or contract leaves one uncovered.
 

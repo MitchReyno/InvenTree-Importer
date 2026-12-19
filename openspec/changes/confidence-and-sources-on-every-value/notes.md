@@ -94,6 +94,33 @@ Rounds:
 
 8. GPT-6.2 Sol on `cde9ce304`. Clean: the round 7 fixes were confirmed, and no defect was found in the summary or the schemas. Two Low test-strength notes remain: the property takes its kinds from the constant it tests, and the exact pool never reorders object keys. Both are filed as #1068 (Testing, Low, XS), with a `TODO(#1068)` at the property's generator.
 
+### PR-B: registering the kinds and the server (tasks 2–5)
+
+Started 2026-12-19 on `feat/confidence-and-sources-on-every-value-server`, off `main` at `ec8df3e22`.
+
+Task 2 (contracts) is written and its tests pass. Decisions and departures so far:
+
+- **#1061 fixed first.** `contracts/src/identifiers.ts` now holds Match's company rule (the full suffix list, word-prefix agreement) and Match's `keys.ts` imports it. Shared vectors in `contracts/src/testing/vectors/identifiers.ts` run against both.
+- **An operator's reply counts as an answer.** A value source naming an inbox item resolves to the summary's `answer` kind whether the item is an answer or a reply: both are the operator's words to the session.
+- **The manufacturer has its own summary on the MPN's proposed value.** The scenario "Two stages disagree" needs the manufacturer's conflict, and the manufacturer is shown on the MPN's row, so `RecordProposedValue` gains `manufacturer: { value, confidence?, sources }`.
+- **A quantity Examine could not determine is a record origin.** `RecordOrigin` gains `undetermined` (step, proposal, why) for the scenario "Quantity no longer determined"; it applies whether or not the lot had an estimate before.
+- **A media version the read cannot see counts as a document.** Only a version known to be an image is a photo.
+- **Earlier pipelines' catalogue values need a level too** (design D1, "earlier pipelines' proposals included"), so the `/5` and `/6` contract fixtures gained `confidence`.
+- **Open item 1 (the first `anyOf` beside properties).** The generated OpenAPI keeps the `anyOf` at-least-one rule on `ExamineFactsV1` and the `dependentRequired` pairs on `ResearchIdentityV1`; the generated types carry the properties and drop both rules, as for every other keyword they cannot express. The deep test's corpus treated a union as the whole schema, so it never built a facts record with fields: `tests/support/schema-corpus.ts` now samples an object's own properties and merges in the chosen branch when the branches sit beside properties. The deep test now requires an accepted `ExamineFactsV1` with a field not determined and an accepted `ResearchIdentityV1` with `mpn_evidence`, and passes (441 s).
+
+#### Task 3.1: the 33-lot measurement does not fit
+
+Measured 2026-12-19 with the retained-results rule as the server applies it: each proposal's canonical bytes plus `RESULT_PROJECTION_BYTES` (512), against `SESSION_RESULT_BUDGET_BYTES`, half of the 240 KiB snapshot budget (120 KiB, 122,880 bytes). Every value was checked against `StageProposal`.
+
+| Case                                                                                                                                                         | Per identity | Per facts record | 99 proposals (33 lots, each facts record corrected once) |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ | ---------------- | -------------------------------------------------------- |
+| Full-size: two photos and three label observations relied on, two candidates, maker, NSN, a match note; all five facts with sources, a date-code alternative | 2,881 B      | 2,679 B          | 322,575 B (2.6× the budget)                              |
+| Lean: one photo, one observation, one candidate; the quantity only                                                                                           | \~1,045 B    | \~1,000 B        | 149,193 B (1.2× the budget)                              |
+
+The 512-byte allowances alone are 50,688 B. 33 lean identities alone take 51,381 B, so the case fits today with one proposal per lot and does not once a facts record and one correction are added. Research's outputs count toward the same batch budget and are not in these figures.
+
+Design D10 says the change stops here and the byte accounting is redesigned in the plan before any server work. Server work has not started.
+
 ## Open items
 
 - For PR-B: `ExamineFactsV1` is the first contract with an `anyOf` beside an object's properties (the at-least-one-field rule). When it is registered, check the generated OpenAPI and types, and that the deep validation-equivalence test covers it.
