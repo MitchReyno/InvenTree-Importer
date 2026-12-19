@@ -487,6 +487,7 @@ async function dropClosedFormedTemplate(
   row: { datname: string; comment: string | null },
 ): Promise<unknown[]> {
   const failures: unknown[] = []
+  // TODO(#1074): a failed probe skips later sealed databases.
   const open = await session.query('SELECT 1 FROM pg_stat_activity WHERE datname = $1 LIMIT 1', [
     row.datname,
   ])

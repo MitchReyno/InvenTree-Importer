@@ -180,8 +180,15 @@ Each open item about merged behaviour has an open known issue:
 
 - [#1069](https://github.com/MitchReyno/InvenTree-Importer/issues/1069) (Low): the collection check skips a braced workflow script variable. `TODO(#1069)` at `WORKFLOW_CALL`.
 - [#1070](https://github.com/MitchReyno/InvenTree-Importer/issues/1070) (Low): a baseline workflow with no shard scripts is treated as able to measure. `TODO(#1070)` at `workflow_can_measure`.
-- [#1071](https://github.com/MitchReyno/InvenTree-Importer/issues/1071) (Low): a deleted closed-PR head branch fails the baseline workflow lookup. `TODO(#1071)` at `candidate_refs`.
+- [#1071](https://github.com/MitchReyno/InvenTree-Importer/issues/1071) (Low): a deleted closed-PR head branch fails the baseline workflow lookup. `TODO(#1071)` at the contents read in `verified_workflow_ref`.
 - [#1072](https://github.com/MitchReyno/InvenTree-Importer/issues/1072) (Low): the duration-shard tests take their expected files from the runner helper. `TODO(#1072)` at the four-shard partition test and at the unset-shard comparison, which uses the same helper.
+- [#1074](https://github.com/MitchReyno/InvenTree-Importer/issues/1074) (Low): a failed `pg_stat_activity` probe skips later sealed databases. `TODO(#1074)` at `dropClosedFormedTemplate`.
+- [#1075](https://github.com/MitchReyno/InvenTree-Importer/issues/1075) (Low): a Vitest retry keeps the old formed-batch release list. `TODO(#1075)` at `onFormedBatchEnd`.
+- [#1076](https://github.com/MitchReyno/InvenTree-Importer/issues/1076) (Low): the lot-groups and stage-briefs placement lines name the wrong helpers. `placement.json` cannot carry a `TODO`.
+- [#1077](https://github.com/MitchReyno/InvenTree-Importer/issues/1077) (Low): the baseline workflow test only checks that the old script names appear. `TODO(#1077)` at that assertion.
+- [#1078](https://github.com/MitchReyno/InvenTree-Importer/issues/1078) (Low): a baseline workflow check ignores whether the shard step runs the fallback. `TODO(#1078)` at `workflow_can_measure`. Related to #1070.
+
+Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. The owner drop no longer takes the sweep lock, so the old "fallback unlock while the other drop is still going" item is gone. The overlap test's `finally` still swallows a failed drop of its own databases; that leftover is the same class as a killed process. `testCleanup` still stops at the first hook that throws; that is the kit's rule. Two `formedBatch` keys started in the same turn can wait on each other in `namesToKeep`; no caller does that. A failed `COMMENT` after the rename can leave the renamed database until a later drop; it does not leave a session on the template. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.
 
 ## Pre-review, archive
 
@@ -189,4 +196,16 @@ Scope is archiving `reuse-formed-batches` after PR-A through PR-D merged, record
 
 Adversarial pass before review. The active directory is gone and the archived files are present. `tasks.md` has eight checked boxes and none unchecked. No living file still names `openspec/changes/reuse-formed-batches`. `docs/PLANNED_FUNCTIONALITY.md` has no link to update. The four TODOs sit on the sites the issues name, and the unset-shard test has the same `projectFiles()` comparison as the partition test. The collection check, the duration-shard tests, `pnpm test:known-issues` and the Python format check passed. Full tiers stay in CI.
 
-Not filed as defects: `shard.json` records the matrix name, and `canonical_script` treats the old and new names as the same shard. A killed process can leave `intake_formed_*` until a later process notices the pid is gone; that is the leftover the sweep already leaves, recorded in `design.md`. [#910](https://github.com/MitchReyno/InvenTree-Importer/issues/910), the end-to-end `e2e_runner_not_drained:SIGTERM` flake, predates this change.
+## Review round 1, commit af3c1ab5a
+
+Read-only review by GPT 6.2 of [#1073](https://github.com/MitchReyno/InvenTree-Importer/pull/1073). Verdict: request changes. Not posted.
+
+Blocking. The final notes said every open item about merged behaviour had an issue, and listed only PR-D's four items. Earlier rounds had left other merged-code items: the `pg_stat_activity` probe, the Vitest retry release list, the placement `why` text, the baseline test that only looks for the old names, and `workflow_can_measure` ignoring the run line. Those are now #1074–#1078.
+
+Below the bar. #1071's TODO sat on `candidate_refs`; it now sits on the contents read. #1072's issue named only the partition test; the issue now names both sites. The PR title follows this change's `tasks.md` subject. The PR body now lists the Prettier and remark checks.
+
+## Pre-review impact check, archive round 2
+
+The new TODOs are comments. Readers of `database.ts`, `lot-pipeline.ts`, `tier_reports.py` and `test_tier_baseline.py` still see the same behaviour. Search: `rg "TODO\\(#107"`. Matches are the nine TODO sites. `placement.json` has no comment syntax, as with #928.
+
+Adversarial pass. Each leftover from the round notes was checked against the tree. The probe, the retry list, the placement text, the old-name assertions and the run-line gap are still present. The owner-drop lock item is gone. The retry claim matches `testCleanup`'s note that Vitest reuses the context and drops the previous hooks.
