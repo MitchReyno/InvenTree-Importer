@@ -4,29 +4,51 @@ const { spawn } = require('node:child_process')
 const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
+const { Client } = require('pg')
 
 // Runs `playwright test` with this script's arguments, then fails the run unless the fixture
 // stopped cleanly and exited: Playwright exits 0 whatever its web server's shutdown does, and
 // kills a server that outlives its shutdown timeout. See e2e/README.md.
+//
+// A second interrupt while Playwright is stopping the fixture can make it SIGKILL the fixture
+// before the database drop. This launcher records the databases and roles the fixture creates
+// and drops any that remain after Playwright exits.
+
+const DATABASE_NAME = /^intake_test_[0-9a-f]{32}$/
+const ROLE_NAME = /^intake_[0-9a-f]{32}$/
 
 const cli = require.resolve('@playwright/test/cli')
 const scratch = mkdtempSync(join(tmpdir(), 'e2e-journeys-'))
 const report = join(scratch, 'fixture-stop')
+const databaseLog = process.env.INTAKE_TEST_DATABASE_LOG ?? join(scratch, 'databases')
 const playwright = spawn(process.execPath, [cli, 'test', ...process.argv.slice(2)], {
   stdio: 'inherit',
-  env: { ...process.env, E2E_STOP_REPORT: report },
+  env: { ...process.env, E2E_STOP_REPORT: report, INTAKE_TEST_DATABASE_LOG: databaseLog },
 })
 // Playwright ignores a second SIGINT within a second, so one the terminal also sent it is harmless.
-// TODO(#785): a Ctrl-C while the fixture stops can make Playwright kill it before its database drop.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => playwright.kill(signal))
 }
 
 playwright.on('exit', (code, signal) => {
+  void finish(code, signal)
+})
+
+async function finish(code, signal) {
   const stop = existsSync(report)
     ? readFileSync(report, 'utf8').trim().split('\n').at(-1)
     : undefined
+  let leftoverProblem
+  try {
+    leftoverProblem = await dropLeftovers(databaseLog)
+  } catch (error) {
+    leftoverProblem = error instanceof Error ? error.message : String(error)
+  }
   rmSync(scratch, { recursive: true, force: true })
+  if (leftoverProblem) {
+    console.error(`e2e journeys: leftover fixture data was not dropped (${leftoverProblem})`)
+    process.exit(1)
+  }
   if (signal || code !== 0) {
     process.exit(code ?? 1)
   }
@@ -37,7 +59,63 @@ playwright.on('exit', (code, signal) => {
     )
     process.exit(1)
   }
-})
+  process.exit(0)
+}
+
+async function dropLeftovers(logPath) {
+  if (!existsSync(logPath) || !process.env.INTAKE_TEST_ADMIN_URL) {
+    return undefined
+  }
+  const lines = readFileSync(logPath, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const databases = lines.filter((line) => DATABASE_NAME.test(line))
+  const roles = lines
+    .filter((line) => line.startsWith('role '))
+    .map((line) => line.slice('role '.length))
+    .filter((name) => ROLE_NAME.test(name))
+  if (databases.length === 0 && roles.length === 0) {
+    return undefined
+  }
+  const client = new Client({ connectionString: process.env.INTAKE_TEST_ADMIN_URL })
+  await client.connect()
+  try {
+    for (const name of databases) {
+      await dropDatabase(client, name)
+    }
+    for (const name of roles) {
+      await dropRole(client, name)
+    }
+  } finally {
+    await client.end()
+  }
+  return undefined
+}
+
+async function dropDatabase(client, name) {
+  const found = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])
+  if (!found.rowCount) {
+    return
+  }
+  await client.query(
+    'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()',
+    [name],
+  )
+  await client.query(`DROP DATABASE ${quoteIdent(name)}`)
+}
+
+async function dropRole(client, name) {
+  const found = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name])
+  if (!found.rowCount) {
+    return
+  }
+  await client.query(`DROP ROLE ${quoteIdent(name)}`)
+}
+
+function quoteIdent(name) {
+  return `"${name.replaceAll('"', '""')}"`
+}
 
 function ending(last) {
   if (last === 'started') {

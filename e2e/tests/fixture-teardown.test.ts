@@ -115,7 +115,7 @@ async function lines(path: string) {
 
 /** The databases and processes a run left behind, from what it recorded as it went. */
 async function leftovers(files: { databaseLog: string; stateFile: string }) {
-  const databases = await lines(files.databaseLog)
+  const databases = (await lines(files.databaseLog)).filter((line) => !line.startsWith('role '))
   const state = (await lines(files.stateFile)).map((line) => JSON.parse(line) as object)
   const pids = state
     .flatMap((entry: { fixture?: number; child?: number }) => [entry.fixture, entry.child])
@@ -434,6 +434,50 @@ test('a driver interrupted while its fixture runs leaves no launcher, fixture or
     if (launcherPid) {
       signalGroup(launcherPid, 'SIGTERM')
     }
+  }
+})
+
+test('a second interrupt while the fixture stops still drops its database', async () => {
+  const files = await run('second-interrupt')
+  const playwrightRun = playwright({ ...files.env, INTAKE_E2E_FAULT: 'slow-stop' })
+  try {
+    await until(
+      'the journey to finish',
+      () => playwrightRun.output,
+      (output) => output.includes('the app mounts') || playwrightRun.child.exitCode !== null,
+      { timeoutMs: 120_000, intervalMs: 100 },
+    )
+    assert.equal(playwrightRun.child.exitCode, null, playwrightRun.output)
+    const interruptedAt = Date.now()
+    process.kill(playwrightRun.child.pid!, 'SIGINT')
+    await until(
+      'the fixture to begin stopping',
+      () => playwrightRun.output,
+      (output) => output.includes('stopping slowly') || playwrightRun.child.exitCode !== null,
+      { timeoutMs: 30_000, intervalMs: 50 },
+    )
+    assert.equal(playwrightRun.child.exitCode, null, playwrightRun.output)
+    // Playwright ignores a second SIGINT for one second, so the interrupt lands after that.
+    const waitMs = Math.max(0, 1100 - (Date.now() - interruptedAt))
+    await new Promise((resolve) => setTimeout(resolve, waitMs))
+    assert.equal(playwrightRun.child.exitCode, null, playwrightRun.output)
+    process.kill(playwrightRun.child.pid!, 'SIGINT')
+    await exitCode(playwrightRun)
+    const recorded = (await lines(files.stateFile))
+      .map((line) => JSON.parse(line) as { fixture?: number; child?: number })
+      .flatMap((entry) => [entry.fixture, entry.child])
+      .filter((pid) => Number.isInteger(pid)) as number[]
+    for (const pid of recorded) {
+      await until(
+        `process ${pid} gone`,
+        () => alive(pid),
+        (live) => !live,
+        { timeoutMs: EXIT_DEADLINE_MS, intervalMs: 100 },
+      )
+    }
+    await assertNothingLeft(files, playwrightRun.output)
+  } finally {
+    await release(playwrightRun)
   }
 })
 

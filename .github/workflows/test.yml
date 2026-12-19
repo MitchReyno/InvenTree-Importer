@@ -273,8 +273,7 @@ jobs:
       - name: Install the pinned Chromium headless shell
         run: pnpm --filter @invimport/e2e exec playwright install --with-deps --only-shell chromium
       - name: Journeys and fixture teardown
-        # TODO(#784): a cancel signals this shell only, so the fixture is killed without its shutdown.
-        run: pnpm --filter @invimport/e2e test
+        run: exec node e2e/scripts/ci.cjs
       - name: Keep the failure traces
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v6
