@@ -55,3 +55,9 @@ Decisions: the duplicated credential support is in scope and will be extracted b
 ## 2026-12-19T19:20+11:00 — Shared credential support
 
 `frontend/src/test/agents-credentials.ts` now holds the check queue, hold-route mock, API-boundary assertions, `API_KEY`, `credentialRow`, `savedCredentials` and `useKey`. Both credential suites install it after `installAgentsSectionTest`, so the hold mock still replaces `send` after the section setup. `frontend/ARCHITECTURE.md` names the three OperatorReview files. The two credential files passed 31 tests. `pnpm typecheck`, `lint:frontend`, `lint:tests`, `format:check`, `lint:readability` and `test:obligations` passed.
+
+## 2026-12-19T19:22+11:00 — Pre-review pass on `d88252360`
+
+Fix since round 1: shared credential support moved to `src/test/agents-credentials.ts`, and the architecture sentence names the three OperatorReview files.
+
+Readers: both credential suites import the moved helpers and still stage checks with `credentialChecks.push`. Search `installCredentialChecks|credentialChecks|function credentialRow|let checks` under `frontend/src/components/settings` and `frontend/src/test`: the only remaining local `let checks` is `CredentialCheckDialog.test.tsx`, a different suite. Titles in the two credential files: 31 before and 31 after, none missing or added. `installCredentialChecks` still runs after `installAgentsSectionTest`. Hold routes still answer without taking from the queue. An empty queue still throws `unexpected_check`. The architecture sentence names files that exist. No defect found to fix before the next round.
