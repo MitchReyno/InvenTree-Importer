@@ -1,5 +1,11 @@
 # @invimport/test-kit
 
+**Purpose** — Help maintainers use the shared test kit within its intended boundaries.
+
+**Include** — Local guidance on test resource ownership and reusable fixtures and how to interpret the results.
+
+**Exclude** — Read [testing policy](../TESTING.md) for general test selection and [architecture](../ARCHITECTURE.md) for application ownership.
+
 Test helpers that the intake server, the media decoder and the frontend share. It is a workspace package for tests only; no application code imports it. The [root testing guide](../TESTING.md#run-profiles-and-the-test-kit) says how the profiles apply across packages.
 
 ## Exports
@@ -24,13 +30,15 @@ A new harness adds its row to `CI_COUNTS` and to the table test in `src/profile.
 
 ## Executed lines
 
-`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line. Call it in a `finally`, adding each tuple as its run starts, so a failing run reports exactly the tuples it reached. A harness that runs one seed for many steps adds the steps it reached:
+`executedTuples(harness, variant)` collects the (seed, steps) tuples a harness ran; `.report()` prints them as one line.
+Call it in a `finally`, adding each tuple as its run starts, so a failing run reports exactly the tuples it reached. A harness that runs one seed for many steps adds the steps it reached:
 
 ```text
 test-kit executed {"harness":"intake/synthetic-lead","variant":"mode6","profile":"ci","count":150,"tuples":"1-150@8"}
 ```
 
-The variant names every input that changes the generated scenario. `node test-kit/scripts/executed-summary.cjs [--jsonl <file>] <log>...` turns the lines in test logs into a Markdown table, with a SHA-256 of each tuple list, and with `--jsonl` writes the lines whole. `deep.yml` puts the table in each job's summary and keeps the JSONL as an artifact. The script reads `src/executed.ts` through Node's native type stripping.
+The variant names every input that changes the generated scenario. `node test-kit/scripts/executed-summary.cjs [--jsonl <file>] <log>...` turns the lines in test logs into a Markdown table, with a SHA-256 of each tuple list, and with `--jsonl` writes the lines whole.
+`deep.yml` puts the table in each job's summary and keeps the JSONL as an artifact. The script reads `src/executed.ts` through Node's native type stripping.
 
 ## Sequence checks with fast-check
 

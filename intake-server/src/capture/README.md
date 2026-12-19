@@ -1,0 +1,77 @@
+# Capture state
+
+**Purpose** — Preserve human choices while updating lot membership and defaults.
+
+**Include** — Versioned observations, edit protection, inherited context and the rules for forming lots.
+
+**Exclude** — See [server architecture](../../ARCHITECTURE.md) for lock ordering and [records](../../records.md) for review projections.
+
+## Evidence observations and agent-formed lots
+
+Migration `0019` adds `capture_evidence_observation` (an item seen in one region of one evidence version; unrelated to the inventory-read `capture_observation`) and `capture_lot_evidence_observation` (lot membership, `active` or `suggested`).
+Lots gain `origin`, `agent_session_id`, `operator_edited`, `estimated_quantity` with its `quantity_basis`, `observation_set_version` and `changed_revision`.
+`capture_revision` and `capture_subject` record the agent session beside the unchanged operator `actor_id`.
+
+The Examine lead session writes through `capture/evidence-observations.service.ts` (`record_observation`, `propose_lot`, `regroup`) on its own `agent_writer` role, which inherits nothing from the runner and is granted by `grantAgentWriter`.
+Those writes lock only the rows they touch: a row changed after the agent's `base_revision`, missing or retired makes the call `stale`, while an unrelated operator edit does not.
+Rows the operator has edited only receive suggestions. Database guards refuse an agent principal that inserts operator rows or a subject without its session, or flips edit state.
+They also refuse it when it updates or relinks an edited or operator lot or observation except through a suggested row, renames a subject it did not create or a lot the operator edited (operator Part renames are not tracked, and the application never renames Parts as the agent), records a capture revision without its session or under another actor, or queues a non-`process` command.
+The role has no selection or note insert, so counted quantities and approvals stay human. Agent principals are the members of `intake_agent_writer_marker`, excluding superusers.
+Every write advances the batch revision and publishes `capture_changed`.
+
+Operator observation edits (`observation`, `observation_move`, `observation_suggestion`) mark the observation and touched lots edited.
+So does every operator lot command (lot edits, bulk edits, `move_lots`), and split (per-child `observation_ids`), merge (union of active observations) and retirement mark their predecessor lots.
+Retired lots count as edited, so observations left on them are only suggested elsewhere. `media/read.service.ts` adds lots reached through active observations to `linked_subject_ids`.
+Region crops come from the decoded preview through `media/region-crops.ts` into a private cache outside `BlobStore`. Retained command records, idempotent request and response bytes and snapshot size checks use `canonicalRecord`, which keeps safe integers and is byte-identical to `canonical` for documents without numbers.
+
+Migration `0028` adds `capture_evidence_observation.same_item_as`, set by the operator's `observation_same_item` edit: one observation of a lot shows the same physical item as another of that lot, so `lotItemCount` (contracts) counts the group once, by its largest visible count.
+A mark across lots is refused (`same_item_different_lots`). Groups stay flat, every mark naming the group's first observation, and both observations become operator-edited so the lead session cannot move either; the lead session has no grant on the column and may not insert a marked row.
+After every operator observation edit and split or merge, marks whose two observations are no longer active in one lot are cleared, and reads ignore any that remain.
+The lead session's `read_batch` view carries the marks.
+
+Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger always sets to `now()`, so neither the operator's role nor the lead session's can choose it, and the identity trigger keeps it unchanged. Lots formed before `0025` stay null; the snapshot omits the field for them.
+
+## Capture settings and grouped context foundations
+
+Capture supports one transactional `settings` edit for title, quantity/location defaults, retained human supplier/date/tag context and an optional appended note.
+Per-lot context preserves explicit inheritance/clear/unknown modes. Supplier choices bind to same-batch, same-target supplier-company observations.
+Calendar dates remain date strings; no context value creates an inventory effect. Immutable `capture_context` versions are omitted from older snapshots when absent and are retained across legacy edit kinds.
+Splits copy explicit context; conflicting merged context becomes unknown rather than guessed.
+
+Group rename/retirement and per-evidence notes are append-only. `move_many` and `ungroup` serialize under the existing Capture/media locks and commit all memberships together.
+Ungroup retires active presentation without deleting originals, links, group identities or historical instructions. Current group notes reuse Capture's versioned instruction authority and reject writes to retired groups under the shared Capture lock.
+
+Relevant group labels/notes and evidence notes enter additive `media-inputs/3` manifests. Existing /1 and /2 bytes remain decodable; Part attachments still cannot enter Processing.
+Capture context materializes as bounded untrusted human notes with retained IDs/actors/versions. Group/evidence note text remains verbatim with scope/version sealed separately in the media descriptor.
+Review fact/media digests invalidate stale dependencies. Native prompts receive only scoped retained context; no new tool/provider or execution capability is granted.
+Interpreted media and compiled HTTP validation share the same exact int64 bound.
+
+These are additive backend contracts. Capture UI consolidation follows separately. Older frontend builds fail closed on unknown response fields after new context is stored and need reload; stale old revisions cannot erase context.
+Deploy compatible generated clients with consumers, preserve drafts and do not remove additive APIs before rolling consumers back.
+
+## Batch settings intent
+
+Migration `0014_capture_settings_intent.sql` adds append-only `capture_settings_intent`, `capture_setting_note`, `capture_reference_draft_identity` and `capture_reference_draft` records, owned by `capture/settings-intent.service.ts`.
+The complete-state `batch_settings` edit writes title, the Default location selection, supplier/order/tag intent, batch and order notes and the active new-record draft set under one revision, using the existing batch lock, expected revision and payload-bound idempotency.
+Only facts that differ from retained state receive a new version.
+
+Intent is human request, not an effect. Supplier absence is separate from its selection so it can be restored. Order reference and purchase date are Auto, None or Manual; Manual keeps exact text and calendar strings.
+Shared tags keep manual values and an independent Auto flag. Batch and order notes are distinct scopes; Remove writes a `null` tombstone and earlier text stays in history.
+These notes never append to the immutable human-note table.
+
+Drafts have a stable client-generated ID whose kind is fixed by an identity row. Location parents must be same-batch, same-target location observations.
+Company logos are proved same-batch media by a composite FK, and the media-owned `retainedImageVersion` seam admits only PNG/JPEG versions.
+A draft omitted from a complete save is retired, not deleted. A location draft chosen as Default location is recorded on the intent record through a kind-checked FK, and the existing location selection becomes `unset`.
+No draft reaches the inventory transport; supervised creation is separate work.
+
+Each intent change also writes the derived batch-level `capture_context` row, so Processing context notes, Review fingerprints and lot inheritance keep their existing inputs.
+Only fields whose intent changed are rederived; an unchanged field keeps its retained legacy mode, including `unknown` and `clear`, which the intent mapping cannot represent.
+Batches without intent map deterministically at read time through `effectiveSettingsIntent` in contracts; nothing is rewritten.
+Once intent exists, legacy `settings`/`defaults` writes of batch context or location are refused with `settings_intent_superseded`, because older clients cannot see the intent they would contradict.
+Snapshot fields `settings_intent`, `setting_notes` and `reference_drafts` are omitted when absent, keeping legacy bytes unchanged.
+
+Location precedence: migration `0015_capture_group_location.sql` adds append-only `capture_group_location` (owned by `capture/locations.service.ts`) for evidence-group assignments; shared-Part assignments reuse `capture_selection` with `field='location'` on the Part subject.
+Both are `set` (a same-batch location observation) or `clear`; `unset` removes one, and snapshot fields (`parts[].location`, `group_locations`) are omitted when absent.
+A retired group's assignment is dropped from the snapshot. The pure `resolveLotLocation` in contracts resolves each physical lot: its own value, then its shared Part, then every active group holding evidence linked to the lot (these must agree), then the batch default; `clear` stops the fallback.
+`review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts only when one applies, so legacy fact bytes are unchanged.
+Processing never reads locations and leaves Part assignments out of every sealed input version.

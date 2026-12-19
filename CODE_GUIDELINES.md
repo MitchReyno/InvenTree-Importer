@@ -1,12 +1,20 @@
 # Shared code guidelines
 
-Apply these rules to new and changed code. Before writing, changing or reviewing code, read this file and the owning application's guidelines: [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) or [intake server](intake-server/CODE_GUIDELINES.md). [AGENTS.md](AGENTS.md#read-the-code-guidelines-first) states the full requirement. Read [ARCHITECTURE.md](ARCHITECTURE.md) for application ownership.
+**Purpose** — Guide contributors writing and reviewing changes to the repository.
+
+**Include** — Rules for readable code, failure handling, evidence and proportional review that apply to new and changed code.
+
+**Exclude** — Consult [architecture](ARCHITECTURE.md) for ownership and [testing](TESTING.md) for test selection.
+
+Apply these rules to new and changed code. Before writing, changing or reviewing code, read this file and the owning application's guidelines: [backend](backend/CODE_GUIDELINES.md), [frontend](frontend/CODE_GUIDELINES.md) or [intake server](intake-server/CODE_GUIDELINES.md).
+[AGENTS.md](AGENTS.md#read-the-code-guidelines-first) states the full requirement. Read [ARCHITECTURE.md](ARCHITECTURE.md) for application ownership.
 
 Improve the code you touch proportionately. A focused task does not authorize an unrelated rewrite; application documents own language/framework details.
 
 ## Plan before implementation
 
-Plan **before implementing anything**. Nontrivial work is planned as an OpenSpec change ([docs/openspec.md](docs/openspec.md)): its proposal, design and tasks hold the plan, and its `notes.md` records departures and surprises during implementation. Small work outside a change puts its plan in the PR description. Read the relevant code/contracts, then record:
+Plan **before implementing anything**. Nontrivial work is planned as an OpenSpec change ([docs/openspec.md](docs/openspec.md)): its proposal, design and tasks hold the plan, and its `notes.md` records departures and surprises during implementation.
+Small work outside a change puts its plan in the PR description. Read the relevant code/contracts, then record:
 
 - Scope, non-goals, affected files and public interfaces.
 - Dependencies, ownership and meaningful alternatives.
@@ -15,13 +23,17 @@ Plan **before implementing anything**. Nontrivial work is planned as an OpenSpec
 
 Update the plan as evidence changes, and note the departure in `notes.md`; never backdate it. Planning adds no human approval gate where autonomous work is already authorized.
 
-Prefer existing helpers, public framework APIs and suitable maintained packages. Before adding a dependency, assess its required guarantees, compatibility, maintenance, licensing/security and dependency cost using authoritative sources or versioned APIs. Record what is proved and what remains untested.
+Prefer existing helpers, public framework APIs and suitable maintained packages. Before adding a dependency, assess its required guarantees, compatibility, maintenance, licensing/security and dependency cost using authoritative sources or versioned APIs.
+Record what is proved and what remains untested.
 
 No package is required for trivial logic. Do not substitute a library list for research or rewrite qualified code without a reason. Explain custom policy that packages cannot own, especially exact bytes, payload-bound idempotency and protected-target authority.
 
 ## Database contents
 
-Until real batches exist, rows written before a change need not stay readable. [AGENTS.md](AGENTS.md#database-contents) states the rule. When the change cannot read some of those rows, the plan names them and they are removed: usually the batches and related data. Configuration and unaffected rows stay. When the change stores a new shape, it adds a migration for that shape only, and it adds no backfill, dual-read or stored-shape shim. Applied migration files, the schema compatibility gate and external-effect rules stay.
+Until real batches exist, rows written before a change need not stay readable. [AGENTS.md](AGENTS.md#database-contents) states the rule.
+When the change cannot read some of those rows, the plan names them and they are removed: usually the batches and related data.
+Configuration and unaffected rows stay. When the change stores a new shape, it adds a migration for that shape only, and it adds no backfill, dual-read or stored-shape shim.
+Applied migration files, the schema compatibility gate and external-effect rules stay.
 
 ## Readability and responsibility
 
@@ -33,7 +45,8 @@ Until real batches exist, rows written before a change need not stay readable. [
 
 ## Readable TypeScript
 
-Before review, run `pnpm format:readability`, `pnpm format`, `pnpm lint:readability` and `pnpm format:check`. Editor and hooks use the same config; generated contracts, preserved evidence and immutable migrations retain their byte policies. Formatting cannot fix unclear names or mixed responsibilities.
+Before review, run `pnpm format:readability`, `pnpm format`, `pnpm lint:readability` and `pnpm format:check`. Editor and hooks use the same config; generated contracts, preserved evidence and immutable migrations retain their byte policies.
+Formatting cannot fix unclear names or mixed responsibilities.
 
 - Write one statement and variable declaration per line. Use braces for branches/loops, including early exits. Avoid compressed callbacks, nested ternaries and joined assignments/declarations.
 - Name intermediate values that explain domain decisions or asynchronous results. Separate query results from row selection, mapping and fallback when combining them obscures behavior. Keep trivial expressions inline.
@@ -43,30 +56,44 @@ Before review, run `pnpm format:readability`, `pnpm format`, `pnpm lint:readabil
 
 ### Import paths
 
-Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`. Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves. The VM smoke tests also keep relative imports so they load when mounted over an app image. Other packages keep relative paths to test support and fixtures outside `src`. Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
+Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`.
+Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves.
+The VM smoke tests also keep relative imports so they load when mounted over an app image. Other packages keep relative paths to test support and fixtures outside `src`.
+Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
 
-The intake server defines `#/` as a `package.json` subpath import, which Node resolves natively, so plain-Node tools and type-stripped utilities load the same specifiers as `tsx`. The frontend defines it in `tsconfig.json` `paths` and the Vite alias, and keeps its extensionless specifiers. `#` rather than `@` keeps these paths distinct from scoped packages.
+The intake server defines `#/` as a `package.json` subpath import, which Node resolves natively, so plain-Node tools and type-stripped utilities load the same specifiers as `tsx`.
+The frontend defines it in `tsconfig.json` `paths` and the Vite alias, and keeps its extensionless specifiers. `#` rather than `@` keeps these paths distinct from scoped packages.
 
-The frontend has three barrels: `#/components/ui` for display components, `#/forms` for form inputs and fields, and `#/context` for React contexts with their providers and hooks. Other code imports from the barrels; files inside `components/ui/`, `forms/` and `context/` import modules directly, and so does a module that a context file imports at runtime, so no folder can form a runtime cycle through a barrel. Type-only imports are erased and may use a barrel. Do not add barrels for folders with domain logic or server modules; import the owning module.
+The frontend has three barrels: `#/components/ui` for display components, `#/forms` for form inputs and fields, and `#/context` for React contexts with their providers and hooks.
+Other code imports from the barrels; files inside `components/ui/`, `forms/` and `context/` import modules directly, and so does a module that a context file imports at runtime, so no folder can form a runtime cycle through a barrel.
+Type-only imports are erased and may use a barrel. Do not add barrels for folders with domain logic or server modules; import the owning module.
 
 ### Separate declarations and responsibilities
 
 Leave a blank line around function declarations, function-valued variable declarations and class/object methods. Keep overload signatures with their implementation, and separate the logical phases inside a function. A formatter passing does not establish readable structure.
 
-Review functions that require holding several unrelated stages in memory. Split at meaningful boundaries such as validation, authority lookup, input materialization, persistence, transport and projection. Keep the order visible; do not replace a long function with tiny wrappers or a helper that secretly owns all its state.
+Review functions that require holding several unrelated stages in memory. Split at meaningful boundaries such as validation, authority lookup, input materialization, persistence, transport and projection.
+Keep the order visible; do not replace a long function with tiny wrappers or a helper that secretly owns all its state.
 
 ### Checked rules and review boundaries
 
-The readability fix/check commands cover shared runtime TypeScript; `pnpm test:readability` exercises the configured rules. The same maintained ESLint rules run through frontend lint, local hooks and selected TypeScript CI. They enforce branch braces, separate variable declarations, blank lines around ordinary/exported functions and direct arrow/function-expression declarations, and blank lines around class methods. TypeScript overload signatures stay with their implementation.
+The readability fix/check commands cover shared runtime TypeScript; `pnpm test:readability` exercises the configured rules.
+The same maintained ESLint rules run through frontend lint, local hooks and selected TypeScript CI. They enforce branch braces, separate variable declarations, blank lines around ordinary/exported functions and direct arrow/function-expression declarations, and blank lines around class methods.
+TypeScript overload signatures stay with their implementation.
 
-Type-aware rules in `tooling/eslint/typed-rules.mjs` cover `src` in every TypeScript package: a promise must be awaited, returned or marked `void`; an async function must not be passed where a void callback is expected (JSX attributes such as event props excepted); `await` needs a promise; and a `switch` over a union must name every member. Frontend lint applies them to the frontend. `pnpm lint:readability` applies them, with typescript-eslint's recommended rules, to intake-server, contracts and media-decoder.
+Type-aware rules in `tooling/eslint/typed-rules.mjs` cover `src` in every TypeScript package: a promise must be awaited, returned or marked `void`; an async function must not be passed where a void callback is expected (JSX attributes such as event props excepted); `await` needs a promise; and a `switch` over a union must name every member.
+Frontend lint applies them to the frontend. `pnpm lint:readability` applies them, with typescript-eslint's recommended rules, to intake-server, contracts and media-decoder.
 
-Generated contracts, exact vectors, preserved fixtures, immutable migrations and design references are excluded from this source-style check. Their owning validation still applies. The check does not infer functions returned by factories such as `useCallback`, inspect object-method spacing or decide whether a function has too many responsibilities: reviewers must check those explicitly. A green formatter/linter is necessary, not sufficient.
+Generated contracts, exact vectors, preserved fixtures, immutable migrations and design references are excluded from this source-style check.
+Their owning validation still applies. The check does not infer functions returned by factories such as `useCallback`, inspect object-method spacing or decide whether a function has too many responsibilities: reviewers must check those explicitly.
+A green formatter/linter is necessary, not sufficient.
 
 ### Patterns to avoid
 
 - **Positional or indirect API types**, such as `Parameters<typeof answerQuestion>[6]`. Use a named domain type such as `ProcessingAnswerDto`, so a reader can understand the argument without counting another function's parameters.
-- **Type guarantees that exceed validation**, such as a generic `unseal<T>` that verifies a hash and parses JSON before returning `value as T`. Return `unknown` until shape and domain checks establish the type, or provide a named decoder that performs those checks. Integrity and schema validation are different guarantees.
+- **Type guarantees that exceed validation**, such as a generic `unseal<T>` that verifies a hash and parses JSON before returning `value as T`.
+  Return `unknown` until shape and domain checks establish the type, or provide a named decoder that performs those checks.
+  Integrity and schema validation are different guarantees.
 - **Compound guards that mix unrelated decisions** or hide policy in nested ternaries. Give distinct checks meaningful names or explicit guard clauses, preserving authorization, lock and effect ordering. Keep simple conditions inline.
 - **Deep projections over raw database rows** that combine relationship lookup, defaults, validation and DTO construction in nested `map`/`filter` expressions. Build named indexes and focused projections when needed; avoid repeatedly changing what a generic `row` or `value` represents.
 - **HTTP handlers that mix authorization SQL, filesystem/blob work and response policy**. Use owning repository/service interfaces for authorized object lookup and keep the handler's request/response orchestration apparent. Make materially different download or effect cases explicit.
@@ -108,7 +135,8 @@ If a utility consumes application TypeScript through pinned Node's native type s
 
 Lead with the document's purpose and current status. Give each paragraph one connected idea; separate prerequisites, actions, outcomes and exceptions when they need different attention. Use [the writing guide](DOCUMENTATION.md) to decide what belongs here and when to wrap prose.
 
-Use descriptive headings for distinct topics, lists for parallel rules or ordered steps, and tables for real comparisons. Prefer direct verbs and specific nouns. Remove repeated explanations while keeping the owning rule explicit; retain necessary qualifications rather than burying them in a long sentence.
+Use descriptive headings for distinct topics, lists for parallel rules or ordered steps, and tables for real comparisons.
+Prefer direct verbs and specific nouns. Remove repeated explanations while keeping the owning rule explicit; retain necessary qualifications rather than burying them in a long sentence.
 
 For example, replace “Cancel the run; an authorized request may finish, cancellation is not rollback, and inspect retained effects before recovery” with:
 
@@ -122,11 +150,14 @@ Use paragraph size as a review signal, not a word quota. Check the rendered read
 
 Wrap prose at natural pauses where it improves reading. Preserve list nesting, code blocks, tables, frontmatter, raw HTML, intentional hard breaks and semantic whitespace. Use Markdown-aware tooling and verify meaning after reflow.
 
-Keep shared architecture/guidance at root and application contracts in their owning documents. Audit active links and anchors when moving sections. Keep the distinction between plans, observed behavior and untested capability. Architecture documents describe the current code; put validation results in the PR description and implementation history in the owning change's `notes.md`.
+Keep shared architecture/guidance at root and application contracts in their owning documents. Audit active links and anchors when moving sections.
+Keep the distinction between plans, observed behavior and untested capability. Architecture documents describe the current code; put validation results in the PR description and implementation history in the owning change's `notes.md`.
 
 ### Evidence goes on the PR
 
-Do not commit evidence: screenshots, browser or video captures, recorded command, probe or benchmark output, and review receipts. Attach it to the PR description instead: upload images and video through GitHub's attachment upload (for example `github-pr-tools` `--attach`), and use fenced blocks for trimmed text output. When there are three or more items, put them in one collapsible section:
+Do not commit evidence: screenshots, browser or video captures, recorded command, probe or benchmark output, and review receipts.
+Attach it to the PR description instead: upload images and video through GitHub's attachment upload (for example `github-pr-tools` `--attach`), and use fenced blocks for trimmed text output.
+When there are three or more items, put them in one collapsible section:
 
 ```html
 <details>

@@ -1,6 +1,10 @@
 # Testing the media decoder
 
-The [root testing guide](../TESTING.md) owns the kinds of test, where a test goes, the placement checks and the speed budgets. This file covers what is particular to `@invimport/media-decoder`.
+**Purpose** — Help contributors select and run tests for the isolated decoder.
+
+**Include** — Package conventions for media fixtures, test placement and decoder checks.
+
+**Exclude** — Follow [shared testing policy](../TESTING.md) for common obligations and [package setup](README.md) for installation and usage.
 
 ## Layout and commands
 
