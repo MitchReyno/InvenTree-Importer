@@ -14,9 +14,8 @@ const intakeRequire = createRequire(join(intake, 'package.json'))
 const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
-  dockerNotRunning,
+  DockerNotRunningError,
   dockerPath,
-  isDockerNotRunning,
   requireDockerDaemon,
 } = intakeRequire('#/dev/docker-cli.ts')
 const USAGE = `pnpm inventree:dev <command>
@@ -83,7 +82,7 @@ async function context(settings) {
         { env: childEnv, cwd: repository, quiet: false },
       )
       if (result.status === DOCKER_NOT_RUNNING_STATUS) {
-        throw dockerNotRunning(true)
+        throw new DockerNotRunningError(true)
       }
       if (result.status !== 0) throw new lib.InventreeDevError('postgres_start_failed')
     },
@@ -138,7 +137,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  if (isDockerNotRunning(error)) {
+  if (error instanceof DockerNotRunningError) {
     if (!error.explained) {
       process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
     }

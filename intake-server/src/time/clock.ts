@@ -1,4 +1,5 @@
 import { addAbortListener } from 'node:events'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 /** Options for scheduling a timer through `Clock.after`. */
 export interface AfterOptions {
@@ -81,11 +82,13 @@ export interface SleepOptions extends AfterOptions {
   readonly signal?: AbortSignal
 }
 
-function abortError(cause: unknown): Error & { code: 'ABORT_ERR' } {
-  const error = new Error('The operation was aborted', { cause }) as Error & { code: 'ABORT_ERR' }
-  error.name = 'AbortError'
-  error.code = 'ABORT_ERR'
-  return error
+class AbortError extends IntakeError {
+  readonly code = 'ABORT_ERR'
+
+  constructor(cause: unknown) {
+    super('The operation was aborted', { cause })
+    this.name = 'AbortError'
+  }
 }
 
 /**
@@ -95,7 +98,7 @@ function abortError(cause: unknown): Error & { code: 'ABORT_ERR' } {
 export function sleep(ms: number, options?: SleepOptions): Promise<void> {
   const signal = options?.signal
   if (signal?.aborted) {
-    return Promise.reject(abortError(signal.reason))
+    return Promise.reject(new AbortError(signal.reason))
   }
   return new Promise<void>((resolve, reject) => {
     let settled = false
@@ -123,7 +126,7 @@ export function sleep(ms: number, options?: SleepOptions): Promise<void> {
         return
       }
       cancelOnce()
-      reject(abortError(signal?.reason))
+      reject(new AbortError(signal?.reason))
     }
 
     const cancel = clock.after(
