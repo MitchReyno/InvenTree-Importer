@@ -17,7 +17,7 @@ These apply to tasks 2–9 and are not repeated in each.
 
 - A case keeps its assertions. It moves only after its claim is confirmed not to need the process or seam it leaves (design D1). A candidate that turns out to need its tier stays, and `notes.md` records why.
 - A case moves only when every process it starts is gone. The PR lists, for each moved case, every process the case and its helpers start (the apply child, the decoder or its launcher, `openssl`, a worker, `pg_dump`). A case that needs stand-ins from two tasks, for example the apply child (task 4) and the decoder (task 6), moves in whichever of the two PRs merges second; the first leaves it in place.
-- Each moved seam and flow keeps the boundary test named in design.md's verification table. `tooling/test-obligations/register.json` and `gaps.txt` are updated in the same commit as the move.
+- Each moved seam and flow keeps the boundary test named in design.md's verification table. `tooling/test-obligations/register.json`, `gaps.txt` and `tests/placement.json` are updated in the same commit as the move, and each new file is placed by its own subjects (design D1).
 - The PR body lists each moved case's old and new file, the seam test that remains, and the before/after Intake Tests speed reports.
 - Verification for each:
   - `pnpm test`, `pnpm test:obligations`, `pnpm typecheck:intake` and `pnpm lint:readability`;
@@ -323,6 +323,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
   - Each harness's env variable still overrides.
   - Deep runs each harness at no less than its CI count today times ten. A job that would outrun its timeout is split or given a longer timeout, never a lower count.
   - Deep runs every send-gate event pair nightly.
+  - Each harness's reach checks (the `saw…` flags and required-reach sets, which run outside `quick`) still pass at its new CI count. A harness that can't reach every case at the planned count gets the lowest CI count that does, recorded in `notes.md`; Deep still runs every check.
   - The `deep-nightly` label exists before the `report` job first runs.
   - A failed, timed-out or cancelled Deep job leads the `report` job to comment on the open `deep-nightly` issue (or open one), naming the run and each failed job by its matrix name. Only the `report` job has `actions: read` and `issues: write`. A manual dispatch with one deliberately failing matrix entry, run from the PR branch, is checked to name that entry.
   - The executed-tuples report names each harness.

@@ -128,6 +128,14 @@ Two non-blocking findings, both taken:
 
 Impact check before round 11: compared every file named in design's core-flow table against the task that moves it. Each is now listed by the task the table names.
 
+### Round 11 (GPT-6.2 Sol via Codex, plan commit `f6811384`)
+
+One blocking finding, accepted: D1 put a split file beside the original, which can break the placement rules when a split changes a file's subjects. For example, `stage-preparation`'s preparation-only cases may assert on Review alone. D1 now places each resulting file by its own subjects, and the shared rules require `tests/placement.json` updates in the same commit.
+
+One non-blocking finding, taken: task 8 now requires each harness's reach checks to pass at its new CI count. A harness that can't reach every case keeps the lowest count that does.
+
+Impact check before round 12: searched the change for `beside`, `sibling` and `placement`. Every match now follows subject-based placement. The core-flow table names files by stem, which stays correct wherever the file lands.
+
 ## Investigation (task 1, first pass)
 
 Measured on `db12f668` with `pnpm db:intake test:files src/processing/operator-retirement.integration.test.ts`, using temporary timers that were removed afterwards.
