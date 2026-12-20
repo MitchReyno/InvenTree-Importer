@@ -194,6 +194,12 @@ Impact check: the NOS change touches the step table, the answer route and the as
 
 Impact check: `effectiveLotStock` is read, not changed. The asked test for NOS now reads effective tags. The default-tags case is an operator value, so rule 1 covers it.
 
+### Review round 12 (GPT-6.2 Sol on `3bbf5ca46`)
+
+1 blocking, fixed. The lot-forming requirement said an estimate is "used" only when accepted, which read as contradicting D1, where a provisional quantity fills Review's field. The requirement now separates the two: filling Review's quantity goes by outcome, and planning it for import needs it accepted. The round-11 NOS fixes were confirmed sound.
+
+Impact check: the requirement's three scenarios already match. Medium is provisional, filled and confirmed before approval; High with sources is accepted and planned. No other requirement uses "used" for the quantity (`grep -rn "used as the lot" openspec/changes/decide-fields-from-confidence`).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

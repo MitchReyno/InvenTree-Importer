@@ -2,7 +2,7 @@
 
 ### Requirement: Agent-attributed lot writes stay within draft authority
 
-The system SHALL record each agent-created observation, lot, observation link and Part link as a capture revision attributed to the agent session. Agent writes MUST NOT set counted quantities or other human-only values, approve anything, or bypass Review before inventory effects. A `/7` estimate SHALL be used as the lot's quantity only when the app's rule accepts it, and SHALL otherwise need the operator's confirmation, answer or replacement before approval.
+The system SHALL record each agent-created observation, lot, observation link and Part link as a capture revision attributed to the agent session. Agent writes MUST NOT set counted quantities or other human-only values, approve anything, or bypass Review before inventory effects. A `/7` estimate SHALL fill Review's quantity by its outcome. It SHALL be planned for import as the lot's quantity only when the app's rule accepts it; a provisional or held estimate SHALL need the operator's confirmation, answer or replacement before approval.
 
 #### Scenario: Estimated count only
 
