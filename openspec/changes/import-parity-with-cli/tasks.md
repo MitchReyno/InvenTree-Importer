@@ -233,7 +233,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - [ ] 5.1 Baseline: run the supported-effects, stage-effects and preparation PG tests.
 
-- [ ] 5.2 RED: add the preparation, executor and sequence tests above. If `decide-fields-from-confidence` PR-B has landed, include an agent-accepted date code: it must block on a deployment that cannot apply stock details, as the operator's does.
+- [ ] 5.2 RED: add the preparation, executor and sequence tests above. If `decide-fields-from-confidence` PR-B has landed, include an agent-accepted date code: it must block on a deployment that cannot apply stock details, as the operator's does, and a newer agent date code must void the lot's review.
 
 - [ ] 5.3 GREEN: implement the version, manifests, migration, preparation and steps.
   - [ ] 5.3.1 `/5` plan encoder and decoder, operation kinds and per-version limit.

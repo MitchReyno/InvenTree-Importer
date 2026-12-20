@@ -318,6 +318,12 @@ Impact check: readers of `STOCK_DETAILS_APPLIED` are `projectRecords` (`stockDet
 
 Open item for `import-parity-with-cli`: its task 5 should include agent-accepted stock details in its capability tests if BI-071 PR-B lands first.
 
+### Review round 31 (GPT-6.2 Sol on `a09bd040b`)
+
+1 blocking, fixed. A lot's review binds to fact bytes that hold capture's lot, not agent values. A newer output could therefore change an accepted date code without voiding the review. The lot's and Part's facts now carry the agent values they use, with their proposal IDs, added only when present (design D9, new requirement). Also added: an explicit scenario for a deployment that cannot apply stock details.
+
+Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lotDismissalFacts`, the Part's `factDigest`) and the warning dispositions. All of them now change when a used agent value changes. That is intended, because a dismissal was given against the old value. `/6` lots and lots with no used agent values keep their bytes.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

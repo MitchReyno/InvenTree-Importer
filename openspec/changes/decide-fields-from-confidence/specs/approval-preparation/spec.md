@@ -59,3 +59,19 @@ Accepted stock details, everything on a stock item but its quantity, SHALL be pr
 - **GIVEN** a build that does not apply stock details, and a `/7` lot whose quantity of 500 and date code 2318 are High from the label photo
 - **WHEN** the operator prepares the lot
 - **THEN** the plan adds 500 attributed to Examine's facts record, has no date code, and Review says stock details are not applied yet
+
+#### Scenario: A deployment that cannot apply stock details
+
+- **GIVEN** a build that checks each deployment's capability, and a `/7` lot whose date code 2318 is accepted, for a deployment that cannot apply stock details
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked as it is for an operator's confirmed date code
+
+### Requirement: A changed agent value voids the lot's review
+
+A lot's review, and its Part's, SHALL bind to the accepted and provisional agent values the lot uses, with the outputs that gave them. A newer output that changes one SHALL void the review, as a capture edit does.
+
+#### Scenario: A newer date code after review
+
+- **GIVEN** a `/7` lot marked reviewed while its date code 2318 was accepted
+- **WHEN** Examine publishes facts giving date code 2320 at High, and the operator prepares the lot
+- **THEN** the lot is no longer reviewed, and preparation does not use the earlier review
