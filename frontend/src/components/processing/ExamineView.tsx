@@ -46,6 +46,7 @@ function region(observation: Observation) {
     : `region ${r.x},${r.y} · ${r.width}×${r.height}`
 }
 
+// TODO(#1112): a reading with only text shows "No markings read".
 function readings(observation: Observation) {
   const markings = observation.readings.markings.join(' · ') || 'No markings read'
   return observation.visible_count === null

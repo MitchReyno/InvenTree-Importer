@@ -264,6 +264,7 @@ Deferred, filed as known issues:
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". `TODO(#1109)` at `entrySource`.
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. `TODO(#1110)` in `SourceEntry`.
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. `TODO(#1111)` at `versionKind`.
+- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read". `TODO(#1112)` in `LotObservations` and `ExamineView`.
 
 Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
 
@@ -338,6 +339,12 @@ Review round 10 (GPT-6.2 Sol on `393bbc398`): 1 blocking, fixed. The read-only r
 
 Impact check: `operatorReading` is read by `ExamineView`'s `readingMark` and by `LotObservations` (gate and `ReadingMark`); `ObservationReading` passes `false`. With a level, `ReadingMark` shows the mark; without one, the chip, whose `readingSource` still says "You" for an operator or edited reading.
 
+Review round 11 (GPT-6.2 Sol on `3abb013f2`, in `workspace-write` mode in a scratch worktree; the fresh run read nothing, one resume reviewed and changed no file): 0 blocking, 1 non-blocking.
+
+1. Filed: a reading with only text shows "No markings read" beside its level, in Review's lot observations and Processing › Examine. Older than this change. [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium, S), `TODO(#1112)` at both reading lines.
+
+The review loop stops here: round 11 found nothing blocking.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
@@ -351,6 +358,8 @@ Impact check: `operatorReading` is read by `ExamineView`'s `readingMark` and by 
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; `TODO(#1110)` in `SourceEntry`.
 
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; `TODO(#1111)` at `versionKind`.
+
+- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; `TODO(#1112)` in `LotObservations` and `ExamineView`.
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 

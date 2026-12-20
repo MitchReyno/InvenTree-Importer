@@ -31,6 +31,7 @@ interface Props {
 }
 
 function Reading({ observation, evidence }: { observation: Observation; evidence: ReactNode }) {
+  // TODO(#1112): a reading with only text shows "No markings read".
   const markings = observation.readings.markings.join(' · ')
   // Provenance shows when the reading said what it came from or how sure it is, or the operator
   // made or changed it.
