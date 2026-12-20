@@ -92,13 +92,19 @@ A value that cannot be imported as given, or a Research MPN that the lot's lates
 
 ### Requirement: NOS is a suggestion
 
-NOS signals SHALL NOT be asked about or held. Signals at High with sources and no conflict SHALL add the stock item's NOS tag. Any others SHALL be shown as a suggestion the operator can add, SHALL NOT be imported unless added, and SHALL NOT block approval. A lot whose tags already include NOS SHALL show no suggestion.
+NOS signals SHALL NOT be asked about, held or added automatically, at any level. They SHALL be shown as a suggestion the operator can add, SHALL NOT be imported unless added, and SHALL NOT block approval. A lot whose tags already include NOS SHALL show no suggestion.
 
 #### Scenario: A doubtful NOS
 
 - **GIVEN** a lot whose NOS signals Examine gave at Low
 - **WHEN** the operator prepares the lot without adding the suggestion
 - **THEN** the stock item is planned without the NOS tag, and approval is not blocked by it
+
+#### Scenario: A High NOS stays a suggestion
+
+- **GIVEN** a lot whose NOS signals Examine gave at High from a label photo
+- **WHEN** the operator prepares the lot without adding the suggestion
+- **THEN** the stock item is planned without the NOS tag
 
 #### Scenario: Adding the suggestion
 

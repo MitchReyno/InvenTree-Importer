@@ -243,6 +243,10 @@ Impact check: `selectBatchResultBytes` is read by `requireRoom` for every kind o
 
 Impact check: removed NOS from the asking fields in the design, the specs, the settings and the proposal; removed the NOS step row, the D6 answer and the two-answer requirement with its scenarios; added the rule-2 case and the suggestion's tasks. Search used: `grep -rn NOS` over the change, every match outside `notes.md` reviewed.
 
+### Review round 19 (GPT-6.2 Sol on `ed7717d68`)
+
+2 blocking, both fixed by one change. Adding NOS automatically at High let a High NOS with no sources through, and nothing defined how the operator removes an added NOS. NOS is now a suggestion at every level, never added automatically, the way agent tags are suggestions today. The operator's tags therefore stay the operator's.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
