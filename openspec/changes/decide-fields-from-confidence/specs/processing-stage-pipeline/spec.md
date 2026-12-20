@@ -64,6 +64,12 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 - **WHEN** Review reads the lot
 - **THEN** the date code is provisional, with the reason that it cannot be imported as given
 
+#### Scenario: A Research value with nowhere to go
+
+- **GIVEN** Research's type for a lot at Low, which no Part field takes
+- **WHEN** the operator prepares the lot
+- **THEN** the type is shown with its level, nothing is planned from it, and approval is not blocked by it
+
 #### Scenario: A description for an existing Part
 
 - **GIVEN** a lot matched to an existing Part, and Research's description for it at High from the datasheet

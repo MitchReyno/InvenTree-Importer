@@ -9,9 +9,9 @@
 
 For a `/7` lot decided as fill what's missing, a Research value that fills a gap of the existing Part SHALL keep needing the operator's confirmation, whatever its outcome. Until confirmed it SHALL be shown, SHALL NOT be planned and SHALL NOT block approval.
 
-#### Scenario: A High datasheet for an existing Part
+#### Scenario: A sourced datasheet for an existing Part
 
-- **GIVEN** a lot decided as fill what's missing for MCU-0012, whose datasheet is missing, and Research's datasheet at High from the manufacturer's page
+- **GIVEN** a lot decided as fill what's missing for MCU-0012, whose datasheet is missing, and Research's datasheet from the manufacturer's page
 - **WHEN** the operator prepares the lot without confirming it
 - **THEN** no gaps fill is planned and approval is not blocked by it
 

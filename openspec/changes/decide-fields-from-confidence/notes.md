@@ -289,6 +289,15 @@ Impact check: the rename was applied across `design.md` and `tasks.md` (`grep -r
 
 2 blocking, both fixed by one rule. The model listed Research's values by name, and the list left out the Part name and wrongly included the datasheet, which has no level. The model now takes every Research value with a confidence level, so the rule is "has a level", not a list. Outputs without a level (Images outputs, Research's datasheet, notes and conflicts, and observation readings) get no outcome and keep today's handling (new requirement "Outputs without a level keep today's handling"). The over-long requirement left by round 24 is split by the same move.
 
+### Review round 26 (GPT-6.2 Sol on `1d464d6c8`)
+
+2 blocking, both fixed:
+
+1. Research's type has a level but no Part field takes it. A Low type could have blocked approval with no action to settle it. Rule: a value with a level but no import target (no `candidatesOf` candidate, or not applicable to the chosen record) is shown only. It is displayed with its level and is never planned, asked, held or blocking (design D2, rule 2, new scenario).
+2. The review-records gap-fill scenario still gave the datasheet a level; it now says sourced.
+
+Rounds 23 to 26 found the same class: an agent output the field model did not place. The rule now covers every output in two tests. Does it have a level? Does it have an import target? No level means today's handling. A level and an import target mean an outcome. A level and no import target mean shown only. Any further case is a check of those two tests, not a new rule.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
