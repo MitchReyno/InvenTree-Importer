@@ -285,6 +285,10 @@ Impact check: `examineTags` gives exactly two agent tags, NOS and NSN, and both 
 
 Impact check: the rename was applied across `design.md` and `tasks.md` (`grep -rn examineFields` now matches only these notes). Research values reach the model through the same `applicable` checks Review uses, so values for an existing Part beyond a fill stay out, as rule 2 already says.
 
+### Review round 25 (GPT-6.2 Sol on `db73401a1`)
+
+2 blocking, both fixed by one rule. The model listed Research's values by name, and the list left out the Part name and wrongly included the datasheet, which has no level. The model now takes every Research value with a confidence level, so the rule is "has a level", not a list. Outputs without a level (Images outputs, Research's datasheet, notes and conflicts, and observation readings) get no outcome and keep today's handling (new requirement "Outputs without a level keep today's handling"). The over-long requirement left by round 24 is split by the same move.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

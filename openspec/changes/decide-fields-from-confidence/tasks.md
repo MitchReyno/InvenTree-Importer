@@ -47,7 +47,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None.
 
-- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "Agent tags are suggestions", "The field model chooses each value once" and "Asked and holding values".
+- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "Outputs without a level keep today's handling", "Agent tags are suggestions", "The field model chooses each value once" and "Asked and holding values".
 
 - TDD approach: RED vectors for every table row, an operator value, an answered question, both settings and a Research value, failing because the function does not exist; GREEN by writing it.
 
@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
 
-- [ ] 1.2 RED: add contract vectors for `lotFields` over Research's catalogue output (a description, a parameter and a datasheet at each level, and one not applicable to the chosen record), and further vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `lotFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
+- [ ] 1.2 RED: add contract vectors for `lotFields` over Research's catalogue output (each value with a level, including the name, at each level; one not applicable to the chosen record; the datasheet getting no outcome), and further vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `lotFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
 - [ ] 1.3 GREEN: write `lotFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
 

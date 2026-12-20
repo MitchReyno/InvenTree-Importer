@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, including any Low Research value, SHALL be provisional. Images outputs carry no level and SHALL keep today's confirmation. Observation readings are evidence, not imported values, and SHALL get no outcome.
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, including any Low Research value, SHALL be provisional.
 
 #### Scenario: Accepted
 
@@ -38,6 +38,10 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **WHEN** Review reads the Part
 - **THEN** the frequency is provisional and no question is opened
 
+### Requirement: Outputs without a level keep today's handling
+
+An agent output without a confidence level SHALL get no outcome and SHALL keep today's handling: Images outputs and Research's datasheet keep their confirmation, and observation readings, which are evidence and not imported values, show their level as today.
+
 #### Scenario: An image stays for the operator
 
 - **GIVEN** a `/7` lot whose Images session gave a stock photo crop
@@ -50,15 +54,15 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **WHEN** the operator prepares the lot
 - **THEN** the reading shows its level as today, has no outcome, and does not block approval
 
+### Requirement: Values the app cannot use as given
+
+A value that cannot be imported as given, or a selected MPN and manufacturer, from any stage, that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
+
 #### Scenario: A date code too long to import
 
 - **GIVEN** a date code at High from a label photo that is longer than a stock batch code can hold
 - **WHEN** Review reads the lot
 - **THEN** the date code is provisional, with the reason that it cannot be imported as given
-
-### Requirement: Values the app cannot use as given
-
-A value that cannot be imported as given, or a selected MPN and manufacturer, from any stage, that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
 
 #### Scenario: A description for an existing Part
 
