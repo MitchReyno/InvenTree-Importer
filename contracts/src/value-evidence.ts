@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 
+// TODO(#1114): no kind for a manufacturer's page or datasheet, so Research files them as distributor pages.
 /** Where a reading or proposed value was taken from, so its provenance reads in words. */
 export const SourceKind = Type.Union(
   [
