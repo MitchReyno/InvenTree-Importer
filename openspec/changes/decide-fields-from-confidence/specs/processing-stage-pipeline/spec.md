@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-Among values not settled by the operator, held, or shown only ("Values the app cannot use as given"), a High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, such as a Low Research value, SHALL be provisional.
+Among values not settled by the operator, held, or shown only ("Values the app cannot use as given"), these SHALL be provisional: a value that cannot be imported as given, a Medium value, a High value with no sources on an important field, a value whose sources conflict, and a Low value in a field that does not ask, such as a Low Research value. Every other High value SHALL be accepted.
 
 #### Scenario: Accepted
 

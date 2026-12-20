@@ -302,6 +302,10 @@ Rounds 23 to 26 found the same class: an agent output the field model did not pl
 
 1 blocking, fixed. "Accepted and provisional values" read as covering every Low Research value, which contradicted the shown-only rule. Its first sentence now applies only to values not settled by the operator, held or shown only, matching D1's rule order.
 
+### Review round 28 (GPT-6.2 Sol on `4818555a9`)
+
+1 blocking, fixed. A High value that cannot be imported as given, such as a 120-character date code, still read as accepted. The requirement now lists every provisional case first, in D1's rule 5, and accepts only a High value that meets none of them. This states D1's precedence in full rather than one case at a time.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
