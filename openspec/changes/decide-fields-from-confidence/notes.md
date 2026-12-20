@@ -247,6 +247,22 @@ Impact check: removed NOS from the asking fields in the design, the specs, the s
 
 2 blocking, both fixed by one change. Adding NOS automatically at High let a High NOS with no sources through, and nothing defined how the operator removes an added NOS. NOS is now a suggestion at every level, never added automatically, the way agent tags are suggestions today. The operator's tags therefore stay the operator's.
 
+### Review round 20 (GPT-6.2 Sol on `67f3d1d84`)
+
+2 blocking, both fixed:
+
+1. Search coverage applied only to Research MPNs. Examine selects the MPN and manufacturer independently, while Match searches each candidate's own pair, so two High Examine values could form a pair Match never searched. Coverage now applies to the selected pair from any stage (design D2, new scenario).
+2. The NOS removal sequence had no scenario. Added: Add, remove, read again, prepare.
+
+### Review round 21 (GPT-6.2 Sol on `e85155615`)
+
+3 blocking, all fixed:
+
+1. Gap fills for an existing Part conflicted: D9 accepts them automatically, but the main spec needs the operator's confirmation. They keep confirmation and are shown only until confirmed (new requirement "Existing Part gap fills still need confirmation").
+2. The round-20 commit left out the task vectors for the two-candidate pair and for NOS removal, because a script stopped before the tasks edit. Both are added to tasks 1.2 and 5.1.
+
+From now on each fix script is checked with `grep` before committing, since a partial run had committed half a fix.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

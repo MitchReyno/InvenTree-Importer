@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
 
-- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
+- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
 - [ ] 1.3 GREEN: write `examineFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
 
@@ -157,7 +157,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: 4.
 
-- Acceptance: "Agent values fill records by their outcome", "Doubtful values block approval", "Accepted values reach the plan", "Agent-attributed lot writes stay within draft authority" (modified); design D8 and D9.
+- Acceptance: "Agent values fill records by their outcome", "Existing Part gap fills still need confirmation", "Doubtful values block approval", "Accepted values reach the plan", "Agent-attributed lot writes stay within draft authority" (modified); design D8 and D9.
 
 - TDD approach: RED contract tests for the projections' outcomes, and integration tests for each issue, the plan and the stale refusal after a setting change; GREEN.
 
@@ -165,7 +165,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
 
-- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, and no suggestion when the lot's tags include NOS, and a High value that cannot be imported as given staying provisional and out of the plan.
+- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, no suggestion when the lot's tags include NOS, and Add then removal then a fresh read and preparation showing the suggestion again with no NOS planned, an unconfirmed existing-Part gap fill at High neither planned nor blocking and a confirmed one planned, and a High value that cannot be imported as given staying provisional and out of the plan.
 
 - [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 
