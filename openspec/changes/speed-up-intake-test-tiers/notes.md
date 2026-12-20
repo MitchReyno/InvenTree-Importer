@@ -183,6 +183,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 ## Open items
 
 - \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
+- \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
 
 ## PR-A review
 
