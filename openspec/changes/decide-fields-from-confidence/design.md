@@ -66,14 +66,15 @@ Rejected:
 
 ### D2. Which values the rule covers
 
-Every agent value of a `/7` batch gets an outcome (DF-6). The fields that ask, and so can be held, are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals:
+Every agent value of a `/7` batch that carries a confidence level gets an outcome (DF-6): Examine's and Research's. The fields that ask, and so can be held, are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals:
 
 - **Identity.** MPN and manufacturer are the values Review fills for the lot's Part, chosen as today (`mpnCandidate` in `contracts/src/records-proposed.ts`): Research's catalogue choice when it applies, otherwise the merged identity, whose Examine values are selected by `examineValue` (the MPN is the first candidate that has one; the manufacturer is `maker` when it has a name, otherwise the first candidate that has one). `examineFields` reuses both, so the value shown, the value held on and the value planned are one value. When the chosen value is not Examine's, the field does not ask.
 - **An identity Match has not searched.** A Research MPN, with its manufacturer when it names one, that the lot's latest settled search did not include cannot be imported as given. "Included" is today's `confirmedSearched` (`processing/match/correction.service.ts`) over the keys that search requested: the same MPN, with an agreeing manufacturer when the value names one. This covers an MPN Research found where Match searched only an NSN or a SKU. Such a value it stays provisional until the operator confirms it, which advances the identity revision and searches again, as today.
 - **An MPN or manufacturer without the other.** The importer records an MPN only with its manufacturer and a manufacturer only with an MPN (`set_mpn` needs both, `contracts/src/records.ts:95-97`), so once Match has settled with one of them still blank, the other cannot be imported or confirmed alone. That one is then shown only (D1 rule 2): not imported, held or provisional, so it does not block approval. Whether it is asked follows the asked rule as for any field. The operator can still give both through Review's confirmation. Before Match settles, the other rules apply.
 - **A shared draft Part.** A Research value that would change a draft Part shared with other lots cannot be imported as given (D1): it stays provisional until the operator applies it to the shared Part or gives the lot its own draft, as "Amendments don't change a shared draft Part" requires.
 - **Facts.** Quantity, packaging, date code, condition and NOS signals, each as recorded.
-- **Other Examine values** (the NSN, observation readings) and **Research and Images values** are accepted or provisional and never ask; a Low one is provisional.
+- **Other Examine values** (the NSN, observation readings) and **Research values** are accepted or provisional and never ask; a Low one is provisional.
+- **Images outputs** are image recipes with no confidence level (`contracts/src/processing.ts:818-835`), so they get no outcome. They keep today's behaviour: the operator confirms each image, and preparation needs the confirmed images it needs today ("Confirmed images and gap fills become effects" and the image requirement before it in `approval-preparation`).
 
 Earlier pipelines (`/6` and before) keep today's behaviour: every value proposed until confirmed, and the quantity Accept step.
 

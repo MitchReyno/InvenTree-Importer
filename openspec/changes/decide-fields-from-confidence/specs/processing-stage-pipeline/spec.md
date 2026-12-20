@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, an NSN or any value of another stage, SHALL be provisional.
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, an NSN or any Research value, SHALL be provisional. Images outputs carry no level and SHALL keep today's confirmation.
 
 #### Scenario: Accepted
 
@@ -37,6 +37,12 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **GIVEN** Research proposed a frequency of 16 MHz at Low
 - **WHEN** Review reads the Part
 - **THEN** the frequency is provisional and no question is opened
+
+#### Scenario: An image stays for the operator
+
+- **GIVEN** a `/7` lot whose Images session gave a stock photo crop
+- **WHEN** the operator prepares the lot without confirming it
+- **THEN** preparation is blocked for the missing confirmed stock image, as today
 
 #### Scenario: A date code too long to import
 

@@ -200,6 +200,12 @@ Impact check: `effectiveLotStock` is read, not changed. The asked test for NOS n
 
 Impact check: the requirement's three scenarios already match. Medium is provisional, filled and confirmed before approval; High with sources is accepted and planned. No other requirement uses "used" for the quantity (`grep -rn "used as the lot" openspec/changes/decide-fields-from-confidence`).
 
+### Review round 13 (GPT-6.2 Sol on `0e28a75c9`)
+
+1 blocking, fixed. Images outputs carry no confidence level, but the design counted them among the valued stages. They now get no outcome and keep today's confirmation before preparation (design D2, new scenario "An image stays for the operator").
+
+Impact check: no reader of `valueOutcome` reads Images outputs, and the approval-preparation image requirements are unchanged. Searched the change for "Images values" and "another stage"; the one spec sentence that matched was corrected.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
