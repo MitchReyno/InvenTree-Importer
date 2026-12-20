@@ -40,9 +40,9 @@ Among values not settled by the operator, held, or shown only ("Values the app c
 
 #### Scenario: A High claim with nothing behind it
 
-- **GIVEN** a quantity of 500 at High with no sources, while quantity is important
+- **GIVEN** a date code 2318 at High with no sources, while date code is important
 - **WHEN** Review reads the lot
-- **THEN** the quantity is provisional, with the reason that an important field has no sources
+- **THEN** the date code is provisional, with the reason that an important field has no sources
 
 #### Scenario: A Low Research value
 

@@ -390,6 +390,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Applied to tags, round 45's `decided` rule would hide the NOS and NSN suggestions after the operator removed a tag. The rule now covers only the scalar stock fields: packaging, date code and condition. Agent tags stay suggestions whatever the operator's tag selection (D1, task 1.2).
 
+### Review round 47 (GPT-6.2 Sol on `328b5751b`)
+
+1 blocking, fixed. The "High claim with nothing behind it" scenario used a quantity without sources, which publishing refuses. It now uses a date code, which may omit sources. From round 48, Mitch asked for reviews by an Opus subagent instead of Codex.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
