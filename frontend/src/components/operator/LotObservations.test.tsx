@@ -182,7 +182,7 @@ it('shows the operator’s own reading as theirs, with no level', () => {
       {
         ...observation('o1', 'LED 0603 red', 'l1'),
         origin: 'operator',
-        readings: { markings: ['LED 0603 red'], confidence: 'high' },
+        readings: { markings: ['LED 0603 red'] },
       },
     ],
   } as unknown as CaptureSnapshotDto
@@ -191,7 +191,25 @@ it('shows the operator’s own reading as theirs, with no level', () => {
   expect(
     screen.getByRole('button', { name: 'Source: You, Your edit. Show details.' }),
   ).toBeVisible()
-  expect(screen.queryByText('High')).not.toBeInTheDocument()
+  expect(screen.queryByTitle(/confidence/)).not.toBeInTheDocument()
+})
+
+it('shows Examine’s level on the operator’s reading after they accept its suggestion', () => {
+  const accepted = {
+    ...batch,
+    evidence_observations: [
+      {
+        ...observation('o1', 'LED 0603 red', 'l1'),
+        origin: 'operator',
+        operator_edited: true,
+        readings: { markings: ['LED 0603 red'], confidence: 'high', source_kind: 'label' },
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+  render(<LotObservations batch={accepted} lot={lot} disabled={false} />)
+
+  expect(screen.getByTitle(/^High confidence\./)).toHaveTextContent(/^High$/)
+  expect(screen.queryByRole('button', { name: /^Source: You/ })).not.toBeInTheDocument()
 })
 
 it('keeps Examine’s level on a reading the operator moved but did not correct', () => {

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { evidenceWords, knownSources, readingWords, sourcesCount } from './value-evidence'
+import {
+  evidenceWords,
+  knownSources,
+  operatorReading,
+  readingWords,
+  sourcesCount,
+} from './value-evidence'
 
 describe('evidenceWords', () => {
   it('puts the source kind and level into words, with the matching tone', () => {
@@ -83,5 +89,24 @@ describe('sourcesCount', () => {
         others: [],
       }),
     ).toEqual({ count: 3, conflicting: 2 })
+  })
+})
+
+describe('operatorReading', () => {
+  const reading = (origin: 'operator' | 'agent', edited: boolean, confidence?: 'high') => ({
+    origin,
+    operator_edited: edited,
+    readings: { markings: ['LM337T'], ...(confidence ? { confidence } : {}) },
+  })
+
+  it('is the operator’s when they made or corrected it, which leaves no level', () => {
+    expect(operatorReading(reading('operator', false) as never)).toBe(true)
+    expect(operatorReading(reading('agent', true) as never)).toBe(true)
+  })
+
+  it('is Examine’s when it has a level: moved, or a suggestion the operator accepted', () => {
+    expect(operatorReading(reading('agent', true, 'high') as never)).toBe(false)
+    expect(operatorReading(reading('operator', true, 'high') as never)).toBe(false)
+    expect(operatorReading(reading('agent', false) as never)).toBe(false)
   })
 })

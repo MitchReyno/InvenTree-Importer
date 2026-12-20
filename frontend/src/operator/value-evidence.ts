@@ -55,11 +55,16 @@ const CONFIDENCE_WHY: Record<ConfidenceDto, string> = {
 }
 
 /**
- * Whether the operator made the reading. A correction saves readings without a level, so a moved
- * or regrouped reading that keeps Examine's level is still Examine's.
+ * Whether the reading is the operator's: one they made or changed that has no level. A reading
+ * with a level is Examine's, whether moved, regrouped or accepted from its suggestion.
  */
-export function operatorReading(observation: Pick<Observation, 'origin'>) {
-  return observation.origin === 'operator'
+export function operatorReading(
+  observation: Pick<Observation, 'origin' | 'operator_edited' | 'readings'>,
+) {
+  return (
+    !observation.readings.confidence &&
+    (observation.origin === 'operator' || observation.operator_edited)
+  )
 }
 
 /** Who a reading comes from, the Examine step or the operator, and why it is as certain as it is. */

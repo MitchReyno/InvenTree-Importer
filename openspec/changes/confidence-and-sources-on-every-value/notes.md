@@ -332,6 +332,12 @@ Review round 9 (GPT-6.2 Sol on `d3f54ec8f`; the fresh run read nothing, one resu
 
 Impact check: `differingAlternatives` is read by the mark and `conflictOf`; `cell.conflict.alternatives` feeds `ParameterMatrix`'s disagreement list and its "Use" buttons, which now offer only different values. The reading gate change touches only `LotObservations`; `ExamineView` had no gate and already showed "You"; `ObservationReading` (history) is #1106.
 
+Review round 10 (GPT-6.2 Sol on `393bbc398`): 1 blocking, fixed. The read-only runs read nothing on a fresh run and three resumes; asked why, the session said it took "`sandbox_mode` is `read-only`: The sandbox only permits reading files" to mean no shell. A run in `workspace-write` mode, in a throwaway detached worktree of the commit, reviewed on its first try and changed no file.
+
+1. Fixed: accepting Examine's suggestion on an operator-made observation keeps its `operator` origin but takes Examine's readings and level (`decideSuggestion` in `intake-server/src/capture/evidence-observations.service.ts`), so the reading showed "You" and hid the level. `operatorReading` now holds a reading the operator's only when it has no level and the operator made or changed it; a reading with a level is Examine's. The old test that gave an operator reading a level contradicted the spec ("a reading the operator entered or corrected SHALL carry no level") and now covers the accepted case instead.
+
+Impact check: `operatorReading` is read by `ExamineView`'s `readingMark` and by `LotObservations` (gate and `ReadingMark`); `ObservationReading` passes `false`. With a level, `ReadingMark` shows the mark; without one, the chip, whose `readingSource` still says "You" for an operator or edited reading.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
