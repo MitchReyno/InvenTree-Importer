@@ -410,6 +410,10 @@ The sync order awaits Mitch's confirmation, as `archive.md` asks for any overlap
 
 Review round 1 (GPT-6.2 Sol on `1e8827ba3`): 3 blocking. Fixed: the frozen register had been edited (restored byte for byte); the archive move left six relative links in `design.md` and `proposal.md` one level short (every relative link in the archive now resolves). Open: the sync-order confirmation above.
 
+Mitch confirmed the sync order on 2026-12-20: this change syncs before `capture-agent-raw-output` and the other active changes that touch these capabilities.
+
+Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR body's known-issues wording), fixed. The loop stops here.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
