@@ -70,9 +70,19 @@ A value the field's operator edit would refuse SHALL be shown under the question
 - **WHEN** the operator opens the question
 - **THEN** the question shows "ex-equipment, cleaned" and "used" as what Examine read, and the step is a typed answer with "Left blank until answered" as its assumption
 
+### Requirement: A field question's assumption follows the outcome
+
+A field question's assumption SHALL name the agent's value only when that value is used and offered. It SHALL say the field is held when it is held, and left blank otherwise.
+
+#### Scenario: A held quantity
+
+- **GIVEN** a lot whose quantity Examine gave as 50 at Low, while Low values hold
+- **WHEN** the operator opens the question
+- **THEN** its assumption is "Held until answered", not "Uses 50 until answered"
+
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when it is offered.
+A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity.
 
 #### Scenario: Nothing to choose from
 

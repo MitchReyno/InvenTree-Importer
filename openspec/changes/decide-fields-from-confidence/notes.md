@@ -370,6 +370,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 1. Naming unofferable readings in the prompt could pass the prompt's 500-character limit. They now go in a bounded `read_as` list: at most eight entries of 80 characters, counted in `FIELD_QUESTION_PROJECTION_BYTES`.
 2. A typed step must have an assumption. With nothing offered, it is "Left blank until answered".
 
+### Review round 42 (GPT-6.2 Sol on `ce6a7bd58`)
+
+1 blocking, fixed. The assumption followed only whether the value was offered, so a held value could read "Uses 50 until answered". The assumption now follows the outcome: "Uses" only when the value is used and offered, "Held" when it is held, "Left blank" otherwise (design D5, requirement, task 3.3). Non-blocking, fixed: task 3.3 still said refused values are named in the prompt.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
