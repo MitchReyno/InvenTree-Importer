@@ -56,17 +56,23 @@ For each field the rule marks as asked, the app SHALL show a question worked out
 
 ### Requirement: A field question offers only importable values
 
-A value that cannot be imported as given SHALL be named in the question's prompt as what the agent read, and SHALL NOT be offered. A typed answer the field's capture edit refuses SHALL be refused as invalid.
+A value the field's operator edit would refuse SHALL be named in the question's prompt as what the agent read, SHALL NOT be offered, and SHALL NOT be the question's assumption. An identity candidate Match has not searched SHALL still be offered. A typed answer the field's capture edit refuses SHALL be refused as invalid.
+
+#### Scenario: Candidates before Match settles
+
+- **GIVEN** a lot whose MPN Examine gave at Low with two candidates, before Match has searched either
+- **WHEN** the operator opens the question
+- **THEN** both candidates are offered, and choosing one opens Review's identity confirmation prefilled with it
 
 #### Scenario: A condition no stock status takes
 
 - **GIVEN** a lot whose condition Examine read at Low as "ex-equipment, cleaned", which no stock status maps, with an alternative "used"
 - **WHEN** the operator opens the question
-- **THEN** the prompt names "ex-equipment, cleaned" as what Examine read, and the step is a typed answer whose assumption is "used", not a choice offering the unmappable value
+- **THEN** the prompt names "ex-equipment, cleaned" as what Examine read and "used" as an alternative, and the step is a typed answer with no assumption
 
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be those that can be imported as given: the agent's value as "Keep" when it can, then the alternatives that can. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
+A field question's values to choose from SHALL be those the field's operator edit accepts: the agent's value as "Keep" when it does, then the alternatives it accepts. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when it is offered.
 
 #### Scenario: Nothing to choose from
 

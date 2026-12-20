@@ -356,6 +356,13 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. A question could offer "Keep" or an alternative that the field's capture edit refuses, such as an unmappable condition or an overlong date code. Questions now offer only values that can be imported as given. Others are named in the prompt, and a typed answer the capture edit refuses is refused as invalid (design D5, requirement, scenario, task 3.3). Non-blocking, fixed: cross-references do not feed Match's search, only aliases do. A stale "list of NOS signals" in D5's option note is also removed.
 
+### Review round 40 (GPT-6.2 Sol on `609accbdb`)
+
+2 blocking, both fixed:
+
+1. The condition scenario's assumption named the remaining alternative, which reads as the app's choice. An unofferable value is now never the assumption. The scenario gives a typed answer with no assumption and names both readings.
+2. Filtering by D1's importability dropped identity candidates before Match settled, because importability includes search coverage. Offers now use the narrower "the field's operator edit accepts it" test, and the identity confirmation brings the search (D5, requirement, scenario, task 3.3).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
