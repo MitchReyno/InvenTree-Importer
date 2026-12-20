@@ -7,7 +7,7 @@
 
 ### Requirement: Agent values fill records by their outcome
 
-Values from `/7` typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A value that is asked about or holding SHALL NOT fill its field until its question is answered. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
+Values from `/7` typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A held value SHALL NOT fill its field until it is settled. Whether a field is asked about SHALL NOT change how its value fills. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
 
 #### Scenario: Confirm a proposed parameter
 
@@ -38,6 +38,12 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 - **GIVEN** Examine recorded a lot's condition as "new, unused" at Medium with no source
 - **WHEN** the operator opens the lot's stock record
 - **THEN** the condition shows as unconfirmed from Examine at Medium confidence with a warning that it has no sources.
+
+#### Scenario: A Low value under the default setting
+
+- **GIVEN** Examine gave a lot's quantity as 50 at Low with a question, while Low values are provisional
+- **WHEN** the operator opens the lot's stock record
+- **THEN** the quantity 50 fills the record marked unconfirmed, and a question line under its row offers the answer.
 
 #### Scenario: A held value
 

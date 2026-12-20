@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value from a stage other than Examine SHALL be provisional.
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A value that cannot be imported as given SHALL be provisional, with the reason. A Low value in a field that does not ask, an NSN or any value of another stage, SHALL be provisional.
 
 #### Scenario: Accepted
 
@@ -38,9 +38,21 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **WHEN** Review reads the Part
 - **THEN** the frequency is provisional and no question is opened
 
+#### Scenario: A date code too long to import
+
+- **GIVEN** a date code at High from a label photo that is longer than a stock batch code can hold
+- **WHEN** Review reads the lot
+- **THEN** the date code is provisional, with the reason that it cannot be imported as given
+
+#### Scenario: A Low NSN
+
+- **GIVEN** an identity with an NSN at Low
+- **WHEN** Review reads the lot
+- **THEN** the NSN is provisional and no question is opened
+
 ### Requirement: Asked and holding values
 
-An Examine value at Low SHALL be asked about, and SHALL be provisional or holding by the Low setting. A field Examine could not determine SHALL be asked about, and SHALL be holding when the field is important. A field that is not important SHALL NOT hold anything.
+The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important. A field that is not important SHALL NOT be held.
 
 #### Scenario: A setting changes the outcome at once
 

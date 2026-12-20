@@ -6,7 +6,7 @@ Every agent value now carries a confidence level and its sources (`confidence-an
 
 After this change the app decides what happens to each agent value from its confidence, its sources, how much the field matters and the operator's settings:
 
-- **Accepted.** A High value with sources and no conflict is used, and fills its record without a Confirm.
+- **Accepted.** A High value with sources and no conflict is used, and fills its record without a Confirm. A value that cannot be imported as given is never accepted.
 - **Provisional.** A Medium value, a High value with no sources on an important field, or a value whose sources conflict is used with a heads-up, and is confirmed before approval.
 - **Asked.** A Low value or a field Examine could not determine opens a question built from the agent's material: a prompt, figures, the alternatives and whether free text makes sense.
 - **Holding.** An asked field that matters also holds work: a doubtful MPN or manufacturer holds Research, Images and approval; a doubtful quantity holds approval only.
@@ -43,7 +43,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 In scope:
 
-1. One rule, in `contracts`, that works out each agent value's outcome and what it holds.
+1. One field model and one rule, in `contracts`: the model says what each Examine field's value, alternatives and material are, and whether it can be imported as given; the rule works out how each agent value is used (accepted, provisional or held) and whether it is asked about.
 2. Two settings: what a Low value does (provisional by default, or holding), and which of quantity, packaging, date code, condition and NOS signals are important (quantity by default). MPN and manufacturer are always important.
 3. Question material on Examine's doubtful fields, refused as correctable when missing; the app opens one question for each doubtful field and turns its answer into the accepted value.
 4. Holds: a doubtful identity holds full-mode Research, Images and approval, not Match's search or identify-mode Research; any other important doubtful field holds approval only.

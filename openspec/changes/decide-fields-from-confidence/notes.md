@@ -54,6 +54,21 @@ Non-blocking: the brief's open decisions now say they are settled and point here
 
 Impact check of the fixes: readers of the field question's state (the opener, the answer service, Review's Confirm, Capture edits, Match answers, Needs you, the gate) are all named in design D5 and the state table; the Match-decision rule is a new sibling of the operator-edit rule and both are in one requirement; the merged-identity helper is now the one reader of identity values; the settings read moved to the start of preparation and approval, before any rule call.
 
+### Review round 2 (GPT-6.2 Sol on `1b5aa2bc6`)
+
+6 blocking, all fixed:
+
+1. A Low value under the default setting was required both to fill (provisional) and not to fill (asked). The outcome now has two parts, how the value is used and whether it is asked (design D1).
+2. The undetermined-manufacturer check ignored `maker.name`, which the selection prefers.
+3. Options kept only display labels, so structured values could not be answered exactly, and candidate reasons exceeded the option detail. The question's spec now stores each option's typed value; details are cut to 160 characters.
+4. A High value that cannot be imported as given (an over-long date code, a condition that does not map) would have been accepted. It is now provisional, with the reason.
+5. The invariant required an open question for a field Research had settled. It is now stated against the field model.
+6. A Low NSN had no defined path. Only Examine's seven identity and fact fields ask; the NSN is accepted or provisional.
+
+**The loop was not converging.** Findings 2, 3 and 5 repeat round 1's classes (field selection, question construction, invariants against the question lifecycle). The shared cause was each reader selecting and validating fields itself. Rule adopted: one field model, `examineFields`, is the only place that says what a field's value, alternatives, material and importability are and whether it asks; the publish check, the opener, the rule, the projections, preparation and the sequence test all read it (design D1). Mitch is told in the session's report.
+
+Impact check of the fixes: every reader named in D1 now takes the model; the opener's option values are a new stored field (state table); the import mappings move from Review's Confirm path into the model, and Confirm keeps calling them; the review-records requirement no longer ties filling to asking; the sequence-test invariants are restated over the model.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

@@ -2,7 +2,7 @@
 
 ### Requirement: Examine gives question material for a doubtful field
 
-A `/7` Examine identity or facts record SHALL carry question material for every field it gives at Low confidence and every field it could not determine: a prompt for the operator, optional figures, and whether a typed answer makes sense. An identity SHALL be able to say that its MPN or manufacturer could not be determined, with why. The app SHALL refuse a record that leaves material out, or that says a field could not be determined while a candidate gives it, as correctable, naming each field.
+A `/7` Examine record SHALL carry question material for each field that asks (MPN, manufacturer, quantity, packaging, date code, condition and NOS signals) that it gives at Low or could not determine: a prompt, optional figures, and whether a typed answer makes sense. The app SHALL refuse a record that leaves material out, as correctable, naming each field.
 
 #### Scenario: Material left out
 
@@ -16,11 +16,21 @@ A `/7` Examine identity or facts record SHALL carry question material for every 
 - **WHEN** the lead publishes an identity with no candidate MPN, saying the MPN could not be determined because the print is worn, with a prompt and a figure of the label
 - **THEN** the identity is stored and Match searches with its markings
 
+### Requirement: An identity can say a field could not be determined
+
+A `/7` Examine identity SHALL be able to say that its MPN or manufacturer could not be determined, with why. The app SHALL refuse, as correctable and naming the field, an identity that says so while it selects a value for that field, from a candidate or from its maker.
+
 #### Scenario: A contradicted field
 
 - **GIVEN** a `/7` Examine lead
 - **WHEN** it publishes an identity whose first candidate gives the MPN 1N4148 and which also says the MPN could not be determined
 - **THEN** the identity is refused as correctable, naming the MPN
+
+#### Scenario: The maker contradicts
+
+- **GIVEN** a `/7` Examine lead that read a Vishay logo
+- **WHEN** it publishes an identity whose maker is Vishay and which says the manufacturer could not be determined
+- **THEN** the identity is refused as correctable, naming the manufacturer
 
 ### Requirement: The app asks about a doubtful field
 
@@ -98,7 +108,7 @@ While a field question is open, the session's own question about the same lot an
 
 ### Requirement: A field answer becomes the accepted value
 
-An answer to a field question SHALL make the chosen or typed value the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. Choosing "Keep" SHALL make the agent's value the operator's. A typed quantity that is not a whole number SHALL be refused. The answer SHALL reach the session as an answer item, as any answer does.
+An answer to a field question SHALL make the typed value its chosen option stands for, or the typed answer, the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. Choosing "Keep" SHALL make the agent's value the operator's. A typed quantity that is not a whole number SHALL be refused. The answer SHALL reach the session as an answer item, as any answer does.
 
 #### Scenario: The operator answers the quantity
 
@@ -111,6 +121,12 @@ An answer to a field question SHALL make the chosen or typed value the field's a
 - **GIVEN** a lot whose MPN Examine could not determine, with its open question
 - **WHEN** the operator types 1N4148W-7-F
 - **THEN** the lot's identity revision advances with the operator as source, and Match searches again with that MPN
+
+#### Scenario: A structured value
+
+- **GIVEN** an open question about a lot's packaging, offering Examine's "cut tape, opened" and an alternative "reel, sealed"
+- **WHEN** the operator chooses "reel, sealed"
+- **THEN** the lot's packaging is a reel with a sealed seal, from the operator, exactly as the alternative gave it
 
 #### Scenario: Not a number
 
