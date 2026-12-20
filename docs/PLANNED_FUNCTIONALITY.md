@@ -70,10 +70,10 @@ Adopt the Bench Intake Design System (tokens, light and dark themes, components,
 Every value an agent gives carries one confidence level, High, Medium or Low, in place of today's three unrelated labels. Each value shows its sources apart from its confidence: how many and of what kind, a warning when it has none and a warning when they conflict. Examine records a lot's quantity, packaging, date code, condition and NOS signals apart from the identity Match searches, so correcting one of them no longer republishes the identity or releases the lot from its sessions. An agent can also say it could not determine a field. It is the first of four changes agreed on 2026-12-18 and changes no acceptance or hold behaviour.
 
 - Change: `confidence-and-sources-on-every-value`
-- Status: Planned — plan in review; CS-2, the display's look, awaits Mitch before the interface PR.
+- Status: Done — PR-A merged in #1062, PR-B (the kinds and the server) in #1092, PR-C (the display) in #1107 and PR-D (the live VM check) in #1115; the specs are synced and the change archived in PR-Z. Codex gpt-6-luna publishing nothing (#1113) and the missing source kind for a manufacturer's page (#1114) stay open as known issues.
 - Size: XL — new output kinds and their readers, replaced stage packs with a cutover that removes existing batches, a sequence test, the display in Review and Processing, and a live VM check, in four delivery PRs.
 - Prerequisites: None.
-- OpenSpec: [confidence-and-sources-on-every-value](../openspec/changes/confidence-and-sources-on-every-value/)
+- OpenSpec: [confidence-and-sources-on-every-value](../openspec/changes/archive/2026-12-20-confidence-and-sources-on-every-value/)
 
 #### BI-071 — Decide fields from confidence
 

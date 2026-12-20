@@ -252,11 +252,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 9.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 9.2 Run `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, then sync the delta specs into the main specs.
+- [x] 9.2 Run `pnpm openspec:overlap --change confidence-and-sources-on-every-value`, then sync the delta specs into the main specs.
 
-- [ ] 9.3 Record final open items in `notes.md`, archive the change and repair active links to the archive.
+- [x] 9.3 Record final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

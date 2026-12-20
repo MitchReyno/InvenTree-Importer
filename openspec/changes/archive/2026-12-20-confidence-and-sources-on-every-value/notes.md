@@ -398,6 +398,14 @@ Review round 4 (GPT-6.2 Sol on `aa372dc45`; read on its first run): 1 blocking, 
 
 The review loop stops here. Four rounds in a row found only claims that went further than the saved evidence, each fixed as found; under the doc-drift rule they don't block, so these last two are fixed without another round.
 
+### PR-Z: sync and archive (task 9)
+
+Every task box outside task 9 was already checked. `pnpm openspec:overlap --change confidence-and-sources-on-every-value` reported no sync conflicts. It warned that other active changes touch the same capabilities, and only one requirement is shared: `capture-agent-raw-output` also modifies "Provenance on demand" in `ui-design-system`, with the text `main` already had. This change's wording ("Medium confidence", "2 values conflict", "No sources") is synced, so that change takes it into its delta before it syncs. No other requirement is changed by two changes, so sync order changes no requirement text.
+
+The delta specs were merged into `processing-agent-sessions`, `processing-lot-forming`, `processing-stage-pipeline`, `processing-workspace`, `review-records` and `ui-design-system`: 10 requirements added and 9 replaced. `openspec validate --specs` passes all 39 specs; `--strict` fails the same 25 on their long-requirement warnings as on `main` before the sync.
+
+The final open items are the list below; none blocks the change's outcome. #1113 and #1114 were found by the live check, #1054 was seen there and is older.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
@@ -432,4 +440,4 @@ The review loop stops here. Four rounds in a row found only claims that went fur
 
 - [#1068](https://github.com/MitchReyno/InvenTree-Importer/issues/1068) (Testing, Low): the sources summary property takes its kinds from the constant it tests, and its exact pool never reorders object keys. Left in merged code with a `TODO(#1068)`.
 
-- Before this change syncs (PR-Z): `pnpm openspec:overlap` reports that `remove-retired-processing-paths` also modifies the `processing-stage-pipeline` requirement "Examine stage and parallel successors" (it rewrites the "Legacy batch display" scenario; this change edits the requirement's first paragraph). Whichever change syncs second takes the other's text into its delta first. That change is further along, so this one is expected to rebase its delta once the other has synced.
+- Resolved in PR-Z: `remove-retired-processing-paths` synced first, on 2026-12-19, and this change's "Examine stage and parallel successors" kept its rewritten "Legacy batch display" scenario; the sync changed only the requirement's paragraphs.

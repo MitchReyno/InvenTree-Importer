@@ -24,7 +24,7 @@ When a batch has ready evidence that no observation covers, and no evidence has 
 
 ### Requirement: Observations with regions
 
-The lead session SHALL record each item it sees as an observation. An observation SHALL reference one evidence version and a region: a pixel rectangle on a photo or rendered page, or a line range of a document. It SHALL carry what the region shows: markings and label text with citations, and an optional visible count. Regions SHALL be validated against the evidence version's dimensions, and the region's crop SHALL be retrievable through the media boundary.
+The lead session SHALL record each item it sees as an observation. An observation SHALL reference one evidence version and a region: a pixel rectangle on a photo or rendered page, or a line range of a document. It SHALL carry what the region shows: markings and label text with citations, and an optional visible count. In `/7` work its readings SHALL carry a confidence level. Regions SHALL be validated against the evidence version's dimensions, and the region's crop SHALL be retrievable through the media boundary.
 
 #### Scenario: One photo, three items
 
@@ -56,7 +56,7 @@ A lot SHALL be formed from one or more observations of the same physical thing. 
 
 ### Requirement: Quantity without double counting
 
-A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it.
+A lot's quantity proposal SHALL state its basis: the observations or document lines it counted, and any observations it treated as the same physical items. Observations of the same items SHALL NOT be added together. The proposal SHALL remain an estimate, attributed to the session, until the operator accepts or replaces it. In `/7` work it SHALL be the quantity in the lot's facts, with its basis, a confidence level and the observations or document lines it counted as its sources.
 
 #### Scenario: Bag seen in two photos
 
@@ -105,7 +105,7 @@ The system SHALL record each agent-created observation, lot, observation link an
 #### Scenario: Estimate from the typed output
 
 - **GIVEN** a `/7` Examine session
-- **WHEN** it proposes a lot with a count, retries without the count, and then publishes `examine-identity/1` for the created lot with a quantity estimate of 50
+- **WHEN** it proposes a lot with a count, retries without the count, and then publishes the created lot's facts with a quantity of 50
 - **THEN** the first call is refused naming the count argument, the retry creates the lot, and the estimate of 50 reaches Review as an estimated suggestion attributed to the session that the operator must accept or replace before approval.
 
 ### Requirement: Human edits take precedence

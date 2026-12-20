@@ -1,6 +1,6 @@
 # notify-sessions-of-overrides
 
-Status: brief only. No proposal, design or tasks yet. It is the third of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](planning.json).
+Status: brief only. No proposal, design or tasks yet. It is the third of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](planning.json).
 
 ## Intended outcome
 
