@@ -47,7 +47,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None.
 
-- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "The field model chooses each value once" and "Asked and holding values".
+- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "NOS is a suggestion", "The field model chooses each value once" and "Asked and holding values".
 
 - TDD approach: RED vectors for every table row, an operator value, an answered question, both settings and a Research value, failing because the function does not exist; GREEN by writing it.
 
@@ -99,7 +99,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: 2.
 
-- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "A NOS question has two answers", "The operator's value ends a field question", "A stale field answer is refused", "MPN and manufacturer are answered in Review", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
+- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "The operator's value ends a field question", "A stale field answer is refused", "MPN and manufacturer are answered in Review", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
 
 - TDD approach: RED integration tests for each refusal, each change to the model that changes or ends a question, a stale `basis`, each answer effect (quantity, a stock field, an identity answer requesting the search, "Keep", a non-number) and the dedupe; GREEN.
 
@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: integration tests for figures (queued and referenced at publish, served by proposal, field and index, kept by the render sweep while unanswered, requeued after a removed photo as question figures are, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the snapshot budget with the largest field questions: `FIELD_QUESTION_PROJECTION_BYTES` at least the serialized size of a question at every limit (escaping and multi-byte characters), `publish` refused for room when field questions would pass the batch limit, and cumulative publications near the limit leaving the Processing snapshot readable; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
 
-- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging alternative by its index in the model, answering NOS signals with "New old stock" and with "Not new old stock" (with and without other own tags), a lot whose batch default tags include NOS not being asked, a NOS question with no alternatives still being the two-answer choice, each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis` on either field, confirming an already-searched identity without a new search, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
+- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging alternative by its index in the model,  each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis` on either field, confirming an already-searched identity without a new search, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
 
 - [ ] 3.4 GREEN: `fieldQuestion` in the projections and Needs you, and the field-answer route.
 
@@ -165,7 +165,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
 
-- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, and a High value that cannot be imported as given staying provisional and out of the plan.
+- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, NOS signals at High with sources adding the tag, doubtful ones shown as a suggestion that is not planned or blocking, Add sending `add_tags`, and no suggestion when the lot's tags include NOS, and a High value that cannot be imported as given staying provisional and out of the plan.
 
 - [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Settings decide doubtful values
 
-Settings › Agents SHALL offer what an Examine value at Low confidence does, provisional (the default) or holding, and which of quantity, packaging, date code, condition and NOS signals are important (quantity by default). MPN and manufacturer SHALL be shown as always important, and quantity SHALL be described as holding approval only. Both settings SHALL save with the rest of the page, and a saved change SHALL change every value's outcome when it is next read.
+Settings › Agents SHALL offer what an Examine value at Low confidence does, provisional (the default) or holding, and which of quantity, packaging, date code and condition are important (quantity by default). MPN and manufacturer SHALL be shown as always important, and quantity SHALL be described as holding approval only. Both settings SHALL save with the rest of the page, and a saved change SHALL change every value's outcome when it is next read.
 
 #### Scenario: Low values hold
 

@@ -90,6 +90,22 @@ A value that cannot be imported as given, or a Research MPN that the lot's lates
 - **WHEN** Research's amendment for A gives a more specific MPN at High from the datasheet
 - **THEN** A's MPN is provisional until the operator applies it to the shared Part or gives A its own draft
 
+### Requirement: NOS is a suggestion
+
+NOS signals SHALL NOT be asked about or held. Signals at High with sources and no conflict SHALL add the stock item's NOS tag. Any others SHALL be shown as a suggestion the operator can add, SHALL NOT be imported unless added, and SHALL NOT block approval. A lot whose tags already include NOS SHALL show no suggestion.
+
+#### Scenario: A doubtful NOS
+
+- **GIVEN** a lot whose NOS signals Examine gave at Low
+- **WHEN** the operator prepares the lot without adding the suggestion
+- **THEN** the stock item is planned without the NOS tag, and approval is not blocked by it
+
+#### Scenario: Adding the suggestion
+
+- **GIVEN** that lot
+- **WHEN** the operator adds the NOS suggestion
+- **THEN** the lot's tags include NOS from the operator
+
 ### Requirement: The field model chooses each value once
 
 The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be the values Review fills for its Part: Research's catalogue choice when it applies, otherwise the merged identity. A field whose chosen value is not Examine's SHALL NOT be asked.
@@ -102,7 +118,7 @@ The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be t
 
 ### Requirement: Asked and holding values
 
-The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important. A field that is not important SHALL NOT be held.
+The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code and condition. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important. A field that is not important SHALL NOT be held.
 
 #### Scenario: A setting changes the outcome at once
 

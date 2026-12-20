@@ -237,6 +237,12 @@ Impact check: `selectBatchResultBytes` is read by `requireRoom` for every kind o
 
 1 blocking, fixed. The round-16 allowance left out the prompt that the derived question repeats. The allowance is now the largest serialized derived question, prompt included, as escaped UTF-8 JSON. It is defined beside `fieldQuestion` and checked by a test that serializes a question at every limit.
 
+### Review round 18 (GPT-6.2 Sol on `fb6713a11`)
+
+1 blocking, fixed. Treating any lot-level tag selection as a NOS answer meant confirming an unrelated tag, such as the NSN, settled a held NOS question. Tags cannot record "not NOS". Mitch chose on 2026-12-21 that NOS is a suggestion, not a field that asks ("Suggest, don't ask (Recommended)"). Signals at High with sources add the tag. Any others are shown only, with an Add action, and are never asked, held or blocking. NOS leaves the important-fields setting (new requirement "NOS is a suggestion").
+
+Impact check: removed NOS from the asking fields in the design, the specs, the settings and the proposal; removed the NOS step row, the D6 answer and the two-answer requirement with its scenarios; added the rule-2 case and the suggestion's tasks. Search used: `grep -rn NOS` over the change, every match outside `notes.md` reviewed.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

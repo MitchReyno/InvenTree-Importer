@@ -44,7 +44,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 In scope:
 
 1. One field model and one rule, in `contracts`: the model says what each Examine field's value, alternatives and material are, and whether it can be imported as given; the rule works out how each agent value is used (accepted, provisional or held) and whether it is asked about.
-2. Two settings: what a Low value does (provisional by default, or holding), and which of quantity, packaging, date code, condition and NOS signals are important (quantity by default). MPN and manufacturer are always important.
+2. Two settings: what a Low value does (provisional by default, or holding), and which of quantity, packaging, date code and condition are important (quantity by default). MPN and manufacturer are always important.
 3. Question material on Examine's doubtful fields, refused as correctable when missing; the app shows a question for each doubtful field, worked out from the field, and its answer is the operator's edit.
 4. Holds: a doubtful identity holds full-mode Research, Images and approval, not Match's search or identify-mode Research; any other important doubtful field holds approval only.
 5. Review: accepted values fill the record and reach preparation; provisional values block approval until confirmed or replaced; asked fields that hold approval block it until answered.

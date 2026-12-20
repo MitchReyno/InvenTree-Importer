@@ -2,7 +2,7 @@
 
 ### Requirement: Examine gives question material for a doubtful field
 
-A `/7` Examine record SHALL carry question material for each field that asks (MPN, manufacturer, quantity, packaging, date code, condition and NOS signals) that it gives at Low or could not determine: a prompt, optional figures, and whether a typed answer makes sense. The app SHALL refuse a record that leaves material out, as correctable, naming each field.
+A `/7` Examine record SHALL carry question material for each field that asks (MPN, manufacturer, quantity, packaging, date code and condition) that it gives at Low or could not determine: a prompt, optional figures, and whether a typed answer makes sense. The app SHALL refuse a record that leaves material out, as correctable, naming each field.
 
 #### Scenario: Material left out
 
@@ -56,7 +56,7 @@ For each field the rule marks as asked, the app SHALL show a question worked out
 
 ### Requirement: A field question's step
 
-Except for NOS signals, a field question's values to choose from SHALL be the agent's value as "Keep" when there is one, then the alternatives. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
+A field question's values to choose from SHALL be the agent's value as "Keep" when there is one, then the alternatives. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
 
 #### Scenario: Nothing to choose from
 
@@ -87,16 +87,6 @@ Except for NOS signals, a field question's values to choose from SHALL be the ag
 - **GIVEN** a lead that gives a quantity of 50 at Low with no alternatives
 - **WHEN** it publishes the lot's facts
 - **THEN** the question asks for a number, and its assumption says 50 is used until it is answered
-
-### Requirement: A NOS question has two answers
-
-A NOS signals question SHALL be a choice of "New old stock" and "Not new old stock", whatever the number of values. A lot whose effective tags include NOS through the batch's default tags SHALL count as the operator having given it.
-
-#### Scenario: NOS with one signal
-
-- **GIVEN** a lot whose NOS signals Examine gave at Low as one signal, with no alternatives
-- **WHEN** the lot's NOS question is shown
-- **THEN** it is a choice of "New old stock" and "Not new old stock"
 
 ### Requirement: The operator's value ends a field question
 
@@ -145,18 +135,6 @@ An answer to a field question SHALL make the typed value its chosen option stand
 - **GIVEN** a lot whose MPN Examine could not determine, with its question shown
 - **WHEN** the operator answers with 1N4148W-7-F made by Diodes Inc. in Review's identity confirmation
 - **THEN** both are the operator's, the lot's identity revision advances, and Match searches again with that MPN and manufacturer
-
-#### Scenario: Not new old stock
-
-- **GIVEN** a lot whose NOS signals Examine gave at Low, with its question shown
-- **WHEN** the operator chooses "Not new old stock"
-- **THEN** the lot's own tags are its tags without NOS, the NOS value is the operator's, and the lot shows no NOS question
-
-#### Scenario: NOS from the batch's default tags
-
-- **GIVEN** a batch whose default tags include NOS, and a lot whose NOS signals Examine gave at Low
-- **WHEN** Review reads the lot
-- **THEN** the NOS value is the operator's, through the batch default, and the lot shows no NOS question
 
 #### Scenario: A structured value
 
