@@ -345,6 +345,59 @@ Review round 11 (GPT-6.2 Sol on `3abb013f2`, in `workspace-write` mode in a scra
 
 The review loop stops here: round 11 found nothing blocking.
 
+### PR-D: the live VM check (task 8)
+
+Run on 2026-12-20 on `bench-agent-m1-local` under Mitch's go-ahead, from this worktree's `pnpm dev` against mock inventory (the local InvenTree belongs to the main checkout). Three photos from `.local_imports`: a legible Motorola SN74LS688N, a glass diode with illegible print and a strip of green-band diodes with no legible markings. Each batch held the same three photos; only the models changed.
+
+| Batch   | Examine                    | Research                   | Outcome                                                                                                                      |
+| ------- | -------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1 and 2 | Codex `gpt-6-luna`         | Codex `gpt-6-luna`         | Three lots formed; no identity or facts published, so nothing reached Match or Research                                      |
+| 3       | Claude `claude-sonnet-5-5` | Codex `gpt-6-luna`         | Six Examine records; Research finished all three lots and published nothing                                                  |
+| 4       | Claude `claude-sonnet-5-5` | Claude `claude-sonnet-5-5` | Six Examine records; an unresolved Research identity for each diode lot, and the IC's `research/1` once Match was answered   |
+| 5       | Codex `gpt-6.2-sol`        | Codex `gpt-6.2-sol`        | Seven Examine records (one identity republished, the earlier one stale); each lot's Research identity, then waiting on Match |
+
+What batches 4 and 5 show:
+
+- Every published value has a level, and every value that needs sources names at least one. Examine's SN74LS688N candidate is high, its Motorola maker medium (inferred from the logo), its date code XAA9509 low ("format unclear, possibly week 9509"). The single diode's quantity is low on Claude ("real stock count unknown"); Sol gave it high.
+- "Could not determine" is used where it applies: in batch 4, condition and old-stock signals for every lot and the date code of both diode lots, each with its reason ("No legible print", "Close-up only"). Research left both diode lots `unresolved` with what it tried. Claude searched nothing, as no marking was searchable ("a close-up of one body is needed"); Sol searched the green-band lot's partial "1N" fragment, cited the Taitron datasheet it opened, and said it didn't establish a match to the lot.
+- Sol's Research resolved the IC as Motorola SN74LS688N: MPN high, maker medium, each citing the photo and a 1996 Motorola selection guide.
+- Research on the IC (Claude, after Match was answered "It's a new Part") cited TI's product page and datasheet: type, package and temperature high, description medium, a proposed new category low, and a note that no Motorola document was opened.
+- Batch 3's Examine, also on Claude, gave the diode's packaging as "could not determine" but left condition and old-stock signals out on every lot, and the date code out on both diode lots. The design makes each facts field optional (`design.md`, the `examine-facts/1` decision), so an absent field reads as not examined rather than undetermined.
+- No session history names a refusal. The history doesn't list refused tool calls, so this can't rule one out.
+
+Findings:
+
+1. Filed: Codex `gpt-6-luna`, the Codex default in Settings, finished Examine in batches 1 and 2 without publishing any record, so neither reached Research; in batch 3 it finished Research on all three lots and published nothing. Claude and `gpt-6.2-sol` on the same photos published the Examine records and went on to publish Research records. The cause can't be read: a Codex subscription turn's raw output keeps totals only. [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High). Whether the pack or the model is at fault is open; the issue proposes one Luna turn with kept output first.
+2. Filed: `SourceKind` has no kind for a manufacturer's page or datasheet, so Research filed values from ti.com as `distributor_page`, and gave the Part name `label` while citing only the datasheet. A contract change, not pack wording alone. [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High), `TODO(#1114)` at `SourceKind`.
+3. Seen, already filed: Review labels each real agent candidate "Fixture-only" ([#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054)); added to the open items.
+
+No pack fix is made here: neither finding is a wording fix the evidence supports, so no migration and no batches are removed.
+
+Review round 1 (GPT-6.2 Sol on `c113db6a0`, in `workspace-write` mode in a scratch worktree; read on its first run): 4 blocking, 1 non-blocking, all fixed.
+
+1. Fixed: the notes and PR said Research searched nothing; Sol searched the green-band lot and cited a Taitron datasheet. Now said per model.
+2. Fixed: the PR's values table showed Sol's resolved MPN and maker as empty; the table now reads their evidence fields.
+3. Fixed: the Luna finding said both stages failed in two batches; it now gives each batch's stage, and no longer says the other models published everything.
+4. Fixed: #1054, seen in the check, was missing from the open items; added.
+5. Fixed: the date code's quoted reason came from batch 3; it now quotes batch 4.
+
+Review round 2 (GPT-6.2 Sol on `14d8f62d5`; read on its first run): 1 blocking, 2 non-blocking, all fixed.
+
+1. Fixed: batch 4's row said each lot had a Research identity; only the two diode lots did, and the IC had `research/1`.
+2. Fixed: #1113 and #1114 were filed Medium and Low; both are reached in normal use with visible effects, which `docs/KNOWN_ISSUES.md` rates High.
+
+Review round 3 (GPT-6.2 Sol on `b38317523`; read on its first run): 1 blocking, 1 non-blocking, both fixed.
+
+1. Fixed: the PR's count of 16 "could not determine" covered batches 4 and 5 only and left out batch 3, which used it once and left fields out; the count now says so, and the notes record batch 3's omissions as allowed by the design.
+2. Fixed: the Taitron sentence said the datasheet doesn't match the lot; Sol said only that it didn't establish a match.
+
+Review round 4 (GPT-6.2 Sol on `aa372dc45`; read on its first run): 1 blocking, 1 non-blocking, both fixed after the round.
+
+1. Fixed: the notes said batches 3 and 4 differed only in which fields they gave; their values differ too (the green-band quantity 43 at medium, then 44 at low). The clause is gone.
+2. Fixed: the single diode's quoted reason came from batch 3; it now quotes batch 4.
+
+The review loop stops here. Four rounds in a row found only claims that went further than the saved evidence, each fixed as found; under the doc-drift rule they don't block, so these last two are fixed without another round.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
@@ -360,6 +413,12 @@ The review loop stops here: round 11 found nothing blocking.
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; `TODO(#1111)` at `versionKind`.
 
 - [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; `TODO(#1112)` in `LotObservations` and `ExamineView`.
+
+- [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High): Codex `gpt-6-luna` finishes Examine and Research without publishing; found by the live check.
+
+- [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High): no source kind for a manufacturer's page or datasheet; `TODO(#1114)` at `SourceKind`.
+
+- [#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054) (Bug): Review labels every Processing candidate "Fixture-only", a real agent's included; older than this change, seen in the live check; `TODO(#1054)` in `LotEvidence`.
 
 - [#1103](https://github.com/MitchReyno/InvenTree-Importer/issues/1103) (Bug, Low): `stages.md` overstates republished identities and question de-duplication; text from #1098, found by round 18.
 

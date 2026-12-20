@@ -238,9 +238,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a pack wording fix is a new migration with new digests, and batches sealed under the earlier digests are removed again, as in task 4; the PR says so.
 
-- [ ] 8.1 Get Mitch's go-ahead and run the batch.
+- [x] 8.1 Get Mitch's go-ahead and run the batch.
 
-- [ ] 8.2 Record the findings in `notes.md` and on the PR, and make any pack fix.
+- [x] 8.2 Record the findings in `notes.md` and on the PR, and make any pack fix.
 
 ## 9. Sync specs and archive
 
