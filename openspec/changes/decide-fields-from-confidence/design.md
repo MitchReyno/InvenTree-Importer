@@ -161,7 +161,9 @@ What is left, owned by `notify-sessions-of-overrides`: the lead is no longer tol
 - **Approval.** Review's material gains two blocking issues for `/7` lots:
 
   - `field_unanswered`: a field whose outcome holds approval is asked ("Answer the question about this lot's quantity before approving it.");
-  - `value_unconfirmed`: a provisional value on the lot's selected records ("Confirm or replace the lot's 2 unconfirmed values before approving them."), listing the fields.
+  - `value_unconfirmed`: a provisional value in a field that asks (D2: MPN, manufacturer, quantity, packaging, date code, condition) on the lot's selected records ("Confirm or replace the lot's 2 unconfirmed values before approving them."), listing the fields.
+
+  A provisional value in any other field, such as a Research parameter, description or name, does not block. The operator cannot decline a Part spec value, because a spec value cannot be empty, so blocking would leave only a wrong import or an invented value. Such a value shows unconfirmed and is planned only once the operator confirms it, as today. Mitch chose this on 2026-12-21 (DF-11), narrowing DF-7 to the fields the operator can clear.
 
   For `/7` lots these replace `quantity_required`: an accepted estimate needs no Accept, and a provisional one is caught by `value_unconfirmed`. A lot with no accepted or operator quantity still raises `quantity_required`, whatever the importance setting, since a stock item needs one.
 
@@ -247,7 +249,7 @@ Core flows touched:
 
 ## Risks and open decisions
 
-- **Decided by Mitch on 2026-12-20:** DF-1 to DF-7 and DF-10, recorded in [notes.md](notes.md).
+- **Decided by Mitch:** DF-1 to DF-7 and DF-10 on 2026-12-20, DF-11 on 2026-12-21, recorded in [notes.md](notes.md).
 - **Open, before task 8 (the interface):** DF-8, the drawings for Settings › Agents' card, the approval check and the dark theme; DF-9, the colours of the question and hold lines (recommended: follow the board, with two new status tokens).
 - **Decided, DF-10 (2026-12-20): identify-mode Research runs.** A held identity field holds full-mode Research, Images and approval, not identify-mode Research (D8). Refined on 2026-12-21: an undetermined MPN or manufacturer stops being held once Match settles (D1).
 - **Limit: the lead is not told of a field answer** (D6). Examine does not wait on field questions, and the answer reaches later stages through the records; telling the lead is owned by `notify-sessions-of-overrides`, added to its brief by this plan.

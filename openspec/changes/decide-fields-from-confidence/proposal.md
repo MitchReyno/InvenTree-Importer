@@ -100,7 +100,7 @@ None.
 
 ## Open decisions and assumptions
 
-Decided by Mitch on 2026-12-20 (recorded in [notes.md](notes.md)): DF-1 Low is provisional by default; DF-2 importance is a per-field setting, MPN and manufacturer always important, quantity holding approval only; DF-3 question material rides on the fact; DF-4 BI-050 stays separate; DF-5 a doubtful identity does not hold Match's search; DF-6 every agent value shows an outcome, only Examine asks and holds; DF-7 provisional values appear as an approval check, not in Needs you; DF-10 an undetermined MPN does not hold identify-mode Research.
+Decided by Mitch on 2026-12-20 (recorded in [notes.md](notes.md)): DF-1 Low is provisional by default; DF-2 importance is a per-field setting, MPN and manufacturer always important, quantity holding approval only; DF-3 question material rides on the fact; DF-4 BI-050 stays separate; DF-5 a doubtful identity does not hold Match's search; DF-6 every agent value shows an outcome, only Examine asks and holds; DF-7 provisional values appear as an approval check, not in Needs you; DF-10 an undetermined MPN does not hold identify-mode Research. On 2026-12-21, DF-11 narrowed DF-7: only provisional values in fields that ask block approval. Other provisional values, such as Research Part values, are planned once confirmed.
 
 Still open:
 

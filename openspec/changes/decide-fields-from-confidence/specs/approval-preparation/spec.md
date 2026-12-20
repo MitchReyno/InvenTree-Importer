@@ -2,7 +2,7 @@
 
 ### Requirement: Doubtful values block approval
 
-For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
 
 #### Scenario: An unconfirmed condition
 
@@ -34,6 +34,16 @@ For a `/7` lot, preparation and approval SHALL raise a blocking issue for each f
 - **WHEN** the operator prepares the lot
 - **THEN** preparation still requires the operator to accept or replace it
 
+### Requirement: Other provisional values wait for confirmation
+
+For a `/7` lot, a provisional value in a field that does not ask, such as a Research Part value, SHALL NOT block preparation or approval, and SHALL be planned only once the operator confirms it.
+
+#### Scenario: A doubtful Research parameter
+
+- **GIVEN** a `/7` lot whose Part has Research's parameter "Package SOD-123" at Medium, which the operator thinks is wrong
+- **WHEN** the operator prepares and approves the lot without confirming it
+- **THEN** approval is not blocked by it, and the Part is planned without that parameter
+
 ### Requirement: Accepted values reach the plan
 
 Preparation SHALL plan each accepted agent value of a `/7` lot's selected records, with its stage and output as its source, beside the operator's values. Approval SHALL work the plan out again under its lock and refuse a preparation whose plan has changed, including after a newer output, an answer or a changed setting.
@@ -42,7 +52,7 @@ Preparation SHALL plan each accepted agent value of a `/7` lot's selected record
 
 - **GIVEN** a prepared `/7` lot with a High condition and no sources, while condition is not important
 - **WHEN** the operator marks condition as important and then approves
-- **THEN** approval is refused because the preparation is stale, and preparing again blocks on the condition as unconfirmed
+- **THEN** approval is refused, and preparing again blocks on the condition as unconfirmed
 
 ### Requirement: Accepted stock details follow the operator's path
 

@@ -13,7 +13,8 @@ Mitch answered the brief's open decisions, and four more the plan raised, on 202
 - **DF-5. A doubtful identity does not hold Match's search.** Match searches with the markings and candidates; Research, Images and approval wait; the operator's answer becomes Match's keys. This departs from the brief's agreed table, which listed Match among the stages an identity holds, and the board's "Holds Match" label becomes "Holds Research and Images".
 - **DF-6. Every agent value shows an outcome; only Examine asks and holds.** Research and Images values are accepted or provisional; a Low one is provisional.
 - **DF-10. Identify-mode Research runs** for a lot whose MPN Examine could not determine; full-mode Research, Images and approval stay held. Raised by the adversarial pass; Mitch chose it on 2026-12-20.
-- **DF-7. Provisional values** appear as a blocking approval check in Review, not in Needs you. This settles the brief's open question on Needs you.
+- **DF-7. Provisional values** appear as a blocking approval check in Review, not in Needs you. This settles the brief's open question on Needs you. Narrowed by DF-11.
+- **DF-11 (2026-12-21).** Only provisional values in fields that ask block approval. Other provisional values, such as Research Part values the operator cannot decline, show unconfirmed and are planned only once confirmed, as today ("Don't block (Recommended)").
 
 The brief's question of where a provisional value's reason is read is settled by assumption in the proposal: in the chip's popover.
 
@@ -393,6 +394,19 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 ### Review round 47 (GPT-6.2 Sol on `328b5751b`)
 
 1 blocking, fixed. The "High claim with nothing behind it" scenario used a quantity without sources, which publishing refuses. It now uses a date code, which may omit sources. From round 48, Mitch asked for reviews by an Opus subagent instead of Codex.
+
+### Review round 48 (Opus subagent on `de8d20f2a`)
+
+From this round, Mitch asked for reviews by an Opus subagent instead of Codex.
+
+1 blocking, fixed by Mitch's decision DF-11. A provisional Research Part value, such as a Medium parameter, blocked approval, but the operator could not decline it: a spec value cannot be empty. Only fields that ask now block. Other provisional values show unconfirmed and are planned once confirmed (D8, requirement, scenario, task 5.1). This is the class of round 14: every blocker needs an operator action that clears it without importing the value.
+
+3 non-blocking, 2 fixed:
+
+- The setting-change scenario no longer names which refusal approval gives.
+- "An unreadable MPN" now gives the manufacturer.
+
+The third, that rule 1 does not cover Part fields, is moot under DF-11: Part fields use Review's existing `current(spec)` test.
 
 ## Open items
 

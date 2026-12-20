@@ -97,7 +97,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Open decisions
 
-All settled on 2026-12-20 apart from where a provisional value's reason is read, which the proposal settles by assumption; [notes.md](notes.md) records the decisions (DF-1 to DF-7 and DF-10). The list stays as the discussion recorded it.
+All settled on 2026-12-20 apart from where a provisional value's reason is read, which the proposal settles by assumption; [notes.md](notes.md) records the decisions (DF-1 to DF-7 and DF-10, and DF-11 decided on 2026-12-21). The list stays as the discussion recorded it.
 
 - Whether Low defaults to provisional or holding.
 - Which fields are important by default, and whether that is a setting. The plan for `confidence-and-sources-on-every-value` already requires sources on identity values and quantity.

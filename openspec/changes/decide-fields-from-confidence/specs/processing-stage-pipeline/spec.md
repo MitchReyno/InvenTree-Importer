@@ -190,7 +190,7 @@ A lot whose current identity has an MPN or manufacturer that holds work SHALL NO
 
 #### Scenario: An unreadable MPN
 
-- **GIVEN** a lot whose MPN is Low, while Low values hold
+- **GIVEN** a lot whose MPN is Low and whose manufacturer is High, while Low values hold
 - **WHEN** Match settles the lot
 - **THEN** Match searched with the markings, and Research and Images wait until the question is answered
 
