@@ -227,6 +227,12 @@ The round-15 review first ran on the round-13 SHA (`37e0f00f5`) because the roun
 
 Impact check: `VIEW_REFERENCED` is shared by the sweep and by `lockRequeueCandidates`, so both gain the table in one place. The new table is written only by `publish`, read by the figure route and the sweep, and removed with its proposal.
 
+### Review round 16 (GPT-6.2 Sol on `f9fa709b0`)
+
+1 blocking, fixed. Derived questions were not charged in `publish`'s room check or the batch's retained-result total. A batch could therefore accept publications that later made its Processing snapshot too large to read. Each field with question material is now charged a fixed projection allowance, and each figure row `FIGURE_PROJECTION_BYTES`, whether or not the setting makes the field asked (design D5).
+
+Impact check: `selectBatchResultBytes` is read by `requireRoom` for every kind of result, so all publish paths see the new charge. Charging regardless of the setting keeps a later setting change from overflowing a batch.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
