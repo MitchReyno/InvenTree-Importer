@@ -11,7 +11,7 @@ Complexity: high in breadth, moderate in depth. It adds no table and no process.
 - One confidence level on every agent value, and a sources summary the app works out ([spec deltas](specs/)).
 - A changed fact must not disturb the lot's identity, its Match search or its sessions.
 - Nothing about acceptance, holds or questions changes here.
-- Existing batches are test data and are removed, per [AGENTS.md](../../../AGENTS.md#database-contents). No old shape stays readable.
+- Existing batches are test data and are removed, per [AGENTS.md](../../../../AGENTS.md#database-contents). No old shape stays readable.
 - Agents must receive instructions that match the contract. A pack that asks for `agreement` after the field is gone would be worse than no instruction.
 
 ## Decisions and alternatives
@@ -56,7 +56,7 @@ Rejected:
 
 Trade-off: correcting one field resends the lot's other fields, and one changed source makes the whole record stale. Both are cheap for five small fields, and a regroup already makes all of a lot's fields stale.
 
-Deferred limits, both owned by [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/):
+Deferred limits, both owned by [`notify-sessions-of-overrides`](../../notify-sessions-of-overrides/):
 
 - A session working on the lot is not told when its facts change. It sees the current facts in its brief's current view.
 - An operator's edit to an observation still makes the identity stale, because the identity keeps each member's revision. Only facts Examine publishes are decoupled. Telling a count-only edit from one that changes the identity needs per-value reliance.
@@ -114,7 +114,7 @@ This change adds one proposal for each lot and one more for each correction of i
 - **The count limits stay at 100.** 99 proposals fit.
 - The other 240 KiB responses (the Capture snapshot, the manual workspace and the operator-review projection) are separate limits and do not change.
 
-Task 3.1 repeats the measurement as an integration test against the new budget. The tests that fill a batch to the budget are resized so they still reach it. Moving proposal values out of the batch snapshot into per-lot reads, so batch size no longer bounds results, is [BI-073](../read-proposals-per-lot/planning.json) (`read-proposals-per-lot`).
+Task 3.1 repeats the measurement as an integration test against the new budget. The tests that fill a batch to the budget are resized so they still reach it. Moving proposal values out of the batch snapshot into per-lot reads, so batch size no longer bounds results, is [BI-073](../../read-proposals-per-lot/planning.json) (`read-proposals-per-lot`).
 
 Rejected: leaving superseded results out of the budget and the snapshot (current full-size values alone are about 217 KiB, so the limits would rise anyway), moving values out of the snapshot first (BI-073, larger than this change), and capping lots per batch.
 

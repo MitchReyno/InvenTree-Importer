@@ -17,12 +17,12 @@ After this change:
 
 This change is display and recording only. It does not change what is accepted, asked or held. It is the first of four changes Mitch agreed on 2026-12-18:
 
-| Order | Change                                                                   | What it adds                                                                               | Needs   |
-| ----- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ------- |
-| 1     | `confidence-and-sources-on-every-value` (this change)                    | One confidence scale, per-value sources, Examine's facts apart from the identity           | Nothing |
-| 2     | [`decide-fields-from-confidence`](../decide-fields-from-confidence/)     | The app's accept, provisional, ask and hold rule, and questions tied to one field          | 1       |
-| 3     | [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/)       | An operator's change reaches the session that gave the value and the sessions that used it | 2       |
-| 4     | [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) | A lot that becomes ready late joins an existing session                                    | 3       |
+| Order | Change                                                                      | What it adds                                                                               | Needs   |
+| ----- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------- |
+| 1     | `confidence-and-sources-on-every-value` (this change)                       | One confidence scale, per-value sources, Examine's facts apart from the identity           | Nothing |
+| 2     | [`decide-fields-from-confidence`](../../decide-fields-from-confidence/)     | The app's accept, provisional, ask and hold rule, and questions tied to one field          | 1       |
+| 3     | [`notify-sessions-of-overrides`](../../notify-sessions-of-overrides/)       | An operator's change reaches the session that gave the value and the sessions that used it | 2       |
+| 4     | [`join-running-lot-group-sessions`](../../join-running-lot-group-sessions/) | A lot that becomes ready late joins an existing session                                    | 3       |
 
 ## Change identity and linked items
 

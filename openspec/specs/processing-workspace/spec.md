@@ -537,3 +537,13 @@ A `/7` session's page SHALL show the brief it started from as the first, collaps
 - **GIVEN** a `/7` Research session that started after a reading correction and an answered question
 - **WHEN** the operator opens its page
 - **THEN** the first item summarises Examine's findings, the operator's facts and the questions already asked, and expanding it shows the correction.
+
+### Requirement: Examine shows each lot's fields
+
+Processing › Examine SHALL list, for each lot, the values of its current identity and its current facts, each with its confidence level and sources summary, and a field Examine could not determine with its reason. A stale identity or facts record SHALL be shown as stale.
+
+#### Scenario: A lot's fields
+
+- **GIVEN** a lot whose identity has a High candidate from two label photos, a quantity of 500 at Medium from one photo, and a date code Examine could not determine
+- **WHEN** the operator opens the lot in Processing › Examine
+- **THEN** the candidate shows High with two sources, the quantity shows 500 at Medium with one source, and the date code shows "Could not determine" with Examine's reason.
