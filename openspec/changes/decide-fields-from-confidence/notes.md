@@ -340,6 +340,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. The new dedupe rule did not say it keeps today's exceptions. Previews, and asks naming the open question they replace, are still not checked (design D5, requirement, scenario, task 3.3).
 
+### Review round 36 (GPT-6.2 Sol on `eee741996`)
+
+1 blocking, fixed. Round 31 changed what a review's stored dependency bytes hold, but the state table had no row for them. Added a row for `manual_review.dependency_bytes` and its digest.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
