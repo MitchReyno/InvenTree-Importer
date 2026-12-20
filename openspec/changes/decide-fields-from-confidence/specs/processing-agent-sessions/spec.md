@@ -24,13 +24,45 @@ A `/7` Examine identity or facts record SHALL carry question material for every 
 
 ### Requirement: The app asks about a doubtful field
 
-When a `/7` Examine record gives a field at Low confidence or could not determine it, the app SHALL open one question about that field in the same transaction, attributed to the publishing session, without the session asking. Its options SHALL be the agent's value as "Keep" when there is one, then each alternative with its reason, and a typed answer when the material allows one or the field offers nothing to choose.
+When a `/7` Examine record gives a field at Low confidence or could not determine it, the app SHALL open one question about that field in the same transaction, attributed to the publishing session, without the session asking. Its step SHALL offer the values to choose from, the agent's value as "Keep" when there is one and then the alternatives, within the limits of a question step.
 
 #### Scenario: A Low quantity
 
 - **GIVEN** a lead that estimates a bag of resistors at 50 from how full it is, at Low, with the alternative 100 printed on the opened bag's label
 - **WHEN** it publishes the lot's facts with the prompt "How many resistors are in the bag?"
 - **THEN** the lot has an open question with the options "Keep 50", "100" with the label's reason, and a typed number, and the lead keeps working
+
+### Requirement: A field question's step
+
+A field question with two to six values to choose from SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one. An option's detail SHALL give the value's level and sources, and a candidate's reason.
+
+#### Scenario: Nothing to choose from
+
+- **GIVEN** a lot whose date code Examine could not determine, with no alternatives
+- **WHEN** the lead publishes the lot's facts with a prompt and a figure of the label
+- **THEN** the lot has an open question asking for the date code as typed text, with the figure
+
+#### Scenario: One value only
+
+- **GIVEN** a lead that gives a quantity of 50 at Low with no alternatives
+- **WHEN** it publishes the lot's facts
+- **THEN** the question asks for a number, and its assumption says 50 is used until it is answered
+
+### Requirement: The operator settles a field without answering
+
+An operator's value for a field, from Review's confirmation or replacement or from an edit in Capture, SHALL supersede the field's open question in the same transaction. The operator's answer to the lot's Match question SHALL do the same for MPN and manufacturer, with the decision's values. A later answer to a superseded question SHALL be refused, as for any superseded question.
+
+#### Scenario: Confirmed in Review
+
+- **GIVEN** a lot whose quantity of 50 is Low, with an open question
+- **WHEN** the operator confirms 50 in Review › Records
+- **THEN** the quantity is 50 from the operator and the question is superseded
+
+#### Scenario: Match's answer settles the identity
+
+- **GIVEN** a lot whose MPN Examine could not determine, with an open question, and an open Match question after unresolved identification
+- **WHEN** the operator answers Match's question with a new Part on what is known
+- **THEN** the MPN question is superseded and nothing about the MPN holds the lot
 
 ### Requirement: One question for each doubtful field
 

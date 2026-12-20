@@ -19,17 +19,17 @@ Complexity: high. The rule itself is small; its readers are not. It decides what
 
 `valueOutcome` is a pure function in `contracts`. It takes a value's field, its level or "could not determine", its sources summary (count and conflict, from BI-070's `sourcesSummary`), whether the operator has given the field, whether its field question is answered, and the settings. It returns the outcome and what the value holds:
 
-| Value                        | Level  | Sources                     | Outcome                                    |
-| ---------------------------- | ------ | --------------------------- | ------------------------------------------ |
-| Operator's own, or an answer | None   | Operator                    | Accepted                                   |
-| Given                        | High   | Some, no conflict           | Accepted                                   |
-| Given                        | High   | None, on an important field | Provisional                                |
-| Given                        | High   | None, not important         | Accepted                                   |
-| Given                        | Medium | Any                         | Provisional                                |
-| Given                        | Any    | Conflict                    | Provisional at least, with the warning     |
-| Given, Examine field         | Low    | Any                         | Asked; provisional or holding by setting   |
-| Given, any other stage       | Low    | Any                         | Provisional (DF-6)                         |
-| Could not determine          | None   | None                        | Asked; holding when the field is important |
+| Value                                                                                | Level  | Sources                     | Outcome                                    |
+| ------------------------------------------------------------------------------------ | ------ | --------------------------- | ------------------------------------------ |
+| Operator's own, an answer, or for MPN and manufacturer the operator's Match decision | None   | Operator                    | Accepted                                   |
+| Given                                                                                | High   | Some, no conflict           | Accepted                                   |
+| Given                                                                                | High   | None, on an important field | Provisional                                |
+| Given                                                                                | High   | None, not important         | Accepted                                   |
+| Given                                                                                | Medium | Any                         | Provisional                                |
+| Given                                                                                | Any    | Conflict                    | Provisional at least, with the warning     |
+| Given, Examine field                                                                 | Low    | Any                         | Asked; provisional or holding by setting   |
+| Given, any other stage                                                               | Low    | Any                         | Provisional (DF-6)                         |
+| Could not determine                                                                  | None   | None                        | Asked; holding when the field is important |
 
 What a holding value holds:
 
@@ -52,7 +52,7 @@ Rejected:
 
 Every agent value of a `/7` batch gets an outcome (DF-6). Only Examine's values can be asked or hold:
 
-- **Identity.** The MPN is the first candidate's MPN at that candidate's level and sources. The manufacturer is the first candidate's manufacturer, or `maker` when it has one, at that one's level and sources. A field is undetermined when the identity says so (D4).
+- **Identity.** Each field is selected as Review's merged identity selects it, through the same helper (`examineValue` in `contracts/src/records-proposed.ts`): the MPN is the first candidate that has an MPN; the manufacturer is `maker` when it has a name, otherwise the first candidate that has a manufacturer. The level and sources are those of the value selected. A field is undetermined when the identity says so (D4). After a Research amendment the merged value is used, so the rule, the gate and Review always read the same value.
 - **Facts.** Quantity, packaging, date code, condition and NOS signals, each as recorded.
 - **Research and Images.** Their values are accepted or provisional; a Low one is provisional, since they carry no question material yet.
 
@@ -62,7 +62,9 @@ Earlier pipelines (`/6` and before) keep today's behaviour: every value proposed
 
 `agent_settings` gains `low_confidence` (`provisional` or `holding`, default `provisional`, DF-1) and `important_fields` (any of `quantity`, `packaging`, `date_code`, `condition`, `nos_signals`; default `quantity`, DF-2). MPN and manufacturer are not in the list: they are always important. They save with the rest of Settings › Agents, under the page's revision and advisory lock.
 
-The settings are read whenever the rule runs, not sealed into a session's input, because a changed setting should change outcomes at once. A setting therefore changes nothing a session was told; it changes what the app does with values. Readers that must agree read them in the same transaction: approval reads them with the plan it rechecks (D9).
+The settings are read whenever the rule runs, not sealed into a session's input, because a changed setting should change outcomes at once. A setting therefore changes nothing a session was told; it changes what the app does with values.
+
+Each operation reads the settings once and passes that value to every rule call it makes, so no two decisions in one operation see different settings. Preparation and approval read them with the existing row lock (`readAgentSettings` with `lock`, which locks the settings row in its own statement), so a save waits until they commit; a save that lands before approval's read makes approval's re-derived plan differ, and approval refuses the stale preparation (D9). Gate checks read once per check, as the claim already does.
 
 Rejected: settings per batch (`capture_settings_intent`). Mitch asked for one operator setting per field, and a per-batch copy would need its own lifecycle.
 
@@ -83,14 +85,15 @@ Rejected (from the brief's alternatives): `ask` naming one field. An agent could
 
 ### D5. The app opens one question for each doubtful field
 
-In the publish transaction, for each Examine field that is Low or undetermined, the app opens a question from the material, attributed to the publishing session and its tool call. It has one step:
+In the publish transaction, for each Examine field that is Low or undetermined, the app opens a question from the material, attributed to the publishing session and its tool call. It has one step, with the prompt, the figures and an `assumption` in the app's words ("Uses 50 until answered", or "Left blank until answered"). Its answer follows from how many values there are to choose from, within today's step contract (a choice has two to six options; `contracts/src/processing.ts:212-221`):
 
-- the prompt;
-- a choice whose options are the agent's value ("Keep 50") when there is one, then each alternative with its reason; and `other` when `free_text` is set or the field has no value and no alternative;
-- an `assumption` in the app's words: "Uses 50 until answered", or "Left blank until answered";
-- the figures.
+| Values to choose from                                                          | Step                                                                                                        |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Two to six: the agent's value ("Keep 50") when there is one, then alternatives | A choice, with `other` (a typed answer) when `free_text` is set or the field has no value                   |
+| More than six (only an identity, with many candidates)                         | A choice of the first six, with `other`                                                                     |
+| One or none                                                                    | A number step for quantity, a text step otherwise; the assumption names the agent's value when there is one |
 
-A quantity's typed answer must be a whole number; any other is refused as invalid, as today's number steps are.
+An option's label is the value's display text, cut to the option's 80 characters. Its detail is the alternative's level and sources summary, and for an identity candidate its `reason` (fact alternatives carry no reason). A quantity's typed answer must be a whole number; any other is refused as invalid, as today's number steps are.
 
 A lot has at most one open question for each field. When the lot's next identity or facts record is published:
 
@@ -99,6 +102,8 @@ A lot has at most one open question for each field. When the lot's next identity
 - a field no longer doubtful has its open question superseded.
 
 An answered question is never reopened: the operator's answer takes precedence ("Human facts take precedence").
+
+The operator can settle a field without answering. An operator's value for the field, from Review's Confirm or replace, a Capture edit of the quantity or the lot's stock fields, or an identity edit, supersedes the field's open question in the same transaction, so a later answer cannot overwrite it. So does the operator's answer to the lot's Match question for MPN and manufacturer: the decision settles the identity, with the chosen Part's MPN and manufacturer, or none for a new Part on what is known, and the fields count as the operator's (D1).
 
 A later stage can settle an identity field too. When Research's identity amendment gives the MPN or manufacturer and the field's outcome becomes accepted, its publish supersedes the open field question in the same transaction, so a question does not outlive the doubt it was about.
 
@@ -128,7 +133,7 @@ What is left, owned by `notify-sessions-of-overrides`: the lead is no longer tol
 
 ### D8. Holds
 
-- **Research and Images.** `matchGate` gains one more reason to hold a lot's stage: its current identity has an MPN or manufacturer whose outcome holds stages. Identify-mode Research is not held (DF-10): it is how the pipeline identifies a lot with no strong key, and if its amendment gives the field at High with sources, the field question is superseded (D5) and the hold clears. Every reader of the gate already holds on any reason it gives: the claim, the start of a turn, just before a turn is sent, publishing, Start, Start fresh and replacement. The gate reads the settings itself, through the reads those callers already make. When the hold clears (an answer, a newer identity), the lot is claimable at the next sweep, as when Match settles.
+- **Research and Images.** `matchGate` gains one more reason to hold a lot's stage: its current identity has an MPN or manufacturer whose outcome holds stages. Identify-mode Research is not held (DF-10): it is how the pipeline identifies a lot with no strong key, and if its amendment gives the field at High with sources, the field question is superseded (D5) and the hold clears. When Match's search after an identify-mode amendment settles with no candidates, full mode continues only once no identity field holds stages; otherwise it waits for the answer (the modified "Identify then continue"). An operator's answer to Match's question settles the identity fields (D5), so "Unresolved identification" never leaves a lot held after the operator has decided. Every reader of the gate already holds on any reason it gives: the claim, the start of a turn, just before a turn is sent, publishing, Start, Start fresh and replacement. The gate reads the settings itself, through the reads those callers already make. When the hold clears (an answer, a newer identity), the lot is claimable at the next sweep, as when Match settles.
 - **Match.** Never held by a field (DF-5). An identity answer requests its search again (D6).
 - **Approval.** Review's material gains two blocking issues for `/7` lots:
 
@@ -165,14 +170,14 @@ Examine's pack and guide rows for `shared-vm-agent/4` are replaced in place by a
 
 ## State, authority and failure behavior
 
-| Field                                                                     | Meaning                                         | Set by                                                                                                       | Cleared by                               | Read by                                                                                    | Invariant                                                                                                               |
-| ------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `agent_settings.low_confidence`                                           | What an Examine Low value does                  | Settings › Agents save                                                                                       | Never; replaced by a save                | `valueOutcome` callers: projections, `matchGate`, Review's material, preparation, approval | One value for the installation; every reader in one transaction reads the same one                                      |
-| `agent_settings.important_fields`                                         | Which optional fields are important             | Settings › Agents save                                                                                       | Never; replaced by a save                | Same                                                                                       | Never names MPN or manufacturer, which are always important                                                             |
-| `question` on a fact field; `questions` and `undetermined` on an identity | The agent's question material and unread fields | Examine's `publish`                                                                                          | Never; the proposal is immutable         | The field-question opener; projections (the reason, the line under the row)                | Present on every Low or undetermined Examine field; an undetermined identity field has no candidate value               |
-| `processing_question.subject_id`, `.field`                                | The lot and field a field question is about     | The field-question opener, in the publish transaction                                                        | Never; the row is superseded or answered | The opener, `valueOutcome` (answered or not), Needs you, the answer form                   | At most one open question for each lot and field; null for an agent's own `ask`                                         |
-| Its `state`                                                               | open, answered or superseded                    | Opened by the opener; answered by `answerSessionQuestion`; superseded by the opener on the lot's next record | Never reopened                           | Same                                                                                       | An answered field question is never superseded; an open one is superseded once its field is accepted from a later stage |
-| Pack and guide rows for `shared-vm-agent/4`                               | Examine's instructions                          | The new migration                                                                                            | Never                                    | Sealing, the claim's digest check, `read_guide`                                            | Their digests equal those pinned in `stage-policy.service.ts`                                                           |
+| Field                                                                     | Meaning                                         | Set by                                                                                                                                                                                                 | Cleared by                               | Read by                                                                                    | Invariant                                                                                                                                                                                         |
+| ------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_settings.low_confidence`                                           | What an Examine Low value does                  | Settings › Agents save                                                                                                                                                                                 | Never; replaced by a save                | `valueOutcome` callers: projections, `matchGate`, Review's material, preparation, approval | One value for the installation; every reader in one transaction reads the same one                                                                                                                |
+| `agent_settings.important_fields`                                         | Which optional fields are important             | Settings › Agents save                                                                                                                                                                                 | Never; replaced by a save                | Same                                                                                       | Never names MPN or manufacturer, which are always important                                                                                                                                       |
+| `question` on a fact field; `questions` and `undetermined` on an identity | The agent's question material and unread fields | Examine's `publish`                                                                                                                                                                                    | Never; the proposal is immutable         | The field-question opener; projections (the reason, the line under the row)                | Present on every Low or undetermined Examine field; an undetermined identity field has no candidate value                                                                                         |
+| `processing_question.subject_id`, `.field`                                | The lot and field a field question is about     | The field-question opener, in the publish transaction                                                                                                                                                  | Never; the row is superseded or answered | The opener, `valueOutcome` (answered or not), Needs you, the answer form                   | At most one open question for each lot and field; null for an agent's own `ask`                                                                                                                   |
+| Its `state`                                                               | open, answered or superseded                    | Opened by the opener; answered by `answerSessionQuestion`; superseded by the opener on the lot's next record, by an operator edit or Match decision for the field, or by an accepted later-stage value | Never reopened                           | Same                                                                                       | An answered field question is never superseded; an open one is superseded in the transaction that gives its field an operator value, an operator Match decision, or an accepted later-stage value |
+| Pack and guide rows for `shared-vm-agent/4`                               | Examine's instructions                          | The new migration                                                                                                                                                                                      | Never                                    | Sealing, the claim's digest check, `read_guide`                                            | Their digests equal those pinned in `stage-policy.service.ts`                                                                                                                                     |
 
 - **Authority.** Only the lead's `publish` opens field questions, for a live lot of its batch, under the capture lock it already takes. Only the operator answers. No agent write sets a value: accepting one is the app's rule.
 - **Ordering.** The record, its field questions and the supersession of the lot's earlier field questions are written in one transaction, so a lot never has a doubtful field without its question, or two open questions for one field.
@@ -184,12 +189,13 @@ Examine's pack and guide rows for `shared-vm-agent/4` are replaced in place by a
 
 - **Contract tests** (`contracts`): `valueOutcome` over every row of both tables, with vectors for operator values, answered questions, conflicts, both settings and each stage; the material and undetermined shapes; the projections' outcome fields.
 - **Integration tests** (`intake-server`, PostgreSQL): the two publish refusals; a field question opened, kept, replaced and superseded on the next record; an answered one not reopened; the `ask` dedupe across both kinds; each answer's capture edit; an identity answer requesting the search; the facts staying current after an operator's quantity; `matchGate` holding Research and Images on a doubtful identity and not holding Match; the two approval issues and `quantity_required` kept for `/6`; preparation planning accepted values and approval refusing after a setting change; the settings save and read; the migrated pack digests.
-- **Sequence test** (new, seeded): events are publishing an identity or facts record at each level (with and without material), answering a field question, the operator's quantity edit, confirming a value, saving either setting, Match settling, and claiming or running a Research turn. They are injected between the lead's tool calls as well as between turns. Invariants after every step:
+- **Sequence test** (new, seeded): events are publishing an identity or facts record at each level (with and without material), answering a field question, the operator answering Match's question, identify-mode Research publishing an amendment, the operator's quantity edit, confirming a value, saving either setting, Match settling, and claiming or running a Research turn. They are injected between the lead's tool calls as well as between turns. Invariants after every step:
   - each projection's outcome equals a fresh `valueOutcome`;
   - at most one open question for each lot and field, and one exists for every Low or undetermined Examine field without an operator value;
-  - no Research or Images work is claimed or sent for a lot whose identity holds stages;
+  - no full-mode Research or Images work is claimed or sent for a lot whose identity holds stages, while identify-mode Research may be, and a lot whose hold clears becomes claimable in full mode;
   - Review's blocking issues equal the provisional and approval-holding fields;
-  - an answered field is accepted with the operator as source.
+  - an answered field is accepted with the operator as source;
+  - no field has both an operator value or Match decision and an open field question.
 - **Component tests** (`frontend`): the provisional, held, question and hold states in Records, the parameter table's sub-row, the Examine field list, the settings card and the approval check.
 - **Live VM check**: one batch on the real VM agents, to see Examine give question material for its doubtful fields and the app ask, hold and accept as planned. It needs Mitch's go-ahead for the run.
 

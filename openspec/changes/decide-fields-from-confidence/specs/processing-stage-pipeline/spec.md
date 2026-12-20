@@ -2,7 +2,7 @@
 
 ### Requirement: Each agent value's outcome is worked out by the app
 
-For `/7` work the app SHALL work out each agent value's outcome whenever it is read, from the value's confidence or its being undetermined, its sources, whether its field is important, whether the operator has given the field or answered its question, and the settings, and SHALL NOT store it. An operator's value or answer SHALL be accepted. MPN and manufacturer SHALL always be important.
+For `/7` work the app SHALL work out each agent value's outcome whenever it is read, from the value's confidence or its being undetermined, its sources, whether its field is important, whether the operator has given the field or answered its question, and the settings, and SHALL NOT store it. An operator's value or answer SHALL be accepted, and so SHALL the MPN and manufacturer the operator's Match decision gives. MPN and manufacturer SHALL always be important.
 
 #### Scenario: An operator's value
 
@@ -93,3 +93,19 @@ An `examine-facts/1` SHALL rely on the quantity field and an `examine-identity/2
 - **GIVEN** the same lot, and an open question from the lead about its quantity
 - **WHEN** the operator answers it
 - **THEN** the facts stayed current while it was open and after it was answered, the answer's quantity is the lot's, and the identity stayed current throughout.
+
+### Requirement: Identify then continue
+
+When Match's search after an identify-mode amendment settles with no candidates, the same Research session SHALL continue that lot in full mode and Images SHALL be queued, with no operator answer, unless an identity field still holds stages; the lot SHALL then wait until the field is settled.
+
+#### Scenario: Clean search after identification
+
+- **GIVEN** a reel identified in identify mode as 1N4148W-7-F
+- **WHEN** pass 2 settles with no candidates
+- **THEN** the same Research session receives full mode for the lot and Images is queued, without a question.
+
+#### Scenario: The manufacturer is still unknown
+
+- **GIVEN** a reel whose manufacturer Examine could not determine, identified in identify mode as 1N4148W-7-F with no manufacturer
+- **WHEN** pass 2 settles with no candidates
+- **THEN** full-mode Research and Images wait until the operator answers the manufacturer question.

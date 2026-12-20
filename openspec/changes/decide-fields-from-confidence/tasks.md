@@ -29,14 +29,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                                                       | Prerequisites and merge order | Base, branch and subject                                                                                                                             | Verification and merge gates                                                                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | The rule and the optional contract additions, which nothing consumes yet                                                  | 1                       | Pure functions and optional fields land alone without changing behaviour                                                            | None                          | Base `main`; branch `feat/decide-fields-from-confidence-contracts`; subject `feat(decide-fields-from-confidence): add the value outcome rule`        | `pnpm contracts:check`, `pnpm typecheck`, review, CI green                                                                                                          |
-| PR-B   | Settings, material checks, field questions and their answers, new packs, the cutover                                      | 2, 3                    | The point where stored shapes and Examine's instructions change, so the migration and the cutover land together                     | PR-A merged                   | Base `main`; branch `feat/decide-fields-from-confidence-questions`; subject `feat(decide-fields-from-confidence): ask about doubtful Examine fields` | `pnpm typecheck`, `pnpm test:frontend`, `pnpm build`, the named integration and functional files locally, full PostgreSQL and process tiers in CI, review, CI green |
-| PR-C   | The facts' currentness, holds, Review's issues, preparation and the projections, with the sequence test                   | 4, 5, 6                 | Every reader of the outcome changes together, so no reader disagrees with another between PRs; the sequence test checks them as one | PR-B merged                   | Base `main`; branch `feat/decide-fields-from-confidence-outcomes`; subject `feat(decide-fields-from-confidence): act on each value's outcome`        | As PR-B, plus the sequence test at `TEST_PROFILE=deep`                                                                                                              |
-| PR-D   | The approved display in Review, Processing › Examine and Settings › Agents, with a demo recording                         | 7, 8                    | Interface work with its own review and visual evidence                                                                              | PR-C merged; DF-8, DF-9       | Base `main`; branch `feat/decide-fields-from-confidence-display`; subject `feat(decide-fields-from-confidence): show outcomes, questions and holds`  | `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the end-to-end journeys touched, review, CI green                                                         |
-| PR-E   | The live VM check's findings and any pack wording fix they call for                                                       | 9                       | Needs a real VM run and Mitch's go-ahead; must not hold PR-D                                                                        | PR-D merged                   | Base `main`; branch `docs/decide-fields-from-confidence-vm-check`; subject `docs(decide-fields-from-confidence): record the live VM check`           | Evidence on the PR, review, CI green                                                                                                                                |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 10                      | Closes the change once all delivered work has merged                                                                                | Every other bundle merged     | Base `main`; branch `docs/decide-fields-from-confidence-archive`; subject `docs(decide-fields-from-confidence): sync specs and archive`              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                         |
+| Bundle | Outcome and included work                                                                                                                                                                       | Task/checklist coverage | Why this boundary is sensible                                                                                                                                                                                  | Prerequisites and merge order | Base, branch and subject                                                                                                                              | Verification and merge gates                                                                                                                                                                                  |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | The rule and the optional contract additions, which nothing consumes yet                                                                                                                        | 1                       | Pure functions and optional fields land alone without changing behaviour                                                                                                                                       | None                          | Base `main`; branch `feat/decide-fields-from-confidence-contracts`; subject `feat(decide-fields-from-confidence): add the value outcome rule`         | `pnpm contracts:check`, `pnpm typecheck`, review, CI green                                                                                                                                                    |
+| PR-B   | Settings, material checks, field questions and their answers, the facts' currentness, holds, Review's issues, preparation and the projections, the new packs, the cutover and the sequence test | 2, 3, 4, 5, 6           | The point where stored shapes and Examine's instructions change; every reader of the outcome changes with it, so questions never open without their holds and checks, and the sequence test checks them as one | PR-A merged                   | Base `main`; branch `feat/decide-fields-from-confidence-server`; subject `feat(decide-fields-from-confidence): decide each value from its confidence` | `pnpm typecheck`, `pnpm test:frontend`, `pnpm build`, the named integration and functional files locally, the sequence test at `TEST_PROFILE=deep`, full PostgreSQL and process tiers in CI, review, CI green |
+| PR-C   | The approved display in Review, Processing › Examine and Settings › Agents, with a demo recording                                                                                               | 7, 8                    | Interface work with its own review and visual evidence                                                                                                                                                         | PR-B merged; DF-8, DF-9       | Base `main`; branch `feat/decide-fields-from-confidence-display`; subject `feat(decide-fields-from-confidence): show outcomes, questions and holds`   | `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the end-to-end journeys touched, review, CI green                                                                                                   |
+| PR-D   | The live VM check's findings and any pack wording fix they call for                                                                                                                             | 9                       | Needs a real VM run and Mitch's go-ahead; must not hold PR-C                                                                                                                                                   | PR-C merged                   | Base `main`; branch `docs/decide-fields-from-confidence-vm-check`; subject `docs(decide-fields-from-confidence): record the live VM check`            | Evidence on the PR, review, CI green                                                                                                                                                                          |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup.                                                                       | 10                      | Closes the change once all delivered work has merged                                                                                                                                                           | Every other bundle merged     | Base `main`; branch `docs/decide-fields-from-confidence-archive`; subject `docs(decide-fields-from-confidence): sync specs and archive`               | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                                                                   |
 
 ## 1. The rule and the contract additions
 
@@ -112,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: integration tests for opening, keeping, replacing and superseding field questions, and for an answered one not reopening.
 
-- [ ] 3.3 RED: tests for each answer's capture edit, a Research identity amendment superseding the field question, an identity answer requesting the search, and the dedupe across both kinds of question.
+- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), for an operator edit, a Review confirmation and a Match decision superseding the field question, for each answer's capture edit, a Research identity amendment superseding the field question, an identity answer requesting the search, and the dedupe across both kinds of question.
 
 - [ ] 3.4 GREEN: the question migration and the opener in the publish transaction.
 
@@ -124,7 +123,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 4. The facts' currentness and the identity hold
 
-- PR delivery: PR-C.
+- PR delivery: PR-B.
 
 - Outcome: an operator's quantity no longer makes the facts stale or an open quantity question make them provisional; `matchGate` holds Research and Images on a doubtful identity and never holds Match's search.
 
@@ -142,7 +141,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
 
-- [ ] 4.2 RED: the gate holds full-mode Research and Images for an undetermined MPN, releases on the answer, and holds neither Match nor identify-mode Research.
+- [ ] 4.2 RED: the gate holds full-mode Research and Images for an undetermined MPN, releases on the answer or a Match decision, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
 
 - [ ] 4.3 GREEN: currentness and the gate.
 
@@ -150,7 +149,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 5. Review, preparation and the projections
 
-- PR delivery: PR-C.
+- PR delivery: PR-B.
 
 - Outcome: the records and Processing projections carry each value's outcome; Review raises `value_unconfirmed` and `field_question_open` for `/7` lots and keeps `quantity_required` for earlier ones; preparation plans accepted values and approval refuses a changed plan.
 
@@ -168,7 +167,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 RED: projection contract tests for accepted, provisional, asked and holding values.
 
-- [ ] 5.2 RED: Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
+- [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 
 - [ ] 5.3 GREEN: the projections, Review's material, preparation and approval.
 
@@ -176,7 +175,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 6. Sequence test
 
-- PR delivery: PR-C.
+- PR delivery: PR-B.
 
 - Outcome: the seeded sequence test in design "Verification strategy" runs with its invariants.
 
@@ -198,7 +197,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 7. Approve the rest of the display
 
-- PR delivery: PR-D.
+- PR delivery: PR-C.
 
 - Outcome: DF-8 and DF-9 are settled: Settings › Agents' card, the approval check, both themes and the line colours are drawn on the board and approved by Mitch.
 
@@ -220,7 +219,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 8. Show outcomes, questions and holds
 
-- PR delivery: PR-D.
+- PR delivery: PR-C.
 
 - Outcome: Review › Records, the parameter table, Processing › Examine, Settings › Agents and the approval check show the approved display; Answer opens the question in place.
 
@@ -248,7 +247,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 9. Live VM check
 
-- PR delivery: PR-E.
+- PR delivery: PR-D.
 
 - Outcome: one batch on the real VM agents shows Examine giving material for its doubtful fields, the app asking and holding as planned, and how many values come back High.
 

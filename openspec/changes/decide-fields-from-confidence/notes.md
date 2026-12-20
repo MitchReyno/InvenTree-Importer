@@ -38,6 +38,22 @@ Tried against the plan: a later stage settling a field Examine asked about, agen
 
 The mid-turn setting, the stale preparation and the race were already covered (design D3, D9 and "Races").
 
+### Review round 1 (GPT-6.2 Sol on `793058a58`)
+
+7 blocking and 1 non-blocking, all fixed:
+
+1. A field question could break the step contract: one option, none, or more than six, and fact alternatives have no reason. The step now follows from the number of values (design D5, "A field question's step").
+2. Confirming a value in Review left its question open for a later answer to overwrite. An operator's value, and the operator's Match decision for MPN and manufacturer, now supersede it in the same transaction ("The operator settles a field without answering").
+3. The identity's MPN and manufacturer were taken from the first candidate, unlike Review's merged identity. They now use the same selection (`examineValue`, design D2).
+4. The sequence-test invariant forbade all Research during a hold, against DF-10. It is now mode-aware.
+5. One transaction does not pin one settings value under read committed. Each operation reads the settings once; preparation and approval read them with the row lock (design D3), with a regression in task 5.
+6. PR-B and PR-C left questions without holds in between. They are one bundle now (PR-B), and the later bundles are renumbered.
+7. "Identify then continue" contradicted the new hold. It is modified so full mode waits while an identity field holds; the Match decision settles the fields, so "Unresolved identification" cannot leave a lot stuck.
+
+Non-blocking: the brief's open decisions now say they are settled and point here.
+
+Impact check of the fixes: readers of the field question's state (the opener, the answer service, Review's Confirm, Capture edits, Match answers, Needs you, the gate) are all named in design D5 and the state table; the Match-decision rule is a new sibling of the operator-edit rule and both are in one requirement; the merged-identity helper is now the one reader of identity values; the settings read moved to the start of preparation and approval, before any rule call.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
