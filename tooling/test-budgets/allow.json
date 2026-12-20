@@ -94,5 +94,17 @@
   {
     "file": "frontend/src/components/settings/AgentsPageSave.test.tsx",
     "issue": 671
+  },
+  {
+    "file": "intake-server/src/processing/session-input.lead-manifest.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/session-input.lot-manifest.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/tests/agents/qualification-trace.test.ts",
+    "issue": 1101
   }
 ]
