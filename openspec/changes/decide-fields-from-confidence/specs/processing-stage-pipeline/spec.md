@@ -58,7 +58,13 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 
 ### Requirement: Values the app cannot use as given
 
-A value that cannot be imported as given, or a Research MPN that the lot's latest settled search did not include, SHALL be provisional, with the reason. A held value SHALL stay held whatever else applies.
+A value that cannot be imported as given, or a Research MPN that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
+
+#### Scenario: A description for an existing Part
+
+- **GIVEN** a lot matched to an existing Part, and Research's description for it at High from the datasheet
+- **WHEN** the operator prepares the lot
+- **THEN** the description is shown as not supported for an existing Part, and approval is not blocked by it
 
 #### Scenario: A held value meets several rules
 

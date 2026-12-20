@@ -165,7 +165,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
 
-- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, and a High value that cannot be imported as given staying provisional and out of the plan.
+- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, and a High value that cannot be imported as given staying provisional and out of the plan.
 
 - [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 

@@ -206,6 +206,19 @@ Impact check: the requirement's three scenarios already match. Medium is provisi
 
 Impact check: no reader of `valueOutcome` reads Images outputs, and the approval-preparation image requirements are unchanged. Searched the change for "Images values" and "another stage"; the one spec sentence that matched was corrected.
 
+### Review round 14 (GPT-6.2 Sol on `37e0f00f5`)
+
+1 blocking, fixed. A Research value for an existing Part beyond what a fill applies (`existingPartUnsupported`) would have been provisional. Review cannot confirm or replace it, so approval would block on it for ever. D1 rule 2 ("shown only") now covers every value no operator action can bring into the import. Rule 5's "cannot be imported as given" keeps the values the operator can confirm or replace.
+
+Impact check: rule 2 has the same readers as after round 9:
+
+- fill: nothing;
+- plan: not planned;
+- approval: does not block;
+- gate: does not hold.
+
+`existingPartUnsupported` is read, not changed.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
