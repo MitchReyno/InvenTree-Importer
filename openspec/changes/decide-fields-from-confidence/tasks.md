@@ -14,18 +14,18 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                 | Outcome                                                                                                           | Prerequisites         |
-| ---- | -------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------- |
-| 1    | Contract             | `examineFields`, `valueOutcome`, the question material, the identity's undetermined fields and the settings shape | None                  |
-| 2    | Server behaviour     | The two settings are stored, saved and read                                                                       | 1                     |
-| 3    | Server and migration | Publish checks the material, field questions open, answers set values; packs and cutover                          | 2                     |
-| 4    | Server behaviour     | The operator's quantity leaves the facts current; a doubtful identity holds Research and Images                   | 3                     |
-| 5    | Server behaviour     | Projections carry outcomes; Review blocks on doubtful values; preparation plans accepted ones                     | 4                     |
-| 6    | Test                 | Seeded sequence test of outcomes, questions, holds and approval                                                   | 5                     |
-| 7    | Design               | DF-8 drawings and DF-9 colours approved                                                                           | None                  |
-| 8    | Interface            | Outcomes, question and hold lines, the settings card and the approval check                                       | 6, 7                  |
-| 9    | Manual check         | One batch on the real VM agents                                                                                   | 8                     |
-| 10   | Sync and archive     | Specs synced and change archived                                                                                  | Every other PR merged |
+| Task | Type                 | Outcome                                                                                                       | Prerequisites         |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------- |
+| 1    | Contract             | `lotFields`, `valueOutcome`, the question material, the identity's undetermined fields and the settings shape | None                  |
+| 2    | Server behaviour     | The two settings are stored, saved and read                                                                   | 1                     |
+| 3    | Server and migration | Publish checks the material, field questions open, answers set values; packs and cutover                      | 2                     |
+| 4    | Server behaviour     | The operator's quantity leaves the facts current; a doubtful identity holds Research and Images               | 3                     |
+| 5    | Server behaviour     | Projections carry outcomes; Review blocks on doubtful values; preparation plans accepted ones                 | 4                     |
+| 6    | Test                 | Seeded sequence test of outcomes, questions, holds and approval                                               | 5                     |
+| 7    | Design               | DF-8 drawings and DF-9 colours approved                                                                       | None                  |
+| 8    | Interface            | Outcomes, question and hold lines, the settings card and the approval check                                   | 6, 7                  |
+| 9    | Manual check         | One batch on the real VM agents                                                                               | 8                     |
+| 10   | Sync and archive     | Specs synced and change archived                                                                              | Every other PR merged |
 
 ## PR delivery map
 
@@ -57,9 +57,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
 
-- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
+- [ ] 1.2 RED: add contract vectors for `lotFields` over Research's catalogue output (a description, a parameter and a datasheet at each level, and one not applicable to the chosen record), and further vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `lotFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
-- [ ] 1.3 GREEN: write `examineFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
+- [ ] 1.3 GREEN: write `lotFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
 
 - [ ] 1.4 Verify the contract, typecheck and build gates.
 

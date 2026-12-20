@@ -276,6 +276,15 @@ Impact check: `examineTags` gives exactly two agent tags, NOS and NSN, and both 
 
 1 blocking, fixed. The design listed observation readings among the values with outcomes, but the field model does not take them. Readings are evidence, not imported values: they now get no outcome, keep showing their level as today, and never block approval (design D2, new scenario).
 
+### Review round 24 (GPT-6.2 Sol on `6fee953bb`)
+
+2 blocking, both fixed:
+
+1. "Any Research value SHALL be provisional" read as covering every Research value. It now says any Low Research value.
+2. The field model took Examine's records and Research's identity amendments, but not Research's catalogue output: the description, parameters, datasheet and links. The model now takes that output, each value selected as Review selects it today. It is renamed `lotFields`, since it is no longer only Examine's. This is the field-model coverage class of rounds 2 and 23: the shared rule is that every value with a level enters through the one model.
+
+Impact check: the rename was applied across `design.md` and `tasks.md` (`grep -rn examineFields` now matches only these notes). Research values reach the model through the same `applicable` checks Review uses, so values for an existing Part beyond a fill stay out, as rule 2 already says.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
