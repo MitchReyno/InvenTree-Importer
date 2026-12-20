@@ -298,6 +298,10 @@ Impact check: the rename was applied across `design.md` and `tasks.md` (`grep -r
 
 Rounds 23 to 26 found the same class: an agent output the field model did not place. The rule now covers every output in two tests. Does it have a level? Does it have an import target? No level means today's handling. A level and an import target mean an outcome. A level and no import target mean shown only. Any further case is a check of those two tests, not a new rule.
 
+### Review round 27 (GPT-6.2 Sol on `1aff2904c`)
+
+1 blocking, fixed. "Accepted and provisional values" read as covering every Low Research value, which contradicted the shown-only rule. Its first sentence now applies only to values not settled by the operator, held or shown only, matching D1's rule order.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
