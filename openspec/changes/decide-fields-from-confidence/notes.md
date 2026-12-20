@@ -352,6 +352,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Research's aliases and cross-references have levels but were not in the model's inputs. This is the coverage class of rounds 23 to 26, so the fix tests the rule directly. The model's input is now every level-bearing value in the lot's current outputs. A contract test walks every registered output schema for `confidence` properties and fails if `lotFields` does not place one. Aliases and cross-references are shown only (new scenario, task 1.2).
 
+### Review round 39 (GPT-6.2 Sol on `21724279e`)
+
+1 blocking, fixed. A question could offer "Keep" or an alternative that the field's capture edit refuses, such as an unmappable condition or an overlong date code. Questions now offer only values that can be imported as given. Others are named in the prompt, and a typed answer the capture edit refuses is refused as invalid (design D5, requirement, scenario, task 3.3). Non-blocking, fixed: cross-references do not feed Match's search, only aliases do. A stale "list of NOS signals" in D5's option note is also removed.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

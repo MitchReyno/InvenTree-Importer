@@ -54,9 +54,19 @@ For each field the rule marks as asked, the app SHALL show a question worked out
 - **WHEN** Research's identity amendment gives the same MPN at Medium from the datasheet
 - **THEN** the MPN shown is Research's, provisional, and the lot shows no question about its MPN
 
+### Requirement: A field question offers only importable values
+
+A value that cannot be imported as given SHALL be named in the question's prompt as what the agent read, and SHALL NOT be offered. A typed answer the field's capture edit refuses SHALL be refused as invalid.
+
+#### Scenario: A condition no stock status takes
+
+- **GIVEN** a lot whose condition Examine read at Low as "ex-equipment, cleaned", which no stock status maps, with an alternative "used"
+- **WHEN** the operator opens the question
+- **THEN** the prompt names "ex-equipment, cleaned" as what Examine read, and the step is a typed answer whose assumption is "used", not a choice offering the unmappable value
+
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be the agent's value as "Keep" when there is one, then the alternatives. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
+A field question's values to choose from SHALL be those that can be imported as given: the agent's value as "Keep" when it can, then the alternatives that can. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
 
 #### Scenario: Nothing to choose from
 
