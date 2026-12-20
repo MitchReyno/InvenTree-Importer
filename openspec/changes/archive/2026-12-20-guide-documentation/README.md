@@ -31,17 +31,17 @@ The audit sampled content and measured structure. It did not establish that ever
 
 ## Where to start
 
-- [Frontend architecture](../../../frontend/ARCHITECTURE.md) had 31,342 words. Agent settings and sessions accounted for about 7,300 and Processing and Agents another 5,500. Two opening paragraphs exceeded 1,100 words each. Retain ownership, write gates, dirty drafts and freshness. Move or remove individual card styles, menu inventories and layout narration.
-- [Intake architecture](../../../intake-server/ARCHITECTURE.md) had 16,778 words. Record projections, credential storage and media execution warrant focused references. Preserve authority and recovery constraints.
-- [Agent architecture](../../../intake-server/src/agents/ARCHITECTURE.md) had 21,633 words. Roughly 10,500 words under correctable tool results included diagnostics, raw output, VM turns, credentials and provider status. Separate those responsibilities and reconcile overlap with the 13,968-word [deployment guide](../../../tooling/deployment/README.md).
-- [Testing](../../../TESTING.md) and [intake testing](../../../intake-server/TESTING.md) had 8,456 and 7,284 words. Move CI internals to tooling guidance. Extract durable lessons from T01, T02 and T04 self-assessments and leave historical experiments to existing records. Keep local tier restrictions explicit.
-- The [backend README](../../../backend/README.md) spent about 7,000 of 9,808 words on command usage. Retain getting started and link to a CLI manual. Reconcile the historical and proposed parts of [agent sessions](../../../docs/agent-sessions.md) with current owners. Separate everyday development from specialised recovery.
-- [AGENTS.md](../../../AGENTS.md) repeated known-issue and impact procedures. Keep triggers and hard restrictions visible. Root architecture and most coding guides were already proportionate. Avoid mechanical rewrites.
+- [Frontend architecture](../../../../frontend/ARCHITECTURE.md) had 31,342 words. Agent settings and sessions accounted for about 7,300 and Processing and Agents another 5,500. Two opening paragraphs exceeded 1,100 words each. Retain ownership, write gates, dirty drafts and freshness. Move or remove individual card styles, menu inventories and layout narration.
+- [Intake architecture](../../../../intake-server/ARCHITECTURE.md) had 16,778 words. Record projections, credential storage and media execution warrant focused references. Preserve authority and recovery constraints.
+- [Agent architecture](../../../../intake-server/src/agents/ARCHITECTURE.md) had 21,633 words. Roughly 10,500 words under correctable tool results included diagnostics, raw output, VM turns, credentials and provider status. Separate those responsibilities and reconcile overlap with the 13,968-word [deployment guide](../../../../tooling/deployment/README.md).
+- [Testing](../../../../TESTING.md) and [intake testing](../../../../intake-server/TESTING.md) had 8,456 and 7,284 words. Move CI internals to tooling guidance. Extract durable lessons from T01, T02 and T04 self-assessments and leave historical experiments to existing records. Keep local tier restrictions explicit.
+- The [backend README](../../../../backend/README.md) spent about 7,000 of 9,808 words on command usage. Retain getting started and link to a CLI manual. Reconcile the historical and proposed parts of [agent sessions](../../../../docs/agent-sessions.md) with current owners. Separate everyday development from specialised recovery.
+- [AGENTS.md](../../../../AGENTS.md) repeated known-issue and impact procedures. Keep triggers and hard restrictions visible. Root architecture and most coding guides were already proportionate. Avoid mechanical rewrites.
 - Some OpenSpec notes exceed 80,000 words. Keep required review history and allow selective lookup. Avoid imposing narrative budgets on specifications, archives, generated references or datasets.
 
 ## Preventing recurrence
 
-[Shared guidance](../../../CODE_GUIDELINES.md#documentation-and-review) already addresses readability, evidence and history. [Frontend guidance](../../../frontend/CODE_GUIDELINES.md) encourages an architecture or README update with behaviour changes. Clarify that agents correct inaccurate material in place, remove superseded explanations and add only durable knowledge a reader needs. One owner per fact. An accurate existing guide can stay unchanged.
+[Shared guidance](../../../../CODE_GUIDELINES.md#documentation-and-review) already addresses readability, evidence and history. [Frontend guidance](../../../../frontend/CODE_GUIDELINES.md) encourages an architecture or README update with behaviour changes. Clarify that agents correct inaccurate material in place, remove superseded explanations and add only durable knowledge a reader needs. One owner per fact. An accurate existing guide can stay unchanged.
 
 The proposed DOCUMENTATION.md should distinguish instructions, getting started, architecture, engineering rules, test strategy, specialist references, required behaviour, design rationale, notes and PR evidence. Integrate the decision into planning, implementation, impact analysis, review and archive. Avoid per-task reports or a new reviewer role.
 
@@ -51,7 +51,7 @@ The existing Remark lint job uses GFM and frontmatter. Reuse its parse tree, che
 
 ## Why retirement belongs here
 
-The [register](../../../docs/PLANNED_FUNCTIONALITY.md) was about 14,500 words. The planning checkout at `db12f6684` had 38 listed changes after scaffolding this one, 19 without tasks. The CLI reports the same no-tasks state for a superseded placeholder and a fresh idea. A checked task, an accepted plan, merged implementation and archival represent different facts.
+The [register](../../../../docs/PLANNED_FUNCTIONALITY.md) was about 14,500 words. The planning checkout at `db12f6684` had 38 listed changes after scaffolding this one, 19 without tasks. The CLI reports the same no-tasks state for a superseded placeholder and a fresh idea. A checked task, an accepted plan, merged implementation and archival represent different facts.
 
 The existing workflow allocates IDs from history. BI-073 had already appeared in history, so BI-074 identifies this change during the transition. BI-012 points here. BI-007 was cancelled without a change directory. Account for unregistered changes, archive links, dependencies, blockers, priorities, sizes, evidence and legacy references. Refresh the inventory at cutover.
 

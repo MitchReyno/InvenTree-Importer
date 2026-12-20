@@ -155,7 +155,7 @@ size rules do not apply. Flag unclassified files for review.
 
 `pnpm docs:check` compares the working tree against HEAD by default. Impact reporting compares the
 Git index against HEAD and describes affected readers. For PRs, CI compares the tested merge tree with its first parent, the target tip included in that merge.
-Follow the [comparison commit rule](../../../TESTING.md#what-a-change-ships). The feature branch’s fork point can conceal changes already made on the target.
+Follow the [comparison commit rule](../../../../TESTING.md#what-a-change-ships). The feature branch’s fork point can conceal changes already made on the target.
 For pushes compare with the pre-push tip. Fetch the required history explicitly. Use a documented empty baseline only for a
 genuine initial commit. Missing comparison data fails with a remedy. Read Git objects as data and
 never execute base-revision code. Limit traversal to tracked repository content plus explicitly
