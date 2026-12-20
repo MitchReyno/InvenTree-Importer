@@ -94,7 +94,7 @@ None.
 ## Impact and dependencies
 
 - **contracts:** the outcome rule and its vectors; question material and an identity's undetermined fields as optional additions to the existing kinds; the settings fields; projection fields for outcomes.
-- **intake-server:** publish checks; field questions and their migration; answer effects; the facts' currentness; Match's gate; Review's material issues; preparation; the Examine pack and guide rows; the agent settings columns.
+- **intake-server:** publish checks; field questions worked out from the field model, their figures and the answer route; answer effects; the facts' currentness; Match's gate; Review's material issues; preparation; the Examine pack and guide rows; the agent settings columns.
 - **frontend:** Review › Records, Processing › Examine, Settings › Agents and the approval check.
 - **Cutover:** existing batches are removed before the server switches to the new packs.
 

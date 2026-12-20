@@ -64,6 +64,12 @@ A field question's values to choose from SHALL be the agent's value as "Keep" wh
 - **WHEN** the lead publishes the lot's facts with a prompt and a figure of the label
 - **THEN** the lot shows a question asking for the date code as typed text, with the figure
 
+#### Scenario: Figures
+
+- **GIVEN** a lot whose date code Examine could not determine, with a figure of the label in its material
+- **WHEN** the operator opens the question
+- **THEN** the figure is shown, rendered from the proposal's recipe
+
 #### Scenario: Options carry their evidence
 
 - **GIVEN** an identity with three MPN candidates, the first at Low
@@ -79,6 +85,12 @@ A field question's values to choose from SHALL be the agent's value as "Keep" wh
 ### Requirement: The operator's value ends a field question
 
 An operator's value for a field, from an answer, Review's confirmation or replacement, or an edit in Capture, SHALL end the field's question. The operator's answer to the lot's Match question SHALL do the same for MPN and manufacturer, with the decision's values.
+
+#### Scenario: Review's Needs answer filter
+
+- **GIVEN** a lot with no agent question and an asked quantity
+- **WHEN** the operator filters Review to lots that need an answer
+- **THEN** the lot is listed and counted, and leaves the filter once the quantity is answered
 
 #### Scenario: Confirmed in Review
 
@@ -117,6 +129,12 @@ An answer to a field question SHALL name the record the question was worked out 
 - **GIVEN** a lot whose MPN Examine could not determine, with its question shown
 - **WHEN** the operator types 1N4148W-7-F
 - **THEN** the lot's identity revision advances with the operator as source, and Match searches again with that MPN
+
+#### Scenario: An MPN without a manufacturer
+
+- **GIVEN** a lot whose MPN and manufacturer Examine could not determine
+- **WHEN** the operator answers the MPN question with 1N4148W-7-F
+- **THEN** the MPN is the operator's, Match searches with it, and the manufacturer is still asked
 
 #### Scenario: A structured value
 

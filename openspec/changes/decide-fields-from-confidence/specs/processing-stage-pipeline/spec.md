@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A value that cannot be imported as given SHALL be provisional, with the reason. A Low value in a field that does not ask, an NSN or any value of another stage, SHALL be provisional.
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, an NSN or any value of another stage, SHALL be provisional.
 
 #### Scenario: Accepted
 
@@ -44,27 +44,43 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **WHEN** Review reads the lot
 - **THEN** the date code is provisional, with the reason that it cannot be imported as given
 
-#### Scenario: A change to a shared draft Part
-
-- **GIVEN** lots A and B sharing a draft Part
-- **WHEN** Research's amendment for A gives a more specific MPN at High from the datasheet
-- **THEN** A's MPN is provisional until the operator applies it to the shared Part or gives A its own draft
-
 #### Scenario: A Low NSN
 
 - **GIVEN** an identity with an NSN at Low
 - **WHEN** Review reads the lot
 - **THEN** the NSN is provisional and no question is opened
 
+### Requirement: Values the app cannot use as given
+
+A value that cannot be imported as given, or a Research MPN that Match has not searched with, SHALL be provisional, with the reason. A held value SHALL stay held whatever else applies.
+
+#### Scenario: A held value meets several rules
+
+- **GIVEN** a condition at Low with conflicting alternatives, while condition is important and Low values hold
+- **WHEN** Review reads the lot
+- **THEN** the condition is held, not provisional, and asked
+
+#### Scenario: A Research MPN that Match has not searched
+
+- **GIVEN** a lot whose MPN Match searched as 1N4148, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
+- **WHEN** Review reads the lot
+- **THEN** the MPN is provisional until the operator confirms it, which searches again
+
+#### Scenario: A change to a shared draft Part
+
+- **GIVEN** lots A and B sharing a draft Part
+- **WHEN** Research's amendment for A gives a more specific MPN at High from the datasheet
+- **THEN** A's MPN is provisional until the operator applies it to the shared Part or gives A its own draft
+
 ### Requirement: The field model chooses each value once
 
 The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be the values Review fills for its Part: Research's catalogue choice when it applies, otherwise the merged identity. A field whose chosen value is not Examine's SHALL NOT be asked.
 
-#### Scenario: A catalogue correction
+#### Scenario: A catalogue choice settles the MPN
 
-- **GIVEN** a lot whose MPN Examine gave as 1N4148 at Low, asked, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
+- **GIVEN** a lot whose MPN Examine gave as 1N4148W-7-F at Low, asked, which Match searched with, and Research's catalogue choice of the same MPN at High from the distributor's page
 - **WHEN** Review reads the lot
-- **THEN** the MPN shown, held on and planned is 1N4148W-7-F, accepted, and the MPN is not asked
+- **THEN** the MPN shown, held on and planned is Research's, accepted, and the MPN is not asked
 
 ### Requirement: Asked and holding values
 

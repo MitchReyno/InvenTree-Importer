@@ -85,6 +85,30 @@ Impact check of the fixes: every reader named in D1 now takes the model; the ope
 
 Impact check of the fixes: readers of question rows are unchanged, because no new rows exist. The answer route reuses Review's Confirm edits and the capture lock. The dedupe now reads the model as well as question rows. Needs you lists field questions from the projection. The approval issue was renamed `field_unanswered`; every mention was searched (`grep -rn field_question_open`, none left). The sequence invariants were restated over `fieldQuestion` and `basis`. The migration no longer touches the question tables.
 
+### Review round 4 (GPT-6.2 Sol on `c67fc9535`)
+
+5 blocking and 2 non-blocking, all fixed:
+
+1. Field-question figures had no delivery path, since question figures join stored question rows. `publish` now queues the renders, and a new route serves a figure by proposal, field and index (design D5).
+2. An accepted Research MPN that Match had not searched with could reach the plan without the search. It is now provisional until confirmed (design D2, new requirement "Values the app cannot use as given").
+3. Review's `set_mpn` needs both an MPN and a company, so it could not answer an MPN alone. Identity answers now go on the lot as operator keys, and `confirmedIdentifiers` takes an MPN without a manufacturer for `/7` lots (design D6).
+4. A value that matched several rows of the outcome table had no defined outcome. The table is now ordered rules, the first that applies winning, with combined vectors.
+5. Review's "Needs answer" count and filter read only question rows. They now read asked fields as well (design D5).
+
+- Non-blocking: the notify brief's two bullets contradicted each other, and are merged. The proposal no longer mentions a question migration.
+
+Findings 1 and 5 are more readers of stored questions, the class round 3's decision removed. Their fixes follow the same rule: every reader of open questions also reads asked fields. Search used: `grep -rln processing_question intake-server/src` outside tests, then the callers of each open-count function. Matches:
+
+- the figure route (`figure-renders.repository.ts`): fixed, with a new route;
+- the header count (`header/processing.service.ts` via `jobOpenCounts`): fixed, it counts asked fields;
+- Processing's per-lot count (`selectAttemptOpenCounts`): fixed, it counts asked fields;
+- `lotsNeedingAnswer` and `openQuestionsByLot`: fixed, they count asked fields;
+- the dedupe: fixed, it reads the model;
+- the job and member counters (`supersede.service.ts`, `lot-groups.service.ts`): unchanged, agent-only on purpose;
+- `session-attempts.repository.ts` (the session's retained-bytes budget), `attempts.repository.ts` (the provisional mark), `attempt-lots.repository.ts` (a member's open question), grants and schema: unchanged, because field questions never reach sessions or attempts.
+
+Impact check of the fixes: the ordered rule changes no outcome except the combinations that were undefined. The catalogue scenario was rewritten so the searched MPN is the same, because otherwise the new rule would make it provisional. The operator-key change touches `correctionStands` and `correctedIdentity`, which already advance the revision on a new key.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
