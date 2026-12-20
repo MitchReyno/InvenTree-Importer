@@ -18,7 +18,7 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 ### Requirement: Accepted and provisional values
 
-A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, an NSN or any Research value, SHALL be provisional. Images outputs carry no level and SHALL keep today's confirmation.
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value in a field that does not ask, or any Research value, SHALL be provisional. Images outputs carry no level and SHALL keep today's confirmation.
 
 #### Scenario: Accepted
 
@@ -49,12 +49,6 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **GIVEN** a date code at High from a label photo that is longer than a stock batch code can hold
 - **WHEN** Review reads the lot
 - **THEN** the date code is provisional, with the reason that it cannot be imported as given
-
-#### Scenario: A Low NSN
-
-- **GIVEN** an identity with an NSN at Low
-- **WHEN** Review reads the lot
-- **THEN** the NSN is provisional and no question is opened
 
 ### Requirement: Values the app cannot use as given
 
@@ -96,9 +90,9 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 - **WHEN** Research's amendment for A gives a more specific MPN at High from the datasheet
 - **THEN** A's MPN is provisional until the operator applies it to the shared Part or gives A its own draft
 
-### Requirement: NOS is a suggestion
+### Requirement: Agent tags are suggestions
 
-NOS signals SHALL NOT be asked about, held or added automatically, at any level. They SHALL be shown as a suggestion the operator can add, SHALL NOT be imported unless added, and SHALL NOT block approval. A lot whose tags already include NOS SHALL show no suggestion.
+An agent's stock tag, NOS from NOS signals or the identity's NSN, SHALL NOT be asked about, held or added automatically, at any level. It SHALL be shown as a suggestion the operator can add, SHALL NOT be imported unless added, and SHALL NOT block approval. A lot whose tags already include it SHALL show no suggestion.
 
 #### Scenario: A doubtful NOS
 
@@ -117,6 +111,12 @@ NOS signals SHALL NOT be asked about, held or added automatically, at any level.
 - **GIVEN** a lot whose NOS suggestion the operator added, and then removed from the lot's tags
 - **WHEN** the projection is read again and the operator prepares the lot
 - **THEN** the suggestion is shown again and the stock item is planned without the NOS tag
+
+#### Scenario: A High NSN removed
+
+- **GIVEN** a lot whose identity gives NSN 5961-01-234-5678 at High, whose tag the operator added and then removed
+- **WHEN** the projection is read again and the operator prepares the lot
+- **THEN** the NSN is shown again as a suggestion and the stock item is planned without the tag
 
 #### Scenario: Adding the suggestion
 

@@ -263,6 +263,15 @@ Impact check: removed NOS from the asking fields in the design, the specs, the s
 
 From now on each fix script is checked with `grep` before committing, since a partial run had committed half a fix.
 
+### Review round 22 (GPT-6.2 Sol on `498b4cbb8`)
+
+2 blocking, both fixed:
+
+1. A High NSN, which becomes the `nsn:` stock tag, could be accepted and then come back after the operator removed it. This is the same class as round 19's NOS finding. The shared cause is that tags cannot record an operator's removal. The rule now covers every agent stock tag: NOS and NSN are suggestions at every level (requirement renamed "Agent tags are suggestions", new scenario).
+2. The field-question budget had no requirement. Added "Field questions count toward the batch's results".
+
+Impact check: `examineTags` gives exactly two agent tags, NOS and NSN, and both are now covered (`grep -n "tags.push" contracts/src/records-stock.ts`). Research gives no stock tags.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

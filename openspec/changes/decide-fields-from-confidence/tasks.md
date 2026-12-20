@@ -47,7 +47,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None.
 
-- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "NOS is a suggestion", "The field model chooses each value once" and "Asked and holding values".
+- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values", "Values the app cannot use as given", "Agent tags are suggestions", "The field model chooses each value once" and "Asked and holding values".
 
 - TDD approach: RED vectors for every table row, an operator value, an answered question, both settings and a Research value, failing because the function does not exist; GREEN by writing it.
 
@@ -99,7 +99,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: 2.
 
-- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "The operator's value ends a field question", "A stale field answer is refused", "MPN and manufacturer are answered in Review", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
+- Acceptance: "Examine gives question material for a doubtful field", "An identity can say a field could not be determined", "A doubtful field's question is worked out from its fact", "A field question's step", "The operator's value ends a field question", "A stale field answer is refused", "Field questions count toward the batch's results", "MPN and manufacturer are answered in Review", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
 
 - TDD approach: RED integration tests for each refusal, each change to the model that changes or ends a question, a stale `basis`, each answer effect (quantity, a stock field, an identity answer requesting the search, "Keep", a non-number) and the dedupe; GREEN.
 
@@ -165,7 +165,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
 
-- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, no suggestion when the lot's tags include NOS, and Add then removal then a fresh read and preparation showing the suggestion again with no NOS planned, an unconfirmed existing-Part gap fill at High neither planned nor blocking and a confirmed one planned, and a High value that cannot be imported as given staying provisional and out of the plan.
+- [ ] 5.1 RED: projection contract tests for each used state with and without a question, an Images output getting no outcome and still needing confirmation before preparation, a Research value for an existing Part shown only and not blocking approval, NOS signals at every level (High with and without sources, Medium, Low, conflicting) shown as a suggestion that is not planned or blocking, Add sending `add_tags`, no suggestion when the lot's tags include NOS, and Add then removal then a fresh read and preparation showing the suggestion again with no NOS planned, the same for an NSN tag at High, an NSN at any level never planned unless added, an unconfirmed existing-Part gap fill at High neither planned nor blocking and a confirmed one planned, and a High value that cannot be imported as given staying provisional and out of the plan.
 
 - [ ] 5.2 RED: a settings save during preparation and approval (read once with the row lock); Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
 

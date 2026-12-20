@@ -110,6 +110,16 @@ An operator's value for a field, from an answer, Review's confirmation or replac
 - **WHEN** the operator answers Match's question with a new Part on what is known
 - **THEN** the lot shows no MPN question and nothing about the MPN holds the lot
 
+### Requirement: Field questions count toward the batch's results
+
+Each field of a published Examine record that carries question material, and each of its figures, SHALL be charged against the batch's retained-result limit when it is published, whether or not the settings make the field asked. A publication that would pass the limit SHALL be refused for room, as any result is.
+
+#### Scenario: A batch near its limit
+
+- **GIVEN** a batch whose retained results are within one field question of the limit
+- **WHEN** a lead publishes facts with question material for two fields
+- **THEN** the publication is refused for room, and the batch's Processing snapshot stays readable
+
 ### Requirement: A field question counts as asked
 
 While a field is asked, the session's own question about the same lot and an overlapping field SHALL be refused as asked twice, unless it brings new evidence or a conflict. MPN and manufacturer overlap `identity`, and quantity overlaps `quantity`.
