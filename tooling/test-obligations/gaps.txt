@@ -169,7 +169,6 @@ frontend/src/components/processing/ObservationReading.tsx unit-test
 frontend/src/components/processing/PhotoViewDetails.tsx unit-test
 frontend/src/components/processing/ProcessingParts.tsx unit-test
 frontend/src/components/processing/ProcessingSkeleton.tsx unit-test
-frontend/src/components/processing/ProposalDetails.tsx unit-test
 frontend/src/components/processing/ReadingEdit.tsx unit-test
 frontend/src/components/processing/RegroupDetails.tsx unit-test
 frontend/src/components/processing/WebPageLink.tsx unit-test
@@ -244,7 +243,6 @@ frontend/src/components/review/ReviewWorkspace.tsx unit-test
 frontend/src/components/review/records/CompanyDecision.tsx unit-test
 frontend/src/components/review/records/CompanyEditor.tsx unit-test
 frontend/src/components/review/records/ExistingPartFills.tsx unit-test
-frontend/src/components/review/records/FieldSourceChip.tsx unit-test
 frontend/src/components/review/records/LocationDetail.tsx unit-test
 frontend/src/components/review/records/LocationProposal.tsx unit-test
 frontend/src/components/review/records/ParameterEditor.tsx unit-test

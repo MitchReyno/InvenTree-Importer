@@ -311,7 +311,7 @@ export function RecordDetail({
                   value: '',
                   content: (
                     <Source>
-                      <FieldSourceChip label={label} field={field} />
+                      <FieldSourceChip batch={batch} label={label} field={field} />
                       {field.origin.kind === 'step' &&
                         (() => {
                           const send = ask?.(field.origin.step)

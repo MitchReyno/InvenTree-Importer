@@ -3,7 +3,9 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
+  type ConfidenceDto,
   type RecordOriginDto,
+  type RecordSourcesDto,
 } from '@invimport/contracts'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -42,6 +44,8 @@ export type MatrixCell = {
   /** Why the step found no value, when it said. */
   reason?: string | null
   conflict?: MatrixConflict
+  /** The step's level and sources summary, when it gave them. */
+  said?: { step: StepOrigin['step']; confidence: ConfidenceDto; sources: RecordSourcesDto }
 }
 
 export type MatrixGroup = {
@@ -96,8 +100,13 @@ export function parameterMatrix(
         recordKey: record?.key,
         missing: false,
         added: record?.fields.some((field) => field.origin.kind === 'operator') ?? false,
-        ...(origin?.kind === 'step' && origin.alternatives?.length
+        ...(origin?.kind === 'step' && differingAlternatives(origin).length
           ? { conflict: conflictOf(parameter, origin) }
+          : {}),
+        ...(origin?.kind === 'step' && origin.confidence && origin.sources
+          ? {
+              said: { step: origin.step, confidence: origin.confidence, sources: origin.sources },
+            }
           : {}),
       }
     }
@@ -138,6 +147,23 @@ export function parameterMatrix(
   return [...groups.values()]
 }
 
+/**
+ * The step's alternatives that disagree with its value. With a sources summary, only those the
+ * summary counts as a different value do, not one equal to it.
+ */
+function differingAlternatives(origin: StepOrigin) {
+  const alternatives = origin.alternatives ?? []
+  if (!origin.sources) {
+    return alternatives
+  }
+  const different = new Set(
+    origin.sources.others
+      .filter((other) => other.from.some((from) => from.alternative))
+      .map((other) => other.value),
+  )
+  return alternatives.filter((alternative) => different.has(alternative.value))
+}
+
 function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
   return {
     used: {
@@ -145,7 +171,7 @@ function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
       ...(origin.source_kind ? { source_kind: origin.source_kind } : {}),
       ...(origin.confidence ? { confidence: origin.confidence } : {}),
     },
-    alternatives: origin.alternatives!,
+    alternatives: differingAlternatives(origin),
     ...(origin.chosen_because ? { because: origin.chosen_because } : {}),
     step: origin.step,
     template: parameter.template,

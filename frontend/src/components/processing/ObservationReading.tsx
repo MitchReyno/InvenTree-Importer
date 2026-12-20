@@ -2,6 +2,7 @@ import styled from 'styled-components'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
 import { PhotoStage, SourceChip } from '#/components/ui'
 import { evidenceWords } from '#/operator/value-evidence'
+import { ReadingMark } from '#/components/operator/ReadingMark'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
 import { CropFallback } from './figures/CropFallback'
@@ -33,12 +34,19 @@ export function ObservationReading({
       </EntryCrop>
       <span>
         {reading}{' '}
-        <SourceChip
-          source={said.kind ? `Examine · ${said.kind}` : 'Examine'}
-          certainty={said.certainty ?? 'Read from the photo'}
-          tone={said.tone}
-          value={reading}
-          why="What the agent read in this region."
+        {/* TODO(#1106): a corrected reading still reads Examine; history has no origin. */}
+        <ReadingMark
+          readings={observation.readings}
+          operator={false}
+          chip={
+            <SourceChip
+              source={said.kind ? `Examine · ${said.kind}` : 'Examine'}
+              certainty={said.certainty ?? 'Read from the photo'}
+              tone={said.tone}
+              value={reading}
+              why="What the agent read in this region."
+            />
+          }
         />
         {observation.visible_count !== null && ` · ${observation.visible_count} visible`}
       </span>

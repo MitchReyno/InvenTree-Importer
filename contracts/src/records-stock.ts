@@ -167,6 +167,7 @@ function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_signals'
 }
 
 /** A fact's level and sources summary, its alternatives compared exactly (design D2). */
+// TODO(#1105): the fact's own `why` is dropped, so Review shows a generic reason.
 function factEvidence(
   input: StockRecordInput,
   facts: Facts,

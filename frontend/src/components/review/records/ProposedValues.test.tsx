@@ -122,6 +122,103 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
   })
 
+  it('shows a value’s level and its sources counted by kind, with each listed in its details', async () => {
+    const user = userEvent.setup()
+    const counted = structuredClone(proposedPart)
+    Object.assign(counted.proposed_values![1], {
+      confidence: 'high',
+      sources: {
+        count: 2,
+        kinds: [
+          { kind: 'photo', count: 1 },
+          { kind: 'web_page', count: 1 },
+        ],
+        entries: [
+          { kind: 'web_page', url: 'https://example.com/hc49.pdf', title: 'HC-49 datasheet' },
+          { kind: 'photo', evidence_id: id(801), version_id: id(802) },
+        ],
+        conflict: false,
+        conflicting: 0,
+        others: [],
+      },
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={counted}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const frequency = within(screen.getByRole('region', { name: 'Proposed values' })).getByRole(
+      'listitem',
+      { name: 'Frequency: 16 MHz' },
+    )
+    expect(within(frequency).getByText(/^From Research/)).toBeTruthy()
+    await user.click(
+      within(frequency).getByRole('button', {
+        name: 'Frequency: High confidence, 2 sources. Show details.',
+      }),
+    )
+
+    const details = await screen.findByRole('dialog', { name: 'Frequency: confidence and sources' })
+    expect(details).not.toHaveTextContent('No sources.')
+    expect(
+      within(within(details).getByRole('list', { name: 'Sources' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Web pageHC-49 datasheet · agent-reported', 'PhotoOpen in Capture'])
+  })
+
+  it('shows the manufacturer proposed with an MPN, with its own level and the stages that disagree', async () => {
+    const user = userEvent.setup()
+    const withMaker = structuredClone(proposedPart)
+    Object.assign(withMaker.proposed_values![1], {
+      manufacturer: {
+        value: 'Motorola',
+        step: 'research',
+        confidence: 'medium',
+        sources: {
+          count: 1,
+          kinds: [{ kind: 'web_page', count: 1 }],
+          entries: [{ kind: 'web_page', url: 'https://example.com/mc.pdf', title: 'Datasheet' }],
+          conflict: true,
+          conflicting: 2,
+          others: [
+            {
+              value: 'Texas Instruments',
+              from: [{ step: 'examine', proposal_id: id(900), alternative: false, sources: [] }],
+            },
+          ],
+        },
+      },
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={withMaker}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const maker = within(screen.getByRole('region', { name: 'Proposed values' })).getByLabelText(
+      'Manufacturer: Motorola',
+    )
+    await user.click(
+      within(maker).getByRole('button', {
+        name: 'Manufacturer: Medium confidence, sources conflict, 2 different values. Show details.',
+      }),
+    )
+
+    const details = await screen.findByRole('dialog', {
+      name: 'Manufacturer: confidence and sources',
+    })
+    expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('Texas Instruments · from Examine')
+  })
+
   it('keeps the operator’s value and offers a differing proposal as a suggestion', async () => {
     const save = vi.fn(async () => true)
     const suggestion = {

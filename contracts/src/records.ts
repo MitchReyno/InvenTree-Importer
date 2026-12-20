@@ -432,8 +432,8 @@ export const RecordProposedValue = object({
   proposal_id: Type.Optional(Id),
   /** An agent's level, medium and sources summary; context and combined values carry none. */
   ...valueSaid,
-  /** The manufacturer an MPN is proposed with, with its own level and sources summary. */
-  manufacturer: Type.Optional(object({ value: text, ...valueSaid })),
+  /** The manufacturer an MPN is proposed with: the stage that gave it, its level and sources. */
+  manufacturer: Type.Optional(object({ value: text, step: ProposingStep, ...valueSaid })),
   state: choice(['proposed', 'suggestion']),
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
@@ -462,8 +462,8 @@ export const RecordFill = object({
   lot_id: Type.Optional(Id),
   part_pk: Type.Optional(PositivePk),
   template_pk: Type.Optional(PositivePk),
-  /** Research's value for the template, when it proposed one. */
-  proposed: Type.Optional(object({ value: text, proposal_id: Id })),
+  /** Research's value for the template, when it proposed one, with its level and sources. */
+  proposed: Type.Optional(object({ value: text, proposal_id: Id, ...valueSaid })),
   /** The operator's confirmed value. */
   confirmed: Type.Optional(object({ value: text, source: FillSource })),
 })

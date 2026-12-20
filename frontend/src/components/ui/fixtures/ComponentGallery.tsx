@@ -45,6 +45,9 @@ import { SettingRow } from '#/components/ui/SettingRow'
 import { SettingsNav } from '#/components/ui/SettingsNav'
 import { SharedTagsInput, type SharedTags } from '#/forms/SharedTagsInput'
 import { SourceChip } from '#/components/ui/SourceChip'
+import { ValueChip } from '#/components/ui/ValueChip'
+import { UndeterminedValue } from '#/components/ui/UndeterminedValue'
+import { ConfidenceMark } from '#/components/ui/ConfidenceMark'
 import { StatusTimeline } from '#/components/ui/StatusTimeline'
 import { StatePill, WORK_STATE, type WorkState } from '#/components/ui/StatePill'
 import { EventTime } from '#/components/ui/EventTime'
@@ -265,6 +268,39 @@ export function ComponentGallery() {
               onOpen={() => {}}
             />
             <SourceChip source="You" certainty="Your edit" tone="user" />
+          </Row>
+          <Row aria-label="Value chips">
+            <ValueChip
+              field="Resistance"
+              value="10 kΩ"
+              confidence="high"
+              sources={{ count: 2, conflicting: 0 }}
+              why="Read from packet A’s label; the packing slip says the same."
+            />
+            <ValueChip
+              field="Packaging"
+              value="Cut tape"
+              confidence="low"
+              sources={{ count: 0, conflicting: 0 }}
+            />
+            <ValueChip
+              field="Category"
+              value="Resistors"
+              confidence="medium"
+              sources={{ count: 3, conflicting: 2 }}
+            />
+            <ValueChip
+              compact
+              field="Quantity"
+              value="500"
+              confidence="medium"
+              sources={{ count: 1, conflicting: 0 }}
+            />
+            <UndeterminedValue field="Date code" why="The code is scratched off." />
+            <UndeterminedValue compact field="Date code" why="The code is scratched off." />
+            <ConfidenceMark level="high" />
+            <ConfidenceMark level="medium" />
+            <ConfidenceMark level="low" />
           </Row>
           <Row>
             <AiMark size="sm" />

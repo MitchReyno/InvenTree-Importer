@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '#/test/render'
 import { ParameterMatrix } from './ParameterMatrix'
@@ -14,6 +14,7 @@ const ref = (id: string, pk: string, model: string) => ({
 
 const batch = {
   lots: [],
+  notes: [],
   observations: [
     { id: 'cap', label: 'Capacitors' },
     {
@@ -99,6 +100,93 @@ const records = [
 ] as unknown as BatchRecordDto[]
 
 describe('ParameterMatrix', () => {
+  it('shows each agent value’s level and sources as a compact chip', () => {
+    const part = batch.parts[0]
+    const parts = ['c', 'd', 'e'].map((partId, index) => ({
+      ...part,
+      id: partId,
+      label: `CAP-010${index + 1}`,
+      choice: {
+        ...part.choice,
+        spec: {
+          ...(part.choice as { spec: CapturePartSpecDto }).spec,
+          parameters: [
+            {
+              ...(part.choice as { spec: CapturePartSpecDto }).spec.parameters[0],
+              value: `${index + 2}5 V`,
+            },
+          ],
+        },
+      },
+    }))
+
+    const summary = (count: number, conflicting: number) => ({
+      count,
+      kinds: count > 0 ? [{ kind: 'note', count }] : [],
+      entries: Array.from({ length: count }, (_, index) => ({
+        kind: 'note',
+        note_id: `n${index}`,
+      })),
+      conflict: conflicting > 0,
+      conflicting,
+      others:
+        conflicting > 0
+          ? [
+              {
+                value: '50 V',
+                from: [{ step: 'examine', proposal_id: 'q', alternative: false, sources: [] }],
+              },
+            ]
+          : [],
+    })
+
+    const said = [
+      ['high', summary(2, 0)],
+      ['medium', summary(0, 0)],
+      ['medium', summary(1, 2)],
+    ] as const
+    const valued = parts.map((item, index) => ({
+      key: `parameter:${item.id}:5`,
+      type: 'parameter',
+      label: `Voltage: ${index + 2}5 V`,
+      state: 'new',
+      target: { kind: 'parameter', part_subject_id: item.id, template_pk: '5' },
+      part_ids: [item.id],
+      lot_ids: [],
+      decision: null,
+      fields: [
+        {
+          name: 'value',
+          value: `${index + 2}5 V`,
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            confidence: said[index][0],
+            sources: said[index][1],
+          },
+        },
+      ],
+    })) as unknown as BatchRecordDto[]
+    render(
+      <ParameterMatrix
+        batch={{ ...batch, parts } as unknown as CaptureSnapshotDto}
+        records={valued}
+        open={vi.fn()}
+        edit={vi.fn(async () => true)}
+      />,
+    )
+
+    const chips = ['CAP-0101', 'CAP-0102', 'CAP-0103'].map((label) =>
+      screen.getByRole('button', { name: new RegExp(`^${label}, Voltage: \\w+ confidence`) }),
+    )
+    expect(chips.map((chip) => [chip.textContent, chip.getAttribute('title')])).toEqual([
+      ['High2', 'High confidence · 2 sources'],
+      ['Medium!0', 'Medium confidence · No sources'],
+      ['Medium×2', 'Medium confidence · 2 values conflict'],
+    ])
+  })
+
   it('marks a disputed value and a template the category needs, and resolves the dispute', async () => {
     const user = userEvent.setup()
     const edit = vi.fn(async () => true)

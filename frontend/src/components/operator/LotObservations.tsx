@@ -15,7 +15,8 @@ import {
 } from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
-import { readingSource } from '#/operator/value-evidence'
+import { operatorReading, readingSource } from '#/operator/value-evidence'
+import { ReadingMark } from './ReadingMark'
 import { observationNames } from './observation-names'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -30,9 +31,15 @@ interface Props {
 }
 
 function Reading({ observation, evidence }: { observation: Observation; evidence: ReactNode }) {
+  // TODO(#1112): a reading with only text shows "No markings read".
   const markings = observation.readings.markings.join(' · ')
-  // Provenance shows when the reading said what it came from or how sure it is.
-  const said = observation.readings.source_kind || observation.readings.confidence
+  // Provenance shows when the reading said what it came from or how sure it is, or the operator
+  // made or changed it.
+  const said =
+    observation.readings.source_kind ||
+    observation.readings.confidence ||
+    observation.operator_edited ||
+    operatorReading(observation)
   return (
     <span>
       {markings || 'No markings read'}
@@ -46,11 +53,17 @@ function Reading({ observation, evidence }: { observation: Observation; evidence
       {said && (
         <>
           {' '}
-          <SourceChip
-            {...readingSource(observation)}
-            field="Reading"
-            value={markings || 'No markings read'}
-            evidence={evidence}
+          <ReadingMark
+            readings={observation.readings}
+            operator={operatorReading(observation)}
+            chip={
+              <SourceChip
+                {...readingSource(observation)}
+                field="Reading"
+                value={markings || 'No markings read'}
+                evidence={evidence}
+              />
+            }
           />
         </>
       )}
