@@ -272,6 +272,10 @@ From now on each fix script is checked with `grep` before committing, since a pa
 
 Impact check: `examineTags` gives exactly two agent tags, NOS and NSN, and both are now covered (`grep -n "tags.push" contracts/src/records-stock.ts`). Research gives no stock tags.
 
+### Review round 23 (GPT-6.2 Sol on `08984bd49`)
+
+1 blocking, fixed. The design listed observation readings among the values with outcomes, but the field model does not take them. Readings are evidence, not imported values: they now get no outcome, keep showing their level as today, and never block approval (design D2, new scenario).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
