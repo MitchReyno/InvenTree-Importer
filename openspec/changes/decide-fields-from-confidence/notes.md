@@ -374,6 +374,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. The assumption followed only whether the value was offered, so a held value could read "Uses 50 until answered". The assumption now follows the outcome: "Uses" only when the value is used and offered, "Held" when it is held, "Left blank" otherwise (design D5, requirement, task 3.3). Non-blocking, fixed: task 3.3 still said refused values are named in the prompt.
 
+### Review round 43 (GPT-6.2 Sol on `73cf8c263`)
+
+1 blocking, fixed. Round 41's "Left blank when nothing is offered" fallback contradicted round 42's rule that the assumption follows the outcome. The fallback is removed: the assumption always follows the outcome. Added a scenario and test for a held, undetermined quantity with no alternatives.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

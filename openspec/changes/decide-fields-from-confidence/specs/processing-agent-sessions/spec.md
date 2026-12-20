@@ -66,7 +66,7 @@ A value the field's operator edit would refuse SHALL be shown under the question
 
 #### Scenario: A condition no stock status takes
 
-- **GIVEN** a lot whose condition Examine read at Low as "ex-equipment, cleaned", which no stock status maps, with an alternative "used"
+- **GIVEN** a lot whose condition Examine read at Low as "ex-equipment, cleaned", which no stock status maps, with an alternative "used", while condition is not important and Low values are provisional
 - **WHEN** the operator opens the question
 - **THEN** the question shows "ex-equipment, cleaned" and "used" as what Examine read, and the step is a typed answer with "Left blank until answered" as its assumption
 
@@ -79,6 +79,12 @@ A field question's assumption SHALL name the agent's value only when that value 
 - **GIVEN** a lot whose quantity Examine gave as 50 at Low, while Low values hold
 - **WHEN** the operator opens the question
 - **THEN** its assumption is "Held until answered", not "Uses 50 until answered"
+
+#### Scenario: A held quantity nobody could read
+
+- **GIVEN** a lot whose quantity Examine could not determine, with no alternatives, while quantity is important
+- **WHEN** the operator opens the question
+- **THEN** the step is a number with the assumption "Held until answered"
 
 ### Requirement: A field question's step
 
