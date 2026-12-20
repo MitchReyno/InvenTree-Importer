@@ -56,7 +56,7 @@ For each field the rule marks as asked, the app SHALL show a question worked out
 
 ### Requirement: A field question's step
 
-A field question's values to choose from SHALL be the agent's value as "Keep" when there is one, then the alternatives. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
+Except for NOS signals, a field question's values to choose from SHALL be the agent's value as "Keep" when there is one, then the alternatives. With two to six it SHALL be a choice of them, taking a typed answer when the material allows one or the field has no value. One with more than six SHALL offer the first six and a typed answer. One with one value or none SHALL be a typed answer, a number for quantity, whose assumption names the agent's value when there is one.
 
 #### Scenario: Nothing to choose from
 
@@ -81,6 +81,16 @@ A field question's values to choose from SHALL be the agent's value as "Keep" wh
 - **GIVEN** a lead that gives a quantity of 50 at Low with no alternatives
 - **WHEN** it publishes the lot's facts
 - **THEN** the question asks for a number, and its assumption says 50 is used until it is answered
+
+### Requirement: A NOS question has two answers
+
+A NOS signals question SHALL be a choice of "New old stock" and "Not new old stock", whatever the number of values. A lot whose effective tags include NOS through the batch's default tags SHALL count as the operator having given it.
+
+#### Scenario: NOS with one signal
+
+- **GIVEN** a lot whose NOS signals Examine gave at Low as one signal, with no alternatives
+- **WHEN** the lot's NOS question is shown
+- **THEN** it is a choice of "New old stock" and "Not new old stock"
 
 ### Requirement: The operator's value ends a field question
 
@@ -135,6 +145,12 @@ An answer to a field question SHALL make the typed value its chosen option stand
 - **GIVEN** a lot whose NOS signals Examine gave at Low, with its question shown
 - **WHEN** the operator chooses "Not new old stock"
 - **THEN** the lot's own tags are its tags without NOS, the NOS value is the operator's, and the lot shows no NOS question
+
+#### Scenario: NOS from the batch's default tags
+
+- **GIVEN** a batch whose default tags include NOS, and a lot whose NOS signals Examine gave at Low
+- **WHEN** Review reads the lot
+- **THEN** the NOS value is the operator's, through the batch default, and the lot shows no NOS question
 
 #### Scenario: A structured value
 

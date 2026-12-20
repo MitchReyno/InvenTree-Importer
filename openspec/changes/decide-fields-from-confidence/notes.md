@@ -185,6 +185,15 @@ The specs' outcome requirements now name the release as taking precedence.
 
 Impact check: the NOS change touches the step table, the answer route and the asked test. Today's `examineTags` mapping is unchanged. An operator's own tag selection made for another reason also counts as settling NOS. That is deliberate: the operator has chosen the tags while the proposal was shown. Task 4's acceptance list now names the three identity requirements added or modified since round 7.
 
+### Review round 11 (GPT-6.2 Sol on `8c4a838fd`)
+
+2 blocking, both fixed:
+
+1. The step requirement made a NOS question with one value a typed answer. It now says a NOS question is always the two-answer choice, and the option IDs name the two fixed answers.
+2. "Not new old stock" could close the question while a NOS tag inherited from the batch's default tags stayed on the stock record. A NOS tag in the lot's effective tags through the defaults now counts as the operator's value, so such a lot is never asked. Overriding a default for one lot stays today's tag behaviour.
+
+Impact check: `effectiveLotStock` is read, not changed. The asked test for NOS now reads effective tags. The default-tags case is an operator value, so rule 1 covers it.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
