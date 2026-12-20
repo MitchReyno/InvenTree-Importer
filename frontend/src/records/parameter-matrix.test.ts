@@ -171,4 +171,37 @@ describe('parameterMatrix', () => {
     expect(group.rows[1].cells['1'].said).toEqual({ step: 'research', confidence: 'high', sources })
     expect(group.rows[0].cells['1'].said).toBeUndefined()
   })
+
+  it('marks no conflict when the alternative is the shown value', () => {
+    const same = record({
+      key: 'parameter:b:1',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+      fields: [
+        {
+          name: 'value',
+          value: '4.7k',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            confidence: 'high',
+            alternatives: [{ value: '4.7k', source_kind: 'distributor_page' }],
+            sources: {
+              count: 2,
+              kinds: [],
+              entries: [],
+              conflict: false,
+              conflicting: 0,
+              others: [],
+            },
+          },
+        },
+      ],
+    } as never)
+
+    const [group] = parameterMatrix(batch, [same])
+
+    expect(group.rows[1].cells['1'].conflict).toBeUndefined()
+  })
 })

@@ -48,4 +48,27 @@ describe('examineRefusals', () => {
       `note ${examineIds.evidence} is not in the batch`,
     ])
   })
+
+  it('refuses a note cited at a digest its text no longer has', () => {
+    const noted = {
+      ...examinedIdentity,
+      match_notes: [
+        {
+          kind: 'alias' as const,
+          text: 'Same packet as the reel.',
+          sources: [
+            { kind: 'note' as const, note_id: examineIds.evidence, text_sha256: 'd'.repeat(64) },
+          ],
+        },
+      ],
+    }
+    const batch = {
+      ...examinedBatch,
+      notes: [{ id: examineIds.evidence, text: 'From the reel label.' }],
+    }
+
+    expect(examineRefusals(noted, batch)).toEqual([
+      `note ${examineIds.evidence} has changed since it was cited`,
+    ])
+  })
 })

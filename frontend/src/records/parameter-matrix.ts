@@ -100,7 +100,7 @@ export function parameterMatrix(
         recordKey: record?.key,
         missing: false,
         added: record?.fields.some((field) => field.origin.kind === 'operator') ?? false,
-        ...(origin?.kind === 'step' && origin.alternatives?.length
+        ...(origin?.kind === 'step' && inConflict(origin)
           ? { conflict: conflictOf(parameter, origin) }
           : {}),
         ...(origin?.kind === 'step' && origin.confidence && origin.sources
@@ -145,6 +145,19 @@ export function parameterMatrix(
   }
 
   return [...groups.values()]
+}
+
+/**
+ * Whether the step's alternatives disagree with its value. With a sources summary, only an
+ * alternative the summary counts as a different value does, not one equal to it.
+ */
+function inConflict(origin: StepOrigin) {
+  if (!origin.alternatives?.length) {
+    return false
+  }
+  return origin.sources
+    ? origin.sources.others.some((other) => other.from.some((from) => from.alternative))
+    : true
 }
 
 function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {

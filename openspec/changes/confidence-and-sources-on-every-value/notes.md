@@ -319,6 +319,11 @@ Review round 7 (GPT-6.2 Sol on `b0743668a`; the first six tries read nothing unt
 1. Filed, judged non-blocking: a removed photo's source reads "Document", as the media read leaves out removed files and `versionKind` counts an unseen version as a document. The source, its count and its link are right; only the kind's word is wrong, on a stale record, and changing it needs a new kind in the record contract that PR-A set. [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low), `TODO(#1111)` at `versionKind`.
 2. Fixed: the rules helper now checks notes an identity's match notes cite, as `proposalCitations` does.
 
+Review round 8 (GPT-6.2 Sol on `df752327d`; the fresh run read nothing and one `codex exec resume` got it to review): 1 blocking, 1 non-blocking, both fixed.
+
+1. Fixed: the parameter matrix marked a conflict whenever Research gave alternatives, even one equal to the shown value, which the sources summary drops. The matrix now marks a conflict only for an alternative the summary lists among its different values. A first cut that followed the summary's `conflict` crashed the conflict row when the conflict came from an earlier stage with no alternatives; `ParameterMatrix.test.tsx` caught it. Pre-review impact: `cell.conflict` is read only by `ParameterMatrix` (marker and conflict row); the sibling search for `alternatives?.length` found `FieldSourceChip`'s "Other sources say", used only for values without a summary, and the projection, which only copies alternatives.
+2. Fixed: the rules helper checks a cited note's text digest, as `deliveredSourceCheck` does.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.

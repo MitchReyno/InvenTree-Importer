@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import type {
   ExamineFactsV1Dto,
   ExamineIdentityV2Dto,
@@ -9,7 +11,7 @@ type Reliance = Examine['relies_on']['sources'][number]
 
 /** What of a batch the server checks an Examine record against. */
 export type ExamineBatch = {
-  notes: readonly { id: string }[]
+  notes: readonly { id: string; text: string }[]
   lots: readonly { id: string; observation_set_version?: string }[]
   /** The schema of each proposal a record may rely on, by id. */
   proposals: ReadonlyMap<string, string>
@@ -139,14 +141,22 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
     }
   }
   // requireDeliveredSources over proposalCitations (processing/provenance.ts): a cited note is the
-  // batch's, at the top level, in reliance, or in an identity's match notes.
+  // batch's at the digest cited, at the top level, in reliance, or in an identity's match notes.
   const matchNotes =
     value.schema_version === 'examine-identity/2'
       ? (value.match_notes ?? []).flatMap((note) => note.sources ?? [])
       : []
   for (const source of [...value.sources, ...sources, ...matchNotes]) {
-    if (source.kind === 'note' && !batch.notes.some((note) => note.id === source.note_id)) {
+    if (source.kind !== 'note') {
+      continue
+    }
+    const note = batch.notes.find((item) => item.id === source.note_id)
+    if (!note) {
       refusals.push(`note ${source.note_id} is not in the batch`)
+    } else if (
+      createHash('sha256').update(note.text, 'utf8').digest('hex') !== source.text_sha256
+    ) {
+      refusals.push(`note ${source.note_id} has changed since it was cited`)
     }
   }
   // refuseUnreliedReferences.
