@@ -36,7 +36,17 @@ For a `/7` lot, preparation and approval SHALL raise a blocking issue for each f
 
 ### Requirement: Accepted values reach the plan
 
-Preparation SHALL plan each accepted agent value of a `/7` lot's selected records, with its stage and output as its source, beside the operator's values. Stock details, everything on a stock item but its quantity, SHALL reach the plan only where the build applies stock details, as the operator's do. Approval SHALL work the plan out again under its lock and refuse a preparation whose plan has changed, including after a newer output, an answer or a changed setting.
+Preparation SHALL plan each accepted agent value of a `/7` lot's selected records, with its stage and output as its source, beside the operator's values. Approval SHALL work the plan out again under its lock and refuse a preparation whose plan has changed, including after a newer output, an answer or a changed setting.
+
+#### Scenario: A setting changed after preparation
+
+- **GIVEN** a prepared `/7` lot with a High condition and no sources, while condition is not important
+- **WHEN** the operator marks condition as important and then approves
+- **THEN** approval is refused because the preparation is stale, and preparing again blocks on the condition as unconfirmed
+
+### Requirement: Accepted stock details follow the operator's path
+
+Accepted stock details, everything on a stock item but its quantity, SHALL be prepared by the same path and capability checks as the operator's confirmed stock details, so they are planned, left out with a notice, or block preparation exactly when the operator's would.
 
 #### Scenario: Accepted values are imported
 
@@ -49,9 +59,3 @@ Preparation SHALL plan each accepted agent value of a `/7` lot's selected record
 - **GIVEN** a build that does not apply stock details, and a `/7` lot whose quantity of 500 and date code 2318 are High from the label photo
 - **WHEN** the operator prepares the lot
 - **THEN** the plan adds 500 attributed to Examine's facts record, has no date code, and Review says stock details are not applied yet
-
-#### Scenario: A setting changed after preparation
-
-- **GIVEN** a prepared `/7` lot with a High condition and no sources, while condition is not important
-- **WHEN** the operator marks condition as important and then approves
-- **THEN** approval is refused because the preparation is stale, and preparing again blocks on the condition as unconfirmed

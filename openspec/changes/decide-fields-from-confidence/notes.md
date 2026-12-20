@@ -312,6 +312,12 @@ Rounds 23 to 26 found the same class: an agent output the field model did not pl
 
 Impact check: readers of `STOCK_DETAILS_APPLIED` are `projectRecords` (`stockDetails`) and `BatchSettingsPanel`. Both already treat agent and operator details alike once agent values fill fields. The quantity is not a stock detail and is planned in both builds.
 
+### Review round 30 (GPT-6.2 Sol on `0b708dd37`)
+
+1 blocking, fixed. Tying agent details to the build constant would leave them out silently once `import-parity-with-cli` task 5 makes the check per deployment and blocks where a deployment cannot apply them. Accepted agent details now share the operator's preparation path and checks, whatever those are, so they block exactly when the operator's would. Whichever change lands second adds the tests for the other's state.
+
+Open item for `import-parity-with-cli`: its task 5 should include agent-accepted stock details in its capability tests if BI-071 PR-B lands first.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
