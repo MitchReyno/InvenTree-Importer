@@ -1,0 +1,95 @@
+## ADDED Requirements
+
+### Requirement: Each agent value's outcome is worked out by the app
+
+For `/7` work the app SHALL work out each agent value's outcome whenever it is read, from the value's confidence or its being undetermined, its sources, whether its field is important, whether the operator has given the field or answered its question, and the settings, and SHALL NOT store it. An operator's value or answer SHALL be accepted. MPN and manufacturer SHALL always be important.
+
+#### Scenario: An operator's value
+
+- **GIVEN** a lot whose quantity Examine gave as 50 at Low, and which the operator set to 48
+- **WHEN** Review reads the lot
+- **THEN** the quantity 48 is accepted, from the operator
+
+#### Scenario: Identify-mode Research still runs
+
+- **GIVEN** a lot with no strong key whose MPN Examine could not determine, with an open question
+- **WHEN** the lot's identify-mode Research gives the MPN 1N4148W-7-F at High from the datasheet
+- **THEN** the identify-mode Research ran despite the hold, the question is superseded, and the lot's full-mode Research and Images can be claimed once Match settles
+
+### Requirement: Accepted and provisional values
+
+A High value with sources and no conflict SHALL be accepted, and so SHALL a High value with no sources on a field that is not important. A Medium value, a High value with no sources on an important field, and a value whose sources conflict SHALL be provisional. A Low value from a stage other than Examine SHALL be provisional.
+
+#### Scenario: Accepted
+
+- **GIVEN** a date code 2318 at High, read from one label photo
+- **WHEN** Review reads the lot
+- **THEN** the date code is accepted
+
+#### Scenario: A High claim with nothing behind it
+
+- **GIVEN** a quantity of 500 at High with no sources, while quantity is important
+- **WHEN** Review reads the lot
+- **THEN** the quantity is provisional, with the reason that an important field has no sources
+
+#### Scenario: A Low Research value
+
+- **GIVEN** Research proposed a frequency of 16 MHz at Low
+- **WHEN** Review reads the Part
+- **THEN** the frequency is provisional and no question is opened
+
+### Requirement: Asked and holding values
+
+An Examine value at Low SHALL be asked about, and SHALL be provisional or holding by the Low setting. A field Examine could not determine SHALL be asked about, and SHALL be holding when the field is important. A field that is not important SHALL NOT hold anything.
+
+#### Scenario: A setting changes the outcome at once
+
+- **GIVEN** a condition at Low with an open question, while Low values are provisional and condition is important
+- **WHEN** the operator sets Low values to holding
+- **THEN** the next read shows the condition holding approval, with no new question opened
+
+#### Scenario: An undetermined field that is not important
+
+- **GIVEN** a lot whose packaging Examine could not determine, while packaging is not important
+- **WHEN** Review reads the lot
+- **THEN** the packaging is asked about and holds nothing
+
+### Requirement: A doubtful identity holds Research and Images, not Match
+
+A lot whose current identity has an MPN or manufacturer that holds work SHALL NOT have Research or Images claimed, started, resumed or sent a turn for it, by the same checks that hold a stage for Match. Match's search and identify-mode Research SHALL NOT be held by a field. When the hold clears, through an answer or a newer identity, the lot's stages SHALL be claimable again.
+
+#### Scenario: An unreadable MPN
+
+- **GIVEN** a lot whose identity could not determine the MPN, with an open question
+- **WHEN** Match settles the lot
+- **THEN** Match searched with the markings, and Research and Images wait until the question is answered
+
+#### Scenario: The answer releases the lot
+
+- **GIVEN** that lot, waiting
+- **WHEN** the operator answers the MPN
+- **THEN** Match searches again with the answered MPN, and once it settles the lot's Research and Images can be claimed
+
+#### Scenario: A Low MPN under the default setting
+
+- **GIVEN** an identity whose first candidate's MPN is Low, while Low values are provisional
+- **WHEN** Match settles the lot
+- **THEN** the MPN is provisional with an open question, and Research and Images can be claimed
+
+## MODIFIED Requirements
+
+### Requirement: Quantity questions and corrections reach the facts
+
+An `examine-facts/1` SHALL rely on the quantity field and an `examine-identity/2` SHALL NOT. The operator's quantity, from an edit or an answer, SHALL take precedence over the facts' quantity and SHALL leave the facts current, so the lot keeps its other fields. An open question about the lot's quantity SHALL NOT make the facts provisional. None of these SHALL change the identity's currentness.
+
+#### Scenario: The operator corrects the quantity
+
+- **GIVEN** a lot with a current identity and current facts giving a quantity of 500 and a date code of 2318
+- **WHEN** the operator sets the lot's quantity to 480
+- **THEN** the lot's quantity is 480 from the operator, the facts stay current with their date code, the identity stays current, and no Match search is requested.
+
+#### Scenario: A question about the quantity
+
+- **GIVEN** the same lot, and an open question from the lead about its quantity
+- **WHEN** the operator answers it
+- **THEN** the facts stayed current while it was open and after it was answered, the answer's quantity is the lot's, and the identity stayed current throughout.

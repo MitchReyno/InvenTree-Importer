@@ -1,0 +1,45 @@
+# Notes: decide fields from confidence
+
+## Decisions
+
+### DF-1 to DF-7 (2026-12-20)
+
+Mitch answered the brief's open decisions, and four more the plan raised, on 2026-12-20:
+
+- **DF-1. Low values** are provisional by default; a setting makes them holding.
+- **DF-2. Importance** is a setting for each field. MPN and manufacturer are always important. Quantity holds approval only, never later agent stages. In Mitch's words: "quantity should hold review only and not further agent stages. The only other thing is key identity field should be always important, such as mpn and manufacturer". Quantity is important by default; packaging, date code, condition and NOS signals are not.
+- **DF-3. Question material rides on the fact**, as the brief's discussion preferred.
+- **DF-4. BI-050 stays separate.** It should build its provisional Match answers on this change's provisional state and Confirm when its plan is next updated.
+- **DF-5. A doubtful identity does not hold Match's search.** Match searches with the markings and candidates; Research, Images and approval wait; the operator's answer becomes Match's keys. This departs from the brief's agreed table, which listed Match among the stages an identity holds, and the board's "Holds Match" label becomes "Holds Research and Images".
+- **DF-6. Every agent value shows an outcome; only Examine asks and holds.** Research and Images values are accepted or provisional; a Low one is provisional.
+- **DF-10. Identify-mode Research runs** for a lot whose MPN Examine could not determine; full-mode Research, Images and approval stay held. Raised by the adversarial pass; Mitch chose it on 2026-12-20.
+- **DF-7. Provisional values** appear as a blocking approval check in Review, not in Needs you. This settles the brief's open question on Needs you.
+
+The brief's question of where a provisional value's reason is read is settled by assumption in the proposal: in the chip's popover.
+
+## Planning
+
+### What the plan found in the code (2026-12-20)
+
+- Review already treats every `/7` value as proposed until confirmed, and Confirm sends the operator's own capture edit. "Accepted" therefore changes what Review fills and what preparation plans, not only the display (design D9).
+- Preparation reads capture's rows through `materializeWithMedia`, not the records projection, so it needs the rule too.
+- `processing_question.message_id` is unique, so one publish cannot open a question for each doubtful field without a migration (design D5).
+- `ExamineRecord.provisional` in the frontend already means "a question about it is open"; the plan renames its label to "Question open" (design D10).
+
+### Adversarial pass before review round 1 (2026-12-20)
+
+Tried against the plan: a later stage settling a field Examine asked about, agent asks sharing a message under the new index, an undetermined quantity that is not important, an undetermined MPN with identify-mode Research, a setting saved mid-turn, a preparation made before a setting change, an answer racing a newer record, and answers to a finished lead. Found and folded in:
+
+- an Examine question outliving a field Research settled: superseded by that publish (design D5, new scenario);
+- a unique (`message_id`, `field`) treating null fields as distinct: the index uses `coalesce(field, '')`;
+- a `/7` lot approvable with no quantity: `quantity_required` stays for a lot with no accepted or operator quantity;
+- identify-mode Research held by an undetermined MPN: asked as DF-10, and Mitch chose to let it run;
+- every field answer resuming the finished lead: recorded as a risk.
+
+The mid-turn setting, the stale preparation and the race were already covered (design D3, D9 and "Races").
+
+## Open items
+
+- DF-8 and DF-9, before the interface PR (task 7).
+- BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
+- The lead is no longer told by a stale notice when the operator sets the quantity (design D7). Owned by `notify-sessions-of-overrides`, whose brief now lists it.

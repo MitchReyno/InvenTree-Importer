@@ -1,0 +1,291 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+- Change name: `decide-fields-from-confidence` (appears in every delivering branch and commit/PR subject).
+- Linked items: [BI-071 — Decide fields from confidence](planning.json).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `approval-preparation`, `processing-workspace`, `app-settings` and `ui-design-system`.
+- Reuse decision: no package. One pure rule in `contracts`; today's questions, answers, gate and Review edits carry the rest.
+- DF-1 to DF-7 and DF-10 were decided on 2026-12-20 ([notes.md](notes.md)). DF-8 and DF-9 are settled in task 7, before the interface PR.
+
+## Completion and commit ordering
+
+Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-ordering`: verify each checkbox action, mark it complete and stage the `tasks.md` update in the same commit as its work. Never pre-check review, publication, CI or merge outcomes.
+
+## Task map and dependencies
+
+| Task | Type                 | Outcome                                                                                          | Prerequisites         |
+| ---- | -------------------- | ------------------------------------------------------------------------------------------------ | --------------------- |
+| 1    | Contract             | `valueOutcome`, the question material, the identity's undetermined fields and the settings shape | None                  |
+| 2    | Server behaviour     | The two settings are stored, saved and read                                                      | 1                     |
+| 3    | Server and migration | Publish checks the material, field questions open, answers set values; packs and cutover         | 2                     |
+| 4    | Server behaviour     | The operator's quantity leaves the facts current; a doubtful identity holds Research and Images  | 3                     |
+| 5    | Server behaviour     | Projections carry outcomes; Review blocks on doubtful values; preparation plans accepted ones    | 4                     |
+| 6    | Test                 | Seeded sequence test of outcomes, questions, holds and approval                                  | 5                     |
+| 7    | Design               | DF-8 drawings and DF-9 colours approved                                                          | None                  |
+| 8    | Interface            | Outcomes, question and hold lines, the settings card and the approval check                      | 6, 7                  |
+| 9    | Manual check         | One batch on the real VM agents                                                                  | 8                     |
+| 10   | Sync and archive     | Specs synced and change archived                                                                 | Every other PR merged |
+
+## PR delivery map
+
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                                                                                                       | Prerequisites and merge order | Base, branch and subject                                                                                                                             | Verification and merge gates                                                                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR-A   | The rule and the optional contract additions, which nothing consumes yet                                                  | 1                       | Pure functions and optional fields land alone without changing behaviour                                                            | None                          | Base `main`; branch `feat/decide-fields-from-confidence-contracts`; subject `feat(decide-fields-from-confidence): add the value outcome rule`        | `pnpm contracts:check`, `pnpm typecheck`, review, CI green                                                                                                          |
+| PR-B   | Settings, material checks, field questions and their answers, new packs, the cutover                                      | 2, 3                    | The point where stored shapes and Examine's instructions change, so the migration and the cutover land together                     | PR-A merged                   | Base `main`; branch `feat/decide-fields-from-confidence-questions`; subject `feat(decide-fields-from-confidence): ask about doubtful Examine fields` | `pnpm typecheck`, `pnpm test:frontend`, `pnpm build`, the named integration and functional files locally, full PostgreSQL and process tiers in CI, review, CI green |
+| PR-C   | The facts' currentness, holds, Review's issues, preparation and the projections, with the sequence test                   | 4, 5, 6                 | Every reader of the outcome changes together, so no reader disagrees with another between PRs; the sequence test checks them as one | PR-B merged                   | Base `main`; branch `feat/decide-fields-from-confidence-outcomes`; subject `feat(decide-fields-from-confidence): act on each value's outcome`        | As PR-B, plus the sequence test at `TEST_PROFILE=deep`                                                                                                              |
+| PR-D   | The approved display in Review, Processing › Examine and Settings › Agents, with a demo recording                         | 7, 8                    | Interface work with its own review and visual evidence                                                                              | PR-C merged; DF-8, DF-9       | Base `main`; branch `feat/decide-fields-from-confidence-display`; subject `feat(decide-fields-from-confidence): show outcomes, questions and holds`  | `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, the end-to-end journeys touched, review, CI green                                                         |
+| PR-E   | The live VM check's findings and any pack wording fix they call for                                                       | 9                       | Needs a real VM run and Mitch's go-ahead; must not hold PR-D                                                                        | PR-D merged                   | Base `main`; branch `docs/decide-fields-from-confidence-vm-check`; subject `docs(decide-fields-from-confidence): record the live VM check`           | Evidence on the PR, review, CI green                                                                                                                                |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 10                      | Closes the change once all delivered work has merged                                                                                | Every other bundle merged     | Base `main`; branch `docs/decide-fields-from-confidence-archive`; subject `docs(decide-fields-from-confidence): sync specs and archive`              | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                         |
+
+## 1. The rule and the contract additions
+
+- PR delivery: PR-A.
+
+- Outcome: `valueOutcome` exists with vectors for both tables in design D1; Examine's fact fields and identity accept question material and undetermined fields; the settings shape exists. Nothing reads them yet.
+
+- Scope and approach: `contracts/src/` beside `value-evidence.ts` and the Examine schemas in `processing.ts`; the settings fields in `agents.ts` stay out of the active `AgentSettings` until task 2, so the server and frontend still build unchanged (BI-070's D11 rule).
+
+- Prerequisites: None.
+
+- Acceptance: design D1 to D4; "Each agent value's outcome is worked out by the app", "Accepted and provisional values" and "Asked and holding values".
+
+- TDD approach: RED vectors for every table row, an operator value, an answered question, both settings and a Research value, failing because the function does not exist; GREEN by writing it.
+
+- Verification: `pnpm contracts:check`, `pnpm typecheck`.
+
+- Risks and decisions: none.
+
+- [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
+
+- [ ] 1.2 RED: add contract vectors for `valueOutcome` and the new schema shapes, and run them failing.
+
+- [ ] 1.3 GREEN: write `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
+
+- [ ] 1.4 Verify the contract, typecheck and build gates.
+
+## 2. The settings
+
+- PR delivery: PR-B.
+
+- Outcome: `low_confidence` and `important_fields` are stored, saved with Settings › Agents and read by the server.
+
+- Scope and approach: a migration adds both columns with defaults; `agents/settings.service.ts` saves them under the page's revision and lock; `AgentSettings` gains them; the frontend's page draft carries them without a control yet (task 8 adds it).
+
+- Prerequisites: 1.
+
+- Acceptance: "Settings decide doubtful values" (the saving half); design D3.
+
+- TDD approach: RED a save-and-read integration test and a refused stale save; GREEN.
+
+- Verification: `intake-server/src/agents/settings.service.save-receipts.integration.test.ts`, extended; `pnpm typecheck`; `pnpm test:frontend` for the draft.
+
+- Risks and decisions: none.
+
+- [ ] 2.1 RED: extend the settings integration tests for both fields, their defaults and a stale save.
+
+- [ ] 2.2 GREEN: the migration, the contract registration, storage, save and read.
+
+- [ ] 2.3 Carry the fields through the frontend's page draft so a save keeps them.
+
+- [ ] 2.4 Verify the settings flow's tests and the typecheck.
+
+## 3. Field questions, answers, packs and the cutover
+
+- PR delivery: PR-B.
+
+- Outcome: Examine's publish refuses a doubtful field without material; the app opens, keeps, replaces and supersedes one question for each doubtful field; an answer sends the field's capture edit; Examine's packs ask for the material; existing batches are removed.
+
+- Scope and approach: `agents/tools/handlers.service.ts` (`publish` and the ask dedupe), a field-question opener beside `processing/writes.service.ts`, the question migration (design D5), `processing/sessions/session-answers.service.ts` and `stepped-answers.ts` for the answer effects, the pack and guide migration and pinned digests.
+
+- Prerequisites: 2.
+
+- Acceptance: "Examine gives question material for a doubtful field", "The app asks about a doubtful field", "One question for each doubtful field", "A field question counts as asked", "A field answer becomes the accepted value"; design D4 to D6 and D11.
+
+- TDD approach: RED integration tests for each refusal, each question lifecycle step, each answer effect (quantity, a stock field, an identity answer requesting the search, "Keep", a non-number) and the dedupe; GREEN.
+
+- Verification: `intake-server/src/agents/session/examine-lead.integration.test.ts` and `intake-server/src/agents/session/sessions.service.functional.test.ts`, extended; the pack digest test; the named files locally, full tiers in CI.
+
+- Risks and decisions: the cutover removes every batch; the PR names the rows (design "Migration").
+
+- [ ] 3.1 RED: integration tests for the two publish refusals.
+
+- [ ] 3.2 RED: integration tests for opening, keeping, replacing and superseding field questions, and for an answered one not reopening.
+
+- [ ] 3.3 RED: tests for each answer's capture edit, a Research identity amendment superseding the field question, an identity answer requesting the search, and the dedupe across both kinds of question.
+
+- [ ] 3.4 GREEN: the question migration and the opener in the publish transaction.
+
+- [ ] 3.5 GREEN: the publish checks and the answer effects.
+
+- [ ] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
+
+- [ ] 3.7 Verify the named tests, the flows `processing-examine` and `agent-question-answer`, and the build.
+
+## 4. The facts' currentness and the identity hold
+
+- PR delivery: PR-C.
+
+- Outcome: an operator's quantity no longer makes the facts stale or an open quantity question make them provisional; `matchGate` holds Research and Images on a doubtful identity and never holds Match's search.
+
+- Scope and approach: `processing/currentness.service.ts` (`fieldsSuperseded`), `processing/read.service.ts` (the provisional check), `processing/match/gate.service.ts`, and the settings reads its callers already make.
+
+- Prerequisites: 3.
+
+- Acceptance: "Quantity questions and corrections reach the facts" (modified), "A doubtful identity holds Research and Images, not Match"; design D7 and D8.
+
+- TDD approach: RED tests that a quantity edit and answer leave the facts current, and that the gate holds and releases; GREEN.
+
+- Verification: `intake-server/tests/processing/facts-identity-sequence.integration.test.ts`, updated; `intake-server/tests/processing/stage-briefs.functional.test.ts` and `intake-server/tests/processing/match.integration.test.ts`, extended.
+
+- Risks and decisions: every gate caller must hold on the new reason; the test covers the claim, the turn start and the send. Identify-mode Research is not held (DF-10).
+
+- [ ] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
+
+- [ ] 4.2 RED: the gate holds full-mode Research and Images for an undetermined MPN, releases on the answer, and holds neither Match nor identify-mode Research.
+
+- [ ] 4.3 GREEN: currentness and the gate.
+
+- [ ] 4.4 Verify the named tests and the flows `processing-rework`, `processing-stages` and `processing-match`.
+
+## 5. Review, preparation and the projections
+
+- PR delivery: PR-C.
+
+- Outcome: the records and Processing projections carry each value's outcome; Review raises `value_unconfirmed` and `field_question_open` for `/7` lots and keeps `quantity_required` for earlier ones; preparation plans accepted values and approval refuses a changed plan.
+
+- Scope and approach: `contracts/src/records-projection.ts` and its stock and proposed helpers, `processing/read.service.ts`, `review/model.ts`, `review/media/media-material.service.ts` (`materializeWithMedia`), `review/approve-preparation.service.ts`; the frontend compiles against the projections, with today's display.
+
+- Prerequisites: 4.
+
+- Acceptance: "Agent values fill records by their outcome", "Doubtful values block approval", "Accepted values reach the plan", "Agent-attributed lot writes stay within draft authority" (modified); design D8 and D9.
+
+- TDD approach: RED contract tests for the projections' outcomes, and integration tests for each issue, the plan and the stale refusal after a setting change; GREEN.
+
+- Verification: `intake-server/tests/records/record-edits.integration.test.ts`, `intake-server/src/review/manual.functional.test.ts` and `intake-server/src/processing/processing-suggestions.functional.test.ts`, extended or updated; `pnpm test:frontend`.
+
+- Risks and decisions: preparation now reads the rule; a mismatch with the projection would show a value Review fills but the plan omits. The sequence test checks both.
+
+- [ ] 5.1 RED: projection contract tests for accepted, provisional, asked and holding values.
+
+- [ ] 5.2 RED: Review's two issues, `quantity_required` kept for `/6` and for a `/7` lot with no quantity, the plan's accepted values and the stale refusal after a setting change.
+
+- [ ] 5.3 GREEN: the projections, Review's material, preparation and approval.
+
+- [ ] 5.4 Verify the named tests and the flows `review-lots-records`, `approval-prepare` and `capture-proposed-values`.
+
+## 6. Sequence test
+
+- PR delivery: PR-C.
+
+- Outcome: the seeded sequence test in design "Verification strategy" runs with its invariants.
+
+- Scope and approach: a new integration test beside `intake-server/tests/processing/facts-identity-sequence.integration.test.ts`, its generator injecting events between the lead's tool calls as well as between turns, printing the seed and sequence on failure.
+
+- Prerequisites: 5.
+
+- Acceptance: the invariants listed in the design hold after every step at the deep profile.
+
+- TDD approach: the invariants are written first; any failure found becomes a hand-written regression.
+
+- Verification: the test at the default profile and at `TEST_PROFILE=deep`.
+
+- Risks and decisions: none.
+
+- [ ] 6.1 Write the generator and the invariants.
+
+- [ ] 6.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+
+## 7. Approve the rest of the display
+
+- PR delivery: PR-D.
+
+- Outcome: DF-8 and DF-9 are settled: Settings › Agents' card, the approval check, both themes and the line colours are drawn on the board and approved by Mitch.
+
+- Scope and approach: the design canvas, board "Confidence and sources on every value"; recorded in `notes.md`.
+
+- Prerequisites: None; it can run beside tasks 1 to 6.
+
+- Acceptance: Mitch's approval recorded with its date.
+
+- TDD approach: not applicable; the evidence is the approval.
+
+- Verification: the notes entry.
+
+- Risks and decisions: DF-8, DF-9.
+
+- [ ] 7.1 Draw the settings card, the approval check, the dark theme and the colour options on the board.
+
+- [ ] 7.2 Record Mitch's choices in `notes.md` and fold them into the design and the `ui-design-system` delta.
+
+## 8. Show outcomes, questions and holds
+
+- PR delivery: PR-D.
+
+- Outcome: Review › Records, the parameter table, Processing › Examine, Settings › Agents and the approval check show the approved display; Answer opens the question in place.
+
+- Scope and approach: `frontend/src/components/review/records/` (`FieldSourceChip`, `ProposedValues`, `ParameterMatrix`), `processing/LotFields.tsx`, `settings/` (a new card with `FieldMark` keys), the issue panel; two status tokens if DF-9 goes that way.
+
+- Prerequisites: 6, 7.
+
+- Acceptance: "A value's outcome shows on the value", "Questions and holds show under the row", "Examine shows each lot's fields" (modified), "Settings decide doubtful values".
+
+- TDD approach: RED component tests for each state, the sub-row, the settings card and the approval check; GREEN.
+
+- Verification: `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`; `frontend/src/App.capture-review.feature.test.tsx`, `e2e/journeys/review-apply.spec.ts` and `e2e/journeys/settings.spec.ts`, extended; a demo recording on the PR.
+
+- Risks and decisions: none beyond DF-8 and DF-9.
+
+- [ ] 8.1 RED: component tests for the provisional, held, question and hold states and the table sub-row.
+
+- [ ] 8.2 GREEN: Review › Records and the parameter table.
+
+- [ ] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
+
+- [ ] 8.4 GREEN: the settings card and the approval check.
+
+- [ ] 8.5 Verify the frontend checks, the journeys and the demo recording.
+
+## 9. Live VM check
+
+- PR delivery: PR-E.
+
+- Outcome: one batch on the real VM agents shows Examine giving material for its doubtful fields, the app asking and holding as planned, and how many values come back High.
+
+- Scope and approach: as BI-070's task 8; findings in `notes.md`, evidence on the PR.
+
+- Prerequisites: 8; Mitch's go-ahead for the run.
+
+- Acceptance: the findings recorded; any defect filed as a known issue.
+
+- TDD approach: not applicable; a manual check.
+
+- Verification: the PR's evidence.
+
+- Risks and decisions: provider behaviour varies by model.
+
+- [ ] 9.1 Run the batch and record the findings.
+
+- [ ] 9.2 Fix pack wording the findings call for, or file known issues.
+
+## 10. Sync specs and archive
+
+- PR delivery: PR-Z, the change's final PR.
+
+- Outcome: Delta specs are merged into main specs, every `tasks.md` box is checked, and the change is moved to `openspec/changes/archive/`. The change is fully archived only after PR-Z merges into `main` and post-merge checkout cleanup completes.
+
+- Prerequisites: Every other task is complete and every other PR bundle has merged.
+
+- Verification: `pnpm openspec:overlap --change decide-fields-from-confidence`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
+
+- [ ] 10.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+
+- [ ] 10.2 Run `pnpm openspec:overlap --change decide-fields-from-confidence`, then sync the delta specs into the main specs.
+
+- [ ] 10.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+
+After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
+
+## Delivery evidence and lifecycle follow-up
+
+Follow `openspec/schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions` and `openspec/schemas/bench-intake/guides/archive.md`. Record each bundle's reviewed commit, checks and merge state only after they occur, attach evidence to PR descriptions rather than committing it, and keep `notes.md` current as departures happen.

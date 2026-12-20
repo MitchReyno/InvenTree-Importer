@@ -1,6 +1,6 @@
 # decide-fields-from-confidence
 
-Status: brief only. No proposal, design or tasks yet. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](planning.json).
+Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](planning.json).
 
 ## Intended outcome
 

@@ -1,0 +1,51 @@
+## ADDED Requirements
+
+### Requirement: Doubtful values block approval
+
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field whose value is provisional on the lot's selected records, naming the fields, and for each unanswered field question whose field holds approval. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
+
+#### Scenario: An unconfirmed condition
+
+- **GIVEN** a `/7` lot whose condition is "new, unused" at Medium, and condition is not important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the operator confirms or replaces the condition
+
+#### Scenario: A question that holds approval
+
+- **GIVEN** a `/7` lot with an open question about its quantity, which is important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the question is answered
+
+#### Scenario: An accepted estimate
+
+- **GIVEN** a `/7` lot whose quantity is 100 at High from the label photo
+- **WHEN** the operator prepares the lot
+- **THEN** no issue asks the operator to accept or replace the quantity
+
+#### Scenario: No quantity at all
+
+- **GIVEN** a `/7` lot whose quantity Examine could not determine, while quantity is not important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the lot has a quantity
+
+#### Scenario: An earlier pipeline
+
+- **GIVEN** a `/6` lot whose quantity is an agent's estimate
+- **WHEN** the operator prepares the lot
+- **THEN** preparation still requires the operator to accept or replace it
+
+### Requirement: Accepted values reach the plan
+
+Preparation SHALL plan each accepted agent value of a `/7` lot's selected records, with its stage and output as its source, beside the operator's values. Approval SHALL work the plan out again under its lock and refuse a preparation whose plan has changed, including after a newer output, an answer or a changed setting.
+
+#### Scenario: Accepted values are imported
+
+- **GIVEN** a `/7` lot whose date code 2318 is High from the label photo
+- **WHEN** the operator prepares and approves it without confirming the date code
+- **THEN** the plan writes the date code 2318, attributed to Examine's facts record
+
+#### Scenario: A setting changed after preparation
+
+- **GIVEN** a prepared `/7` lot with a High condition and no sources, while condition is not important
+- **WHEN** the operator marks condition as important and then approves
+- **THEN** approval is refused because the preparation is stale, and preparing again blocks on the condition as unconfirmed
