@@ -10,6 +10,18 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 - **WHEN** Review reads the lot
 - **THEN** the quantity 48 is accepted, from the operator
 
+#### Scenario: A batch default
+
+- **GIVEN** a batch whose default packaging is "bag", and a lot inheriting it whose packaging Examine gave at Low
+- **WHEN** Review reads the lot
+- **THEN** the packaging is "bag" from the operator, and it is not asked, held or blocking
+
+#### Scenario: Cleared on the lot
+
+- **GIVEN** a lot whose date code the operator cleared, and Examine's date code 2318 at High
+- **WHEN** Review reads the lot
+- **THEN** the date code stays blank as the operator's choice and is not asked
+
 #### Scenario: Identify-mode Research still runs
 
 - **GIVEN** a lot with no strong key whose MPN Examine could not determine, so the MPN is asked

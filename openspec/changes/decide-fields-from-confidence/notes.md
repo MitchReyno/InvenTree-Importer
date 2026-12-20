@@ -382,6 +382,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Rounds 42 to 44 found the same class: the assumption mixed the value's outcome with how the step presents it. The rule now depends only on the value. It names the agent's value when that value is used and the field's operator edit accepts it, whatever the step's shape. It says held when the value is held, and left blank otherwise. Task 3.3 tests each combination: a single value as a number step under both Low settings, an undetermined held quantity, and an unmappable provisional condition.
 
+### Review round 45 (GPT-6.2 Sol on `ce846d6d6`)
+
+1 blocking, fixed. For stock fields, rule 1 did not cover the operator values Review already treats as decided: cleared, unknown, or inherited from a set batch default. Rule 1 now uses `decided` from `records-stock.ts` (design D1, two scenarios, tasks 1.2 and 5.1).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
