@@ -336,6 +336,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Once a derived question is answered, there is no stored evidence baseline. Comparing a later ask against the current model would wrongly refuse new evidence that arrived after the answer. Once the operator has given a value, an ask now passes only when it names a conflict. The operator's value is the baseline: agreeing evidence changes nothing the operator must decide. No answer state is stored (design D5, scenarios, task 3.3).
 
+### Review round 35 (GPT-6.2 Sol on `2e0630f04`)
+
+1 blocking, fixed. The new dedupe rule did not say it keeps today's exceptions. Previews, and asks naming the open question they replace, are still not checked (design D5, requirement, scenario, task 3.3).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
