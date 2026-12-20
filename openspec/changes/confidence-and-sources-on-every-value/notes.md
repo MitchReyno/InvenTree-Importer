@@ -353,7 +353,7 @@ Run on 2026-12-20 on `bench-agent-m1-local` under Mitch's go-ahead, from this wo
 | ------- | -------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | 1 and 2 | Codex `gpt-6-luna`         | Codex `gpt-6-luna`         | Three lots formed; no identity or facts published, so nothing reached Match or Research                                      |
 | 3       | Claude `claude-sonnet-5-5` | Codex `gpt-6-luna`         | Six Examine records; Research finished all three lots and published nothing                                                  |
-| 4       | Claude `claude-sonnet-5-5` | Claude `claude-sonnet-5-5` | Six Examine records; each lot's Research identity, and the IC's `research/1` once Match was answered                         |
+| 4       | Claude `claude-sonnet-5-5` | Claude `claude-sonnet-5-5` | Six Examine records; an unresolved Research identity for each diode lot, and the IC's `research/1` once Match was answered   |
 | 5       | Codex `gpt-6.2-sol`        | Codex `gpt-6.2-sol`        | Seven Examine records (one identity republished, the earlier one stale); each lot's Research identity, then waiting on Match |
 
 What batches 4 and 5 show:
@@ -366,8 +366,8 @@ What batches 4 and 5 show:
 
 Findings:
 
-1. Filed: Codex `gpt-6-luna`, the Codex default in Settings, finished Examine in batches 1 and 2 without publishing any record, so neither reached Research; in batch 3 it finished Research on all three lots and published nothing. Claude and `gpt-6.2-sol` on the same photos published the Examine records and each lot's Research identity. The cause can't be read: a Codex subscription turn's raw output keeps totals only. [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, Medium). Whether the pack or the model is at fault is open; the issue proposes one Luna turn with kept output first.
-2. Filed: `SourceKind` has no kind for a manufacturer's page or datasheet, so Research filed values from ti.com as `distributor_page`, and gave the Part name `label` while citing only the datasheet. A contract change, not pack wording alone. [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, Low), `TODO(#1114)` at `SourceKind`.
+1. Filed: Codex `gpt-6-luna`, the Codex default in Settings, finished Examine in batches 1 and 2 without publishing any record, so neither reached Research; in batch 3 it finished Research on all three lots and published nothing. Claude and `gpt-6.2-sol` on the same photos published the Examine records and went on to publish Research records. The cause can't be read: a Codex subscription turn's raw output keeps totals only. [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High). Whether the pack or the model is at fault is open; the issue proposes one Luna turn with kept output first.
+2. Filed: `SourceKind` has no kind for a manufacturer's page or datasheet, so Research filed values from ti.com as `distributor_page`, and gave the Part name `label` while citing only the datasheet. A contract change, not pack wording alone. [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High), `TODO(#1114)` at `SourceKind`.
 3. Seen, already filed: Review labels each real agent candidate "Fixture-only" ([#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054)); added to the open items.
 
 No pack fix is made here: neither finding is a wording fix the evidence supports, so no migration and no batches are removed.
@@ -379,6 +379,11 @@ Review round 1 (GPT-6.2 Sol on `c113db6a0`, in `workspace-write` mode in a scrat
 3. Fixed: the Luna finding said both stages failed in two batches; it now gives each batch's stage, and no longer says the other models published everything.
 4. Fixed: #1054, seen in the check, was missing from the open items; added.
 5. Fixed: the date code's quoted reason came from batch 3; it now quotes batch 4.
+
+Review round 2 (GPT-6.2 Sol on `14d8f62d5`; read on its first run): 1 blocking, 2 non-blocking, all fixed.
+
+1. Fixed: batch 4's row said each lot had a Research identity; only the two diode lots did, and the IC had `research/1`.
+2. Fixed: #1113 and #1114 were filed Medium and Low; both are reached in normal use with visible effects, which `docs/KNOWN_ISSUES.md` rates High.
 
 ## Open items
 
@@ -396,9 +401,9 @@ Review round 1 (GPT-6.2 Sol on `c113db6a0`, in `workspace-write` mode in a scrat
 
 - [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; `TODO(#1112)` in `LotObservations` and `ExamineView`.
 
-- [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, Medium): Codex `gpt-6-luna` finishes Examine and Research without publishing; found by the live check.
+- [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High): Codex `gpt-6-luna` finishes Examine and Research without publishing; found by the live check.
 
-- [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, Low): no source kind for a manufacturer's page or datasheet; `TODO(#1114)` at `SourceKind`.
+- [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High): no source kind for a manufacturer's page or datasheet; `TODO(#1114)` at `SourceKind`.
 
 - [#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054) (Bug): Review labels every Processing candidate "Fixture-only", a real agent's included; older than this change, seen in the live check; `TODO(#1054)` in `LotEvidence`.
 
