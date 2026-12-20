@@ -122,7 +122,7 @@ Each field of a published Examine record that carries question material, and eac
 
 ### Requirement: A field question counts as asked
 
-While a field is asked, or once the operator has given its value, a session's own question about the same lot and an overlapping field SHALL be refused as asked twice, unless it brings new evidence or a conflict. MPN and manufacturer overlap `identity`, and quantity overlaps `quantity`.
+A session's own question about the same lot and an overlapping field SHALL be refused as asked twice while the field is asked, unless it brings new evidence or a conflict, and once the operator has given its value, unless it names a conflict. MPN and manufacturer overlap `identity`, and quantity overlaps `quantity`.
 
 #### Scenario: Asked twice
 
@@ -133,8 +133,14 @@ While a field is asked, or once the operator has given its value, a session's ow
 #### Scenario: Answered before a later stage asks
 
 - **GIVEN** a lot whose quantity question the operator answered with 480
-- **WHEN** the Research session asks about the lot's quantity without new evidence or a conflict
+- **WHEN** the Research session asks about the lot's quantity citing a newer photo, without naming a conflict
 - **THEN** the question is refused as asked twice
+
+#### Scenario: New evidence disagrees with the answer
+
+- **GIVEN** a lot whose quantity question the operator answered with 480
+- **WHEN** the Research session asks about the quantity, naming the conflict that a newer photo shows 500
+- **THEN** the question is asked
 
 ### Requirement: A field answer becomes the accepted value
 

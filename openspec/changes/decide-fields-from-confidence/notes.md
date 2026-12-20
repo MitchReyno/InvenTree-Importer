@@ -332,6 +332,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. The main dedupe also covers answered questions, but a derived question leaves no row once answered. A later stage could therefore ask again about a field the operator had settled. The dedupe now also refuses while the operator's value stands (rule 1), unless the ask brings new evidence or a conflict (design D5, new scenario, task 3.3).
 
+### Review round 34 (GPT-6.2 Sol on `8754f87ca`)
+
+1 blocking, fixed. Once a derived question is answered, there is no stored evidence baseline. Comparing a later ask against the current model would wrongly refuse new evidence that arrived after the answer. Once the operator has given a value, an ask now passes only when it names a conflict. The operator's value is the baseline: agreeing evidence changes nothing the operator must decide. No answer state is stored (design D5, scenarios, task 3.3).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
