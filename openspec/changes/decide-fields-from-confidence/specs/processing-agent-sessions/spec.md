@@ -70,6 +70,12 @@ Except for NOS signals, a field question's values to choose from SHALL be the ag
 - **WHEN** the operator opens the question
 - **THEN** the figure is shown, rendered from the proposal's recipe
 
+#### Scenario: A figure outlasts the render sweep
+
+- **GIVEN** a lot's date code question with a figure, unanswered for two days
+- **WHEN** the render sweep runs
+- **THEN** the figure's render is kept, and the question still shows it
+
 #### Scenario: Options carry their evidence
 
 - **GIVEN** an identity with three MPN candidates, the first at Low

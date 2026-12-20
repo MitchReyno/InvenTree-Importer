@@ -219,6 +219,14 @@ Impact check: rule 2 has the same readers as after round 9:
 
 `existingPartUnsupported` is read, not changed.
 
+### Review round 15 (GPT-6.2 Sol on `a26522657`)
+
+The round-15 review first ran on the round-13 SHA (`37e0f00f5`) because the round-14 commit had not landed. It was rerun on `a26522657`.
+
+1 blocking, fixed. The render sweep keeps a render only while a question figure or an Images proposal image references it, so a field question's figure would be swept after a day. Examine's `publish` now records each field-question figure in `processing_proposal_figure`, and the sweep's reference check and requeue count it (design D5, state table, migration).
+
+Impact check: `VIEW_REFERENCED` is shared by the sweep and by `lockRequeueCandidates`, so both gain the table in one place. The new table is written only by `publish`, read by the figure route and the sweep, and removed with its proposal.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
