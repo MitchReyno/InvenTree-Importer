@@ -109,6 +109,19 @@ Findings 1 and 5 are more readers of stored questions, the class round 3's decis
 
 Impact check of the fixes: the ordered rule changes no outcome except the combinations that were undefined. The catalogue scenario was rewritten so the searched MPN is the same, because otherwise the new rule would make it provisional. The operator-key change touches `correctionStands` and `correctedIdentity`, which already advance the revision on a new key.
 
+### Review round 5 (GPT-6.2 Sol on `0614ff31a`)
+
+4 blocking, all fixed:
+
+1. Capture has no lot-level operator MPN or manufacturer, so independent identity answers had nothing to store into.
+2. Match does not search a bare MPN, so an answer giving only the MPN could not search.
+3. `identityCorrection` compares against the merged MPN rather than the keys Match actually searched, so it misses an MPN Research found after an NSN-only search. Coverage now uses `confirmedSearched` over the latest settled request's keys.
+4. The worked example said a held value fills its field. Corrected: it does not.
+
+**The third non-converging round.** Findings 1 and 2 repeat round 4's identity-answer class. Mitch chose on 2026-12-21 to answer MPN and manufacturer together through Review's existing identity confirmation ("Existing Review edit (Recommended)"). The identity question shows Examine's material and opens that confirmation prefilled. An operator who knows neither field answers Match's unresolved question, as today. No new identity edit kind is added (design D6).
+
+Impact check of the fixes: the field-answer route now serves quantity and stock fields only; `set_mpn` and its `base` check are unchanged; `confirmedIdentifiers` is no longer touched; `confirmedSearched` is reused as is; and the sequence test's "answering a field question" event now covers an identity answer through `set_mpn`.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

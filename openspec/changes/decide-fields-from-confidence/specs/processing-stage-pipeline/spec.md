@@ -52,7 +52,7 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 
 ### Requirement: Values the app cannot use as given
 
-A value that cannot be imported as given, or a Research MPN that Match has not searched with, SHALL be provisional, with the reason. A held value SHALL stay held whatever else applies.
+A value that cannot be imported as given, or a Research MPN that the lot's latest settled search did not include, SHALL be provisional, with the reason. A held value SHALL stay held whatever else applies.
 
 #### Scenario: A held value meets several rules
 
@@ -63,6 +63,12 @@ A value that cannot be imported as given, or a Research MPN that Match has not s
 #### Scenario: A Research MPN that Match has not searched
 
 - **GIVEN** a lot whose MPN Match searched as 1N4148, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
+- **WHEN** Review reads the lot
+- **THEN** the MPN is provisional until the operator confirms it, which searches again
+
+#### Scenario: Match searched only an NSN
+
+- **GIVEN** a lot Match searched by its NSN, and Research's catalogue choice of 1N4148W-7-F by Diodes Inc. at High from the datasheet
 - **WHEN** Review reads the lot
 - **THEN** the MPN is provisional until the operator confirms it, which searches again
 

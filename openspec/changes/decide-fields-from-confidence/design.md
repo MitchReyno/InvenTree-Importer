@@ -42,7 +42,7 @@ Three pure functions in `contracts` are the only place that says what a field is
 
 "Asked" is independent of "used": a field is asked when it asks (D2), it is Low or undetermined, and the operator has not given it.
 
-"Used" decides what Review fills (D9): accepted fills; provisional fills marked unconfirmed; held and blank fill nothing. "Asked" decides whether the field has a question (D5). The two combine: under the default setting a Low quantity is provisional and asked; a Low condition with conflicting alternatives, important, with Low set to hold, is held and asked, so it fills marked unconfirmed and has a question line under it.
+"Used" decides what Review fills (D9): accepted fills; provisional fills marked unconfirmed; held and blank fill nothing. "Asked" decides whether the field has a question (D5). The two combine: under the default setting a Low quantity is provisional and asked; a Low condition with conflicting alternatives, important, with Low set to hold, is held and asked, so it does not fill its field and has a question line under it.
 
 What a held value holds:
 
@@ -66,7 +66,7 @@ Rejected:
 Every agent value of a `/7` batch gets an outcome (DF-6). The fields that ask, and so can be held, are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals:
 
 - **Identity.** MPN and manufacturer are the values Review fills for the lot's Part, chosen as today (`mpnCandidate` in `contracts/src/records-proposed.ts`): Research's catalogue choice when it applies, otherwise the merged identity, whose Examine values are selected by `examineValue` (the MPN is the first candidate that has one; the manufacturer is `maker` when it has a name, otherwise the first candidate that has one). `examineFields` reuses both, so the value shown, the value held on and the value planned are one value. When the chosen value is not Examine's, the field does not ask.
-- **An identity correction.** A Research MPN that differs from the identity Match searched with (`identityCorrection` in `mpnCandidate`) cannot be imported as given: it stays provisional until the operator confirms it, which advances the identity revision and searches again, as today.
+- **An identity Match has not searched.** A Research MPN, with its manufacturer when it names one, that the lot's latest settled search did not include cannot be imported as given. "Included" is today's `confirmedSearched` (`processing/match/correction.service.ts`) over the keys that search requested: the same MPN, with an agreeing manufacturer when the value names one. This covers an MPN Research found where Match searched only an NSN or a SKU. Such a value it stays provisional until the operator confirms it, which advances the identity revision and searches again, as today.
 - **A shared draft Part.** A Research value that would change a draft Part shared with other lots cannot be imported as given (D1): it stays provisional until the operator applies it to the shared Part or gives the lot its own draft, as "Amendments don't change a shared draft Part" requires.
 - **Facts.** Quantity, packaging, date code, condition and NOS signals, each as recorded.
 - **Other Examine values** (the NSN, observation readings) and **Research and Images values** are accepted or provisional and never ask; a Low one is provisional.
@@ -125,11 +125,11 @@ Rejected:
 
 ### D6. An answer is the operator's edit
 
-An answer to a field question is sent to a new route, with the lot, the field, the `basis` it was shown with and the chosen option or typed value. Under the capture lock the app works out the field's question again; if the field is no longer asked, or its `basis` differs, the answer is refused as changed and the current question is returned. Otherwise it sends the same capture edit Review's Confirm sends for that field, attributed to the operator:
+An answer to a quantity or stock-field question is sent to a new route, with the lot, the field, the `basis` it was shown with and the chosen option or typed value. Under the capture lock the app works out the field's question again; if the field is no longer asked, or its `basis` differs, the answer is refused as changed and the current question is returned. Otherwise it sends the same capture edit Review's Confirm sends for that field, attributed to the operator:
 
 - quantity: the lot's quantity (a whole number; any other is refused as invalid);
 - packaging, date code, condition and NOS signals: the lot's stock fields;
-- MPN and manufacturer: each is answered on its own, on the lot rather than on the Part record (Review's `set_mpn` needs both and a resolved company). An MPN answer adds an operator part-number key to the lot, with the manufacturer when the operator has given one; a manufacturer answer sets the lot's operator manufacturer. `confirmedIdentifiers` (`processing/match/correction.service.ts`) today needs a manufacturer company; for `/7` lots it also takes an MPN key without one, so the correction stands, the identity revision advances and Match searches with the MPN. Either field can be answered first, and the second completes the key.
+- MPN and manufacturer: answered together, through Review's existing identity confirmation, as Mitch chose on 2026-12-21. The question shows Examine's prompt, figures and candidates; choosing a candidate or Answer opens Review's identity edit for the lot's Part, prefilled with the choice. It sends today's `set_mpn` (with a new manufacturer draft when the company is not in the catalogue), which sets both, advances the identity revision and searches again ("Agent values are proposed until confirmed", scenario "Confirming a different MPN"). Its own `base` guards against a stale read, so no `basis` check is added. An operator who knows neither field answers Match's unresolved question, as today, and that settles both (D1). No new identity edit is added.
 
 "Keep 50" sends the agent's value as the operator's. The edit is the only thing stored; the field then has an operator value, so its outcome is accepted with the operator as its source (D1) and it is no longer asked.
 

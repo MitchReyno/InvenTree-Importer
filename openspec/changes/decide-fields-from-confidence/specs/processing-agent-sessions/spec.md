@@ -116,7 +116,7 @@ While a field is asked, the session's own question about the same lot and an ove
 
 ### Requirement: A field answer becomes the accepted value
 
-An answer to a field question SHALL name the record the question was worked out from, and SHALL make the typed value its chosen option stands for, or the typed answer, the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. Choosing "Keep" SHALL make the agent's value the operator's.
+An answer to a field question SHALL make the typed value its chosen option stands for, or the typed answer, the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. MPN and manufacturer SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate. Choosing "Keep" SHALL make the agent's value the operator's.
 
 #### Scenario: The operator answers the quantity
 
@@ -127,14 +127,14 @@ An answer to a field question SHALL name the record the question was worked out 
 #### Scenario: An answered MPN
 
 - **GIVEN** a lot whose MPN Examine could not determine, with its question shown
-- **WHEN** the operator types 1N4148W-7-F
-- **THEN** the lot's identity revision advances with the operator as source, and Match searches again with that MPN
+- **WHEN** the operator answers with 1N4148W-7-F made by Diodes Inc. in Review's identity confirmation
+- **THEN** both are the operator's, the lot's identity revision advances, and Match searches again with that MPN and manufacturer
 
-#### Scenario: An MPN without a manufacturer
+#### Scenario: Choosing a candidate
 
-- **GIVEN** a lot whose MPN and manufacturer Examine could not determine
-- **WHEN** the operator answers the MPN question with 1N4148W-7-F
-- **THEN** the MPN is the operator's, Match searches with it, and the manufacturer is still asked
+- **GIVEN** a lot whose MPN is Low, with candidates 1N4148W-7-F and 1N4148WS
+- **WHEN** the operator chooses 1N4148WS in the question
+- **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
 
 #### Scenario: A structured value
 
@@ -144,7 +144,7 @@ An answer to a field question SHALL name the record the question was worked out 
 
 ### Requirement: A stale field answer is refused
 
-An answer to a field question that has changed since it was shown SHALL be refused, and the operator shown the current question. A typed quantity that is not a whole number SHALL be refused as invalid.
+An answer to a quantity or stock-field question SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity that is not a whole number SHALL be refused as invalid.
 
 #### Scenario: The question changed
 
