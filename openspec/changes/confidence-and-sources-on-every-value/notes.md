@@ -324,6 +324,14 @@ Review round 8 (GPT-6.2 Sol on `df752327d`; the fresh run read nothing and one `
 1. Fixed: the parameter matrix marked a conflict whenever Research gave alternatives, even one equal to the shown value, which the sources summary drops. The matrix now marks a conflict only for an alternative the summary lists among its different values. A first cut that followed the summary's `conflict` crashed the conflict row when the conflict came from an earlier stage with no alternatives; `ParameterMatrix.test.tsx` caught it. Pre-review impact: `cell.conflict` is read only by `ParameterMatrix` (marker and conflict row); the sibling search for `alternatives?.length` found `FieldSourceChip`'s "Other sources say", used only for values without a summary, and the projection, which only copies alternatives.
 2. Fixed: the rules helper checks a cited note's text digest, as `deliveredSourceCheck` does.
 
+Review round 9 (GPT-6.2 Sol on `d3f54ec8f`; the fresh run read nothing, one resume telling it the read-only sandbox still runs commands got it to review): 2 blocking, 1 non-blocking, all fixed.
+
+1. Fixed: the matrix's conflict row still listed every alternative, the one equal to the shown value included. Rounds 8 and 9 both found the matrix deciding a conflict apart from the sources summary, so the rule is now one helper, `differingAlternatives`: with a summary, an alternative counts only if the summary lists its value among the different ones, and both the mark and the row's list use it.
+2. Fixed: in Review's lot observations a corrected reading showed no chip, as it has no level or source kind; the approved drawing gives it "You". An edited or operator reading now always shows its mark: "You" when corrected, its level when only moved.
+3. Fixed: the rules helper checks that markings name active observations of the lot, as `requireOwnMarkings` does.
+
+Impact check: `differingAlternatives` is read by the mark and `conflictOf`; `cell.conflict.alternatives` feeds `ParameterMatrix`'s disagreement list and its "Use" buttons, which now offer only different values. The reading gate change touches only `LotObservations`; `ExamineView` had no gate and already showed "You"; `ObservationReading` (history) is #1106.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.

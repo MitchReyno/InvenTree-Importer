@@ -130,6 +130,15 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
       )
     }
   }
+  // requireOwnMarkings (agents/tools/handlers.service.ts): a marking names an active observation of the lot.
+  if (value.schema_version === 'examine-identity/2') {
+    for (const marking of value.markings) {
+      const row = batch.evidence_observations?.find((item) => item.id === marking.observation_id)
+      if (!row || row.status !== 'active' || row.lot_id !== value.subject_id) {
+        refusals.push(`a marking names observation ${marking.observation_id} outside the lot`)
+      }
+    }
+  }
   // requireCurrentReliance's selectMovedLot: a relied observation set is its lot's current one.
   for (const source of sources) {
     if (source.kind !== 'observation_set') {

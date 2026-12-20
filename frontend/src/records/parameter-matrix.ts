@@ -100,7 +100,7 @@ export function parameterMatrix(
         recordKey: record?.key,
         missing: false,
         added: record?.fields.some((field) => field.origin.kind === 'operator') ?? false,
-        ...(origin?.kind === 'step' && inConflict(origin)
+        ...(origin?.kind === 'step' && differingAlternatives(origin).length
           ? { conflict: conflictOf(parameter, origin) }
           : {}),
         ...(origin?.kind === 'step' && origin.confidence && origin.sources
@@ -148,16 +148,20 @@ export function parameterMatrix(
 }
 
 /**
- * Whether the step's alternatives disagree with its value. With a sources summary, only an
- * alternative the summary counts as a different value does, not one equal to it.
+ * The step's alternatives that disagree with its value. With a sources summary, only those the
+ * summary counts as a different value do, not one equal to it.
  */
-function inConflict(origin: StepOrigin) {
-  if (!origin.alternatives?.length) {
-    return false
+function differingAlternatives(origin: StepOrigin) {
+  const alternatives = origin.alternatives ?? []
+  if (!origin.sources) {
+    return alternatives
   }
-  return origin.sources
-    ? origin.sources.others.some((other) => other.from.some((from) => from.alternative))
-    : true
+  const different = new Set(
+    origin.sources.others
+      .filter((other) => other.from.some((from) => from.alternative))
+      .map((other) => other.value),
+  )
+  return alternatives.filter((alternative) => different.has(alternative.value))
 }
 
 function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
@@ -167,7 +171,7 @@ function conflictOf(parameter: Parameter, origin: StepOrigin): MatrixConflict {
       ...(origin.source_kind ? { source_kind: origin.source_kind } : {}),
       ...(origin.confidence ? { confidence: origin.confidence } : {}),
     },
-    alternatives: origin.alternatives!,
+    alternatives: differingAlternatives(origin),
     ...(origin.chosen_because ? { because: origin.chosen_because } : {}),
     step: origin.step,
     template: parameter.template,

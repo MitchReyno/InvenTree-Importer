@@ -204,4 +204,47 @@ describe('parameterMatrix', () => {
 
     expect(group.rows[1].cells['1'].conflict).toBeUndefined()
   })
+
+  it('lists only the alternatives that differ from the shown value', () => {
+    const mixed = record({
+      key: 'parameter:b:1',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '1' },
+      fields: [
+        {
+          name: 'value',
+          value: '4.7k',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            confidence: 'medium',
+            alternatives: [
+              { value: '4.7k', source_kind: 'label' },
+              { value: '4.75k', source_kind: 'distributor_page' },
+            ],
+            sources: {
+              count: 1,
+              kinds: [],
+              entries: [],
+              conflict: true,
+              conflicting: 2,
+              others: [
+                {
+                  value: '4.75k',
+                  from: [{ step: 'research', proposal_id: 'p', alternative: true, sources: [] }],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    } as never)
+
+    const [group] = parameterMatrix(batch, [mixed])
+
+    expect(group.rows[1].cells['1'].conflict?.alternatives).toEqual([
+      { value: '4.75k', source_kind: 'distributor_page' },
+    ])
+  })
 })

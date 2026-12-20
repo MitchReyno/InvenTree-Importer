@@ -211,7 +211,7 @@ it('keeps Examine’s level on a reading the operator moved but did not correct'
   expect(screen.queryByRole('button', { name: /^Source: You/ })).not.toBeInTheDocument()
 })
 
-it('shows no level on a corrected reading, which is saved without one', () => {
+it('shows "You" and no level on a corrected reading, which is saved without one', () => {
   const corrected = {
     ...batch,
     evidence_observations: [
@@ -226,6 +226,7 @@ it('shows no level on a corrected reading, which is saved without one', () => {
 
   expect(screen.getByText('LED 0603 red')).toBeVisible()
   expect(screen.queryByTitle(/confidence/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Source: You/ })).toBeVisible()
 })
 
 it('shows each region as a chip as wide as the region, fitting a slip line whole', () => {

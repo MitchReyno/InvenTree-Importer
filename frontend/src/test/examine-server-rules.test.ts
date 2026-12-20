@@ -71,4 +71,15 @@ describe('examineRefusals', () => {
       `note ${examineIds.evidence} has changed since it was cited`,
     ])
   })
+
+  it('refuses a marking that names an observation outside the lot', () => {
+    const outside = {
+      ...examinedIdentity,
+      markings: [{ ...examinedIdentity.markings[0], observation_id: examineIds.evidence }],
+    }
+
+    expect(examineRefusals(outside, examinedBatch)).toContain(
+      `a marking names observation ${examineIds.evidence} outside the lot`,
+    )
+  })
 })
