@@ -116,7 +116,7 @@ While a field is asked, the session's own question about the same lot and an ove
 
 ### Requirement: A field answer becomes the accepted value
 
-An answer to a field question SHALL make the typed value its chosen option stands for, or the typed answer, the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. MPN and manufacturer SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate. Choosing "Keep" SHALL make the agent's value the operator's.
+An answer to a field question SHALL make the typed value its chosen option stands for, or the typed answer, the field's accepted value, with the operator as its source, through the same capture edit the operator's confirmation in Review sends for that field. Choosing "Keep" SHALL make the agent's value the operator's.
 
 #### Scenario: The operator answers the quantity
 
@@ -130,27 +130,43 @@ An answer to a field question SHALL make the typed value its chosen option stand
 - **WHEN** the operator answers with 1N4148W-7-F made by Diodes Inc. in Review's identity confirmation
 - **THEN** both are the operator's, the lot's identity revision advances, and Match searches again with that MPN and manufacturer
 
-#### Scenario: Choosing a candidate
-
-- **GIVEN** a lot whose MPN is Low, with candidates 1N4148W-7-F and 1N4148WS
-- **WHEN** the operator chooses 1N4148WS in the question
-- **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
-
 #### Scenario: A structured value
 
 - **GIVEN** a question about a lot's packaging, offering Examine's "cut tape, opened" and an alternative "reel, sealed"
 - **WHEN** the operator chooses "reel, sealed"
 - **THEN** the lot's packaging is a reel with a sealed seal, from the operator, exactly as the alternative gave it
 
+### Requirement: MPN and manufacturer are answered in Review
+
+MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them.
+
+#### Scenario: A manufacturer not in the catalogue
+
+- **GIVEN** a lot whose MPN and manufacturer Examine gave at Low, with a manufacturer the catalogue does not have
+- **WHEN** the operator confirms 2N3904 made by Acme Semi, drafting Acme Semi
+- **THEN** both are the operator's, and Match searches again with 2N3904 and Acme Semi
+
+#### Scenario: Choosing a candidate
+
+- **GIVEN** a lot whose MPN is Low, with candidates 1N4148W-7-F and 1N4148WS
+- **WHEN** the operator chooses 1N4148WS in the question
+- **THEN** Review's identity confirmation opens prefilled with 1N4148WS and its manufacturer, and nothing changes until the operator confirms
+
 ### Requirement: A stale field answer is refused
 
-An answer to a quantity or stock-field question SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity that is not a whole number SHALL be refused as invalid.
+An answer to a field question, including an identity answer through Review's confirmation, SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity that is not a whole number SHALL be refused as invalid.
 
 #### Scenario: The question changed
 
 - **GIVEN** the question about the bag of resistors, shown to the operator
 - **WHEN** the lead publishes new facts with the quantity 80 at Low and the operator then chooses 100
 - **THEN** the answer is refused because the question changed, and the operator is shown the current one
+
+#### Scenario: A newer identity while confirming
+
+- **GIVEN** Review's identity confirmation opened from the lot's MPN question
+- **WHEN** Examine publishes a newer identity for the lot and the operator then confirms
+- **THEN** the confirmation is refused because the question changed, and the operator is shown the current one
 
 #### Scenario: Not a number
 

@@ -122,6 +122,15 @@ Impact check of the fixes: the ordered rule changes no outcome except the combin
 
 Impact check of the fixes: the field-answer route now serves quantity and stock fields only; `set_mpn` and its `base` check are unchanged; `confirmedIdentifiers` is no longer touched; `confirmedSearched` is reused as is; and the sequence test's "answering a field question" event now covers an identity answer through `set_mpn`.
 
+### Review round 6 (GPT-6.2 Sol on `760ebe185`)
+
+2 blocking, both fixed:
+
+1. Confirming an identity with a drafted manufacturer records no correction, because `confirmedIdentifiers` needs a manufacturer PK, so Match never searched. This is today's behaviour too. BI-071 relies on it, so it is fixed here rather than filed: for `/7` lots an MPN key with a drafted manufacturer name counts, and `strongKey` already treats it as strong.
+2. Review's `base` check does not catch a newer Examine identity. An identity answer now carries the question's `basis`, checked as the other answers' are.
+
+These are the last two integration points of the round-5 decision. Impact check: `confirmedIdentifiers` has five call sites in `correction.service.ts` (`confirmsMergedIdentity`, `correctionStands`, `correctedIdentity`, `recordIdentityCorrections`, `followCorrections`; found with `grep -n 'confirmedIdentifiers(' intake-server/src`). Each now sees drafted keys for `/7` lots, which is the intended effect, and a drafted key is followed and lapses as a PK key is. Pre-`/7` lots keep today's rule. Review's own confirmations, the ones not opened from a question, send no `basis` and behave as today.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

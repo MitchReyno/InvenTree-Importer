@@ -95,7 +95,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: Examine's publish refuses a doubtful field without material; each asked field shows a question worked out from the field model; an answer, checked against its `basis`, sends the field's capture edit; Examine's packs ask for the material; existing batches are removed.
 
-- Scope and approach: `agents/tools/handlers.service.ts` (`publish` and the ask dedupe), `fieldQuestion` in `contracts` (design D5), the field-question figure route beside `media/content.service.ts`, Review's identity confirmation opened prefilled from an identity question, a field-answer route for quantity and stock fields beside `processing/sessions/session-answers.service.ts` reusing Review's Confirm edits (design D6), Needs you's projection (`attention/projection.ts`), the pack and guide migration and pinned digests.
+- Scope and approach: `agents/tools/handlers.service.ts` (`publish` and the ask dedupe), `fieldQuestion` in `contracts` (design D5), the field-question figure route beside `media/content.service.ts`, Review's identity confirmation opened prefilled from an identity question and carrying its `basis`, `confirmedIdentifiers` for a drafted manufacturer, a field-answer route for quantity and stock fields beside `processing/sessions/session-answers.service.ts` reusing Review's Confirm edits (design D6), Needs you's projection (`attention/projection.ts`), the pack and guide migration and pinned digests.
 
 - Prerequisites: 2.
 
@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: integration tests for figures (queued at publish, served by proposal, field and index, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the snapshot budget with the largest field questions; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
 
-- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging and NOS alternative by its index in the model, each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, and the dedupe across both kinds of question.
+- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging and NOS alternative by its index in the model, each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis`, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
 
 - [ ] 3.4 GREEN: `fieldQuestion` in the projections and Needs you, and the field-answer route.
 
