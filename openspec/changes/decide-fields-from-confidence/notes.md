@@ -306,6 +306,12 @@ Rounds 23 to 26 found the same class: an agent output the field model did not pl
 
 1 blocking, fixed. A High value that cannot be imported as given, such as a 120-character date code, still read as accepted. The requirement now lists every provisional case first, in D1's rule 5, and accepts only a High value that meets none of them. This states D1's precedence in full rather than one case at a time.
 
+### Review round 29 (GPT-6.2 Sol on `f69592021`)
+
+1 blocking, fixed. This build does not apply stock details: `STOCK_DETAILS_APPLIED` is false, and `import-parity-with-cli` task 5 owns applying them. So an accepted date code would show as accepted and not be imported. Preparation now plans agent stock details only where the build applies stock details, exactly as it plans the operator's, and Review keeps today's "not applied yet" notice (design D9, new scenario). Outcomes, questions and holds are unchanged, so no delivery order between the changes is needed.
+
+Impact check: readers of `STOCK_DETAILS_APPLIED` are `projectRecords` (`stockDetails`) and `BatchSettingsPanel`. Both already treat agent and operator details alike once agent values fill fields. The quantity is not a stock detail and is planned in both builds.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
