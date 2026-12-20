@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
 
-- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
+- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an undetermined MPN or manufacturer before and after Match settles, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
 - [ ] 1.3 GREEN: write `examineFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
 
@@ -111,7 +111,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.2 RED: integration tests for figures (queued at publish, served by proposal, field and index, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the snapshot budget with the largest field questions; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
 
-- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging and NOS alternative by its index in the model, each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis`, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
+- [ ] 3.3 RED: tests for each step shape (two to six values, more than six, one or none), long candidate reasons, answering a structured packaging and NOS alternative by its index in the model, each answer's capture edit, an identity question opening Review's identity confirmation prefilled with the chosen candidate and changing nothing until confirmed, an identity answer refused for a changed `basis` on either field, confirming an already-searched identity without a new search, an identity answer with a drafted manufacturer recording the correction and searching, and the dedupe across both kinds of question.
 
 - [ ] 3.4 GREEN: `fieldQuestion` in the projections and Needs you, and the field-answer route.
 

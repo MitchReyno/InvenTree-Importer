@@ -22,6 +22,6 @@ A field that is asked about or holds work SHALL have a line under its row with a
 
 #### Scenario: A hold in a table
 
-- **GIVEN** a lot whose MPN Examine could not determine
+- **GIVEN** a lot whose MPN is Low while Low values hold
 - **WHEN** the records table renders
 - **THEN** the MPN cell is muted and a sub-row under it reads "Holds Research and Images" with the prompt and an "Answer ›" pill

@@ -32,13 +32,13 @@ Three pure functions in `contracts` are the only place that says what a field is
 
 "Used" is the first rule that applies, from the top; each rule below the first is stricter than none, so a value that meets several takes the first:
 
-| # | When                                                                                                              | Used                                              |
-| - | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 1 | The operator gave the field: an edit, an answer, or for MPN and manufacturer a Match decision                     | Accepted, from the operator                       |
-| 2 | Examine could not determine the field                                                                             | Held when the field is important, otherwise blank |
-| 3 | Low, in a field that asks, with the Low setting at hold and the field important                                   | Held                                              |
-| 4 | Cannot be imported as given (D2), Low, Medium, conflicting sources, or High with no sources on an important field | Provisional, with each reason that applies        |
-| 5 | Anything else (High, with sources or on a field that is not important, no conflict)                               | Accepted                                          |
+| # | When                                                                                                              | Used                                                                                                            |
+| - | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 1 | The operator gave the field: an edit, an answer, or for MPN and manufacturer a Match decision                     | Accepted, from the operator                                                                                     |
+| 2 | Examine could not determine the field                                                                             | Held when the field is important, except an MPN or manufacturer once Match has settled the lot; otherwise blank |
+| 3 | Low, in a field that asks, with the Low setting at hold and the field important                                   | Held                                                                                                            |
+| 4 | Cannot be imported as given (D2), Low, Medium, conflicting sources, or High with no sources on an important field | Provisional, with each reason that applies                                                                      |
+| 5 | Anything else (High, with sources or on a field that is not important, no conflict)                               | Accepted                                                                                                        |
 
 "Asked" is independent of "used": a field is asked when it asks (D2), it is Low or undetermined, and the operator has not given it.
 
@@ -52,7 +52,7 @@ What a held value holds:
 | Quantity (important by default)              | No                                 | Yes            |
 | Packaging, date code, condition, NOS signals | No                                 | Yes            |
 
-A field that is not important is never held. Match's search is never held (DF-5): Match searches with the markings and candidates, and its own question can settle the identity first.
+A field that is not important is never held. An MPN or manufacturer Examine could not determine stops being held once Match has settled the lot, as Mitch chose on 2026-12-21: the search has used what is known, and a part nobody can identify (a lot found by its NSN with no readable maker) must still go on. It imports nothing and keeps its question line. Before Match settles, Match's gate already holds full-mode Research and Images, so in practice only a Low identity value held by the Low setting holds stages. Match's search is never held (DF-5): Match searches with the markings and candidates, and its own question can settle the identity first.
 
 Rejected:
 
@@ -129,7 +129,7 @@ An answer to a quantity or stock-field question is sent to a new route, with the
 
 - quantity: the lot's quantity (a whole number; any other is refused as invalid);
 - packaging, date code, condition and NOS signals: the lot's stock fields;
-- MPN and manufacturer: answered together, through Review's existing identity confirmation, as Mitch chose on 2026-12-21. The question shows Examine's prompt, figures and candidates; choosing a candidate or Answer opens Review's identity edit for the lot's Part, prefilled with the choice. It sends today's `set_mpn` (with a new manufacturer draft when the company is not in the catalogue), which sets both, advances the identity revision and searches again ("Agent values are proposed until confirmed", scenario "Confirming a different MPN"). Sent from a question, the edit also carries the question's `basis`, and the record edit refuses it as changed, returning the current question, when the field's question now has another basis or is no longer asked. Review's own `base` check stays as it is; the `basis` check adds what it misses, such as a newer Examine identity. A manufacturer not yet in the catalogue is drafted, as Review does today. For `/7` lots `confirmedIdentifiers` (`processing/match/correction.service.ts`) also takes an MPN key whose manufacturer is a drafted name, which `strongKey` already counts as strong, so the correction is recorded and Match searches with the MPN and the drafted name. An operator who knows neither field answers Match's unresolved question, as today, and that settles both (D1). No new identity edit is added.
+- MPN and manufacturer: answered together, through Review's existing identity confirmation, as Mitch chose on 2026-12-21. The question shows Examine's prompt, figures and candidates; choosing a candidate or Answer opens Review's identity edit for the lot's Part, prefilled with the choice. It sends today's `set_mpn` (with a new manufacturer draft when the company is not in the catalogue), which sets both and advances the identity revision; Match searches again unless its latest settled search already included both (`confirmedSearched`), in which case that search stands ("Agent values are proposed until confirmed", scenario "Confirming a different MPN"). Sent from a question, the edit also carries a `basis` covering both MPN and manufacturer, since it writes both, and the record edit refuses it as changed, returning the current question, when either field's sources have changed since the confirmation opened. Review's own `base` check stays as it is; the `basis` check adds what it misses, such as a newer Examine identity. A manufacturer not yet in the catalogue is drafted, as Review does today. For `/7` lots `confirmedIdentifiers` (`processing/match/correction.service.ts`) also takes an MPN key whose manufacturer is a drafted name, which `strongKey` already counts as strong, so the correction is recorded and Match searches with the MPN and the drafted name. An operator who knows neither field answers Match's unresolved question, as today, and that settles both (D1). No new identity edit is added.
 
 "Keep 50" sends the agent's value as the operator's. The edit is the only thing stored; the field then has an operator value, so its outcome is accepted with the operator as its source (D1) and it is no longer asked.
 
@@ -234,7 +234,7 @@ Core flows touched:
 
 - **Decided by Mitch on 2026-12-20:** DF-1 to DF-7 and DF-10, recorded in [notes.md](notes.md).
 - **Open, before task 8 (the interface):** DF-8, the drawings for Settings › Agents' card, the approval check and the dark theme; DF-9, the colours of the question and hold lines (recommended: follow the board, with two new status tokens).
-- **Decided, DF-10 (2026-12-20): identify-mode Research runs.** An undetermined MPN holds full-mode Research, Images and approval, not identify-mode Research (D8).
+- **Decided, DF-10 (2026-12-20): identify-mode Research runs.** A held identity field holds full-mode Research, Images and approval, not identify-mode Research (D8). Refined on 2026-12-21: an undetermined MPN or manufacturer stops being held once Match settles (D1).
 - **Limit: the lead is not told of a field answer** (D6). Examine does not wait on field questions, and the answer reaches later stages through the records; telling the lead is owned by `notify-sessions-of-overrides`, added to its brief by this plan.
 - **Risk: agents mark everything High.** An accepted value is now imported without a click. Mitigations: an important field with no sources is capped at provisional; the operator still reviews and approves every lot; the live check measures how many values come back High.
 - **Risk: more questions than the operator wants.** Every Low Examine field asks. The live check counts them; the setting cannot turn questions off, only holds.

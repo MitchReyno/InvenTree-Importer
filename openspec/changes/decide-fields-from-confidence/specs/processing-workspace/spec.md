@@ -12,6 +12,6 @@ Processing › Examine SHALL list, for each lot, the values of its current ident
 
 #### Scenario: A held MPN
 
-- **GIVEN** a lot whose MPN Examine could not determine
+- **GIVEN** a lot whose MPN is Low while Low values hold
 - **WHEN** the operator opens the lot in Processing › Examine
 - **THEN** the MPN row has a line reading "Holds Research and Images" with Examine's prompt and an Answer button that shows the question in place.

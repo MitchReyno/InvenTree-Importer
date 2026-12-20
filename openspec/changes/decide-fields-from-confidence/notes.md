@@ -131,6 +131,16 @@ Impact check of the fixes: the field-answer route now serves quantity and stock 
 
 These are the last two integration points of the round-5 decision. Impact check: `confirmedIdentifiers` has five call sites in `correction.service.ts` (`confirmsMergedIdentity`, `correctionStands`, `correctedIdentity`, `recordIdentityCorrections`, `followCorrections`; found with `grep -n 'confirmedIdentifiers(' intake-server/src`). Each now sees drafted keys for `/7` lots, which is the intended effect, and a drafted key is followed and lapses as a PK key is. Pre-`/7` lots keep today's rule. Review's own confirmations, the ones not opened from a question, send no `basis` and behave as today.
 
+### Review round 7 (GPT-6.2 Sol on `f2e3a1bd4`)
+
+3 blocking, all fixed:
+
+1. An identity nobody can identify could hold a lot for ever. Take a lot found by its NSN with no readable maker: Match settles clear, so no Match question opens, and no answer could release the hold. Mitch chose on 2026-12-21 that an undetermined MPN or manufacturer stops being held once Match settles ("Release when Match settles (Recommended)"). The lot imports nothing for that field, and its question line stays.
+2. Confirming an identity that Match has already searched does not search again. Specs and design now say the earlier search stands.
+3. The identity answer's `basis` covered only one field, but the confirmation writes both. It now covers both, and a test checks the case where the other field is amended.
+
+Impact check: the hold change touches D1 rule 2, the hold note, DF-10's entry, and the stage-pipeline requirements "Asked and holding values", "A doubtful identity holds…" and "Identify then continue". The scenarios that assumed an undetermined MPN holds after Match settles ("An unreadable MPN" and "The manufacturer is still unknown") are rewritten to a Low value held by the setting. The approval issue `field_unanswered` follows the hold, so it no longer fires for these fields after Match settles. `grep -n "could not determine"` over the specs found no other scenario that depends on the old hold.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

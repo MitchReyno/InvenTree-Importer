@@ -138,13 +138,19 @@ An answer to a field question SHALL make the typed value its chosen option stand
 
 ### Requirement: MPN and manufacturer are answered in Review
 
-MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them.
+MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.
 
 #### Scenario: A manufacturer not in the catalogue
 
 - **GIVEN** a lot whose MPN and manufacturer Examine gave at Low, with a manufacturer the catalogue does not have
 - **WHEN** the operator confirms 2N3904 made by Acme Semi, drafting Acme Semi
 - **THEN** both are the operator's, and Match searches again with 2N3904 and Acme Semi
+
+#### Scenario: Keeping the searched identity
+
+- **GIVEN** a lot whose MPN 1N4148W-7-F by Diodes Inc. is Low, which Match's latest settled search included
+- **WHEN** the operator confirms that identity
+- **THEN** both are the operator's, and Match's search stands without searching again
 
 #### Scenario: Choosing a candidate
 
@@ -161,6 +167,12 @@ An answer to a field question, including an identity answer through Review's con
 - **GIVEN** the question about the bag of resistors, shown to the operator
 - **WHEN** the lead publishes new facts with the quantity 80 at Low and the operator then chooses 100
 - **THEN** the answer is refused because the question changed, and the operator is shown the current one
+
+#### Scenario: The other field changes while confirming
+
+- **GIVEN** Review's identity confirmation opened from the lot's MPN question, prefilled with Examine's manufacturer
+- **WHEN** Research amends only the manufacturer and the operator then confirms
+- **THEN** the confirmation is refused because the question changed, and the operator is shown the current one
 
 #### Scenario: A newer identity while confirming
 
