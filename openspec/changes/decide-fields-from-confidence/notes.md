@@ -363,6 +363,13 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 1. The condition scenario's assumption named the remaining alternative, which reads as the app's choice. An unofferable value is now never the assumption. The scenario gives a typed answer with no assumption and names both readings.
 2. Filtering by D1's importability dropped identity candidates before Match settled, because importability includes search coverage. Offers now use the narrower "the field's operator edit accepts it" test, and the identity confirmation brings the search (D5, requirement, scenario, task 3.3).
 
+### Review round 41 (GPT-6.2 Sol on `2599284ca`)
+
+2 blocking, both fixed:
+
+1. Naming unofferable readings in the prompt could pass the prompt's 500-character limit. They now go in a bounded `read_as` list: at most eight entries of 80 characters, counted in `FIELD_QUESTION_PROJECTION_BYTES`.
+2. A typed step must have an assumption. With nothing offered, it is "Left blank until answered".
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

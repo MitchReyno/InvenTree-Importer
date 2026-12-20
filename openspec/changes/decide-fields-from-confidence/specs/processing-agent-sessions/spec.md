@@ -56,7 +56,7 @@ For each field the rule marks as asked, the app SHALL show a question worked out
 
 ### Requirement: A field question offers only importable values
 
-A value the field's operator edit would refuse SHALL be named in the question's prompt as what the agent read, SHALL NOT be offered, and SHALL NOT be the question's assumption. An identity candidate Match has not searched SHALL still be offered. A typed answer the field's capture edit refuses SHALL be refused as invalid.
+A value the field's operator edit would refuse SHALL be shown under the question's prompt as what the agent read, cut to 80 characters, SHALL NOT be offered, and SHALL NOT be the question's assumption. An identity candidate Match has not searched SHALL still be offered. A typed answer the field's capture edit refuses SHALL be refused as invalid.
 
 #### Scenario: Candidates before Match settles
 
@@ -68,7 +68,7 @@ A value the field's operator edit would refuse SHALL be named in the question's 
 
 - **GIVEN** a lot whose condition Examine read at Low as "ex-equipment, cleaned", which no stock status maps, with an alternative "used"
 - **WHEN** the operator opens the question
-- **THEN** the prompt names "ex-equipment, cleaned" as what Examine read and "used" as an alternative, and the step is a typed answer with no assumption
+- **THEN** the question shows "ex-equipment, cleaned" and "used" as what Examine read, and the step is a typed answer with "Left blank until answered" as its assumption
 
 ### Requirement: A field question's step
 
