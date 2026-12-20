@@ -359,9 +359,10 @@ Run on 2026-12-20 on `bench-agent-m1-local` under Mitch's go-ahead, from this wo
 What batches 4 and 5 show:
 
 - Every published value has a level, and every value that needs sources names at least one. Examine's SN74LS688N candidate is high, its Motorola maker medium (inferred from the logo), its date code XAA9509 low ("format unclear, possibly week 9509"). The single diode's quantity is low on Claude ("real lot size unknown"); Sol gave it high.
-- "Could not determine" is used where it applies: on Claude, condition and old-stock signals for every lot and the date code of both diode lots, each with its reason ("No legible print", "Close-up only"). Research left both diode lots `unresolved` with what it tried. Claude searched nothing, as no marking was searchable ("a close-up of one body is needed"); Sol searched the green-band lot's partial "1N" fragment, cited the Taitron datasheet it opened, and said it doesn't link to the lot.
+- "Could not determine" is used where it applies: in batch 4, condition and old-stock signals for every lot and the date code of both diode lots, each with its reason ("No legible print", "Close-up only"). Research left both diode lots `unresolved` with what it tried. Claude searched nothing, as no marking was searchable ("a close-up of one body is needed"); Sol searched the green-band lot's partial "1N" fragment, cited the Taitron datasheet it opened, and said it didn't establish a match to the lot.
 - Sol's Research resolved the IC as Motorola SN74LS688N: MPN high, maker medium, each citing the photo and a 1996 Motorola selection guide.
 - Research on the IC (Claude, after Match was answered "It's a new Part") cited TI's product page and datasheet: type, package and temperature high, description medium, a proposed new category low, and a note that no Motorola document was opened.
+- Batch 3's Examine, also on Claude, gave the diode's packaging as "could not determine" but left condition and old-stock signals out on every lot, and the date code out on both diode lots. The design makes each facts field optional (`design.md`, the `examine-facts/1` decision), so an absent field reads as not examined rather than undetermined; the two runs differed only in which fields they gave.
 - No session history names a refusal. The history doesn't list refused tool calls, so this can't rule one out.
 
 Findings:
@@ -384,6 +385,11 @@ Review round 2 (GPT-6.2 Sol on `14d8f62d5`; read on its first run): 1 blocking, 
 
 1. Fixed: batch 4's row said each lot had a Research identity; only the two diode lots did, and the IC had `research/1`.
 2. Fixed: #1113 and #1114 were filed Medium and Low; both are reached in normal use with visible effects, which `docs/KNOWN_ISSUES.md` rates High.
+
+Review round 3 (GPT-6.2 Sol on `b38317523`; read on its first run): 1 blocking, 1 non-blocking, both fixed.
+
+1. Fixed: the PR's count of 16 "could not determine" covered batches 4 and 5 only and left out batch 3, which used it once and left fields out; the count now says so, and the notes record batch 3's omissions as allowed by the design.
+2. Fixed: the Taitron sentence said the datasheet doesn't match the lot; Sol said only that it didn't establish a match.
 
 ## Open items
 
