@@ -386,6 +386,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. For stock fields, rule 1 did not cover the operator values Review already treats as decided: cleared, unknown, or inherited from a set batch default. Rule 1 now uses `decided` from `records-stock.ts` (design D1, two scenarios, tasks 1.2 and 5.1).
 
+### Review round 46 (GPT-6.2 Sol on `18fa9f069`)
+
+1 blocking, fixed. Applied to tags, round 45's `decided` rule would hide the NOS and NSN suggestions after the operator removed a tag. The rule now covers only the scalar stock fields: packaging, date code and condition. Agent tags stay suggestions whatever the operator's tag selection (D1, task 1.2).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
