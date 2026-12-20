@@ -141,6 +141,24 @@ These are the last two integration points of the round-5 decision. Impact check:
 
 Impact check: the hold change touches D1 rule 2, the hold note, DF-10's entry, and the stage-pipeline requirements "Asked and holding values", "A doubtful identity holds…" and "Identify then continue". The scenarios that assumed an undetermined MPN holds after Match settles ("An unreadable MPN" and "The manufacturer is still unknown") are rewritten to a Low value held by the setting. The approval issue `field_unanswered` follows the hold, so it no longer fires for these fields after Match settles. `grep -n "could not determine"` over the specs found no other scenario that depends on the old hold.
 
+### Review round 8 (GPT-6.2 Sol on `809dd70bf`)
+
+2 blocking and 1 non-blocking, all fixed:
+
+1. A Low MPN held by the setting, with a manufacturer nobody can read, could still stay held for ever after a clear search, because `set_mpn` needs a manufacturer. The importer cannot import an MPN without its manufacturer, so once Match settles with the manufacturer blank, the MPN is neither held nor provisional. It stays asked (design D2, new scenario).
+2. The rewritten identify-mode scenario held on an MPN that the amendment makes Research's, and Research values never hold. The scenario now holds on Examine's Low manufacturer, which the amendment leaves unchanged.
+
+- Non-blocking: task 4.2 now states when undetermined fields are released.
+
+This is the round-7 class (an identity hold with no way out) in its last combination. Impact check: every combination of the two identity fields was enumerated against the release rules:
+
+- both doubtful: confirm;
+- MPN doubtful, maker blank: released at settle;
+- MPN blank, maker doubtful: released at settle, and the maker can be confirmed only with an MPN, so it is released at settle too, by the same rule;
+- both blank: released at settle.
+
+The third case shows the rule must cover a manufacturer without an MPN as well. The design states it in both directions.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

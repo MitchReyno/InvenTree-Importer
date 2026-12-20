@@ -90,7 +90,7 @@ The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be t
 
 ### Requirement: Asked and holding values
 
-The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important, except that an MPN or manufacturer SHALL stop being held once Match has settled the lot. A field that is not important SHALL NOT be held.
+The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date code, condition and NOS signals. A Low value in one SHALL be asked about, and SHALL be used as provisional or held by the Low setting. One Examine could not determine SHALL be asked about, and held when important. A field that is not important SHALL NOT be held.
 
 #### Scenario: A setting changes the outcome at once
 
@@ -120,17 +120,27 @@ A lot whose current identity has an MPN or manufacturer that holds work SHALL NO
 - **WHEN** the operator answers the MPN
 - **THEN** Match searches again with the answered MPN, and once it settles the lot's Research and Images can be claimed
 
+#### Scenario: A Low MPN under the default setting
+
+- **GIVEN** an identity whose first candidate's MPN is Low, while Low values are provisional
+- **WHEN** Match settles the lot
+- **THEN** the MPN is provisional and asked, and Research and Images can be claimed
+
+### Requirement: An identity nobody can settle stops holding
+
+An MPN or manufacturer Examine could not determine SHALL stop being held once Match has settled the lot. An MPN or manufacturer whose counterpart is still blank once Match has settled SHALL be neither held nor provisional, since neither can be imported alone. Both SHALL stay asked.
+
 #### Scenario: A maker nobody can identify
 
 - **GIVEN** a lot with a readable NSN whose manufacturer Examine could not determine
 - **WHEN** Match's search by the NSN settles clear with no candidates
 - **THEN** Research and Images can be claimed, approval is not held by the manufacturer, and its question line stays
 
-#### Scenario: A Low MPN under the default setting
+#### Scenario: An MPN whose maker nobody can identify
 
-- **GIVEN** an identity whose first candidate's MPN is Low, while Low values are provisional
-- **WHEN** Match settles the lot
-- **THEN** the MPN is provisional and asked, and Research and Images can be claimed
+- **GIVEN** a lot with a readable NSN, an MPN at Low and a manufacturer Examine could not determine, while Low values hold
+- **WHEN** Match's search settles clear
+- **THEN** neither field holds Research, Images or approval, both stay asked, and the MPN is not imported
 
 ## MODIFIED Requirements
 
@@ -162,6 +172,6 @@ When Match's search after an identify-mode amendment settles with no candidates,
 
 #### Scenario: The MPN is still doubtful
 
-- **GIVEN** a reel identified in identify mode, whose MPN stays Low after the amendment, while Low values hold
+- **GIVEN** a reel identified in identify mode as 1N4148W-7-F, whose manufacturer Examine gave at Low and the amendment left unchanged, while Low values hold
 - **WHEN** pass 2 settles with no candidates
-- **THEN** full-mode Research and Images wait until the operator answers the MPN question.
+- **THEN** full-mode Research and Images wait until the operator confirms the identity.

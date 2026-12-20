@@ -141,7 +141,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
 
-- [ ] 4.2 RED: the gate holds full-mode Research and Images for an undetermined MPN, releases on the answer or a Match decision, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
+- [ ] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
 
 - [ ] 4.3 GREEN: currentness and the gate.
 
