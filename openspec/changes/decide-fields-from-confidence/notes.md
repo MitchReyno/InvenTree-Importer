@@ -233,6 +233,10 @@ Impact check: `VIEW_REFERENCED` is shared by the sweep and by `lockRequeueCandid
 
 Impact check: `selectBatchResultBytes` is read by `requireRoom` for every kind of result, so all publish paths see the new charge. Charging regardless of the setting keeps a later setting change from overflowing a batch.
 
+### Review round 17 (GPT-6.2 Sol on `cf02cc0e8`)
+
+1 blocking, fixed. The round-16 allowance left out the prompt that the derived question repeats. The allowance is now the largest serialized derived question, prompt included, as escaped UTF-8 JSON. It is defined beside `fieldQuestion` and checked by a test that serializes a question at every limit.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
