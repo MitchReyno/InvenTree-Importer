@@ -72,7 +72,7 @@ A value the field's operator edit would refuse SHALL be shown under the question
 
 ### Requirement: A field question's assumption follows the outcome
 
-A field question's assumption SHALL name the agent's value only when that value is used and offered. It SHALL say the field is held when it is held, and left blank otherwise.
+A field question's assumption SHALL name the agent's value when that value is used and the field's operator edit accepts it, whether or not the step offers it as an option. It SHALL say the field is held when it is held, and left blank otherwise.
 
 #### Scenario: A held quantity
 

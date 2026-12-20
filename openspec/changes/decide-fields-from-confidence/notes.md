@@ -378,6 +378,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Round 41's "Left blank when nothing is offered" fallback contradicted round 42's rule that the assumption follows the outcome. The fallback is removed: the assumption always follows the outcome. Added a scenario and test for a held, undetermined quantity with no alternatives.
 
+### Review round 44 (GPT-6.2 Sol on `55fc857c4`)
+
+1 blocking, fixed. Rounds 42 to 44 found the same class: the assumption mixed the value's outcome with how the step presents it. The rule now depends only on the value. It names the agent's value when that value is used and the field's operator edit accepts it, whatever the step's shape. It says held when the value is held, and left blank otherwise. Task 3.3 tests each combination: a single value as a number step under both Low settings, an undetermined held quantity, and an unmappable provisional condition.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
