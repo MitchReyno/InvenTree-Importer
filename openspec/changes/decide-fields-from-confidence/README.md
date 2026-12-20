@@ -110,7 +110,7 @@ All settled on 2026-12-20 apart from where a provisional value's reason is read,
 
 - **How an outcome shows, "unconfirmed on the value, questions below it".** Mitch chose on 2026-12-19, from options on the Bench Intake Redesign board (section "Confidence and sources on every value"):
   - **The chip.** It shows confidence and sources only, never an outcome segment or border.
-  - **A provisional value.** It is in use until it is confirmed at approval. The value is italic with a dashed underline, and CSS adds a muted trailing `?`, so the `?` is not part of a copied value. A full row adds a light italic "Unconfirmed" after it; in a table the value alone carries it.
+  - **A provisional value.** It is in use until it is confirmed at approval (in a field that does not ask, it is imported only once confirmed, DF-11). The value is italic with a dashed underline, and CSS adds a muted trailing `?`, so the `?` is not part of a copied value. A full row adds a light italic "Unconfirmed" after it; in a table the value alone carries it.
   - **A held value**, not yet used, shows as muted text without the dashed underline.
   - **A field that is asked about or holding work** gets a line under its row: a tinted box, blue for a question and orange for a hold. The box holds:
 

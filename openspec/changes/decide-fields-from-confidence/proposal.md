@@ -7,7 +7,7 @@ Every agent value now carries a confidence level and its sources (`confidence-an
 After this change the app decides what happens to each agent value from its confidence, its sources, how much the field matters and the operator's settings:
 
 - **Accepted.** A High value with sources and no conflict is used, and fills its record without a Confirm. A value that cannot be imported as given is never accepted.
-- **Provisional.** A Medium value, a High value with no sources on an important field, or a value whose sources conflict is used with a heads-up, and is confirmed before approval.
+- **Provisional.** A Medium value, a High value with no sources on an important field, or a value whose sources conflict is used with a heads-up. In a field that asks, it is confirmed before approval; in any other field, it is imported only once confirmed (DF-11).
 - **Asked.** A Low value or a field Examine could not determine shows a question worked out from the agent's material, never stored: a prompt, figures, the alternatives and whether free text makes sense.
 - **Holding.** An asked field that matters also holds work: a doubtful MPN or manufacturer holds Research, Images and approval; a doubtful quantity holds approval only.
 
@@ -47,7 +47,7 @@ In scope:
 2. Two settings: what a Low value does (provisional by default, or holding), and which of quantity, packaging, date code and condition are important (quantity by default). MPN and manufacturer are always important.
 3. Question material on Examine's doubtful fields, refused as correctable when missing; the app shows a question for each doubtful field, worked out from the field, and its answer is the operator's edit.
 4. Holds: a doubtful identity holds full-mode Research, Images and approval, not Match's search or identify-mode Research; any other important doubtful field holds approval only.
-5. Review: accepted values fill the record and reach preparation; provisional values block approval until confirmed or replaced; asked fields that hold approval block it until answered.
+5. Review: accepted values fill the record and reach preparation; provisional values in fields that ask block approval until confirmed or replaced, and other provisional values are imported only once confirmed; asked fields that hold approval block it until answered.
 6. The display Mitch chose on 2026-12-19, the settings and the approval check in the interface.
 7. The facts record no longer goes stale when the operator sets the quantity (the limit carried from BI-070).
 8. A live VM check.
@@ -85,8 +85,8 @@ None.
 - `processing-agent-sessions`: question material on doubtful Examine fields; the app's field questions; an answer becoming the accepted value.
 - `processing-stage-pipeline`: the outcome rule; identity holds; the operator's quantity no longer making the facts stale.
 - `processing-lot-forming`: an accepted estimate needs no Accept.
-- `review-records`: accepted values fill the record; provisional values are confirmed.
-- `approval-preparation`: unconfirmed values and open field questions block approval; accepted values reach the plan.
+- `review-records`: accepted values fill the record; provisional values fill marked unconfirmed.
+- `approval-preparation`: unconfirmed values in fields that ask and open field questions block approval; other unconfirmed values wait for confirmation; accepted values reach the plan.
 - `processing-workspace`: Examine's field list shows each field's outcome.
 - `app-settings`: the two settings.
 - `ui-design-system`: the outcome on the value, and the question or hold line under its row.

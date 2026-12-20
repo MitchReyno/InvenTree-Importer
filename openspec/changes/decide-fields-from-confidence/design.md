@@ -45,7 +45,7 @@ Rule 2 holds whatever the value's level or stage, so a High MPN from Research wi
 
 "Asked" is independent of "used": a field is asked when it asks (D2), it is Low or undetermined, and the operator has not given it.
 
-"Used" decides what Review fills (D9): accepted fills; provisional fills marked unconfirmed; held, shown only and blank fill nothing. Of these, only held holds stages; held and provisional both block approval (D8). "Asked" decides whether the field has a question (D5). The two combine: under the default setting a Low quantity is provisional and asked; a Low condition with conflicting alternatives, important, with Low set to hold, is held and asked, so it does not fill its field and has a question line under it.
+"Used" decides what Review fills (D9): accepted fills; provisional fills marked unconfirmed; held, shown only and blank fill nothing. Of these, only held holds stages; held, and provisional in a field that asks, block approval (D8); other provisional values are planned only once confirmed (DF-11). "Asked" decides whether the field has a question (D5). The two combine: under the default setting a Low quantity is provisional and asked; a Low condition with conflicting alternatives, important, with Low set to hold, is held and asked, so it does not fill its field and has a question line under it.
 
 What a held value holds:
 
@@ -161,7 +161,7 @@ What is left, owned by `notify-sessions-of-overrides`: the lead is no longer tol
 - **Approval.** Review's material gains two blocking issues for `/7` lots:
 
   - `field_unanswered`: a field whose outcome holds approval is asked ("Answer the question about this lot's quantity before approving it.");
-  - `value_unconfirmed`: a provisional value in a field that asks (D2: MPN, manufacturer, quantity, packaging, date code, condition) on the lot's selected records ("Confirm or replace the lot's 2 unconfirmed values before approving them."), listing the fields.
+  - `value_unconfirmed`: a provisional value in a field that asks (D2: Examine's MPN, manufacturer, quantity, packaging, date code, condition) on the lot's selected records ("Confirm or replace the lot's 2 unconfirmed values before approving them."), listing the fields.
 
   A provisional value in any other field, such as a Research parameter, description or name, does not block. The operator cannot decline a Part spec value, because a spec value cannot be empty, so blocking would leave only a wrong import or an invented value. Such a value shows unconfirmed and is planned only once the operator confirms it, as today. Mitch chose this on 2026-12-21 (DF-11), narrowing DF-7 to the fields the operator can clear.
 
@@ -170,7 +170,8 @@ What is left, owned by `notify-sessions-of-overrides`: the lead is no longer tol
 ### D9. Accepted values reach the record and the plan
 
 - **Records projection.** By the "used" part of the outcome: an accepted agent value fills its field, shown with the agent's level and sources; a provisional one fills it marked unconfirmed, with a Confirm action; a held, shown-only or blank one does not fill it; a held value shows muted, and a shown-only one shows beside the field with "Not imported without a manufacturer" (or "without an MPN"). By the "asked" part, independently: an asked field has the question or hold line under its row.
-- **Preparation.** `materializeWithMedia` takes the lot's accepted agent values from the same model and rule, already mapped to importable values (a value that cannot be imported as given is never accepted, D1), over the lot's current outputs, capture and the settings, and records each in the plan with its stage and proposal as the value's source. Operator values come from capture as today. Because approval blocks on any provisional or held value, the plan holds only accepted and operator values.
+- **Preparation.** `materializeWithMedia` takes the lot's accepted agent values from the same model and rule, already mapped to importable values (a value that cannot be imported as given is never accepted, D1), over the lot's current outputs, capture and the settings, and records each in the plan with its stage and proposal as the value's source. Operator values come from capture as today. Provisional values in fields that ask, and held values, block approval. Other provisional values are left out of the plan until confirmed (DF-11). So the plan holds only accepted and operator values.
+- **A Part not yet started.** An agent-made lot whose Part has no spec yet keeps today's `part_choice_required` and Confirm all (`records-projection.ts`, `records-proposed.ts`). Confirm all writes the proposed values into the spec as the operator's, as today. Accepted values fill a spec only once it exists, because the spec needs a name and category the operator starts it with.
 - **Stock details** (everything on a stock item but its quantity: packaging, date code, condition, tags) go through preparation by the same path and checks as the operator's confirmed stock details, whatever those checks are when PR-B lands. Today that is the build constant `STOCK_DETAILS_APPLIED` (`contracts/src/capture-stock.ts`, false). `import-parity-with-cli` task 5 replaces it with the deployment's capability and blocks preparation where a deployment cannot apply confirmed details; accepted agent details then block the same way, because they share the path. Until then, Review keeps today's "not applied yet" notice (`stock_details_unapplied`) for agent and operator details alike. Outcomes, questions and holds still apply, so an answer given now is applied once the capability lands. This needs no delivery order between the two changes: whichever lands second adds its tests for the other's state (recorded in both changes' tasks).
 - **Review binding.** A lot's review binds to its subject's fact bytes (`retain` in `intake-server/src/review/model.ts`, checked by `currentReviews`). Those bytes hold capture's lot, not agent values. So the lot's and its Part's facts gain the accepted and provisional agent values they use, each as its field, value and used state, added only when present so other fact bytes are unchanged. Provenance (the proposal ID) is left out: a republish that keeps a value keeps the review. A newer output that changes a used value or its state voids the review, as a capture edit does today.
 - **Approval** re-derives the plan under its lock, as today, and refuses a preparation whose plan changed: a newer output, an answer or a changed setting each produce a different plan.
@@ -185,7 +186,7 @@ As Mitch chose on 2026-12-19 (the brief's "Decided"):
 - **A provisional value** is italic with a dashed underline and a CSS trailing `?`, and a full row adds "Unconfirmed" after it.
 - **A held value** is muted, without the underline.
 - **An asked or holding field** gets a tinted line under its row with an icon, a label ("Question", "Holds Research and Images", "Holds approval"), the question on one line and an Answer button that opens the question in place. A compact table shows it as a sub-row with an "Answer ›" pill, reusing the parameter table's conflict sub-rows.
-- **The reason** for a provisional value is read in the chip's popover, beside the confidence reason: the agent's `why`, or the app's wording ("High, but no sources for an important field").
+- **The reason** for a provisional value is read in the chip's popover, beside the confidence reason: the agent's `why`, or the app's wording ("High, but no sources for an important field"). For a provisional value in a field that does not ask, the popover also says "Not imported unless confirmed" (DF-11).
 
 Processing › Examine's field list uses the same pieces. Its "Provisional" label, which today means "a question about the record is open", becomes "Question open", so "provisional" has one meaning.
 
@@ -220,7 +221,7 @@ Examine's pack and guide rows for `shared-vm-agent/4` are replaced in place by a
   - each projection's outcome equals a fresh `valueOutcome` over a fresh `lotFields`;
   - the questions shown equal `fieldQuestion` over a fresh model, and an answer is applied only when its `basis` matches;
   - no full-mode Research or Images work is claimed or sent for a lot whose identity holds stages, while identify-mode Research may be, and a lot whose hold clears becomes claimable in full mode;
-  - Review's blocking issues equal the provisional and approval-holding fields;
+  - Review's blocking issues equal the provisional values in fields that ask, plus the asked fields that hold approval; a provisional value in a field that does not ask raises none and is not planned;
   - an answered field is accepted with the operator as source;
   - no field with an operator value or Match decision is asked.
 - **Component tests** (`frontend`): the provisional, held, question and hold states in Records, the parameter table's sub-row, the Examine field list, the settings card and the approval check.

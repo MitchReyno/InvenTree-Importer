@@ -397,8 +397,6 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 ### Review round 48 (Opus subagent on `de8d20f2a`)
 
-From this round, Mitch asked for reviews by an Opus subagent instead of Codex.
-
 1 blocking, fixed by Mitch's decision DF-11. A provisional Research Part value, such as a Medium parameter, blocked approval, but the operator could not decline it: a spec value cannot be empty. Only fields that ask now block. Other provisional values show unconfirmed and are planned once confirmed (D8, requirement, scenario, task 5.1). This is the class of round 14: every blocker needs an operator action that clears it without importing the value.
 
 3 non-blocking, 2 fixed:
@@ -407,6 +405,25 @@ From this round, Mitch asked for reviews by an Opus subagent instead of Codex.
 - "An unreadable MPN" now gives the manufacturer.
 
 The third, that rule 1 does not cover Part fields, is moot under DF-11: Part fields use Review's existing `current(spec)` test.
+
+### Review round 49 (Opus subagent on `014750308`)
+
+1 blocking, fixed. DF-11 did not reach three design statements: the sequence-test invariant (design D9 verification), the outcome summary (D1) and preparation's reason (D9). Each now says that only provisional values in fields that ask block. Impact search: `grep -rni "provisional[^.]*block|block[^.]*provisional|confirmed before approval|confirmed at approval|unconfirmed values[^.]*block"` over the change. Matches and actions:
+
+- design.md lines 48, 173 and 223: fixed.
+- proposal.md lines 10, 50 and 89: fixed. Line 88 was also fixed.
+- README.md line 113: qualified.
+- README.md line 70: kept, since the brief's decision list stays as recorded.
+- The approval-preparation requirements: already correct.
+- tasks.md lines 160 and 168: correct.
+
+5 non-blocking, all fixed:
+
+1. D8 now names Examine's MPN and manufacturer. A new scenario shows that a provisional Research MPN does not block. DF-11 covers identity values chosen from Research, because those fields do not ask.
+2. The proposal and brief wording now follows DF-11.
+3. The popover says "Not imported unless confirmed" for provisional values in fields that do not ask (D10).
+4. A lot whose Part has not been started keeps today's `part_choice_required` and Confirm all (D9).
+5. A duplicate line in these notes is removed.
 
 ## Open items
 
