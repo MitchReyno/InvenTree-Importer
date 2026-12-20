@@ -159,6 +159,21 @@ This is the round-7 class (an identity hold with no way out) in its last combina
 
 The third case shows the rule must cover a manufacturer without an MPN as well. The design states it in both directions.
 
+### Review round 9 (GPT-6.2 Sol on `dd79d0bbd`)
+
+1 blocking, fixed:
+
+1. The round-8 release rule sat beside the outcome table instead of in it. So a Low MPN with a blank manufacturer was held by rule 3 and released by D2 at once. The release also said both fields stay asked, which contradicted the asked rule for Research values. The release is now D1 rule 2, ahead of every rule except the operator's own value. It adds a "shown only" use: displayed, but not imported, held or provisional. Whether a field is asked is left to the asked rule. Contract vectors cover High, Medium and Low values from Examine and Research.
+
+Impact check: every reader of "used" was checked for the new "shown only" value, by searching the design for "fills" and "blocks":
+
+- Review's fill (D9): fills nothing, displayed;
+- preparation: not planned;
+- approval: does not block;
+- the gate: does not hold.
+
+The specs' outcome requirements now name the release as taking precedence.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

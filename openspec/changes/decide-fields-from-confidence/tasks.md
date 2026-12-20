@@ -57,7 +57,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.1 Confirm the Examine schemas, `sourcesSummary` and the settings contract are as the design describes.
 
-- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an undetermined MPN or manufacturer before and after Match settles, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
+- [ ] 1.2 RED: add contract vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `examineFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
 - [ ] 1.3 GREEN: write `examineFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, and the settings fields as unregistered additions.
 

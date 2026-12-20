@@ -128,7 +128,7 @@ A lot whose current identity has an MPN or manufacturer that holds work SHALL NO
 
 ### Requirement: An identity nobody can settle stops holding
 
-An MPN or manufacturer Examine could not determine SHALL stop being held once Match has settled the lot. An MPN or manufacturer whose counterpart is still blank once Match has settled SHALL be neither held nor provisional, since neither can be imported alone. Both SHALL stay asked.
+Once Match has settled a lot, an MPN or manufacturer that is blank, or whose counterpart is blank, SHALL be neither held nor provisional, whatever its level or stage, and a value SHALL be shown but not imported, since neither can be imported alone. This SHALL take precedence over every outcome rule except the operator's own value. Whether each is asked SHALL follow the asked rule.
 
 #### Scenario: A maker nobody can identify
 
@@ -136,11 +136,17 @@ An MPN or manufacturer Examine could not determine SHALL stop being held once Ma
 - **WHEN** Match's search by the NSN settles clear with no candidates
 - **THEN** Research and Images can be claimed, approval is not held by the manufacturer, and its question line stays
 
+#### Scenario: Research's MPN without a maker
+
+- **GIVEN** a lot whose MPN Research gave at High from a datasheet and whose manufacturer Examine could not determine
+- **WHEN** Match's search settles clear
+- **THEN** the MPN is shown but not imported, it is not asked since it is Research's, and the manufacturer is asked
+
 #### Scenario: An MPN whose maker nobody can identify
 
 - **GIVEN** a lot with a readable NSN, an MPN at Low and a manufacturer Examine could not determine, while Low values hold
 - **WHEN** Match's search settles clear
-- **THEN** neither field holds Research, Images or approval, both stay asked, and the MPN is not imported
+- **THEN** neither field holds Research, Images or approval, the MPN is shown but not imported, and both stay asked, being Examine's Low and undetermined fields
 
 ## MODIFIED Requirements
 
