@@ -10,6 +10,12 @@ An agent's value SHALL keep its chip as it is and show its outcome on the value 
 - **WHEN** the lot's row renders
 - **THEN** the condition is italic with a dashed underline and a trailing `?`, copying it gives "new, unused", and its chip's popover gives the reason it is unconfirmed
 
+#### Scenario: A provisional value that does not block
+
+- **GIVEN** a started Part with Research's parameter "Package SOD-123" at Medium
+- **WHEN** the operator opens its chip's popover
+- **THEN** the popover gives the reason it is unconfirmed and says it is not imported unless confirmed
+
 ### Requirement: Questions and holds show under the row
 
 A field that is asked about or holds work SHALL have a line under its row with an icon, a label naming what waits ("Question", "Holds Research and Images", "Holds approval"), the question on one line with the full text in its tooltip, and an Answer button. A question that holds work SHALL show only as the hold. In a compact table the line SHALL be a sub-row with an "Answer ›" pill, and the whole sub-row SHALL open the question.

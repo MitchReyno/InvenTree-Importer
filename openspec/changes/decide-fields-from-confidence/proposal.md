@@ -6,7 +6,7 @@ Every agent value now carries a confidence level and its sources (`confidence-an
 
 After this change the app decides what happens to each agent value from its confidence, its sources, how much the field matters and the operator's settings:
 
-- **Accepted.** A High value with sources and no conflict is used, and fills its record without a Confirm. A value that cannot be imported as given is never accepted.
+- **Accepted.** A High value with sources and no conflict is used, and fills its record without a Confirm (an agent-made Part is first started with Confirm all, as today). A value that cannot be imported as given is never accepted.
 - **Provisional.** A Medium value, a High value with no sources on an important field, or a value whose sources conflict is used with a heads-up. In a field that asks, it is confirmed before approval; in any other field, it is imported only once confirmed (DF-11).
 - **Asked.** A Low value or a field Examine could not determine shows a question worked out from the agent's material, never stored: a prompt, figures, the alternatives and whether free text makes sense.
 - **Holding.** An asked field that matters also holds work: a doubtful MPN or manufacturer holds Research, Images and approval; a doubtful quantity holds approval only.

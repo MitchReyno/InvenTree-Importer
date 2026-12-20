@@ -15,6 +15,16 @@ For a `/7` lot decided as fill what's missing, a Research value that fills a gap
 - **WHEN** the operator prepares the lot without confirming it
 - **THEN** no gaps fill is planned and approval is not blocked by it
 
+### Requirement: An agent-made Part starts with Confirm all
+
+Outcomes SHALL fill an agent-made Part's spec only once it has one. Until then, the Part SHALL keep today's proposed values and Confirm all. Confirm all SHALL start the spec from every proposed value, accepted or provisional, as the operator's.
+
+#### Scenario: A Part not yet started
+
+- **GIVEN** a `/7` lot whose agent-made Part has no spec, and Research's output with a category, a High parameter and a Medium parameter
+- **WHEN** the operator opens the Part and presses Confirm all
+- **THEN** before Confirm all, both parameters are proposed and approval is blocked until the Part is started; after it, both are the operator's values
+
 ## MODIFIED Requirements
 
 ### Requirement: Agent values fill records by their outcome
@@ -29,7 +39,7 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 
 #### Scenario: An accepted parameter
 
-- **GIVEN** Research proposed a 16 MHz frequency at High from the datasheet page it read
+- **GIVEN** an agent-made crystal Part already started, and a later Research output proposing a 16 MHz frequency at High from the datasheet page it read
 - **WHEN** the operator opens the Part in Review › Records
 - **THEN** the frequency is the Part's value, shown with Research's level and source, and offers no Confirm.
 

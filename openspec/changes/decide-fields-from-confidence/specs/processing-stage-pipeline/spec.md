@@ -106,12 +106,6 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 - **WHEN** Review reads the lot
 - **THEN** the MPN is provisional until the operator confirms it, which searches again
 
-#### Scenario: A Research MPN does not block
-
-- **GIVEN** a `/7` lot whose agent-made Part has Research's MPN 1N4148W-7-F by Diodes Inc. at High, which Match has not searched
-- **WHEN** the operator prepares and approves the lot without confirming it
-- **THEN** approval is not blocked by it, and the Part is planned with its MPN as it was, not 1N4148W-7-F
-
 #### Scenario: Match searched only an NSN
 
 - **GIVEN** a lot Match searched by its NSN, and Research's catalogue choice of 1N4148W-7-F by Diodes Inc. at High from the datasheet

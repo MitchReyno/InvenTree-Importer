@@ -425,6 +425,20 @@ The third, that rule 1 does not cover Part fields, is moot under DF-11: Part fie
 4. A lot whose Part has not been started keeps today's `part_choice_required` and Confirm all (D9).
 5. A duplicate line in these notes is removed.
 
+### Review round 50 (Opus subagent on `5c248cab8`)
+
+1 blocking, fixed. The review-records requirement said accepted values fill an agent-made Part's spec without confirmation. D9 keeps today's Confirm all for a Part with no spec, and that rule had no requirement. New requirement "An agent-made Part starts with Confirm all", with a scenario and a 5.1 vector. "An accepted parameter" and "A doubtful Research parameter" now start from an already started Part, with the value from a later Research output.
+
+Open item: accepted values skip confirmation only for Parts already started, or for a later Research output. The first Confirm all still confirms every proposed value. Starting a Part from accepted values alone would need provisional names and categories handled. Left for a later change, if Mitch wants it.
+
+5 non-blocking, all fixed:
+
+- "A Research MPN does not block" moved under "Other provisional values wait for confirmation", with a spec that has no MPN, and added to 5.1.
+- The popover copy has a scenario and a task 8.1 test.
+- D9's reason is reworded.
+- D1's decision list is updated.
+- D2's "They" is now "Other Research values".
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

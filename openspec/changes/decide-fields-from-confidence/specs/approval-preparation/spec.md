@@ -40,9 +40,15 @@ For a `/7` lot, a provisional value in a field that does not ask, such as a Rese
 
 #### Scenario: A doubtful Research parameter
 
-- **GIVEN** a `/7` lot whose Part has Research's parameter "Package SOD-123" at Medium, which the operator thinks is wrong
+- **GIVEN** a `/7` lot whose agent-made Part is already started, and a later Research output with the parameter "Package SOD-123" at Medium, which the operator thinks is wrong
 - **WHEN** the operator prepares and approves the lot without confirming it
 - **THEN** approval is not blocked by it, and the Part is planned without that parameter
+
+#### Scenario: A Research MPN does not block
+
+- **GIVEN** a `/7` lot whose agent-made Part is started with no MPN, and a later Research output giving MPN 1N4148W-7-F by Diodes Inc. at High, which Match has not searched
+- **WHEN** the operator prepares and approves the lot without confirming it
+- **THEN** approval is not blocked by it, and the Part is planned with no MPN
 
 ### Requirement: Accepted values reach the plan
 
