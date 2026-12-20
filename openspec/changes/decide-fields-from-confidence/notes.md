@@ -324,6 +324,10 @@ Open item for `import-parity-with-cli`: its task 5 should include agent-accepted
 
 Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lotDismissalFacts`, the Part's `factDigest`) and the warning dispositions. All of them now change when a used agent value changes. That is intended, because a dismissal was given against the old value. `/6` lots and lots with no used agent values keep their bytes.
 
+### Review round 32 (GPT-6.2 Sol on `b00ead7bc`)
+
+1 blocking, fixed. Quantity answers required a whole number, but the `Quantity` scalar allows decimals (2.5 metres of cable). Answers now use the same validation as Review's quantity edit (design D6, new scenario, task 3.3).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

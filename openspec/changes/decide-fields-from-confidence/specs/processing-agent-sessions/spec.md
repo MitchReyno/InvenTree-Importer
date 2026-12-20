@@ -176,7 +176,7 @@ MPN and manufacturer questions SHALL be answered together through Review's ident
 
 ### Requirement: A stale field answer is refused
 
-An answer to a field question, including an identity answer through Review's confirmation, SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity that is not a whole number SHALL be refused as invalid.
+An answer to a field question, including an identity answer through Review's confirmation, SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
 
 #### Scenario: The question changed
 
@@ -195,6 +195,12 @@ An answer to a field question, including an identity answer through Review's con
 - **GIVEN** Review's identity confirmation opened from the lot's MPN question
 - **WHEN** Examine publishes a newer identity for the lot and the operator then confirms
 - **THEN** the confirmation is refused because the question changed, and the operator is shown the current one
+
+#### Scenario: A measured quantity
+
+- **GIVEN** a question about a lot of cable measured in metres
+- **WHEN** the operator types 2.5
+- **THEN** the lot's quantity is 2.5 from the operator
 
 #### Scenario: Not a number
 
