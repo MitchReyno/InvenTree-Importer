@@ -14,4 +14,4 @@ Processing › Examine SHALL list, for each lot, the values of its current ident
 
 - **GIVEN** a lot whose MPN Examine could not determine
 - **WHEN** the operator opens the lot in Processing › Examine
-- **THEN** the MPN row has a line reading "Holds Research and Images" with Examine's prompt and an Answer button that opens the question in place.
+- **THEN** the MPN row has a line reading "Holds Research and Images" with Examine's prompt and an Answer button that shows the question in place.

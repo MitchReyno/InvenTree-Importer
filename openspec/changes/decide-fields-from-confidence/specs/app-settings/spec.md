@@ -6,7 +6,7 @@ Settings › Agents SHALL offer what an Examine value at Low confidence does, pr
 
 #### Scenario: Low values hold
 
-- **GIVEN** a lot whose condition is Low, with an open question, while condition is important
+- **GIVEN** a lot whose condition is Low, asked, while condition is important
 - **WHEN** the operator sets Low values to holding and saves
 - **THEN** the condition holds the lot's approval until the question is answered
 

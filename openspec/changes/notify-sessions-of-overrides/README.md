@@ -36,6 +36,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - **An observation edit makes the identity stale whatever was edited.** The identity keeps each member observation's revision, so correcting a visible count marks the identity stale and releases the lot, even though `confidence-and-sources-on-every-value` moves the quantity out of the identity. That change defers this limit to here.
 - **A session is not told when a lot's fact changes.** After `confidence-and-sources-on-every-value`, a fact Examine republishes reaches a working session only through its brief's current view. That change defers this limit to here too.
 - **The lead is not told when the operator sets the quantity.** Once [`decide-fields-from-confidence`](../decide-fields-from-confidence/) lands, an operator's quantity no longer makes Examine's facts stale, so the lead no longer gets a stale notice for it (its design D7). An answer to a field question still reaches the lead as an answer.
+- **The lead is not told of a field answer.** [`decide-fields-from-confidence`](../decide-fields-from-confidence/) works out field questions from Examine's doubtful fields and stores an answer only as the operator's edit, so the Examine lead never learns what the operator chose.
 
 ## Relation to other work
 

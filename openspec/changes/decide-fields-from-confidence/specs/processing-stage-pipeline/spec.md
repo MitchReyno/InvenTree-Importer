@@ -12,9 +12,9 @@ For `/7` work the app SHALL work out each agent value's outcome whenever it is r
 
 #### Scenario: Identify-mode Research still runs
 
-- **GIVEN** a lot with no strong key whose MPN Examine could not determine, with an open question
+- **GIVEN** a lot with no strong key whose MPN Examine could not determine, so the MPN is asked
 - **WHEN** the lot's identify-mode Research gives the MPN 1N4148W-7-F at High from the datasheet
-- **THEN** the identify-mode Research ran despite the hold, the question is superseded, and the lot's full-mode Research and Images can be claimed once Match settles
+- **THEN** the identify-mode Research ran despite the hold, the MPN is no longer asked, and the lot's full-mode Research and Images can be claimed once Match settles
 
 ### Requirement: Accepted and provisional values
 
@@ -44,11 +44,27 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 - **WHEN** Review reads the lot
 - **THEN** the date code is provisional, with the reason that it cannot be imported as given
 
+#### Scenario: A change to a shared draft Part
+
+- **GIVEN** lots A and B sharing a draft Part
+- **WHEN** Research's amendment for A gives a more specific MPN at High from the datasheet
+- **THEN** A's MPN is provisional until the operator applies it to the shared Part or gives A its own draft
+
 #### Scenario: A Low NSN
 
 - **GIVEN** an identity with an NSN at Low
 - **WHEN** Review reads the lot
 - **THEN** the NSN is provisional and no question is opened
+
+### Requirement: The field model chooses each value once
+
+The MPN and manufacturer a lot's outcome, question, hold and plan use SHALL be the values Review fills for its Part: Research's catalogue choice when it applies, otherwise the merged identity. A field whose chosen value is not Examine's SHALL NOT be asked.
+
+#### Scenario: A catalogue correction
+
+- **GIVEN** a lot whose MPN Examine gave as 1N4148 at Low, asked, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
+- **WHEN** Review reads the lot
+- **THEN** the MPN shown, held on and planned is 1N4148W-7-F, accepted, and the MPN is not asked
 
 ### Requirement: Asked and holding values
 
@@ -56,7 +72,7 @@ The fields that ask are Examine's MPN, manufacturer, quantity, packaging, date c
 
 #### Scenario: A setting changes the outcome at once
 
-- **GIVEN** a condition at Low with an open question, while Low values are provisional and condition is important
+- **GIVEN** a condition at Low, asked, while Low values are provisional and condition is important
 - **WHEN** the operator sets Low values to holding
 - **THEN** the next read shows the condition holding approval, with no new question opened
 
@@ -72,7 +88,7 @@ A lot whose current identity has an MPN or manufacturer that holds work SHALL NO
 
 #### Scenario: An unreadable MPN
 
-- **GIVEN** a lot whose identity could not determine the MPN, with an open question
+- **GIVEN** a lot whose identity could not determine the MPN, so the MPN is asked
 - **WHEN** Match settles the lot
 - **THEN** Match searched with the markings, and Research and Images wait until the question is answered
 
@@ -86,7 +102,7 @@ A lot whose current identity has an MPN or manufacturer that holds work SHALL NO
 
 - **GIVEN** an identity whose first candidate's MPN is Low, while Low values are provisional
 - **WHEN** Match settles the lot
-- **THEN** the MPN is provisional with an open question, and Research and Images can be claimed
+- **THEN** the MPN is provisional and asked, and Research and Images can be claimed
 
 ## MODIFIED Requirements
 

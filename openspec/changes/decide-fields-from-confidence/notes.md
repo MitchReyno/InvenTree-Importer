@@ -23,7 +23,7 @@ The brief's question of where a provisional value's reason is read is settled by
 
 - Review already treats every `/7` value as proposed until confirmed, and Confirm sends the operator's own capture edit. "Accepted" therefore changes what Review fills and what preparation plans, not only the display (design D9).
 - Preparation reads capture's rows through `materializeWithMedia`, not the records projection, so it needs the rule too.
-- `processing_question.message_id` is unique, so one publish cannot open a question for each doubtful field without a migration (design D5).
+- `processing_question.message_id` is unique, so one publish could not open a question for each doubtful field without a migration. Moot since round 3: field questions are not stored (design D5).
 - `ExamineRecord.provisional` in the frontend already means "a question about it is open"; the plan renames its label to "Question open" (design D10).
 
 ### Adversarial pass before review round 1 (2026-12-20)
@@ -68,6 +68,22 @@ Impact check of the fixes: readers of the field question's state (the opener, th
 **The loop was not converging.** Findings 2, 3 and 5 repeat round 1's classes (field selection, question construction, invariants against the question lifecycle). The shared cause was each reader selecting and validating fields itself. Rule adopted: one field model, `examineFields`, is the only place that says what a field's value, alternatives, material and importability are and whether it asks; the publish check, the opener, the rule, the projections, preparation and the sequence test all read it (design D1). Mitch is told in the session's report.
 
 Impact check of the fixes: every reader named in D1 now takes the model; the opener's option values are a new stored field (state table); the import mappings move from Review's Confirm path into the model, and Confirm keeps calling them; the review-records requirement no longer ties filling to asking; the sequence-test invariants are restated over the model.
+
+### Review round 3 (GPT-6.2 Sol on `4e91c5710`)
+
+7 blocking, all fixed:
+
+1. Generated questions could not pass retained-message validation, which ties a question to a `question` message.
+2. An accepted Research amendment could change a draft Part shared with other lots without the operator's decision. Such a value now cannot be imported as given, so it stays provisional (design D2, new scenario).
+3. A provisional Research amendment left Examine's question open with an obsolete candidate.
+4. Review gives Research's catalogue choice precedence over the merged identity, and the model did not. The model now uses `mpnCandidate`, so the value shown, held on and planned is one value (new requirement "The field model chooses each value once").
+5. A stored MPN question would have set the record-wide provisional mark on the identity and its successors.
+6. Start fresh treats an old attempt's questions as superseded, which kept questions could not survive.
+7. PR-B changed approval semantics while the old "confirm to use" copy stayed until PR-C. PR-B now ships a minimal accurate display (task 5.4).
+
+**The second non-converging round.** Findings 1, 3, 5 and 6 came from one design choice: storing each field question as an agent-question row, which ties it to a session message, an attempt and the record-wide provisional mark. Mitch chose on 2026-12-21 to derive field questions instead ("Derive them (Recommended)"). `fieldQuestion` works them out from the field model on every read; an answer carries the `basis` it was shown with, is refused as changed when the basis differs, and is stored only as the operator's capture edit. The lead is not sent field answers; `notify-sessions-of-overrides` owns telling it (added to the design's risks).
+
+Impact check of the fixes: readers of question rows are unchanged, because no new rows exist. The answer route reuses Review's Confirm edits and the capture lock. The dedupe now reads the model as well as question rows. Needs you lists field questions from the projection. The approval issue was renamed `field_unanswered`; every mention was searched (`grep -rn field_question_open`, none left). The sequence invariants were restated over `fieldQuestion` and `basis`. The migration no longer touches the question tables.
 
 ## Open items
 

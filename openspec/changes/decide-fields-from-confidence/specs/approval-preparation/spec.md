@@ -2,7 +2,7 @@
 
 ### Requirement: Doubtful values block approval
 
-For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field whose value is provisional on the lot's selected records, naming the fields, and for each unanswered field question whose field holds approval. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
 
 #### Scenario: An unconfirmed condition
 
@@ -12,7 +12,7 @@ For a `/7` lot, preparation and approval SHALL raise a blocking issue for each f
 
 #### Scenario: A question that holds approval
 
-- **GIVEN** a `/7` lot with an open question about its quantity, which is important
+- **GIVEN** a `/7` lot whose quantity is asked and held, since it is important
 - **WHEN** the operator prepares the lot
 - **THEN** preparation is blocked until the question is answered
 
