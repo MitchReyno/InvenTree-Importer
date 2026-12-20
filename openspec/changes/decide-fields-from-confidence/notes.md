@@ -348,6 +348,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Binding reviews to proposal IDs meant a republish with the same date code voided the review, against task 5.1. Reviews now bind to each used value's field, value and used state, not its provenance. A republish that keeps the values keeps the review (D9, state table, requirement, new scenario, task 5.1).
 
+### Review round 38 (GPT-6.2 Sol on `cbcc38986`)
+
+1 blocking, fixed. Research's aliases and cross-references have levels but were not in the model's inputs. This is the coverage class of rounds 23 to 26, so the fix tests the rule directly. The model's input is now every level-bearing value in the lot's current outputs. A contract test walks every registered output schema for `confidence` properties and fails if `lotFields` does not place one. Aliases and cross-references are shown only (new scenario, task 1.2).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

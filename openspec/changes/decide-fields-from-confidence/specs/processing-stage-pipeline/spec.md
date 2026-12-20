@@ -70,6 +70,12 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 - **WHEN** the operator prepares the lot
 - **THEN** the type is shown with its level, nothing is planned from it, and approval is not blocked by it
 
+#### Scenario: Research's aliases
+
+- **GIVEN** Research's identity giving an alias 1N4148WS at Medium and a cross-reference at Low
+- **WHEN** the operator prepares the lot
+- **THEN** both are shown with their levels, nothing is planned from them, and approval is not blocked by them
+
 #### Scenario: A description for an existing Part
 
 - **GIVEN** a lot matched to an existing Part, and Research's description for it at High from the datasheet
