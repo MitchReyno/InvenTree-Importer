@@ -328,6 +328,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Quantity answers required a whole number, but the `Quantity` scalar allows decimals (2.5 metres of cable). Answers now use the same validation as Review's quantity edit (design D6, new scenario, task 3.3).
 
+### Review round 33 (GPT-6.2 Sol on `68bb1c8c8`)
+
+1 blocking, fixed. The main dedupe also covers answered questions, but a derived question leaves no row once answered. A later stage could therefore ask again about a field the operator had settled. The dedupe now also refuses while the operator's value stands (rule 1), unless the ask brings new evidence or a conflict (design D5, new scenario, task 3.3).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
