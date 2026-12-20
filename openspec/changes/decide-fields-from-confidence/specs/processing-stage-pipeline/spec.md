@@ -181,3 +181,19 @@ When Match's search after an identify-mode amendment settles with no candidates,
 - **GIVEN** a reel identified in identify mode as 1N4148W-7-F, whose manufacturer Examine gave at Low and the amendment left unchanged, while Low values hold
 - **WHEN** pass 2 settles with no candidates
 - **THEN** full-mode Research and Images wait until the operator confirms the identity.
+
+### Requirement: Identity amendments update the lot
+
+For `/7` work, a lot SHALL have one current identity: Examine's base merged with Research's amendments, each field keeping its stage, proposal and source. An amendment MAY add identifiers and aliases and refine fields, which update an agent-made, unedited lot's proposed label and fill its unshared draft Part by their outcome ("Agent values fill records by their outcome"). It SHALL NOT silently replace Examine's identity or change an operator's value. Successors SHALL pin the merged identity's revision.
+
+#### Scenario: Refined identifiers
+
+- **GIVEN** an agent-made lot labelled "Reel TK-1N4148" that the operator hasn't edited
+- **WHEN** Research's amendment adds MPN 1N4148W-7-F and manufacturer Diodes Inc.
+- **THEN** the lot's proposed label becomes "1N4148W-7-F diodes (TK-1N4148)", Review shows each field with its source and outcome, and Examine receives a revision naming the added fields.
+
+#### Scenario: A different part
+
+- **GIVEN** Examine's identity 1N4148
+- **WHEN** Research's amendment says the markings decode to 1N914
+- **THEN** both identities are shown, the lot's identity is not replaced, and the conflict is settled by a question.

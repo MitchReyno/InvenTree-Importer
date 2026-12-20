@@ -174,6 +174,17 @@ Impact check: every reader of "used" was checked for the new "shown only" value,
 
 The specs' outcome requirements now name the release as taking precedence.
 
+### Review round 10 (GPT-6.2 Sol on `9e9419d1e`)
+
+2 blocking and 1 non-blocking, all fixed:
+
+1. A NOS question had no answer for "not NOS". Every signal list maps to one NOS tag. The question is now a choice of "New old stock" and "Not new old stock": the first adds the tag through Review's Confirm, and the second sets the lot's own tags without NOS. Either way the lot then has its own tags, which counts as the operator's value (design D5 and D6).
+2. The main requirement "Identity amendments update the lot" still required confirmation for an unshared draft Part. It is now modified to fill by outcome, and the shared-Part safeguard stays in its own requirement.
+
+- Non-blocking: "only held blocks" was corrected. Held holds stages, and held and provisional both block approval.
+
+Impact check: the NOS change touches the step table, the answer route and the asked test. Today's `examineTags` mapping is unchanged. An operator's own tag selection made for another reason also counts as settling NOS. That is deliberate: the operator has chosen the tags while the proposal was shown. Task 4's acceptance list now names the three identity requirements added or modified since round 7.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

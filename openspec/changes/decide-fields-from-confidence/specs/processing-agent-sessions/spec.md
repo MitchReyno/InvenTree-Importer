@@ -130,6 +130,12 @@ An answer to a field question SHALL make the typed value its chosen option stand
 - **WHEN** the operator answers with 1N4148W-7-F made by Diodes Inc. in Review's identity confirmation
 - **THEN** both are the operator's, the lot's identity revision advances, and Match searches again with that MPN and manufacturer
 
+#### Scenario: Not new old stock
+
+- **GIVEN** a lot whose NOS signals Examine gave at Low, with its question shown
+- **WHEN** the operator chooses "Not new old stock"
+- **THEN** the lot's own tags are its tags without NOS, the NOS value is the operator's, and the lot shows no NOS question
+
 #### Scenario: A structured value
 
 - **GIVEN** a question about a lot's packaging, offering Examine's "cut tape, opened" and an alternative "reel, sealed"
