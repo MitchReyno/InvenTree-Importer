@@ -406,6 +406,10 @@ The delta specs were merged into `processing-agent-sessions`, `processing-lot-fo
 
 The final open items are the list below; none blocks the change's outcome. #1113 and #1114 were found by the live check, #1054 was seen there and is older.
 
+The sync order awaits Mitch's confirmation, as `archive.md` asks for any overlap warning; the PR does not merge without it. The historical register `docs/PLANNED_FUNCTIONALITY.md` is frozen (`docs/openspec.md`), so BI-070's delivery is recorded in `planning.json` only.
+
+Review round 1 (GPT-6.2 Sol on `1e8827ba3`): 3 blocking. Fixed: the frozen register had been edited (restored byte for byte); the archive move left six relative links in `design.md` and `proposal.md` one level short (every relative link in the archive now resolves). Open: the sync-order confirmation above.
+
 ## Open items
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
