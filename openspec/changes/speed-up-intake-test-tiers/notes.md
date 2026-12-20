@@ -183,6 +183,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 ## Open items
 
 - \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
+- \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
 
 ## PR-A review
 
@@ -211,3 +212,13 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 ### Round 2 — Codex (`gpt-6.2-sol`) on `f9fbadc23` (2026-12-19T19:50+11:00)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Both Round 1 findings verified fixed; no new findings within scope and bar.
+
+## The allow-list stopgap for #1101
+
+From 2026-12-20, the required Intake Tests / Unit job failed on `main` and on every intake PR, with every test passing. Each run, one of `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` (2.6–2.8 s on CI) went over the 2.6 s file budget. All three go on `tooling/test-budgets/allow.json` under #1101 until the budget scales with the run's speed.
+
+Impact check: `report.cjs` is the list's only reader. On the two failed CI speed reports it exits 0 with the list; other files' budgets, the per-test budgets and the elapsed gate still apply. `tooling/tests/test-budgets.test.mjs` and `coverage.test.cjs`: 84 passed.
+
+Review round 1 (GPT-6.2 Sol on `32d00b25e`): 2 blocking, both fixed. #1101 was missing from the open items, and its priority was Low where a CI-only defect is Medium; the issue is now Medium.
+
+Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section records the rounds. The loop stops here; nothing left touches the code.
