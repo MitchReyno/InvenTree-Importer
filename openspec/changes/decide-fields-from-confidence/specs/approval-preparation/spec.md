@@ -68,10 +68,16 @@ Accepted stock details, everything on a stock item but its quantity, SHALL be pr
 
 ### Requirement: A changed agent value voids the lot's review
 
-A lot's review, and its Part's, SHALL bind to the accepted and provisional agent values the lot uses, with the outputs that gave them. A newer output that changes one SHALL void the review, as a capture edit does.
+A lot's review, and its Part's, SHALL bind to the accepted and provisional agent values the lot uses, and to whether each is accepted or provisional, but not to which output gave them. A newer output that changes one SHALL void the review, as a capture edit does, and one that keeps them SHALL NOT.
 
 #### Scenario: A newer date code after review
 
 - **GIVEN** a `/7` lot marked reviewed while its date code 2318 was accepted
 - **WHEN** Examine publishes facts giving date code 2320 at High, and the operator prepares the lot
 - **THEN** the lot is no longer reviewed, and preparation does not use the earlier review
+
+#### Scenario: A republish with the same date code
+
+- **GIVEN** a `/7` lot marked reviewed while its date code 2318 was accepted
+- **WHEN** Examine publishes facts again giving date code 2318 at High
+- **THEN** the lot stays reviewed

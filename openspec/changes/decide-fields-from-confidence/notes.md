@@ -344,6 +344,10 @@ Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lo
 
 1 blocking, fixed. Round 31 changed what a review's stored dependency bytes hold, but the state table had no row for them. Added a row for `manual_review.dependency_bytes` and its digest.
 
+### Review round 37 (GPT-6.2 Sol on `a525357f8`)
+
+1 blocking, fixed. Binding reviews to proposal IDs meant a republish with the same date code voided the review, against task 5.1. Reviews now bind to each used value's field, value and used state, not its provenance. A republish that keeps the values keeps the review (D9, state table, requirement, new scenario, task 5.1).
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).
