@@ -58,7 +58,7 @@ A High value with sources and no conflict SHALL be accepted, and so SHALL a High
 
 ### Requirement: Values the app cannot use as given
 
-A value that cannot be imported as given, or a Research MPN that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
+A value that cannot be imported as given, or a selected MPN and manufacturer, from any stage, that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
 
 #### Scenario: A description for an existing Part
 
@@ -84,6 +84,12 @@ A value that cannot be imported as given, or a Research MPN that the lot's lates
 - **WHEN** Review reads the lot
 - **THEN** the MPN is provisional until the operator confirms it, which searches again
 
+#### Scenario: An Examine pair from two candidates
+
+- **GIVEN** an identity whose first candidate gives MPN 1N4148W at High with no manufacturer and whose second gives manufacturer Vishay at High, and a settled search of each candidate's own keys
+- **WHEN** Review reads the lot
+- **THEN** the MPN is provisional until the operator confirms 1N4148W by Vishay, which searches again
+
 #### Scenario: A change to a shared draft Part
 
 - **GIVEN** lots A and B sharing a draft Part
@@ -105,6 +111,12 @@ NOS signals SHALL NOT be asked about, held or added automatically, at any level.
 - **GIVEN** a lot whose NOS signals Examine gave at High from a label photo
 - **WHEN** the operator prepares the lot without adding the suggestion
 - **THEN** the stock item is planned without the NOS tag
+
+#### Scenario: Removing an added NOS
+
+- **GIVEN** a lot whose NOS suggestion the operator added, and then removed from the lot's tags
+- **WHEN** the projection is read again and the operator prepares the lot
+- **THEN** the suggestion is shown again and the stock item is planned without the NOS tag
 
 #### Scenario: Adding the suggestion
 
