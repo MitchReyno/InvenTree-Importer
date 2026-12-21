@@ -479,8 +479,21 @@ This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer
 3. The `field_basis` check covers both fields, refuses when either is no longer asked, has a `field_question_changed` refusal body, and loads Processing lazily.
 4. The proposal's impact section and task 3's scope name the new contract, check and form.
 
+### Review round 54 (Opus subagent on `48e2d34f8`)
+
+1 blocking, fixed. The `field_basis` check recomputed `fieldQuestion` for both fields. But a field that is not asked has no question, so with only the MPN asked, the check either refused every answer or missed a manufacturer change. `field_basis` now carries one identity basis, both fields' values and source proposal IDs from `lotFields` plus each asked step's digest, recomputed from a fresh `lotFields` (D6, task 1.3, 3.3 vectors). This is the identity-answer class. The rule: an answer path must name a check the code can work out for every field it writes.
+
+2 non-blocking:
+
+1. Fixed: `recordOwnParts` runs only after `start_part`.
+2. Deferred limit, Low: a Part with no spec linked to several lots. The `part` create sets the identity for every linked lot, but `field_basis` checks only the answering lot. Reaching this needs an operator Part shared across lots with different Examine identities. Owner: a follow-up issue filed at delivery if PR-B does not fix it.
+
 ## Open items
 
+- Low: an identity answer through the Part-start form on a Part with no spec shared by several lots checks only the answering lot's basis (round 54). PR-B fixes it or files the known issue.
+
 - DF-8 and DF-9, before the interface PR (task 7).
+
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
+
 - The lead is no longer told by a stale notice when the operator sets the quantity (design D7). Owned by `notify-sessions-of-overrides`, whose brief now lists it.
