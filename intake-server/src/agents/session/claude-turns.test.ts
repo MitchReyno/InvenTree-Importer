@@ -195,6 +195,19 @@ describe('claude-turns', () => {
     )
   })
 
+  test('a later turn fails under its own assistant error, not an earlier one', () => {
+    const cli = turns()
+    cli.begin(admitted)
+    cli.read(assistant([{ type: 'text' }], 'invalid_request'))
+    cli.read(result())
+    cli.begin(later)
+    const failed = refusal(() =>
+      cli.read(result({ subtype: 'error_during_execution', is_error: true })),
+    )
+    assert.strictEqual(failed.code, 'agent_turn_failed')
+    assert.strictEqual(failed.providerError?.kind, 'unknown')
+  })
+
   type Event =
     | { kind: 'init'; variant: 'base' | 'drift'; cwd: string }
     | { kind: 'assistant'; tool: string }
@@ -252,13 +265,15 @@ describe('claude-turns', () => {
           })
           return 'started'
         case 'assistant':
-          cli.read(assistant([{ type: 'tool_use', name: event.tool }]))
-          return 'read'
+          return cli.read(assistant([{ type: 'tool_use', name: event.tool }]))
+            ? 'succeeded'
+            : 'read'
         case 'result':
-          cli.read(
+          return cli.read(
             event.ok ? result() : result({ is_error: true, subtype: 'error_during_execution' }),
           )
-          return event.ok ? 'succeeded' : 'read'
+            ? 'succeeded'
+            : 'read'
       }
     } catch (error) {
       return (error as NativeSessionError).code

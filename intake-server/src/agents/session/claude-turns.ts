@@ -127,6 +127,8 @@ export class ClaudeTurns {
       })
     }
     this.running = false
+    // A later turn's failure is named by its own frames.
+    this.assistantError = undefined
     return true
   }
 }
