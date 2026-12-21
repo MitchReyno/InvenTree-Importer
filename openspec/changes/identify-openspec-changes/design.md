@@ -22,6 +22,15 @@ Unnumbered changes keep ordinary kebab-case names. They can be proposed, reviewe
 - Use canonical names in stored relationships so unnumbered owners remain addressable. Resolve a supplied BI reference to that exact owner before saving. Preserve historical prerequisite meaning, including cancellation and prior ownership. Reject missing, ambiguous and cyclic references.
 - Keep history lookup and structured fields usable. Announce the narrative output change below to CLI and JSON consumers. Derive the legacy ID array for existing consumers from the optional ID. Add priority filtering to the generated backlog and keep stable ordering. Do not maintain an index.
 
+### Unfinished work after cutover
+
+The current archive guide transfers legacy IDs. Replace that rule at cutover. Once imported or issued, a number stays with its directory through archive.
+Move the unfinished decision, blocker and prerequisites in the same PR to one active successor with its own name and optional independent allocation. Set its `priorChange` to the immediate predecessor. Preserve earlier links, comments and evidence.
+Allow a numbered archive without a terminal decision for transferred work only when this successor exists. Preserve unassessed historical imports as verified at cutover.
+
+Derive continuation from the inverse of `priorChange` for transferred work. Reject forks, cycles and orphaned transfers, including removal of an established link.
+Lookup by any previous name or ID shows the exact historical record and the current endpoint. Dependencies on transferred work require verified delivery at the endpoint. Cancellation leaves them unsatisfied even when lookup suggests a replacement.
+
 ### Creation with or without a number
 
 Use `pnpm openspec:new some-example-change` for numbered work. Provide `--no-bi` for offline creation. Plain `openspec new change` remains valid for unnumbered work. Agent instructions must respect an unnumbered choice and never allocate on lookup, update or archive.
@@ -92,6 +101,13 @@ Protect allocator configuration and the workflow against deletion, renaming or r
 At cutover, run the old inventory reader from the trusted parent against that parent only. Compare its expected owners to the generated candidate, including the exact path map and sidecar reconciliation. Keep the transition check reproducible from Git without shipping the old parser.
 Bind subsequent comparisons to the verified first-parent transition and require a fresh target before merging. Never execute historical or candidate scripts with a credential. Use a dedicated read-only verification job, separate from candidate tests, that reads candidate blobs as bounded data.
 Install its trusted logic in A and switch modes at B. Check path filters even for metadata-only changes. Restore rejected ownership or policy from the last verified state rather than legitimising damage on the next push.
+
+A installs a separate [pull_request_target workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target) on main for every PR to main, with no path exclusions.
+Grant only contents and Actions read access and PR read access. Use the trusted main definition and verifier. Fetch the synthetic merge as Git objects and verify both parents against the current base and head. Never check out or execute the candidate, install its dependencies or use shared caches.
+Protect the verifier and its entrypoint under the same drift checks as the allocator. Record the PR, parent SHAs and tree in the result. Support a manual rerun from current main by PR number when the base moves.
+
+Before merge, the maintainer or merging agent must verify the exact trusted workflow run and matching current revisions, including for B. Missing, skipped, stale or changed invocation blocks merge. A same-named status is insufficient.
+This is a project merge rule. Do not assume GitHub branch protection enforces it. Push checks are diagnostic only. If the trusted entrypoint itself is damaged on main, halt merges and issuance and verify repairs separately from the last trusted revision before restoring service.
 
 For affected open work, record the old and new branch identities in the cutover PR. Refresh branches and reconcile both sides before continuing any implementation, including new files that Git failed to move.
 Keep already merged subjects unchanged. For post-merge cleanup, match both old and new identities to the same owner and retain the longest-name and merged-commit safety checks.

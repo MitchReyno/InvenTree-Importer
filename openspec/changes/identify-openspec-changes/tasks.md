@@ -40,6 +40,8 @@ PR A. Use disposable copies. Keep the live register check and existing planning 
 - [ ] 2.3 Build a deterministic dry run that lists moves, field and comment destinations, affected links and unresolved records. Preserve cancellation, acceptance, historical evidence, redirects and prior ownership. Reject collisions, missing owners, false completion and edits since the input snapshot.
 - [ ] 2.4 Exercise native creation, list, status, instructions, validation and archive under the pinned CLI. Rehearse twice, including interrupted recovery. Compare a normalized inventory and every reference, including historical links the ordinary checker excludes.
 - [ ] 2.4a Install the read-only verifier in A. Load it from the trusted target parent on PRs and the before revision on pushes. Test the transition on fixtures and leave enforcement of new ownership dormant until B.
+  Exercise a missing or altered verification workflow, a skipped job, a same-named result and a stale merge tree. Verify the independent main invocation and manual refresh.
+  Test consecutive transfers through numbered and unnumbered successors, including lookup, completion, cancellation, missing links and competing successors.
 - [ ] 2.5 Run `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/openspec-overlap.test.mjs tooling/tests/unused-code.test.mjs`, `pnpm test:tooling`, `pnpm lint:tooling`, `pnpm docs:check` and `pnpm test:obligations`. Review the lockfile and new dependency.
 
 ## 3. Switch existing work and future creation
@@ -52,6 +54,7 @@ PR B. Refresh against main after A. Coordinate active branches with a short plan
 - [ ] 3.4 Rewrite references across archives, current work, instructions, specs, docs, scripts, tests, branch examples and planned-code annotations. Verify every moved target, fragment, redirect and historical citation. Publish the map and branch reconciliation instructions on the PR.
 - [ ] 3.5 Switch the backlog, allocation command and CI checks. Remove the frozen file, marker, retirement code, runtime Markdown parsing and obsolete special cases. Keep independent import verification. Check trusted-base ownership, new allocation proof and offline reads. Refuse stale writers.
 - [ ] 3.6 Update `docs/openspec.md`, project configuration, schema, templates, phase guides and both copies of affected skills, including planned functionality, propose and explore. Explain optional numbering, canonical names, YAML comments, changed output and recovery. Verify mirror parity.
+  Replace the archive guide’s legacy ID transfer rule and document the trusted run check in the merge instructions. Qualify the check on B before merge.
 - [ ] 3.7 Re-run A’s checks plus `pnpm workflow-sync`, `pnpm test:openspec`, `pnpm lint:unused`, `pnpm lint:markdown`, `pnpm lint:backend`, `pnpm test`, `openspec schema validate bench-intake --json` and `python3 -m unittest discover -s .github/scripts -p 'test_*.py'`.
   Compare history and active lists before and after. Check BI-007, BI-012, BI-073 and BI-074, each prior owner and a new unnumbered brief. Rehearse restoration and run fresh CI if the target moves.
 
