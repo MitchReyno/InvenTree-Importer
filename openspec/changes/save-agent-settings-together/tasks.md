@@ -773,6 +773,34 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 19.5 From review round 1: the catalogue answer says whether a read is requested or running (`read_underway`), apart from the list's state, so a list from an earlier sign-in offers no second read while its own runs. It is a read level 3 field: a build that asks at a lower level gets the answer without it, and the page reads an answer without it by its state. Contract, server answer, fixtures and the action's rule change together; no stored field is added.
 
+## 20. Show a checked credential's model list before Save
+
+- PR delivery: its own pull request, after the plan update that adds this task.
+
+- Outcome: Design decision 15 (Mitch, 2026-12-19). A checked Claude API key or subscription token shows its model list on the card before Save, and the save publishes that list as the new version's list until the regular read replaces it. Resolves #1013.
+
+- Prerequisites: Task 19.
+
+- TDD approach:
+  - guest: a check answer carries the cut pages and the count; a list over the catalogue frame limit answers the count with no list; a request over `COMMAND_FRAME_LIMIT` is still refused; the protocol version moved up and an earlier guest reads as outdated;
+  - server: the worker stores the normalised list before a reply that stays within the notification limit, through the real worker-to-API channel, and never changes it; a refused, unavailable, shape-only, Codex, ChatGPT or imported hold has none, and a list the normaliser refuses leaves the hold without one; the hold reply carries it; adoption writes the version's catalogue row with source `api` and the check time, leaves a row with a later list alone, and writes nothing for a hold without a list; a release, expiry or Discard writes no catalogue row;
+  - sequence: the catalogue sequence test's generator gains check, adopt-with-list and the save's read landing, in any order with worker rounds, and checks that a version's row only ever moves to a later list;
+  - frontend, by role and label: the held list in the popover and pickers with its note and time; chosen models kept and marked; no Read again on a held list; the after-Save note for a method with no list; Discard and expiry return the card to today's list; after Save, the page's first catalogue answer shows the published list as current with no VM read in between, and a replayed save does the same, and a same-method replacement with no list shows the earlier list marked, with no warnings.
+
+- Verification: the guest and server checks, the catalogue sequence test at `TEST_PROFILE=deep`, the frontend checks, a demo recording, and a real VM check after `pnpm vm:setup` (asked first).
+
+- [ ] 20.1 Search for every reader of the check answer, the hold record and reply, `COMMAND_FRAME_LIMIT`, the command protocol version and `agent_vm_model_catalog` writers, and record the search and each match in `notes.md`. Check the Bench Intake Redesign artifact for a model row state that covers a list read at check time; if none does, use the card's existing popover pattern and record the departure.
+
+- [ ] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
+
+- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, including a version a lost reply left without a hold record (regression), the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
+
+- [ ] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
+
+- [ ] 20.5 Update `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` within their word budgets, run the checks above, record the demo and results in the PR description, and remove `TODO(#1013)` markers if any; the PR says `Fixes #1013`.
+
+- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`.
+
 ## 12. Sync specs and archive
 
 - PR delivery: PR-Z, the change's final PR.
