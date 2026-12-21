@@ -422,6 +422,58 @@ describe('records-proposed', () => {
     assert.strictEqual(proposed.result.ok, true, JSON.stringify(proposed.result))
   }
 
+  test('an MPN with a drafted manufacturer is the operator’s correction, searched with the drafted name', async (t) => {
+    const { manual, fixture: pipeline } = await pipelineFixture({})
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      identify: true,
+      note: REEL,
+      fixture: pipeline,
+      store: manual.store,
+    })
+    const { fixture, batchId } = batch
+    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const research = await fixture.db.pool.query<{ attempt_id: string }>(
+      "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+      [reel.id],
+    )
+    await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    await settleMatch(fixture, manual.matchReader)
+    const refs = await observeCompany(fixture, batchId)
+    const maker = randomUUID()
+    await edit(fixture, batchId, {
+      kind: 'catalogue_draft',
+      op: 'create',
+      drafts: [{ draft_id: maker, kind: 'manufacturer', value: { name: 'Diodes Zetex' } }],
+    })
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: '1N4148WS-7-F diode',
+      lot_ids: [reel.id],
+      spec: {
+        name: '1N4148WS-7-F diode',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: { draft_id: maker, kind: 'manufacturer' }, mpn: '1N4148WS-7-F' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleMatch(fixture, manual.matchReader)
+    const corrected = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+    assert.strictEqual(corrected.identity.kind, 'operator')
+    assert.isTrue(
+      corrected.keys.some(
+        (key) =>
+          key.kind === 'mpn' && key.mpn === '1N4148WS-7-F' && key.manufacturer === 'Diodes Zetex',
+      ),
+      JSON.stringify(corrected.keys),
+    )
+  })
+
   test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({})
     const batch = await formedBatch(t, {

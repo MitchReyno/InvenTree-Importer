@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import {
   FIELD_QUESTION_PROJECTION_BYTES,
@@ -274,5 +275,108 @@ describe('field questions', () => {
     const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === led.lot.id)!
     assert.deepEqual(lot.quantity, { mode: 'set', value: '100' })
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+  })
+
+  /** A catalogue category and manufacturer, observed as Review's pickers record them. */
+  async function catalogue(batch: Batch) {
+    const { fixture, batchId } = batch
+    const context = fixture.config.targetContextId
+    const refs = { category: randomUUID(), company: randomUUID() }
+    for (const [id, model, pk, label, mapping] of [
+      [refs.category, 'category', '81', 'LEDs', { kind: 'category' }],
+      [
+        refs.company,
+        'company',
+        '61',
+        'Lite-On',
+        { kind: 'company', manufacturer: true, supplier: false },
+      ],
+    ] as const) {
+      await fixture.db.pool.query(
+        `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
+        [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
+      )
+    }
+    const ref = (id: string, model: 'category' | 'company', pk: string) => ({
+      observation_id: id,
+      target_context_id: context,
+      model,
+      pk,
+    })
+    return {
+      category: ref(refs.category, 'category', '81'),
+      company: ref(refs.company, 'company', '61'),
+    }
+  }
+
+  test('an identity edit sent from its question applies only while the question is asked with that basis', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const session = tools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const doubtful = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: led.sources },
+          markings: [
+            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+          ],
+          candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(doubtful.ok, true, JSON.stringify(doubtful))
+    const asked = (await questionsOf(batch, led.lot.id)).filter(
+      (question) => question.field === 'mpn',
+    )
+    assert.strictEqual(asked.length, 1)
+    const refs = await catalogue(batch)
+    const start = async (basis: string) =>
+      fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
+        field_basis: { lot_id: led.lot.id, basis },
+        change: {
+          kind: 'start_part',
+          label: 'Red LED',
+          lot_ids: [led.lot.id],
+          spec: {
+            name: 'Red LED',
+            category: refs.category,
+            parameters: [],
+            manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+            supplier: null,
+            tags: [],
+          },
+        },
+      })
+
+    const before = await snapshotOf(fixture, batchId)
+    const stale = await start('f'.repeat(64))
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
+    assert.deepEqual(
+      (stale.value as { questions: FieldQuestionDto[] }).questions.filter(
+        (question) => question.field === 'mpn',
+      ),
+      asked,
+    )
+    assert.deepEqual(await snapshotOf(fixture, batchId), before)
+
+    const started = await start(asked[0].basis)
+    assert.strictEqual(started.status, 200, JSON.stringify(started.value))
+    const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === led.lot.id)!
+    assert.isString(lot.part_subject_id)
+    // The identity is now the operator's, so the question has ended.
+    assert.deepEqual(
+      (await questionsOf(batch, led.lot.id)).filter((question) => question.field === 'mpn'),
+      [],
+    )
   })
 })

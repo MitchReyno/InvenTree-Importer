@@ -663,6 +663,11 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The capture revision is checked as every capture edit checks it (`revision_conflict`, refresh), besides the basis.
 - `ErrorDto` gains `questions` for `field_question_changed`. `stockFactConfirm` is now exported from the package.
 
+### PR-B task 3: `field_basis` on identity edits
+
+- `CaptureEdit.field_basis` is checked in Capture's shared `applyEdit`, under the lock and before the edit applies, through Processing's `checkFieldBasis` hook. It refuses `field_question_changed` with the lot's current questions unless the lot's MPN or manufacturer is still asked, every identity question with the given basis. `FieldBasis` moved from `processing.ts` to `capture.ts`, since `processing.ts` imports `capture.ts`.
+- `confirmedIdentifiers` takes an MPN whose manufacturer is a drafted name (a key with a manufacturer and no PK), so an identity answered with a new manufacturer records the operator's correction and Match searches with the drafted name. Its other readers (`correctionStands`, `followCorrections`, the Part-choice path) now let such a correction stand while the draft names it, as with a catalogue manufacturer.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

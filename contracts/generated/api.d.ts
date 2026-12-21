@@ -8038,6 +8038,10 @@ export interface components {
         CaptureEdit: {
             /** Format: int64 */
             expected_revision: string;
+            field_basis?: {
+                lot_id: string;
+                basis: string;
+            };
             change: {
                 /** @constant */
                 kind: "settings";

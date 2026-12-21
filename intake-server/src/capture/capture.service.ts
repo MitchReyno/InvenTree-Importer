@@ -64,6 +64,7 @@ import {
   validParameterFillValue,
   type CaptureEditDto,
   type FieldAnswerDto,
+  type FieldBasisDto,
   type ConfirmFillChangeDto,
   type ConfirmLocationChangeDto,
   type CaptureLotContextDto,
@@ -1565,6 +1566,12 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     input: FieldAnswerDto,
   ): Promise<CaptureEditDto['change']>
+  /** Processing's check of an identity edit's `field_basis`, under the capture lock. */
+  checkFieldBasis?(
+    client: PoolClient,
+    capture: CaptureSnapshotDto,
+    fieldBasis: FieldBasisDto,
+  ): Promise<void>
 }
 
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1590,6 +1597,12 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     locked: LockedCaptureEdit,
     input: CaptureEditDto,
   ) {
+    if (input.field_basis) {
+      if (!hooks?.checkFieldBasis) {
+        fail('field_answers_unavailable', 409)
+      }
+      await hooks.checkFieldBasis(c, locked.snapshot, input.field_basis)
+    }
     const applied = await locked.apply(input)
     // A different Part chosen for a draft Part, by the Part editor or a record edit such as
     // its MPN, corrects the identity of every lot linked to it.

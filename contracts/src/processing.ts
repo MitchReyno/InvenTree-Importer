@@ -1167,9 +1167,6 @@ export const FieldQuestion = object({
   basis: Digest,
 })
 
-/** An edit sent from an identity question: the lot and the question's echoed basis. */
-export const FieldBasis = object({ lot_id: Id, basis: Digest })
-
 /** The fields answered by the field-answer route; MPN and manufacturer are answered in Review. */
 export const ANSWERED_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
 
@@ -1357,5 +1354,4 @@ export type IdentifierKindDto = Static<typeof IdentifierKind>
 export type SessionProposalDto = Static<typeof SessionProposal>
 
 export type FieldQuestionDto = Static<typeof FieldQuestion>
-export type FieldBasisDto = Static<typeof FieldBasis>
 export type FieldQuestionChangedDto = Static<typeof FieldQuestionChanged>

@@ -6,6 +6,7 @@ import {
   type BatchMatchDto,
   type CaptureSnapshotDto,
   type FieldAnswerDto,
+  type FieldBasisDto,
   type FieldQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
@@ -70,8 +71,18 @@ export function fieldQuestionHooks(config: ProcessingConfig) {
       }
       return fieldAnswerChange(capture, input, current)
     },
+    /** An identity edit from a question stands only while its MPN or manufacturer is asked so. */
+    async checkFieldBasis(client: PoolClient, capture: CaptureSnapshotDto, given: FieldBasisDto) {
+      const asked = await lotQuestions(client, config, capture, given.lot_id)
+      const identity = asked.filter(({ question }) => IDENTITY_FIELDS.has(question.field))
+      if (!identity.length || identity.some(({ question }) => question.basis !== given.basis)) {
+        throw new FieldQuestionChangedError(asked.map(({ question }) => question))
+      }
+    },
   }
 }
+
+const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
 
 /** One lot's asked fields, with the values their options stand for, from a fresh read. */
 async function lotQuestions(
