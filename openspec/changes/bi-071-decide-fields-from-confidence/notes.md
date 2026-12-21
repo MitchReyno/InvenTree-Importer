@@ -637,6 +637,12 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - Texts are cut by `clipText` to the limit in UTF-16 units without splitting a character, so a cut text passes both the contract's code-point limit and a unit count.
 - Found while writing fixtures: PR-A's `lot-fields.contract.test.ts` gives the Examine job the lot as its subject, which the server never does (`processing_job_lead_subject_check`). The model keys proposals by their own `subject_id`, so no result depends on it; the new tests use the checked builders, which refuse it.
 
+### PR-B task 3: field questions on the Processing snapshot
+
+- `ProcessingSnapshot` gains optional `field_questions`, as D5 says ("Field questions add to the Processing snapshot"). The `FieldQuestion` schemas moved into `processing.ts`, beside the snapshot, since `field-questions.ts` imports from `processing.ts` and a cycle would leave the TypeBox values undefined at load; `field-questions.ts` re-exports them.
+- `processing/field-questions.service.ts` works them out for each active lot over the read's capture, Processing and Match, with the settings read once. `processingService.read` adds them when it reads sessions, and the records reader's `withProcessing` read (attention's) adds them over the Match read it already makes. Fill confirmations and media kinds are not read: in the model they change only Research's parameter fields, which never ask.
+- The array is bounded at 6000 (six fields for a thousand lots); the byte budget charged at publish is the real limit (task 3.2).
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

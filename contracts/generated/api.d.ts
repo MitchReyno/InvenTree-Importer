@@ -39483,6 +39483,92 @@ export interface components {
             archived?: boolean;
             /** @constant */
             pipeline?: "match";
+            field_questions?: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                }[];
+                basis: string;
+            }[];
         };
         ProcessingReceipt: {
             batch_id: string;

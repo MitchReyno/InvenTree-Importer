@@ -20,6 +20,7 @@ import { datasheetVersions, fillConfirmations } from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
+import { withFieldQuestions } from '#/processing/field-questions.service.ts'
 
 export interface RecordsReadOptions {
   /**
@@ -130,7 +131,12 @@ export function recordsReader(
               snapshot.archived,
             )
           : undefined
-      return { records, processing, match, matchWork, stageWork }
+      // Attention counts field questions beside the agents' own; Records alone needs none.
+      const asked =
+        requireProcessing && processing
+          ? await withFieldQuestions(client, binding, snapshot, processing, match)
+          : processing
+      return { records, processing: asked, match, matchWork, stageWork }
     })
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
