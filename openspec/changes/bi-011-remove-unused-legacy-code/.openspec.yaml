@@ -8,8 +8,8 @@ x-planning:
   size: L
   decision: Proposed
   conditions: Removing effects plans `/1`–`/3` and the plans from before
-    effects plans waits for BI-042 PR-E, which moves `pnpm dev` and retained
-    targets to `/4`. The `/6` pipeline goes first, as it shrinks the profile and
+    effects plans waits for BI-042 PR-E, which provisions `pnpm dev`'s mock on
+    `/4` in a fresh namespace; retained targets are not moved. The `/6` pipeline goes first, as it shrinks the profile and
     proposal work, once BI-077 has moved every profile to `/7`.
   intent: Sweep the backend, frontend, contracts, scripts and skills for unused
     legacy code and remove it. Candidates include superseded components,

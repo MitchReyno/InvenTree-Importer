@@ -61,8 +61,14 @@ export async function readAgentWriterUrl(
 /**
  * Creates the Examine writer role once per namespace and re-applies its grants on later starts.
  * The admin URL identifies the database; the stored URL is the new role's own login.
+ * `beforeCreate` is told the role's name before it exists, so a test can drop it.
  */
-export async function ensureAgentWriter(pool: Pool, root: string, adminDatabaseUrl: string) {
+export async function ensureAgentWriter(
+  pool: Pool,
+  root: string,
+  adminDatabaseUrl: string,
+  beforeCreate: (role: string) => void = () => {},
+) {
   const admin = new URL(adminDatabaseUrl)
   const databaseName = admin.pathname.slice(1)
   if (!/^intake_[a-z0-9_]+$/.test(databaseName)) {
@@ -90,6 +96,7 @@ export async function ensureAgentWriter(pool: Pool, root: string, adminDatabaseU
   } else {
     const name = `intake_agent_writer_${randomUUID().replaceAll('-', '')}`
     const password = generatePassword()
+    beforeCreate(name)
     await pool.query(
       `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 4; ${rolePasswordSql(name, password)}`,
     )

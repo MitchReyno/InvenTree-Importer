@@ -317,8 +317,8 @@
   {
     "file": "tests/execution/effects-cutover.functional.test.ts",
     "reason": "cross-area",
-    "areas": ["execution", "review", "operations", "dev"],
-    "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification, the packaged upgradeRetainedApply step and dev's bindRetainedRunner, plus migration 0065's refusals"
+    "areas": ["execution", "review", "operations"],
+    "why": "cases assert the review cutover's fence and switch, execution's gate, writer, claim bind, policy and read-only verification and the packaged upgradeRetainedApply step, plus migration 0065's refusals"
   },
   {
     "file": "tests/execution/fourth-effects.integration.test.ts",
