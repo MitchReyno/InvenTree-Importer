@@ -98,7 +98,7 @@ In scope, each value confirmed by the operator in Review before it is planned:
   - an operator action that fetches a Research datasheet URL as a retained PDF, under the research fetch policy.
 - **Provenance:** one JSON attachment per created or changed Part, ManufacturerPart, SupplierPart, stock item and company. It names the batch, the approval, each value written, its sources and the operator's edits.
 - **The import archive:** a deterministic zip of the batch's retained evidence, attached to the batch's supplier company when it has one.
-- **Plan version:** `bench-effects-plan/5` under `owned-fake-effects/5` and `inventree-effects/2`. A designated target moves to it through `pnpm apply:designate --next-build`, which this change adds.
+- **Plan version:** `bench-effects-plan/5` under `owned-fake-effects/5` and `inventree-effects/2`. Designation grants it to a new target. A target already designated on `/4` is not moved: as BI-042's D8 decides, its intake database is wiped and it is designated again, with no cutover.
 
 Non-goals:
 
@@ -117,7 +117,7 @@ Compatibility: retained `/1`–`/4` approvals keep their bytes and builds. The c
 
 The relevant code already exists:
 
-- **Executor and transport:** the effects executor, plan versioning and cutover (`intake-server/src/execution/`); BI-042's manifest-driven gating and `/4` real reply decoders.
+- **Executor and transport:** the effects executor and plan versioning (`intake-server/src/execution/`); BI-042's manifest-driven gating and `/4` real reply decoders.
 - **Records and capture:** capture edits and selections (`intake-server/src/capture/`); the records read and proposed values (`records/`, `contracts/src/records-proposed.ts`); `/3` fills with expected-value re-reads (`effects/stage-effects-*`).
 - **Media and fetching:** retained media, derivations and the bounded media decoder (`media-decoder/`, migration 0005); the research source fetch policy (`intake-server/src/research/`).
 - **CLI reference:** the CLI's payload choices (`backend/src/invimport/inventree/`).
@@ -190,7 +190,7 @@ None.
   - Changes previews.
 - **Prerequisites:**
   - BI-042 PR-D: `/4` and manifest gating, since `/5` extends `/4`.
-  - BI-042 PR-E: the generalised cutover.
+  - BI-042 PR-E: `pnpm dev`'s mock provisioned on a new namespace, refusing an earlier build, which task 8 follows for `/5`.
   - BI-022 archived before this change syncs, because both modify `review-records` "Unsupported record changes are honest".
   - BI-015 is not a prerequisite; descriptions are left to it.
 - **Evidence:** the fake proves modelled behaviour only. The local qualification adds the new kinds to BI-042's qualification script.

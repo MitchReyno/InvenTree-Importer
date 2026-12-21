@@ -498,3 +498,25 @@ Clean. One optional minor, fixed in its own commit: if `pg_advisory_unlock` fail
 ### Rebase onto the moved test layout, 2026-12-11T15:28+11:00
 
 Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on their moved files, and its two new tests now sit where #652's rules put them: `tests/pg/dev-local-writer.test.ts` is `src/dev/dev-local-writer.integration.test.ts` (it calls the writer setup directly and starts no entry point, beside `dev-retained-grants`), and `tests/record-gone.test.ts` is `src/execution/response.test.ts` (it tests `src/execution/response.ts`). Paths in the entries above are as they were when written.
+
+### Pre-review pass (task 6, `d987f070`), 2026-12-21
+
+Made by the coordinator, on `d987f070`, before the first review round.
+
+**What the change does:**
+- The mock is provisioned on `owned-fake-effects/4`, with the 1.5.0 fake and the web reading with the reader token.
+- A `/1` or `/3` mock state is refused with `development_state_earlier_effects_build`, with a remedy naming the reset.
+- The launcher's cutover guard and `apply-verify` child are removed.
+
+**Tried:**
+- References to the removed names (`INTAKE_DEV_STAGE_CUTOVER`, `migrateDevEffects`, `bindRetainedRunner`, `selectRetainedRunnerTarget`, `development_cutover_restart_required`): none remain. `verifyRunnerConfigPath` and `effectsRunnerConfigNames` remain only in the real-deployment effects activation, which is out of scope. `replaceDurably` matches are a different function in shared-vm credentials. `apply-verify` remains only in `tooling/deployment/host-apply.compose.yaml`.
+- Retained capabilities: dev mock states could only hold `/1` or `/3` before, because the old parse accepted no other. A `/2` mock state can't exist, so the generic `invalid_dev_profile` for unknown values is right.
+- The remedy works:
+  - `reset --yes --database-server` removes the database volume.
+  - Default mock state lives under `app-<server id>`, so the next start makes a new namespace.
+  - With `INTAKE_APP_STATE` set, the reset refuses, and the remedy and docs say to choose a new directory.
+- A launcher started before the upgrade and reloading children: its old `stack.cjs` would give the API the fake's writer token rather than `readKey`. This is accepted under D8. It's a fake token on the owned mock, and the guard that stopped it was cutover machinery.
+
+**Left for review:**
+- `src/dev/state.ts` now imports `tests/fixtures/inventree-1.5.0-tokens.ts`. `setup.ts` already imports `tests/support/manual.ts`; check this against the guidelines.
+- Does the 1.5.0 fake give the reader token every read the web makes on the mock, including media and Part images?

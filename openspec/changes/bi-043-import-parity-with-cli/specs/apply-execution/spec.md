@@ -72,9 +72,9 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Owned fake moves to the fourth version
 
-- **GIVEN** a target served by the `/3` deployment with no run holding write authority, and a `/4` deployment fenced for it
-- **WHEN** the operator switches the target to `/4`
-- **THEN** the same cutover rules as the `/3` switch apply, `/3` approvals are fenced, and verification of earlier runs stays available read-only.
+- **GIVEN** a new `pnpm dev` mock namespace
+- **WHEN** development setup provisions it
+- **THEN** its only deployment runs build `bench-effects/4` with `owned-fake-effects/4`, the fake answers as InvenTree 1.5.0, the web reads with the fake's reader token, and only the apply runner holds the writer token.
 
 #### Scenario: Earlier plan against a designated server
 

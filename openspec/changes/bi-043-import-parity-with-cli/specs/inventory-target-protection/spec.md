@@ -91,18 +91,18 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 ## ADDED Requirements
 
-### Requirement: Next build for a designated target
+### Requirement: Designation on the fifth version
 
-A designated target SHALL reach `/5` only through the effects cutover, as an `inventree-effects/2` deployment provisioned by `pnpm apply:designate --next-build` under its existing designation. This is not a second designation and is exempt from `designation_exists`. The step SHALL check the server version and the writer's roles again, and SHALL refuse with `writer_identity_changed`, creating nothing, when the writer differs from the one bound at designation.
+Designation SHALL provision an `inventree-effects/2` deployment for a target with no designation. A target already designated on `inventree-effects/1` MUST NOT be moved to `/5` in place: designating it again SHALL refuse with `designation_exists`, creating nothing. It reaches `/5` only after the intake database holding its designation is wiped and it is designated again.
 
-#### Scenario: Next build for a designated target
+#### Scenario: New designation on the fifth version
 
-- **GIVEN** a designated target on `inventree-effects/1`
-- **WHEN** the operator provisions the next build for it
-- **THEN** the server and writer are checked again, one `inventree-effects/2` deployment is created under the existing designation, and the cutover's fence and switch apply as for owned targets.
+- **GIVEN** a target with no designation and a server that passes designation's checks
+- **WHEN** the operator designates it
+- **THEN** one `inventree-effects/2` deployment and its designation row are created.
 
-#### Scenario: Writer changed before the next build
+#### Scenario: Target designated on the fourth version
 
-- **GIVEN** a target designated with user `intake-writer`, and a runner token now for `admin`
-- **WHEN** the next build is provisioned
-- **THEN** it refuses with `writer_identity_changed` and creates nothing.
+- **GIVEN** a target designated on `inventree-effects/1`
+- **WHEN** the operator designates it again
+- **THEN** it refuses with `designation_exists`, creates nothing, and the target stays on `/4` until its intake database is wiped.
