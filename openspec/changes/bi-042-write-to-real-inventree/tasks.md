@@ -364,15 +364,15 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - Risks and decisions: if the run finds a defect, fix it in this PR when small, or reopen the owning task's PR scope, and record it in `notes.md`.
 
-- [ ] 8.1 Wipe the local InvenTree and the intake dev databases, adopt the media proxy on the local stack (preconditions above), then seed the fresh stack and enable the writable local profile.
+- [x] 8.1 Wipe the local InvenTree and the intake dev databases, adopt the media proxy on the local stack (preconditions above), then seed the fresh stack and enable the writable local profile.
 
-- [ ] 8.2 Run the first batch and read every record back in InvenTree.
+- [x] 8.2 Run the first batch and read every record back in InvenTree.
 
-- [ ] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
+- [x] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
 
 - [ ] 8.4 Attach the evidence to the PR in a collapsed section.
 
-- [ ] 8.5 Update the architecture documents, keeping qualified and unqualified behaviour distinct.
+- [x] 8.5 Update the architecture documents, keeping qualified and unqualified behaviour distinct.
 
 - [ ] 8.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

@@ -124,7 +124,26 @@ Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
 `pnpm dev` provisions its mock the same way in a new namespace, with no earlier deployment, so no cutover is involved; a mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 
+## Qualification on a real server
+
+A recorded run against a real server is the only evidence for a real-server claim. The `/4` fake proves only the behaviour it models.
+
+**Qualified.** BI-042's local qualification ([notes](../../../openspec/changes/bi-042-write-to-real-inventree/notes.md)) applied approved `bench-effects-plan/4` plans through `pnpm dev` to the local development InvenTree 1.5.0 (API 530), designated as `inventree-effects/1` and served through its media proxy. It covered:
+
+- a new Part (`create_part` with a name, description and existing category) and stock for it;
+- stock for an existing Part;
+- each stock line's pre-scan, create, item read, barcode link and read-back, with a later scan of the key naming the item;
+- a stock photo (`stock_attachment`), a new Part's image, and a gaps fill on an existing Part: its image and its datasheet (`part_image`, `datasheet_fill`). Each was confirmed by downloading the file through the media proxy and matching the approved digest;
+- the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
+
+**Not qualified on a real server.** These rest on the fake alone:
+
+- a new Part's tags, parameters (`parameter`), manufacturer and supplier records (`manufacturer`, `supplier`) and datasheet (`part_attachment`); new locations and companies (`create_location`, `create_company`) and company logos; parameter fills on an existing Part (`parameter_fill`);
+- `resend_link` and `settle_without_link`, a lost create or upload, a key already taken, an attribution conflict, `link_item_missing` and `attachment_parent_missing`;
+- uploads near the 10 MiB limit, cancellation, and the writer identity check refusing a changed user;
+- any server other than the local stack, including the upload deadline over a slower link.
+
 ## Reproducible checks
 
 Run `pnpm test:intake`, `pnpm typecheck` and `pnpm contracts:check`. Follow [intake testing](../../TESTING.md) for individual database and process files. Leave full integration and functional tiers to CI.
-Use the owned inventory fake to check persisted wire requests, counts, PKs and behaviour across restart, including lost commit acknowledgements. These checks cannot qualify a real server.
+Use the owned inventory fake to check persisted wire requests, counts, PKs and behaviour across restart, including lost commit acknowledgements. These checks cannot qualify a real server; see [qualification on a real server](#qualification-on-a-real-server).
