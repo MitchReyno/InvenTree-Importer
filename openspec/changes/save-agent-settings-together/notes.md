@@ -3497,6 +3497,18 @@ The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Clau
 
 **Round 2 (`c202d17d6`, same Claude reviewer).** No blocking finding. Fixed after it: the Adapters entry says the agent and plugin sets are exact again; this impact record. The loop stops: the commit after `c202d17d6` changes Markdown only.
 
+## 2026-12-21 — Qualification: a Claude API-key turn runs on the VM
+
+After #1095 merged (`3de013f25`) Mitch restarted the dev server, with no VM image refresh, and ran API-key turns. Read-only queries on the dev database: five attempts from 03:53 to 03:56 UTC ran on key version `fa5c19e1`; four finished and were accepted. Every init frame names the eight guest tools, the intake tools and `ANTHROPIC_API_KEY` as key source, the first observation without bare mode. Step 11.2 for the Claude API key passed.
+
+The fifth attempt, `48f9e8da`, finished its work (its proposal was accepted and the result was a success). The CLI then sent a second init frame, which the adapter refused as `agent_protocol_invalid`, so the attempt was recorded as failed. The turn had run a slow shell command tracked as a task, and the second init reports the working directory that command moved to. This is a session-adapter defect that predates this change and is not specific to API keys: #1126 (High). At Mitch's request a separate pull request fixes it.
+
+The old Claude token `9cea410c` is still the guest's default, so clean-up keeps it by design (decision 3's clean-up never chooses the guest default).
+
+## 2026-12-21 — Plan: a checked credential's model list before Save
+
+Mitch chose option 2 for #1013 on 2026-12-19 and approved its design: the check returns the list it already reads, the hold keeps it, the card shows it before Save, and the save publishes it as the new version's list until the regular read replaces it. Added design decision 15, the state-table cells for the hold record, the draft hold reference and the stored model list, the app-settings and shared-vm-execution scenarios, the proposal's scope line and task 20. A check answer may now use the catalogue frame limit, since a list doesn't fit the 8 KiB command frame, and the command protocol version moves up, so the VM image needs `pnpm vm:setup`.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3518,3 +3530,4 @@ The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Clau
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
+- \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.

@@ -102,6 +102,7 @@ The other Settings pages keep saving as they change, and Pause all agents stays 
   - held removal and sign-out;
   - a one-hour hold expiry;
   - swap on Save, with sessions already running keeping the credentials they started with.
+- A checked API key or Claude subscription token shows the models its check listed before Save, and the save keeps that list for the new version until the regular read replaces it (decision 15, #1013).
 - Claude subscription tokens checked with Anthropic's models endpoint, and the shared VM's Claude subscription model list read from that endpoint with the saved token. If Anthropic stops accepting subscription tokens there, the list falls back to today's CLI read and the check to a shape-only hold.
 - API keys kept on the agent VM and injected only into API-key turns. This reverses the shared-vm-execution rule that no API key reaches the guest. The change adds Codex egress to `api.openai.com` for API-key turns and checks, and model-list reads for API-key sign-ins in the guest.
 - The S2/S3 card layout: fixed height, a fixed-height header in every state, explanations behind help buttons, a Sign out action for ChatGPT, and the S1 dialog instructions.
