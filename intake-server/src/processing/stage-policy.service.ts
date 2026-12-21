@@ -11,7 +11,7 @@ export { STAGE_TOOL_PROFILE }
 export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7'
 
 /**
- * Each stage pack's digest by profile, as migrations `0039`, `0044` and `0079` store them. A `/7` input
+ * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0079` and `0082` store them. A `/7` input
  * seals its stage's, and the claim checks the stored pack against it. Earlier profiles have none.
  */
 export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, string>>> = {
@@ -21,7 +21,7 @@ export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, 
     images: 'e4cfa08e54a09b24d895529b36493784e55bff9865fe9b4ec3cfc5caad2b4580',
   },
   'shared-vm-agent/4': {
-    examine: 'b2c0e803ef6a11fa3399aafeb64a4658ca8bab326c6fb64e972ab972e6f057a7',
+    examine: '69d9bf2b3405a63cb7e6a77d90bfc70c9acb408fe07b7e7cce68e31a35290720',
     research: 'f05d5da535cc98c5634c0bdd7fcd97d71e0c628a9d47171fe4102ccec30355a9',
     images: '1266b1d819acb73ceddb251f18acd7886d94b61773f5ed54d6206e67e94b397b',
   },

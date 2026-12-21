@@ -674,6 +674,12 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The operator's having given the field is read by the new `operatorGiven` (contracts, `lot-fields.ts`), on the model's own `operatorIdentity` and `quantityGiven`. The field's `operator` flag can't be used for this: once the operator starts the Part, `lotFields` holds no identity field, and a lot whose quantity Examine never proposed has no quantity field.
 - **Behaviour change:** `handlers.service.asks.integration.test.ts` asked again with only new evidence after the operator answered the quantity, and expected a new question. Under D5's rule it is now asked twice, and only the conflict asks again; the test is updated. An ask about a Part subject is not checked against field questions, which are per lot.
 
+### PR-B task 3: Examine's pack
+
+- Migration `0082_examine_question_material_pack.sql` replaces only the `shared-vm-agent/4` Examine pack row; its text is `0079`'s with a new "Questions for the operator" section after the facts. It asks for material on every low or undetermined field, a prompt written for the operator, figures of what is in doubt, values given as values rather than in the prompt, undetermined MPN or manufacturer never also given, and no waiting for answers. The pin in `stage-policy.service.ts` moved from `b2c0e803…` to `69d9bf2b…`.
+- The guide rows are unchanged: the pack itself carries the new instructions, and no guide section's subject changed, so the guide digest stays. D11 named both; only the pack needed it.
+- Cutover: a batch sealed under the old Examine digest is refused at claim, so existing batches are removed first (`pnpm dev:wipe-batches`); stated in the PR body.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
