@@ -6,12 +6,12 @@ People should be able to ask for BI-074, find its plan and see its number in the
 
 ## Change identity and linked items
 
-`identify-openspec-changes` succeeds [bi-074-guide-documentation](../archive/2026-12-20-bi-074-guide-documentation/README.md).
+`identify-openspec-changes` succeeds [bi-074-guide-documentation](../2026-12-20-bi-074-guide-documentation/README.md).
 That change froze the register and stopped assigning numbers. This proposal replaces that decision. This proposal has no BI identifier and keeps its name throughout delivery.
 
 ## Current behavior and evidence
 
-[Backlog tooling](../../../tooling/openspec/backlog.cjs) combines directories, CLI progress, planning JSON, Markdown rows and special cases. [CI](../../../.github/workflows/lint.yml) enforces the [frozen register check](https://github.com/MitchReyno/InvenTree-Importer/blob/467fbfaea/tooling/openspec/retirement.cjs).
+[Backlog tooling](../../../../tooling/openspec/backlog.cjs) combines directories, CLI progress, planning JSON, Markdown rows and special cases. [CI](../../../../.github/workflows/lint.yml) enforces the [frozen register check](https://github.com/MitchReyno/InvenTree-Importer/blob/467fbfaea/tooling/openspec/retirement.cjs).
 Removing the file alone breaks historical lookup and CI. At `467fbfaea`, 104 change directories and two register-only cancellations yield 106 records, 74 with identifiers. Some IDs belong to follow-ups of archived implementations.
 
 ## Scope and non-goals
@@ -23,7 +23,7 @@ Removing the file alone breaks historical lookup and CI. At `467fbfaea`, 104 cha
 
 ## Reuse and dependency assessment
 
-Checked 2026-12-21. Versions and dependencies come from [the workspace](../../../package.json) and [lockfile](../../../pnpm-lock.yaml).
+Checked 2026-12-21. Versions and dependencies come from [the workspace](../../../../package.json) and [lockfile](../../../../pnpm-lock.yaml).
 
 | Option                                                    | Fit and costs                                                                                                                                            | Evidence and remaining checks                                                                                                                                                                                                            |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
