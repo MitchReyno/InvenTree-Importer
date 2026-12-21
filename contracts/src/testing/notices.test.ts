@@ -1,57 +1,43 @@
 import { createHash } from 'node:crypto'
 import { assert, test } from 'vitest'
 import { validate, type CaptureSnapshotDto } from '../index.ts'
-import type { LotField } from '../lot-fields.ts'
 import {
   valueInForce,
   valueOverride,
   valueRef,
-  type RecordValue,
   type ReliedField,
   type ValueField,
+  type ValueInput,
 } from '../value-in-force.ts'
 import { TEST_IDS } from './ids.ts'
-import { lotValues, overrideChange, valueChange } from './notices.ts'
+import { agentField, lotValues, operatorValue, overrideChange, valueChange } from './notices.ts'
 
 const lot = TEST_IDS.lot
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex')
 
-const observations = [
-  {
-    id: '40000000-0000-4000-8000-000000000909',
-    model: 'company',
-    pk: '12',
-    mapping: { kind: 'company', manufacturer: true, supplier: false },
-    target_context_id: TEST_IDS.targetContext,
-    label: 'National Semiconductor',
-    observed_at: '2026-12-01T00:00:00.000Z',
-  },
-] as unknown as CaptureSnapshotDto['observations']
+const company = (manufacturer: boolean) =>
+  [
+    {
+      id: '40000000-0000-4000-8000-000000000909',
+      model: 'company',
+      pk: '12',
+      mapping: { kind: 'company', manufacturer, supplier: !manufacturer },
+      target_context_id: TEST_IDS.targetContext,
+      label: 'National Semiconductor',
+      observed_at: '2026-12-01T00:00:00.000Z',
+    },
+  ] as unknown as CaptureSnapshotDto['observations']
+const observations = company(true)
 
-/** An agent's selected value for a field, as `lotFields` places it. */
-function agent(field: ValueField, value: unknown): LotField {
-  return {
-    key: field,
-    field,
-    step: 'examine',
-    proposal_id: TEST_IDS.proposal,
-    value,
-    text: String(value),
-    confidence: 'high',
-    sources: 1,
-    path: `examine-facts/1:${field}`,
-    editable: true,
-    determined: true,
-    conflict: false,
-    alternatives: [],
-    asks: true,
-    operator: false,
-    notImportable: [],
-  }
-}
+const input = (
+  field: ValueField,
+  agent: ValueInput['agent'],
+  operator: ValueInput['operator'],
+  known = observations,
+): ValueInput => ({ field, agent, operator, observations: known })
 
-/** Per field: what the agent gave, the operator's value, and both as a revision words them. */
-const OVERRIDES: [ValueField, unknown, RecordValue, string, string | null][] = [
+/** Per field: Examine's value, the operator's as Capture holds it, and both as a revision words them. */
+const OVERRIDES: [ValueField, unknown, unknown, string, string | null][] = [
   ['mpn', 'LM317T', 'LM317AT', 'LM317T', 'LM317AT'],
   [
     'manufacturer',
@@ -60,112 +46,235 @@ const OVERRIDES: [ValueField, unknown, RecordValue, string, string | null][] = [
     'National Semiconductor',
     'Acme Widgets',
   ],
-  ['quantity', '500', '480', '500', '480'],
+  ['quantity', '500', { mode: 'set', value: '480' }, '500', '480'],
   [
     'packaging',
     { kind: ' bag ', seal: 'unknown' },
-    { kind: 'reel', seal: 'sealed' },
+    { mode: 'set', value: { kind: 'reel', seal: 'sealed' } },
     'bag',
     'reel, sealed',
   ],
-  ['date_code', ' 2318 ', { cleared: true }, '2318', null],
-  ['condition', 'factory sealed', 'damaged', 'Unopened', 'Damaged'],
+  ['date_code', ' 2318 ', { mode: 'clear' }, '2318', null],
+  ['condition', 'factory sealed', { mode: 'set', value: 'damaged' }, 'Unopened', 'Damaged'],
 ]
 
-test('an override’s pair is valueOverride’s over record values, its text what Review shows', () => {
-  for (const [field, given, operator, agentText, operatorText] of OVERRIDES) {
-    const input = {
-      field,
-      agent: agent(field, given),
-      operator: { via: 'edit' as const, value: operator },
-      observations,
-    }
-    const kept = valueInForce({ ...input, operator: undefined }).value as RecordValue
-    const change = overrideChange({ field, agent: kept, operator, observations })
+test('an override is valueOverride’s over the field’s agent and operator values', () => {
+  for (const [field, given, held, agentText, operatorText] of OVERRIDES) {
+    const sides = input(field, agentField(field, given), operatorValue(field, held))
+    const change = overrideChange({ input: sides })
     validate('RevisionChange', change)
-    assert.strictEqual(change.pair, valueOverride(input)?.pair, field)
+    assert.strictEqual(change.pair, valueOverride(sides)?.pair, field)
     assert.strictEqual(change.agent_value, agentText, field)
     assert.strictEqual(change.operator_value, operatorText, field)
+    assert.strictEqual(change.proposal_id, TEST_IDS.proposal, field)
   }
-  // A catalogue manufacturer is worded by its observation's label.
-  const company = overrideChange({
-    field: 'manufacturer',
-    agent: { company_pk: '12' },
-    operator: { name: 'Acme Widgets' },
-    observations,
+  const matched = overrideChange({
+    input: input('mpn', agentField('mpn', 'LM317T'), operatorValue('mpn', 'LM317AT', 'match')),
   })
-  assert.strictEqual(company.agent_value, 'National Semiconductor')
+  assert.strictEqual(matched.via, 'match')
+  // The control for a catalogue company: one mapped as a manufacturer is worded by its label.
+  const catalogue = overrideChange({
+    input: input(
+      'manufacturer',
+      agentField('manufacturer', 'Acme Widgets'),
+      operatorValue('manufacturer', { company_pk: '12' }),
+    ),
+  })
+  assert.strictEqual(catalogue.operator_value, 'National Semiconductor')
   assert.strictEqual(overrideChange().pair, sha256('{"agent":"500","operator":"480"}'))
 })
 
 test('a value change’s reference is valueRef of the value in force, never of its text', () => {
-  const values: [ReliedField, RecordValue | null, string | null][] = [
-    ['quantity', '470', '470'],
-    ['packaging', { kind: 'reel', seal: 'sealed' }, 'reel, sealed'],
-    ['date_code', { unknown: true }, null],
-    ['condition', 'unopened', 'Unopened'],
-    ['condition', null, null],
+  const inputs: [ValueInput, string | null][] = [
+    [input('quantity', undefined, operatorValue('quantity', { mode: 'set', value: '470' })), '470'],
+    [
+      input(
+        'packaging',
+        undefined,
+        operatorValue('packaging', { mode: 'set', value: { kind: 'reel', seal: 'sealed' } }),
+      ),
+      'reel, sealed',
+    ],
+    [input('date_code', undefined, operatorValue('date_code', { mode: 'unknown' })), null],
+    [input('date_code', agentField('date_code', ' 2318 '), undefined), '2318'],
+    [
+      input('condition', undefined, operatorValue('condition', { mode: 'set', value: 'unopened' })),
+      'Unopened',
+    ],
+    [input('condition', undefined, undefined), null],
   ]
-  for (const [field, to, text] of values) {
-    const operator = to === null ? undefined : { via: 'edit' as const, value: to }
-    const inForce = valueInForce({ field, agent: undefined, operator, observations }).value
-    const change = valueChange({ field, to })
+  for (const [sides, text] of inputs) {
+    const field = sides.field as ReliedField
+    const change = valueChange({ input: sides })
     validate('RevisionChange', change)
-    assert.strictEqual(change.ref, valueRef(lot, field, inForce), field)
+    assert.strictEqual(change.ref, valueRef(lot, field, valueInForce(sides).value), field)
     assert.strictEqual(change.to, text, field)
   }
   assert.strictEqual(
-    valueChange({ to: '470' }).ref,
+    valueChange({
+      input: input('quantity', undefined, operatorValue('quantity', { mode: 'set', value: '470' })),
+    }).ref,
     sha256(`{"field":"quantity","lot_id":"${lot}","value":"470"}`),
   )
   // Cleared and unknown share no text, but not a reference.
-  assert.notStrictEqual(
-    valueChange({ field: 'date_code', to: { cleared: true } }).ref,
-    valueChange({ field: 'date_code', to: { unknown: true } }).ref,
-  )
+  const state = (mode: string) =>
+    valueChange({ input: input('date_code', undefined, operatorValue('date_code', { mode })) }).ref
+  assert.notStrictEqual(state('clear'), state('unknown'))
 })
 
-test('lotValues works out each reference in the fields’ order', () => {
+test('lotValues builds each slot from the value in force, in the fields’ order', () => {
   const entry = lotValues({
     values: {
-      packaging: { value: { kind: 'reel' }, from: { kind: 'operator' }, used: 'accepted' },
+      packaging: { operator: operatorValue('packaging', { mode: 'set', value: { kind: 'reel' } }) },
+      date_code: { agent: agentField('date_code') },
     },
   })
   validate('BriefPage', { schema_version: 'bench-intake-brief-page/1', index: 1, entries: [entry] })
   assert.deepEqual(
-    entry.values.map((item) => [item.field, item.ref]),
+    entry.values.map((item) => [item.field, item.from?.kind ?? null, item.used, item.ref]),
     [
-      ['quantity', sha256(`{"field":"quantity","lot_id":"${lot}","value":"10"}`)],
-      ['packaging', sha256(`{"field":"packaging","lot_id":"${lot}","value":{"kind":"reel"}}`)],
-      ['date_code', sha256(`{"field":"date_code","lot_id":"${lot}","value":null}`)],
-      ['condition', sha256(`{"field":"condition","lot_id":"${lot}","value":null}`)],
+      [
+        'quantity',
+        'agent',
+        'accepted',
+        sha256(`{"field":"quantity","lot_id":"${lot}","value":"10"}`),
+      ],
+      [
+        'packaging',
+        'operator',
+        'accepted',
+        sha256(`{"field":"packaging","lot_id":"${lot}","value":{"kind":"reel"}}`),
+      ],
+      [
+        'date_code',
+        'agent',
+        'held',
+        sha256(`{"field":"date_code","lot_id":"${lot}","value":{"unknown":true}}`),
+      ],
+      ['condition', null, 'blank', sha256(`{"field":"condition","lot_id":"${lot}","value":null}`)],
     ],
   )
+  const blank = lotValues({
+    values: { date_code: { agent: agentField('date_code'), used: 'blank' } },
+  })
+  assert.strictEqual(blank.values[2].used, 'blank')
 })
 
-test('the builders refuse what no record value or field could be', () => {
+test('no builder makes a state the server could not: each is a named refusal', () => {
+  const quantity = (agent: string, operator: unknown) =>
+    input('quantity', agentField('quantity', agent), operatorValue('quantity', operator))
   const refusals: [() => unknown, RegExp][] = [
-    [() => overrideChange({ field: 'nos' as never }), /OverrideChange refuses/],
-    [() => overrideChange({ extra: 1 } as never), /OverrideChange refuses/],
-    [() => overrideChange({ operator: null as never }), /OverrideChange refuses/],
-    [() => overrideChange({ field: 'packaging', agent: '500' }), /OverrideChange refuses/],
+    // Equal values are no override, whatever the packaging's key order.
+    [
+      () => overrideChange({ input: quantity('480', { mode: 'set', value: '480' }) }),
+      /OverrideChange refuses.*no override/,
+    ],
     [
       () =>
         overrideChange({
-          field: 'manufacturer',
-          agent: { company_pk: '99' },
-          operator: { name: 'TI' },
+          input: input(
+            'packaging',
+            agentField('packaging', { kind: 'reel', seal: 'sealed' }),
+            operatorValue('packaging', { mode: 'set', value: { seal: 'sealed', kind: 'reel' } }),
+          ),
         }),
-      /OverrideChange refuses.*observations/,
+      /OverrideChange refuses.*no override/,
     ],
-    [() => valueChange({ field: 'mpn' as never }), /ValueChange refuses/],
-    [() => valueChange(null as never), /ValueChange refuses/],
-    [() => valueChange({ to: { kind: 'reel' } }), /ValueChange refuses/],
     [
-      () => lotValues({ values: { quantity: { value: '5,000', from: null, used: 'blank' } } }),
+      () => overrideChange({ input: input('quantity', agentField('quantity', '500'), undefined) }),
+      /no override/,
+    ],
+    // A quantity Examine or Capture could not hold.
+    [() => agentField('quantity', '5,000'), /AgentField refuses/],
+    [() => operatorValue('quantity', { mode: 'set', value: '5,000' }), /OperatorValue refuses/],
+    [
+      () =>
+        overrideChange({
+          input: input('quantity', { ...agentField('quantity', '500'), value: '5,000' }, undefined),
+        }),
+      /OverrideChange refuses/,
+    ],
+    // A seal neither schema has.
+    [() => agentField('packaging', { kind: 'reel', seal: 'bogus' }), /AgentField refuses/],
+    [
+      () => operatorValue('packaging', { mode: 'set', value: { kind: 'reel', seal: 'bogus' } }),
+      /OperatorValue refuses/,
+    ],
+    // An agent never clears a value; it leaves it undetermined.
+    [() => agentField('date_code', { cleared: true }), /AgentField refuses/],
+    // A Match decision gives only an identity.
+    [
+      () => operatorValue('quantity', { mode: 'set', value: '480' }, 'match'),
+      /OperatorValue refuses/,
+    ],
+    // A manufacturer given as packaging.
+    [() => agentField('packaging', { name: 'Acme' }), /AgentField refuses/],
+    [
+      () => operatorValue('packaging', { mode: 'set', value: { name: 'Acme' } }),
+      /OperatorValue refuses/,
+    ],
+    [
+      () =>
+        overrideChange({
+          input: input('packaging', agentField('packaging', { kind: 'bag', seal: 'unknown' }), {
+            via: 'edit',
+            value: { name: 'Acme' },
+          }),
+        }),
+      /OverrideChange refuses/,
+    ],
+    // An inheriting or unset selection gives nothing.
+    [() => operatorValue('quantity', { mode: 'inherit' }), /OperatorValue refuses.*inherits/],
+    [() => operatorValue('packaging', { mode: 'unset' }), /OperatorValue refuses.*unset/],
+    // A manufacturer worded by a company not mapped as one.
+    [
+      () =>
+        overrideChange({
+          input: input(
+            'manufacturer',
+            agentField('manufacturer', 'Acme Widgets'),
+            operatorValue('manufacturer', { company_pk: '12' }),
+            company(false),
+          ),
+        }),
+      /OverrideChange refuses.*no such manufacturer/,
+    ],
+    [
+      () =>
+        overrideChange({
+          input: input(
+            'manufacturer',
+            agentField('manufacturer', 'LM317T'),
+            operatorValue('manufacturer', { company_pk: '99' }),
+          ),
+        }),
+      /OverrideChange refuses.*no such manufacturer/,
+    ],
+    [
+      () => valueChange({ input: input('mpn', undefined, operatorValue('mpn', 'LM317AT')) }),
+      /ValueChange refuses/,
+    ],
+    [() => valueChange(null as never), /ValueChange refuses/],
+    [() => overrideChange({ extra: 1 } as never), /OverrideChange refuses/],
+    [() => lotValues({ values: { mpn: {} } } as never), /LotValues refuses/],
+    // A use the rule never gives the value's source.
+    [
+      () =>
+        lotValues({ values: { quantity: { agent: agentField('quantity', '10'), used: 'shown' } } }),
       /LotValues refuses/,
     ],
-    [() => lotValues({ values: { mpn: {} } } as never), /LotValues refuses/],
+    [
+      () =>
+        lotValues({
+          values: {
+            quantity: {
+              operator: operatorValue('quantity', { mode: 'set', value: '10' }),
+              used: 'provisional',
+            },
+          },
+        }),
+      /LotValues refuses/,
+    ],
   ]
   for (const [build, refused] of refusals) {
     assert.throws(build, refused)

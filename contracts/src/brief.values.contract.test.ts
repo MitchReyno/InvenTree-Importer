@@ -33,10 +33,42 @@ const withValue = (index: number, changes: object) => ({
 
 test('a values entry gives each of the lot’s four facts in force, who gave it, its use and reference', () => {
   validate('BriefPage', page(values))
-  validate('BriefPage', page(withValue(0, { value: { cleared: true } })))
+  validate(
+    'BriefPage',
+    page(withValue(0, { value: { cleared: true }, from: { kind: 'operator' } })),
+  )
   // A packaging Keep can't confirm keeps its typed form, its seal unread.
   validate('BriefPage', page(withValue(1, { value: { kind: 'cut tape', seal: 'unknown' } })))
   validate('BriefPage', page(withValue(3, { value: 'unopened', from: facts, used: 'provisional' })))
+})
+
+test('a values entry’s value, source and use agree, as BI-071’s rule gives them', () => {
+  const operator = { kind: 'operator' }
+  const valid: [number, object][] = [
+    [0, { value: null, from: null, used: 'blank' }],
+    [0, { value: { unknown: true }, from: operator, used: 'accepted' }],
+    [0, { value: '10', from: facts, used: 'held' }],
+    [2, { value: { unknown: true }, from: facts, used: 'blank' }],
+  ]
+  for (const [index, changes] of valid) {
+    validate('BriefPage', page(withValue(index, changes)))
+  }
+  const refused: [number, object][] = [
+    // Nothing given is only blank, and has no source.
+    [3, { used: 'held' }],
+    [3, { from: facts }],
+    [0, { value: null, from: facts, used: 'blank' }],
+    // The operator's value is always accepted.
+    [1, { used: 'provisional' }],
+    // Examine never clears a value, and its four facts are never only shown.
+    [0, { value: { cleared: true } }],
+    [0, { used: 'shown' }],
+    [0, { used: 'blank' }],
+    [2, { used: 'accepted' }],
+  ]
+  for (const [index, changes] of refused) {
+    assert.throws(() => validate('BriefPage', page(withValue(index, changes))), /invalid_contract/)
+  }
 })
 
 test('the four facts come only from Examine', () => {

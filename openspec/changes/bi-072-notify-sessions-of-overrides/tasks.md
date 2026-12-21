@@ -172,9 +172,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.3 GREEN: write `valueNotices`' override half (run before the call's own stale rows and again after them, the second pass dropping the first's pairs in memory, into one item), its call in preparation's and approval's first locked step, the originating-lineage and told-pair reads and the append-once helper, and call it from every D8 writer twice, as D8's "The rule for overrides" and "Where in the write" name: once after the capture change is applied and before the writer's own stale rows, and again after them, both before the stream head, each call with its own ordinal.
 
-- [ ] 5.4 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
+- [ ] 5.4 Replace `displayText` in `contracts/src/testing/notices.ts` with the server's wording function for override and value text, shared from `@invimport/contracts` so the builders and the server word values alike.
 
-- [ ] 5.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
+- [ ] 5.5 Measure the model's cost on a 33-lot bulk edit and record it in notes.md.
+
+- [ ] 5.6 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:readability`, `pnpm format:check` and the impact analysis before commit.
 
 ## 6. Notices settle before they wake
 

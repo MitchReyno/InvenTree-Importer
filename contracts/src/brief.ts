@@ -10,7 +10,7 @@ import {
 } from './evidence-observations.ts'
 import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
 import { SEAL_STATES } from './capture-stock.ts'
-import { VALUE_USES } from './value-outcome.ts'
+import type { ValueUse } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
 
@@ -282,27 +282,40 @@ const packagingValue = object({
   ),
 })
 
-const lotValue = <F extends string, V extends TSchema>(field: F, value: V) =>
-  object({
-    field: Type.Literal(field),
-    /** In the record's form; null when nobody has given it. */
-    value: Type.Union([
-      value,
-      object({ cleared: Type.Literal(true) }),
-      object({ unknown: Type.Literal(true) }),
-      Type.Null(),
-    ]),
-    from: Type.Union([
+const uses = (list: readonly ValueUse[]) => Type.Union(list.map((use) => Type.Literal(use)))
+
+const cleared = object({ cleared: Type.Literal(true) })
+const unknownValue = object({ unknown: Type.Literal(true) })
+// The four facts come only from Examine's `examine-facts/1`.
+const examined = object({
+  kind: Type.Literal('agent'),
+  stage: Type.Literal('examine'),
+  proposal_id: Id,
+})
+
+/**
+ * One of a lot's four facts in force, in the record's form, with who gave it and how BI-071's rule
+ * uses it: nothing is blank; the operator's value is accepted; Examine's is accepted, provisional
+ * or held, and one it could not determine is held or blank. `ref` is what `relies_on.values` names.
+ */
+const lotValue = <F extends string, V extends TSchema>(field: F, value: V) => {
+  const slot = <T extends TSchema, R extends TSchema, U extends TSchema>(
+    given: T,
+    from: R,
+    used: U,
+  ) => object({ field: Type.Literal(field), value: given, from, used, ref: Digest })
+
+  return Type.Union([
+    slot(Type.Null(), Type.Null(), Type.Literal('blank')),
+    slot(
+      Type.Union([value, cleared, unknownValue]),
       object({ kind: Type.Literal('operator') }),
-      // The four facts come only from Examine's `examine-facts/1`.
-      object({ kind: Type.Literal('agent'), stage: Type.Literal('examine'), proposal_id: Id }),
-      Type.Null(),
-    ]),
-    /** How BI-071's rule uses it now; a value from a stale record is not used. */
-    used: Type.Union(VALUE_USES.map((use) => Type.Literal(use))),
-    /** Name this in `relies_on.values` when an output uses the value. */
-    ref: Digest,
-  })
+      Type.Literal('accepted'),
+    ),
+    slot(value, examined, uses(['accepted', 'provisional', 'held'])),
+    slot(unknownValue, examined, uses(['held', 'blank'])),
+  ])
+}
 
 /** One schema for each of `RELIED_VALUE_FIELDS`, in its order. */
 export const LOT_VALUE_SCHEMAS = [
@@ -311,8 +324,15 @@ export const LOT_VALUE_SCHEMAS = [
   lotValue('date_code', valueText),
   lotValue('condition', valueText),
 ] as const
-/** Typed as a list of any of the four, so the generated client's tuple type is assignable to it. */
-type LotValues = Static<(typeof LOT_VALUE_SCHEMAS)[number]>[]
+type LotSlot = Static<(typeof LOT_VALUE_SCHEMAS)[number]>
+type BlankSlot = Extract<LotSlot, { from: null }>
+/**
+ * A list of any slot, so the generated client's tuple is assignable to it. That client drops a
+ * property whose only type is null, so a blank slot's `value` and `from` are optional here.
+ */
+type LotValues = (
+  Exclude<LotSlot, BlankSlot> | (Omit<BlankSlot, 'value' | 'from'> & { value?: null; from?: null })
+)[]
 
 /**
  * Research: a lot's quantity, packaging, date code and condition in force, each with who gave it,

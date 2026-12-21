@@ -121,7 +121,7 @@ export function valueInForce(input: ValueInput): ValueInForce {
  * The reference an output names for a value it used. It leaves out who gave the value, so the
  * same value republished, or confirmed by the operator, keeps it.
  */
-export function valueRef(lotId: string, field: ValueField, value: RecordValue | null): string {
+export function valueRef(lotId: string, field: ReliedField, value: RecordValue | null): string {
   return sha256Hex(keySortedJson({ lot_id: lotId, field, value }))
 }
 

@@ -1,22 +1,42 @@
-import { Type, type TObject } from '@sinclair/typebox'
-import { BriefValuesEntry, LOT_VALUE_SCHEMAS, type BriefValuesEntryDto } from '../brief.ts'
-import { CaptureSnapshot, type CaptureSnapshotDto } from '../capture.ts'
-import { STOCK_CONDITIONS, STOCK_CONDITION_LABELS } from '../capture-stock.ts'
-import { LotValueField, RELIED_VALUE_FIELDS, ReliedValueField } from '../processing.ts'
-import { stockFactConfirm } from '../records-stock.ts'
-import { Id, PositivePk } from '../scalars.ts'
+import { Type, type TObject, type TSchema } from '@sinclair/typebox'
+import { BriefValuesEntry, type BriefValuesEntryDto } from '../brief.ts'
+import { CaptureQuantity, type CaptureSnapshotDto } from '../capture.ts'
+import { CapturePartSpec, ManufacturerDraftValue } from '../capture-catalogue.ts'
+import {
+  CaptureLotStock,
+  STOCK_CONDITIONS,
+  STOCK_CONDITION_LABELS,
+  StockBatch,
+  StockCondition,
+  StockPackaging,
+} from '../capture-stock.ts'
+import type { LotField } from '../lot-fields.ts'
+import {
+  ExamineFactsV1,
+  ExamineIdentityV2,
+  LotValueField,
+  RELIED_VALUE_FIELDS,
+  ReliedValueField,
+} from '../processing.ts'
+import { heldQuantity, heldSelection, stockFactConfirm } from '../records-stock.ts'
+import { Id, PositivePk, Quantity } from '../scalars.ts'
 import {
   OverrideChange,
   ValueChange,
   type OverrideChangeDto,
   type ValueChangeDto,
 } from '../sessions.ts'
+import type { ValueUse } from '../value-outcome.ts'
 import {
-  overridePair,
+  valueInForce,
+  valueOverride,
   valueRef,
+  type OperatorValue,
+  type OverrideVia,
   type RecordValue,
   type ReliedField,
   type ValueField,
+  type ValueInput,
 } from '../value-in-force.ts'
 import { checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
@@ -24,22 +44,159 @@ import { TEST_IDS } from './ids.ts'
 const object = <T extends Parameters<typeof Type.Object>[0]>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
-const recordText = Type.String({ minLength: 1, maxLength: 256 })
-/** A value in its record's form, as `RecordValue` types it. */
-const RecordValueSchema = Type.Union([
-  recordText,
-  object({ kind: recordText, seal: Type.Optional(recordText) }),
-  object({ company_pk: PositivePk }),
-  object({ name: recordText }),
-  object({ cleared: Type.Literal(true) }),
-  object({ unknown: Type.Literal(true) }),
-])
-const observations = Type.Optional(CaptureSnapshot.properties.observations)
-
 type Observations = CaptureSnapshotDto['observations']
+type StockFact = 'packaging' | 'date_code' | 'condition'
 
 function refused(label: string, path: string): never {
   throw new Error(`${label} refuses the built value: ${path}`)
+}
+
+const IDENTITY: readonly ValueField[] = ['mpn', 'manufacturer']
+const STOCK_FACTS: readonly ValueField[] = ['packaging', 'date_code', 'condition']
+
+const factValue = (field: 'quantity' | StockFact) =>
+  (ExamineFactsV1.properties[field].anyOf[0] as TObject).properties.value
+
+const candidate = ExamineIdentityV2.properties.candidates.items.properties
+
+/** An agent's value as Examine's own schemas take it. */
+const AGENT_VALUES: Record<ValueField, TSchema> = {
+  mpn: candidate.mpn,
+  manufacturer: candidate.manufacturer,
+  quantity: factValue('quantity'),
+  packaging: factValue('packaging'),
+  date_code: factValue('date_code'),
+  condition: factValue('condition'),
+}
+
+const states = [object({ cleared: Type.Literal(true) }), object({ unknown: Type.Literal(true) })]
+const partMpn = (CapturePartSpec.properties.manufacturer.anyOf[1] as TObject).properties.mpn
+
+/** An operator's value as Capture holds it, read into the record's form. */
+const OPERATOR_VALUES: Record<ValueField, TSchema> = {
+  mpn: partMpn,
+  manufacturer: Type.Union([object({ company_pk: PositivePk }), ManufacturerDraftValue]),
+  quantity: Type.Union([Quantity, ...states]),
+  packaging: Type.Union([StockPackaging, ...states]),
+  date_code: Type.Union([StockBatch, ...states]),
+  condition: Type.Union([StockCondition, ...states]),
+}
+
+/** The Capture selection each of the four facts is given by. */
+const OPERATOR_SELECTIONS: Record<ReliedField, TSchema> = {
+  quantity: CaptureQuantity,
+  packaging: CaptureLotStock.properties.packaging,
+  date_code: CaptureLotStock.properties.batch,
+  condition: CaptureLotStock.properties.condition,
+}
+
+/** Refuses an agent field `lotFields` could not place, so `agentValue` reads only real ones. */
+function checkedAgent(label: string, field: ValueField, agent: LotField) {
+  if (agent.key !== field || agent.field !== field) {
+    refused(label, '/agent/key is not the field')
+  }
+  if (!agent.determined) {
+    return agent.value === null ? agent : refused(label, '/agent/value is not null')
+  }
+  checkedPart(label, AGENT_VALUES[field], agent.value)
+  // `lotFields` gives no field to a stock fact Review's Confirm drops.
+  if (STOCK_FACTS.includes(field) && !stockFactConfirm(field as StockFact, agent.value)) {
+    refused(label, `/agent/value is not a recordable ${field}`)
+  }
+  return agent
+}
+
+/** Refuses an operator value Capture's readers could not give. */
+function checkedOperator(label: string, field: ValueField, operator: OperatorValue) {
+  checkedArgument(label, operator)
+  if (operator.via === 'match' && !IDENTITY.includes(field)) {
+    refused(label, `/operator/via: a Match decision gives no ${field}`)
+  }
+  if ('decision' in operator) {
+    return operator.decision === 'new_part' ? operator : refused(label, '/operator/decision')
+  }
+  checkedPart(label, OPERATOR_VALUES[field], operator.value)
+  return operator
+}
+
+/** A value input whose agent and operator sides are each a form the server could read. */
+function checkedInput(label: string, input: ValueInput): ValueInput {
+  if (input === null || typeof input !== 'object' || !Array.isArray(input.observations)) {
+    refused(label, '/input is not a value input')
+  }
+  checkedPart(label, LotValueField, input.field)
+  if (input.agent) {
+    checkedAgent(label, input.field, input.agent)
+  }
+  if (input.operator) {
+    checkedOperator(label, input.field, input.operator)
+  }
+  return input
+}
+
+/**
+ * Examine's selected value for a field, placed as `lotFields` places it; leave `value` out for a
+ * field Examine could not determine. Refused unless Examine's schemas take the value.
+ */
+export function agentField(field: ValueField, ...given: [value?: unknown]): LotField {
+  checkedPart('AgentField', LotValueField, field)
+  const determined = given.length > 0
+  const value = determined ? given[0] : null
+  if (determined) {
+    checkedPart('AgentField', AGENT_VALUES[field], value)
+  }
+  const confirm =
+    determined && STOCK_FACTS.includes(field) ? stockFactConfirm(field as StockFact, value) : null
+  const agent: LotField = {
+    key: field,
+    field,
+    step: 'examine',
+    proposal_id: TEST_IDS.proposal,
+    value,
+    text: determined ? (confirm?.text ?? String(value)) : '',
+    confidence: 'high',
+    sources: determined ? 1 : 0,
+    path: `${IDENTITY.includes(field) ? 'examine-identity/2' : 'examine-facts/1'}:${field}`,
+    editable: determined,
+    determined,
+    conflict: false,
+    alternatives: [],
+    asks: true,
+    operator: false,
+    notImportable: [],
+  }
+  return checkedAgent('AgentField', field, agent)
+}
+
+/**
+ * The operator's value for a field. For the four facts, `given` is the lot's Capture selection,
+ * read as Capture's readers read it; for an identity, the record value itself.
+ */
+export function operatorValue(
+  field: ValueField,
+  given: unknown,
+  via: OverrideVia = 'edit',
+): OperatorValue {
+  const label = 'OperatorValue'
+  checkedPart(label, LotValueField, field)
+  if (IDENTITY.includes(field)) {
+    return checkedOperator(label, field, { via, value: given as RecordValue })
+  }
+  const relied = field as ReliedField
+  const selection = checkedPart(label, OPERATOR_SELECTIONS[relied], given) as { mode: string }
+  if (selection.mode === 'inherit') {
+    refused(label, `/${field} inherits, so the operator gave nothing`)
+  }
+  const held =
+    relied === 'quantity'
+      ? // Only an inheriting quantity reads the batch, refused above.
+        heldQuantity({} as CaptureSnapshotDto, { quantity: selection } as never)
+      : heldSelection(selection as never, undefined)
+  if (held === undefined) {
+    refused(label, `/${field} is unset, so the operator gave nothing`)
+  }
+  const value = 'value' in held ? (held.value as RecordValue) : held
+  return checkedOperator(label, field, { via, value })
 }
 
 /**
@@ -67,8 +224,14 @@ function displayText(
       return value.name
     }
     const pk = typeof value === 'object' && 'company_pk' in value ? value.company_pk : undefined
-    const company = known.find((item) => item.model === 'company' && item.pk === pk)
-    return company?.label ?? refused(label, '/observations has no such company')
+    // As `observedManufacturer` reads it: only a company mapped as a manufacturer.
+    const company = known.find(
+      (item) =>
+        item.model === 'company' &&
+        (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
+        item.pk === pk,
+    )
+    return company?.label ?? refused(label, '/observations has no such manufacturer')
   }
   // Packaging is an object and the other facts text, as `stockFactConfirm` reads them.
   const shaped = field === 'packaging' ? typeof value === 'object' : typeof value === 'string'
@@ -76,118 +239,127 @@ function displayText(
   return kept?.text ?? refused(label, `/${field} has no text`)
 }
 
-const OverrideOptions = object({
-  lot_id: Type.Optional(Id),
-  field: Type.Optional(LotValueField),
-  proposal_id: Type.Optional(Id),
-  via: Type.Optional(OverrideChange.properties.via),
-  agent: Type.Optional(RecordValueSchema),
-  operator: Type.Optional(RecordValueSchema),
-  observations,
+const Options = object({ lot_id: Type.Optional(Id) })
+
+/** The default lot's quantity: the lead's 500, then the operator's 480 in an edit. */
+const defaultInput = (): ValueInput => ({
+  field: 'quantity',
+  agent: agentField('quantity', '500'),
+  operator: operatorValue('quantity', { mode: 'set', value: '480' }),
+  observations: [],
 })
 
 /**
- * An override of the default lot's quantity: the lead's 500, replaced by the operator's 480 in an
- * edit. Each side is a record value, as an override always has both (design D1); the display text
- * and the pair are worked out from them.
+ * An override, as `valueOverride` finds it in `input`: refused when it finds none, so equal
+ * values or a field with no agent or no operator value cannot be built.
  */
 export function overrideChange(
-  options: {
-    lot_id?: string
-    field?: ValueField
-    proposal_id?: string
-    via?: OverrideChangeDto['via']
-    agent?: RecordValue
-    operator?: RecordValue
-    observations?: Observations
-  } = {},
+  options: { lot_id?: string; input?: ValueInput } = {},
 ): OverrideChangeDto {
-  checkedArgument('OverrideChange', options)
-  checkedPart('OverrideChange', OverrideOptions, options)
-  const field = options.field ?? 'quantity'
-  const agent = options.agent ?? '500'
-  const operator = options.operator ?? '480'
-  const known = options.observations ?? []
-  return checkedPart('OverrideChange', OverrideChange, {
+  const label = 'OverrideChange'
+  const { input: given, ...rest } = checkedArgument(label, options)
+  checkedPart(label, Options, rest)
+  const input = checkedInput(label, given ?? defaultInput())
+  const override = valueOverride(input) ?? refused(label, '/input holds no override')
+  // `valueOverride` finds one only when both sides are given.
+  const agent = input.agent as LotField
+  const operator = input.operator as OperatorValue
+  return checkedPart(label, OverrideChange, {
     kind: 'override',
     lot_id: options.lot_id ?? TEST_IDS.lot,
-    field,
-    proposal_id: options.proposal_id ?? TEST_IDS.proposal,
-    agent_value: displayText('OverrideChange', field, agent, known),
-    operator_value: displayText('OverrideChange', field, operator, known),
-    via: options.via ?? 'edit',
-    pair: overridePair(agent, operator),
+    field: input.field,
+    proposal_id: agent.proposal_id,
+    agent_value: displayText(label, input.field, override.agent, input.observations),
+    operator_value: displayText(label, input.field, override.operator, input.observations),
+    via: operator.via,
+    pair: override.pair,
   })
 }
 
-const ValueOptions = object({
-  lot_id: Type.Optional(Id),
-  field: Type.Optional(ReliedValueField),
-  to: Type.Optional(Type.Union([RecordValueSchema, Type.Null()])),
-})
-
-/** The default lot's quantity, now 480; `to` is a record value, null for none. */
-export function valueChange(
-  options: { lot_id?: string; field?: ReliedField; to?: RecordValue | null } = {},
-): ValueChangeDto {
-  checkedArgument('ValueChange', options)
-  checkedPart('ValueChange', ValueOptions, options)
+/** The value in force in `input`, by default the operator's 480 for the default lot's quantity. */
+export function valueChange(options: { lot_id?: string; input?: ValueInput } = {}): ValueChangeDto {
+  const label = 'ValueChange'
+  const { input: given, ...rest } = checkedArgument(label, options)
+  checkedPart(label, Options, rest)
+  const input = checkedInput(label, given ?? defaultInput())
+  const field = checkedPart(label, ReliedValueField, input.field) as ReliedField
   const lot = options.lot_id ?? TEST_IDS.lot
-  const field = options.field ?? 'quantity'
-  const to = options.to === undefined ? '480' : options.to
-  return checkedPart('ValueChange', ValueChange, {
+  const { value } = valueInForce(input)
+  return checkedPart(label, ValueChange, {
     kind: 'value',
     lot_id: lot,
     field,
-    to: displayText('ValueChange', field, to, []),
-    ref: valueRef(lot, field, to),
+    to: displayText(label, field, value, input.observations),
+    ref: valueRef(lot, field, value),
   })
 }
 
-type LotValue = BriefValuesEntryDto['values'][number]
-type Given = Omit<LotValue, 'field' | 'ref'>
+/** One fact's sides, and how BI-071's rule uses the value in force. */
+interface SlotInput {
+  agent?: LotField
+  operator?: OperatorValue
+  used?: ValueUse
+}
 
 const LotValuesOptions = object({
-  lot_id: Type.Optional(BriefValuesEntry.properties.lot_id),
+  lot_id: Type.Optional(Id),
   values: Type.Optional(
     Type.Object(
       Object.fromEntries(
-        RELIED_VALUE_FIELDS.map((field, index) => [
-          field,
-          Type.Optional(Type.Omit(LOT_VALUE_SCHEMAS[index] as TObject, ['field', 'ref'])),
-        ]),
+        RELIED_VALUE_FIELDS.map((field) => [field, Type.Optional(Type.Object({}))]),
       ),
       { additionalProperties: false },
     ),
   ),
 })
 
+/** What the rule gives each source when the caller names no use. */
+function defaultUse(from: ReturnType<typeof valueInForce>['from'], value: unknown): ValueUse {
+  if (!from) {
+    return 'blank'
+  }
+  return from.kind === 'agent' && value !== null && typeof value === 'object' && 'unknown' in value
+    ? 'held'
+    : 'accepted'
+}
+
 /**
- * A Research brief's values entry for the default lot: Examine's quantity of 10 accepted, and no
- * packaging, date code or condition, each with the reference `valueRef` gives it.
+ * A Research brief's values entry for the default lot, each slot built from `valueInForce`:
+ * Examine's quantity of 10 accepted, and no packaging, date code or condition.
  */
 export function lotValues(
-  options: {
-    lot_id?: string
-    values?: Partial<Record<ReliedField, Given>>
-  } = {},
+  options: { lot_id?: string; values?: Partial<Record<ReliedField, SlotInput>> } = {},
 ): BriefValuesEntryDto {
-  checkedArgument('LotValues', options)
-  checkedPart('LotValues', LotValuesOptions, options)
+  const label = 'LotValues'
+  checkedArgument(label, options)
+  checkedPart(label, LotValuesOptions, options)
   const lot = options.lot_id ?? TEST_IDS.lot
-  const defaults: Partial<Record<ReliedField, Given>> = {
-    quantity: {
-      value: '10',
-      from: { kind: 'agent', stage: 'examine', proposal_id: TEST_IDS.proposal },
-      used: 'accepted',
-    },
+  const defaults: Partial<Record<ReliedField, SlotInput>> = {
+    quantity: { agent: agentField('quantity', '10') },
   }
-  const none: Given = { value: null, from: null, used: 'blank' }
   const values = RELIED_VALUE_FIELDS.map((field) => {
-    const given = options.values?.[field] ?? defaults[field] ?? none
-    return { field, ...given, ref: valueRef(lot, field, given.value) }
+    const slot = options.values?.[field] ?? defaults[field] ?? {}
+    checkedArgument(label, slot)
+    const input = checkedInput(label, {
+      field,
+      agent: slot.agent,
+      operator: slot.operator,
+      observations: [],
+    })
+    const { value, from } = valueInForce(input)
+    return {
+      field,
+      value,
+      from: !from
+        ? null
+        : from.kind === 'operator'
+          ? { kind: 'operator' }
+          : { kind: 'agent', stage: from.step, proposal_id: from.proposal_id },
+      used: slot.used ?? defaultUse(from, value),
+      ref: valueRef(lot, field, value),
+    }
   })
-  return checkedPart('LotValues', BriefValuesEntry, {
+  return checkedPart(label, BriefValuesEntry, {
     kind: 'values',
     lot_id: lot,
     values: values as BriefValuesEntryDto['values'],

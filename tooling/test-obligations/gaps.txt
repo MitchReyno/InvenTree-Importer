@@ -34,7 +34,6 @@ contracts/src/testing/session.ts unit-test
 contracts/src/testing/steps.ts unit-test
 contracts/src/testing/vectors/continuation.ts unit-test
 contracts/src/unicode-text.ts unit-test
-contracts/src/validation-issues.ts unit-test
 flows/agent-cancel-recover ui-flow-test
 flows/agent-question-answer ui-flow-test
 flows/agent-raw-output ui-flow-test
