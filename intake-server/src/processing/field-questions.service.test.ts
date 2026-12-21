@@ -1,5 +1,9 @@
 import { assert, describe, test } from 'vitest'
-import type { AgentDecisionSettingsDto, BatchMatchDto } from '@invimport/contracts'
+import type {
+  AgentDecisionSettingsDto,
+  BatchMatchDto,
+  QuestionFigureDto,
+} from '@invimport/contracts'
 import {
   TEST_IDS,
   testId,
@@ -18,7 +22,7 @@ const SETTINGS: AgentDecisionSettingsDto = {
 const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
 
 /** A `/7` batch whose one agent lot Examine counted at 50, Low, with question material. */
-function lowBatch(lot: object = {}) {
+function lowBatch(lot: object = {}, figures?: QuestionFigureDto[]) {
   const capture = captureSnapshot({
     revision: '2',
     lots: [captureLot({ origin: 'agent', revision: '2', estimated_quantity: '50', ...lot })],
@@ -29,7 +33,7 @@ function lowBatch(lot: object = {}) {
       basis: 'Estimated from the bag.',
       confidence: 'low',
       sources: [photo],
-      question: { prompt: 'How many?', free_text: true },
+      question: { prompt: 'How many?', free_text: true, ...(figures ? { figures } : {}) },
     },
   })
   const processing = processingSnapshot(capture, {
@@ -70,6 +74,40 @@ describe('field questions service', () => {
     )
     const retired = lowBatch({ retired: true })
     assert.deepEqual(questionsOf(retired.capture, retired.processing, retired.match, SETTINGS), [])
+  })
+
+  test('a question shows each stored figure with its render state, leaving out a removed photo’s', () => {
+    const figure = (page: number) => ({
+      source: {
+        kind: 'evidence_page' as const,
+        evidence_id: TEST_IDS.evidence,
+        version_id: TEST_IDS.version,
+        page,
+      },
+      view: {
+        region: { x: 0, y: 0, width: 10, height: 10 },
+        quarter_turns: 0 as const,
+        straighten_millidegrees: 0,
+      },
+      caption: `Page ${page}`,
+      why: 'Count from it.',
+    })
+    const { capture, processing, match } = lowBatch({}, [figure(1), figure(2), figure(3)])
+    const state = (shown: 'ready' | 'removed') => ({
+      state: shown,
+      document: true,
+      page_width: 100,
+      page_height: 200,
+    })
+    const states = new Map([
+      [`${testId('4', 1)}:quantity:1`, state('ready')],
+      [`${testId('4', 1)}:quantity:2`, state('removed')],
+    ])
+    // The third figure has no stored row, so it is not shown either.
+    const [question] = questionsOf(capture, processing, match, SETTINGS, states)
+    assert.deepEqual(question.figures, [{ ...figure(1), ...state('ready') }])
+    const [unread] = questionsOf(capture, processing, match, SETTINGS)
+    assert.strictEqual(unread.figures, undefined)
   })
 
   test('a batch without Match’s pipeline is read as it is, with no settings read', async () => {

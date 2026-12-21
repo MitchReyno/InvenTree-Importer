@@ -27,6 +27,9 @@ import {
   type WebPageSourceDto,
   type ProcessingRelianceDto,
   type RetainedSessionProposalDto,
+  type AskingField,
+  type QuestionFigureDto,
+  MATERIAL_FACTS,
   type SealedMatchDto,
   type SessionAskArgsV2Dto,
   type SessionStageAskArgsDto,
@@ -182,6 +185,7 @@ import {
 import {
   addSessionMessage,
   addProposal,
+  addProposalFigure,
   addProposalImage,
   addProposalMatch,
   addQuestionFigure,
@@ -2309,6 +2313,91 @@ async function queuePreviews(
   )
 }
 
+/** Each field's question figures an Examine record gives, with where they sit in the record. */
+function materialFigures(proposal: RetainedSessionProposalDto) {
+  const given: { field: AskingField; path: string; figures: QuestionFigureDto[] }[] = []
+  if (proposal.schema_version === 'examine-identity/2') {
+    for (const field of ['mpn', 'manufacturer'] as const) {
+      const figures = proposal.questions?.[field]?.figures
+      if (figures?.length) {
+        given.push({ field, path: `/proposal/questions/${field}`, figures })
+      }
+    }
+  }
+  if (proposal.schema_version === 'examine-facts/1') {
+    for (const field of MATERIAL_FACTS) {
+      const fact = proposal[field]
+      const figures = fact && 'question' in fact ? fact.question?.figures : undefined
+      if (figures?.length) {
+        given.push({ field, path: `/proposal/${field}/question`, figures })
+      }
+    }
+  }
+  return given
+}
+
+/**
+ * An Examine record's field-question figures, each checked against the evidence the session was
+ * given as an ask's figures are; a refusal names the figure in the record.
+ */
+async function requireMaterialFigures(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  proposal: RetainedSessionProposalDto,
+  context: SessionToolContext,
+) {
+  const given = materialFigures(proposal)
+  if (!given.length) {
+    return []
+  }
+  const delivered = await deliveredSourcePredicate(client, context, principal)
+  const pages = await deliveredPages(client, context, principal)
+  const resolved: { field: AskingField; figures: ResolvedFigure[] }[] = []
+  for (const { field, path, figures } of given) {
+    const result = await resolveFigures(client, principal.batchId, figures, {
+      delivered,
+      pages: (versionId) => pages.get(versionId) ?? new Set(),
+    })
+    if ('refusal' in result) {
+      const { code, message, issue } = result.refusal
+      throw new ToolRefusal(code, message, [{ ...issue, path: `${path}${issue.path}` }])
+    }
+    resolved.push({ field, figures: result.figures })
+  }
+  return resolved
+}
+
+/** Records an Examine record's field-question figures and queues their operator views. */
+async function storeMaterialFigures(
+  client: PoolClient,
+  batchId: string,
+  proposalId: string,
+  material: Awaited<ReturnType<typeof requireMaterialFigures>>,
+) {
+  const all = material.flatMap(({ figures }) => figures)
+  if (!all.length) {
+    return
+  }
+  await enqueueFigureRenders(
+    client,
+    batchId,
+    all.map((item) => ({ recipe: item.recipe })),
+  )
+  for (const { field, figures } of material) {
+    for (const [index, item] of figures.entries()) {
+      await addProposalFigure(client, {
+        proposalId,
+        field,
+        index: index + 1,
+        batchId,
+        versionId: item.recipe.source_version_id,
+        page: item.recipe.page,
+        recipeDigest: figureRecipeDigest(item.recipe),
+      })
+    }
+  }
+}
+
 /** Records each figure of a stored question and queues its operator view. */
 async function storeQuestionFigures(
   client: PoolClient,
@@ -3030,13 +3119,14 @@ export function sessionTools(context: SessionToolContext) {
     if (!onWriter && proposal.schema_version === 'examine-facts/1') {
       refuse('tool_not_allowed', 'This worker cannot publish the lot’s facts.')
     }
+    const material = await requireMaterialFigures(client, principal, proposal, context)
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
     await requireRoom(
       client,
       principal,
       'proposals',
       sealed(proposal).bytes.length,
-      0,
+      material.reduce((total, { figures }) => total + figures.length, 0),
       questionMaterialCount(proposal),
     )
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
@@ -3054,6 +3144,7 @@ export function sessionTools(context: SessionToolContext) {
       kind: 'proposal',
       payload: { proposal_id: id },
     })
+    await storeMaterialFigures(client, principal.batchId, id, material)
     if (
       principal.manifest.schema_version === 'bench-intake-input/7' &&
       principal.subjectId !== null

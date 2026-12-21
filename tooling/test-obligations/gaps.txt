@@ -761,7 +761,6 @@ intake-server/src/media/blobs/store-binding.ts unit-test
 intake-server/src/media/blobs/store-identity.service.ts unit-test
 intake-server/src/media/canonical.ts unit-test
 intake-server/src/media/command-inputs.service.ts unit-test
-intake-server/src/media/content.service.ts integration-test
 intake-server/src/media/content.service.ts unit-test
 intake-server/src/media/context.service.ts unit-test
 intake-server/src/media/decode.repository.ts integration-test
@@ -786,7 +785,6 @@ intake-server/src/media/evidence.repository.ts unit-test
 intake-server/src/media/execution-pins.service.ts unit-test
 intake-server/src/media/figure-renders/figure-render-consumer.ts integration-test
 intake-server/src/media/figure-renders/figure-render-consumer.ts unit-test
-intake-server/src/media/figure-renders/figure-renders.repository.ts integration-test
 intake-server/src/media/figure-renders/figure-renders.repository.ts unit-test
 intake-server/src/media/figure-renders/figure-renders.service.ts integration-test
 intake-server/src/media/figure-renders/figure-renders.service.ts unit-test
@@ -822,7 +820,6 @@ intake-server/src/media/removal/removals.repository.ts integration-test
 intake-server/src/media/removal/removals.repository.ts unit-test
 intake-server/src/media/rendition-backfill.repository.ts integration-test
 intake-server/src/media/rendition-backfill.repository.ts unit-test
-intake-server/src/media/routes.ts integration-test
 intake-server/src/media/routes.ts unit-test
 intake-server/src/media/runtime-config.ts unit-test
 intake-server/src/media/selected-crop.ts unit-test
@@ -967,7 +964,6 @@ intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/processing.service.ts unit-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
 intake-server/src/processing/proposal-staleness.repository.ts unit-test
-intake-server/src/processing/proposals.repository.ts integration-test
 intake-server/src/processing/proposals.repository.ts unit-test
 intake-server/src/processing/provenance.ts unit-test
 intake-server/src/processing/questions/answered-questions.service.ts unit-test

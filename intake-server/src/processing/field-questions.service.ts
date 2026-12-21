@@ -5,16 +5,21 @@ import {
   operatorGiven,
   type AgentDecisionSettingsDto,
   type AskedField,
+  type AskingField,
   type BatchMatchDto,
   type CaptureSnapshotDto,
   type FieldAnswerDto,
   type FieldBasisDto,
   type FieldQuestionDto,
+  type LotField,
+  type ProcessingQuestionFigureDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
 import { fieldAnswerChange } from './field-answer.ts'
 import { processingSnapshot } from './read.service.ts'
+import { selectBatchProposalFigures } from './proposals.repository.ts'
+import { figureState, type FigureState } from './questions/question-figures.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
@@ -31,13 +36,53 @@ export function questionsOf(
   processing: ProcessingSnapshotDto,
   match: BatchMatchDto,
   settings: AgentDecisionSettingsDto,
+  figures: ProposalFigureStates = new Map(),
 ): FieldQuestionDto[] {
   return capture.lots
     .filter((lot) => !lot.retired && !lot.excluded)
     .flatMap((lot) => {
       const fields = lotFields({ capture, processing, match }, lot.id)
-      return fieldQuestions(lot.id, fields, settings).map(({ question }) => question)
+      return fieldQuestions(lot.id, fields, settings, shownFigures(fields, figures)).map(
+        ({ question }) => question,
+      )
     })
+}
+
+/** Each stored field-question figure's state, keyed `<proposal id>:<field>:<index>`. */
+export type ProposalFigureStates = ReadonlyMap<string, FigureState>
+
+/** A batch's stored field-question figures and the state of each. */
+export async function proposalFigureStates(
+  client: Pool | PoolClient,
+  batchId: string,
+): Promise<ProposalFigureStates> {
+  const rows = await selectBatchProposalFigures(client as PoolClient, batchId)
+  return new Map(
+    rows.rows.map((row) => [
+      `${row.proposal_id}:${row.field}:${row.figure_index}`,
+      {
+        state: figureState(row.removed, row.render_state),
+        ...(row.label ? { evidence_label: row.label } : {}),
+        document: row.document,
+        page_width: row.page_width,
+        page_height: row.page_height,
+      },
+    ]),
+  )
+}
+
+/**
+ * A field's question figures as its record gives them, each with its stored render's state. A
+ * figure whose photo was removed, or with no stored row, is left out.
+ */
+function shownFigures(fields: readonly LotField[], states: ProposalFigureStates) {
+  return (name: AskingField): ProcessingQuestionFigureDto[] | undefined => {
+    const field = fields.find((item) => item.field === name && item.question?.figures?.length)
+    return field?.question?.figures?.flatMap((figure, index) => {
+      const state = states.get(`${field.proposal_id}:${name}:${index + 1}`)
+      return state && state.state !== 'removed' ? [{ ...figure, ...state }] : []
+    })
+  }
 }
 
 /** The Processing read with its field questions, for a batch that follows `/7`'s pipeline. */
@@ -52,7 +97,11 @@ export async function withFieldQuestions(
     return processing
   }
   const settings = await readAgentSettings(client, binding)
-  return { ...processing, field_questions: questionsOf(capture, processing, match, settings) }
+  const figures = await proposalFigureStates(client, capture.id)
+  return {
+    ...processing,
+    field_questions: questionsOf(capture, processing, match, settings, figures),
+  }
 }
 
 /**
@@ -106,8 +155,8 @@ export async function lotFieldState(
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
   lotId: string,
-): Promise<{ given: ReturnType<typeof operatorGiven>; asked: AskedField[] }> {
-  const none = { given: { identity: false, quantity: false }, asked: [] }
+): Promise<{ given: ReturnType<typeof operatorGiven>; fields: LotField[]; asked: AskedField[] }> {
+  const none = { given: { identity: false, quantity: false }, fields: [], asked: [] }
   const lot = capture.lots.find((item) => item.id === lotId)
   if (!lot || lot.retired || lot.excluded) {
     return none
@@ -119,9 +168,11 @@ export async function lotFieldState(
   }
   const settings = await readAgentSettings(client, config)
   const input = { capture, processing, match }
+  const fields = lotFields(input, lotId)
   return {
     given: operatorGiven(input, lotId),
-    asked: fieldQuestions(lotId, lotFields(input, lotId), settings),
+    fields,
+    asked: fieldQuestions(lotId, fields, settings),
   }
 }
 

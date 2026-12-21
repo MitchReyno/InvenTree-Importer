@@ -59,7 +59,7 @@ export async function grantMedia(
     await pool.query(`GRANT SELECT,DELETE ON processing_figure_render TO ${role};
       GRANT UPDATE(state,attempts,lease_owner,lease_expires_at,settled_at,view_digest,view_width,
         view_height,thumb_digest,preview_digest,preview_width,preview_height) ON processing_figure_render TO ${role};
-      GRANT SELECT ON processing_question_figure,processing_proposal_image TO ${role};
+      GRANT SELECT ON processing_question_figure,processing_proposal_image,processing_proposal_figure TO ${role};
       GRANT SELECT,INSERT,DELETE ON processing_figure_blob_release TO ${role}`)
   }
 }

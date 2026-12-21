@@ -149,15 +149,18 @@ export async function fieldAskedTwice(
   if (basis.conflict !== null) {
     return null
   }
-  const { given, asked } = await lotFieldState(client, config, snapshot, ask.subject_id)
+  const { given, fields, asked } = await lotFieldState(client, config, snapshot, ask.subject_id)
   if (GIVEN.some((field) => ask.fields.includes(field) && given[field])) {
     return 'The operator has given this field; ask again only to name a conflict with it.'
   }
   const open = asked.filter(({ question }) => names.has(question.field))
+  // The evidence the asked fields' questions show: their records' figures.
   const shown = new Set(
-    open.flatMap(({ question }) =>
-      (question.figures ?? []).map((figure) => figure.source.version_id),
-    ),
+    fields
+      .filter((field) => open.some(({ question }) => question.field === field.field))
+      .flatMap((field) =>
+        (field.question?.figures ?? []).map((figure) => figure.source.version_id),
+      ),
   )
   const newEvidence = basis.evidence.some((named) => !shown.has(named.version_id))
   if (open.length && !newEvidence) {

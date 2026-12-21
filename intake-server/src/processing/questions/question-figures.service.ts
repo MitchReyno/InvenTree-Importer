@@ -3,7 +3,7 @@ import type { ProcessingQuestionFigureDto } from '@invimport/contracts'
 import { selectQuestionFigures } from './question-details.repository.ts'
 import { FigureRow } from '#/processing/model.ts'
 
-type FigureState = Pick<
+export type FigureState = Pick<
   ProcessingQuestionFigureDto,
   'state' | 'evidence_label' | 'document' | 'page_width' | 'page_height'
 >
@@ -46,7 +46,7 @@ export async function questionFigureStatesForQuestions(
   return states
 }
 
-function figureState(
+export function figureState(
   removed: boolean,
   render: 'queued' | 'ready' | 'failed' | null,
 ): ProcessingQuestionFigureDto['state'] {

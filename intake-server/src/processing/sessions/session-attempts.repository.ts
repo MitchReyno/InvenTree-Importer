@@ -143,6 +143,8 @@ export function selectBatchResultBytes(client: PoolClient, principalBatchId: str
         WHERE q.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
         WHERE f.batch_id=$1),0)
+      + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_proposal_figure f
+        WHERE f.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIELD_QUESTION_PROJECTION_BYTES} FROM public.processing_proposal p
         JOIN public.processing_attempt a ON a.id=p.attempt_id
         CROSS JOIN LATERAL (SELECT convert_from(p.value_bytes, 'UTF8')::jsonb AS v) j

@@ -41,6 +41,53 @@ export function insertProposalImage(
   )
 }
 
+/** One field-question figure of an Examine record. */
+export interface ProposalFigureRow {
+  proposalId: string
+  field: string
+  index: number
+  batchId: string
+  versionId: string
+  page: number
+  recipeDigest: NonSharedBuffer
+}
+
+export function insertProposalFigure(client: PoolClient, row: ProposalFigureRow) {
+  return client.query(
+    `INSERT INTO public.processing_proposal_figure(
+         proposal_id, field, figure_index, batch_id, version_id, page, recipe_digest)
+       VALUES($1,$2,$3,$4,$5,$6,$7)`,
+    [row.proposalId, row.field, row.index, row.batchId, row.versionId, row.page, row.recipeDigest],
+  )
+}
+
+/** Each stored field-question figure of a batch, with its render's state and its page's size. */
+export function selectBatchProposalFigures(client: PoolClient, batchId: string) {
+  return client.query<{
+    proposal_id: string
+    field: string
+    figure_index: number
+    render_state: 'queued' | 'ready' | 'failed' | null
+    removed: boolean
+    document: boolean
+    label: string | null
+    page_width: number
+    page_height: number
+  }>(
+    `SELECT f.proposal_id, f.field, f.figure_index, r.state AS render_state,
+       ${versionRemovedSql('v')} AS removed, v.media_type='application/pdf' AS document, e.label,
+       p.width AS page_width, p.height AS page_height
+       FROM public.processing_proposal_figure f
+       JOIN public.media_version v ON v.batch_id=f.batch_id AND v.id=f.version_id
+       JOIN public.media_evidence e ON e.id=v.evidence_id
+       JOIN public.media_preview p ON p.version_id=f.version_id AND p.page=f.page
+       LEFT JOIN public.processing_figure_render r
+         ON r.purpose='view' AND r.recipe_digest=f.recipe_digest
+      WHERE f.batch_id=$1`,
+    [batchId],
+  )
+}
+
 export function selectProposalsWithStale(client: PoolClient, proposalIds: readonly string[]) {
   return client.query<{
     id: string

@@ -8,8 +8,19 @@ import {
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
+import {
+  estimate,
+  facts,
+  fieldFigureBatch,
+  ledLot,
+  type Batch,
+  temporaryStore,
+} from '#test/support/field-figures.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
+import { mediaRole } from '#test/support/question-figures.ts'
+import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
@@ -19,69 +30,13 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { MAX_PROCESSING_SNAPSHOT_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
 import { processingActivity } from './read.service.ts'
+import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
 
 useSystemClock()
 
-type Batch = Awaited<ReturnType<typeof formedBatch>>
-
 describe('field questions', () => {
-  /** The LED lot the formed batch's lead counted, with what its facts may rely on and cite. */
-  async function ledLot(batch: Batch) {
-    const lot = await batch.lot('led 0603 red')
-    const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
-    )!
-    const { note } = citations((await inputOf(batch.fixture, batch.leadAttempt)).manifest)
-    const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
-    return {
-      lot,
-      note,
-      reading,
-      sources: [
-        note,
-        { kind: 'observation_set', lot_id: lot.id, version: lot.observation_set_version! },
-        { ...reading, revision: observation.revision },
-      ],
-    }
-  }
-
-  type Led = Awaited<ReturnType<typeof ledLot>>
-
-  function facts(led: Led, quantity: object) {
-    return {
-      proposal: {
-        schema_version: 'examine-facts/1',
-        subject_id: led.lot.id,
-        summary: 'Red LEDs on a reel.',
-        sources: [led.note],
-        relies_on: { fields: ['quantity'], sources: led.sources },
-        quantity,
-      },
-    }
-  }
-
-  const estimate = (led: Led, value: string, confidence: string, alternatives?: string[]) => ({
-    value,
-    basis: 'Estimated from the reel’s width.',
-    confidence,
-    sources: [led.reading],
-    ...(alternatives
-      ? {
-          alternatives: alternatives.map((other) => ({
-            value: other,
-            confidence: 'medium',
-            sources: [led.reading],
-          })),
-        }
-      : {}),
-    ...(confidence === 'low'
-      ? { question: { prompt: 'How many LEDs are on the reel?', free_text: true } }
-      : {}),
-  })
-
   async function questionsOf(batch: Batch, lotId: string): Promise<FieldQuestionDto[]> {
     const processing = processingService(
       batch.fixture.api.pool,
@@ -507,5 +462,100 @@ describe('field questions', () => {
     )
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     assert.strictEqual(asked.existing_question, undefined)
+  })
+
+  test('a field question’s figures are stored with its record, charged, and shown with their render state', async (t) => {
+    const { batch, session, lead, reel, withFigure } = await fieldFigureBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+
+    // A figure checked as an ask's is, its refusal naming where it sits in the record.
+    const noPage = await result(
+      session.propose(lead, withFigure([{ ...reel, source: { ...reel.source, page: 2 } }])),
+    )
+    assert.strictEqual(noPage.error, 'validation_failed', JSON.stringify(noPage))
+    assert.strictEqual(
+      (noPage.issues as { path: string }[])[0].path,
+      '/proposal/quantity/question/figures/0/source/page',
+    )
+
+    const before = await transaction(fixture.api.pool, (client) =>
+      batchResultBytes(client, batchId),
+    )
+    const published = await result(session.propose(lead, withFigure([reel])))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const stored = await fixture.db.pool.query<{ field: string; figure_index: number }>(
+      'SELECT field, figure_index FROM processing_proposal_figure WHERE proposal_id=$1',
+      [published.id],
+    )
+    assert.deepEqual(stored.rows, [{ field: 'quantity', figure_index: 1 }])
+    const after = await transaction(fixture.api.pool, (client) => batchResultBytes(client, batchId))
+    const recordBytes = await fixture.db.pool.query<{ bytes: number }>(
+      'SELECT octet_length(value_bytes) AS bytes FROM processing_proposal WHERE id=$1',
+      [published.id],
+    )
+    assert.strictEqual(
+      BigInt(after.rows[0].bytes) - BigInt(before.rows[0].bytes),
+      BigInt(
+        recordBytes.rows[0].bytes +
+          RESULT_PROJECTION_BYTES +
+          FIELD_QUESTION_PROJECTION_BYTES +
+          FIGURE_PROJECTION_BYTES,
+      ),
+    )
+
+    // An ask whose only evidence is the photo the question already shows repeats it.
+    const repeat = await result(
+      session.ask(lead, {
+        ...syntheticQuestion(led.lot.id),
+        new_evidence: [
+          { evidence_id: reel.source.evidence_id, version_id: reel.source.version_id },
+        ],
+      }),
+    )
+    assert.deepEqual(
+      (repeat.issues as { rule: string }[] | undefined)?.map((issue) => issue.rule),
+      ['asked_twice'],
+      JSON.stringify(repeat),
+    )
+
+    const [question] = await questionsOf(batch, led.lot.id)
+    assert.strictEqual(question.figures?.length, 1)
+    assert.deepEqual(
+      { ...question.figures![0], page_width: 0, page_height: 0 },
+      {
+        ...reel,
+        state: 'preparing',
+        document: false,
+        evidence_label: question.figures![0].evidence_label,
+        page_width: 0,
+        page_height: 0,
+      },
+    )
+
+    // A removed photo's view waits to render again.
+    const store = await temporaryStore(t, fixture.db.pool)
+    await fixture.stop()
+    await fixture.start({ mediaStore: store })
+    await fixture.db.pool.query(
+      `UPDATE processing_figure_render r SET state='failed', attempts=3, settled_at=now()
+         FROM processing_proposal_figure f
+        WHERE f.proposal_id=$1 AND r.purpose='view' AND r.recipe_digest=f.recipe_digest`,
+      [published.id],
+    )
+    await mediaEditor(fixture.api.pool, fixture.config, batchId).applied({
+      kind: 'remove',
+      evidence_ids: [reel.source.evidence_id],
+    })
+    const media = await mediaRole(fixture)
+    const swept = await sweepFigureRenders(media.pool, store, fixture.config).finally(() =>
+      media.close(),
+    )
+    assert.strictEqual(swept.requeued, 1)
+    // Its record relied on the photo, so it is stale and nothing shows the figure.
+    assert.deepEqual(
+      (await questionsOf(batch, led.lot.id)).flatMap((item) => item.figures ?? []),
+      [],
+    )
   })
 })

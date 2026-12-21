@@ -684,6 +684,17 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 
 - Filed as Low known issue #1142 (Effort M), with `TODO(#1142)` at `checkFieldBasis`. Checking every linked lot's basis is out of proportion to an operator Part shared across lots with different Examine identities; the issue also carries the sibling-pick and own-Research-first gaps from PR-A rounds 8 and 10.
 
+### PR-B task 3: field-question figures
+
+- Migration `0083_proposal_figures.sql` adds `processing_proposal_figure` (proposal, field, index 1–5, batch, version, page, recipe digest), immutable, with the field limited to the six asking fields. The Examine lead role inserts it; the media role and the API read it.
+- `publish` checks each field's figures with `resolveFigures`, as `ask` checks its own, before sealing. A refusal's path names the figure in the record (`/proposal/quantity/question/figures/0/source/page`). The figures are charged `FIGURE_PROJECTION_BYTES` each in `requireRoom` and `selectBatchResultBytes`. After the outbox append, the figures are stored and their views queued. A view the same recipe already has is reused.
+- The sweep's `VIEW_REFERENCED` counts the table, so a field question's view is kept, and requeued after a removed photo, as a question's is.
+- `withFieldQuestions` reads the batch's stored figure states once and passes them to `fieldQuestions`. A figure with no stored row, or whose photo was removed, is left out, as the design says. In the formed batch, removing the lot's only photo makes the record stale, so the integration test checks the requeue there, and the unit test checks the left-out rule.
+- **Behaviour change in the ask dedupe:** "evidence its question's figures don't show" now reads the asked field's own record figures. Before, a question never carried figures in that read, so any evidence counted as new.
+- Route: `GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size`, on `content.proposalFigure`, mirroring the crop route. The frontend's use of it belongs to PR-C's display.
+- Obligations: `content.service.ts`, `figure-renders.repository.ts`, `media/routes.ts` and `proposals.repository.ts` grew, so each has a colocated integration test now, and their gap entries are gone. The setup is shared in `tests/support/field-figures.ts`, and the LED-facts helpers moved there from the field-questions test.
+- Mutations, all caught and restored from backups: dropping the sweep reference, dropping the record-figures evidence from the dedupe, and keeping removed figures.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
