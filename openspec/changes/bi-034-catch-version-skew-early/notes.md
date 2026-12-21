@@ -4,7 +4,7 @@ Planned, not yet implemented: PR-A to PR-E as the [task map](tasks.md#pr-deliver
 
 ## Changes to the plan
 
-None yet.
+- **2026-12-21, PR-E no longer needed.** Mitch decided to move every agent profile to `/7` stage inputs ([`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/)), after which [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) removes the `/6` pipeline. Neither the default configuration (`synthetic-session/1`, local route) nor `shared-vm-agent/4` seals `/6`, so #386 is reachable only through the opt-in host, tool-less VM and synthetic bridge profiles until BI-077 merges. BI-011's removal of `/6` is now the planned fix for #386. Drop PR-E and task 8 when this plan is next revised.
 
 ## Unexpected challenges
 
@@ -57,4 +57,4 @@ None yet.
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (#388's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
 - [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434) (Low), in today's code: the local `/7` synthetic driver loses a committed fetch when its photo release fails.
 - [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388): operation IDs, descoped from this change; older lead images and lost checkpoints can still resend.
-- PR-E closes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386); its prerequisite [#413](https://github.com/MitchReyno/InvenTree-Importer/issues/413) is already Fixed.
+- [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386): no longer fixed here; BI-011's removal of `/6`, after BI-077, is its planned fix (see [Changes to the plan](#changes-to-the-plan)).
