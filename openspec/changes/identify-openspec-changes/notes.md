@@ -10,7 +10,7 @@
 
 ## Open items
 
-Related: #1125. The trusted verifier on main must confirm this cutover independently. Keep task 3.5 open pending the earlier introduction proof decision and task 3.7 open until qualification succeeds.
+Related: #1125. Qualify the installed repair on the refreshed cutover before merge.
 
 ## Implementation decisions
 
@@ -27,3 +27,11 @@ Related: #1125. The trusted verifier on main must confirm this cutover independe
 - **2026-12-21T15:04+11:00** PR B, task 3.7. The automatic event failed at startup. Manual verification on main could not see a merge SHA in the PR response. The candidate checks the live Git merge ref instead. It cannot change the code verifying its own transition. See #1125.
 - **2026-12-21T15:25+11:00** PR B, task 3.5. Reproduced acceptance of a counterfeit allocation inherited from a failed push. Replay introductions with GitHub proof and cache only matching receipts for this invocation. Missing evidence blocks even deletion. A proven mismatch can be removed.
   Checkpoint review remains a human gate. Check the first parent, exact change tree, standalone diff and merged PR association. Pre-review impact covered expiry, missing evidence, rollback and candidate-supplied checkpoints. Restored 175 Markdown files to their pre-formatter migration text.
+
+## Verifier repair
+
+- **2026-12-21T15:16+11:00** PR R. Automatic target runs failed at startup. The manual verifier rejected matching parents because the pinned PR response omitted the merge SHA. Use the Git merge ref and trusted main after PR CI. Keep repository permissions unchanged.
+  The approved cutover now verifies introductions since a reviewed checkpoint, including earlier failed pushes. Local reads remain offline.
+- **2026-12-21T15:19+11:00** PR R pre-review impact. Checked the CI trigger, manual and push routes, checkout, permissions, parents and both ref reads. The recorded #1124 objects pass at their original base and fail against newer main. Refresh after R merges.
+- **2026-12-21T15:57+11:00** PR B round 2 pre-review impact. Merged R’s head and live ref checks into the ongoing verifier. The visual reference retirement added four assets under old numbered paths. Moved them byte-for-byte, removed empty directories and regenerated the import fingerprint.
+  Compared the trusted parent’s full migration plan with the original map. Checked archive links, conflict resolutions, workflow readers, ordered parents, historical proof and checkpoint rollback. Reopened 3.1 for the fresh trusted run.

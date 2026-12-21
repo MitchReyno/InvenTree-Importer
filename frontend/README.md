@@ -54,6 +54,6 @@ No production deployment is configured; a successful build does not deploy the a
 
 The visible `Dev mode` header button, the debug mode that shows diagnostics on demand, provider capability notices and the test-target note in Changes are intentional.
 Component tests cover exact text scalars, human attribution, retained URL resume, revision conflicts and archive/resume, but jsdom alone is not end-to-end proof.
-Read the [primary original prototype and screenshots](../docs/bench-intake/reference/README.md) before changing layout; preserve the user-approved current light/blue palette.
+Before changing layout, read the [design system](../openspec/specs/ui-design-system/spec.md); preserve the user-approved current light/blue palette.
 
 Root `pnpm dev` starts the [full local app](../docs/development.md), including a same-origin HTTP/WebSocket development proxy. Frontend edits need a page reload; server edits restart the owned API and workers. Standalone `dev:ui` does not provision services.

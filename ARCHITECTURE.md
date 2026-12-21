@@ -32,7 +32,7 @@ PostgreSQL owns retained state. The browser requests exact server-bound approval
 Optional retained uploads and deterministic crop versions are implemented. Native CLI integration is implemented but live provider inference remains unqualified.
 The Python runtime connection and final authentication/access qualification remain future work. Built assets are served same-origin by Fastify; standalone `dev:ui` has no API proxy.
 Root `pnpm dev` owns a retained development stack with a same-origin Vite HTTP/WebSocket proxy, default owned fake inventory and explicit env-file-configured read-only external target namespaces; see [local development](docs/development.md).
-The [frontend architecture](frontend/ARCHITECTURE.md) links primary original layout references and separates this manual slice from later work.
+The [frontend architecture](frontend/ARCHITECTURE.md) points layout changes at the design system and separates this manual slice from later work.
 
 The intake API enforces strict parsing, exact actor and target attribution, Host, Origin and CSRF checks. The restricted runtime role uses reviewed SQL and the generated client uses [runtime contracts](contracts/README.md).
 Capture preserves note, selection and contribution history. [Media decoding](media-decoder/README.md) runs outside the API in a pinned container. Only its protocol crosses that boundary.

@@ -92,7 +92,12 @@ Use a YAML document editor for changes to metadata, preserving comments when del
 | `prerequisites`, `priorChange`, `replacement`                  | Migrate references and update on explicit decisions. Retain prior provenance and cancellation history.   | Resolve across both trees. A cancelled record cannot satisfy a dependency.                                                                                   |
 
 Compare the tested merge tree with its current target parent and a push with its before SHA. Keep local validation offline. For newly claimed IDs, CI independently checks the run using a read-only Actions permission and trusted verifier, with no credentials handed to candidate code.
-Verify historical imports once against the trusted migration base. Later PRs cannot self-declare imports. Existing IDs need no live API lookup. Fail closed on unavailable proof for new claims.
+Verify historical imports once against the trusted migration base. Later PRs cannot self-declare imports. Local lookup remains offline. In CI revalidate each post-cutover allocation at its first introduction since the latest reviewed checkpoint. Cache successful proof only within the run.
+Never trust a claim solely because a failed push left it on main. Reject an unverified claim that remains in the candidate. Allow removal or exact restoration from the last verified state.
+
+A checkpoint pins an already integrated first-parent revision and its verified ownership state. Store the revision and inventory fingerprint in a dedicated checkpoint file. Git retains the underlying records.
+Before evidence expires, propose a checkpoint-only PR naming the current target. The trusted parent verifies the entire interval from the previous checkpoint, including allocation proof, before accepting advancement. Never take the starting point from candidate input.
+Require independent review and explicit merge approval. Reject rollback, deletion, mixed changes, unverified history or missing proof. Keep the original import and sequence protected. Stop for reviewed recovery if evidence expires before verification.
 Require an intact cumulative ownership history, including removal and reuse across successive commits. Check against first-parent introductions since cutover with the existing full-history checkout. Block shallow or unresolvable baselines and allow exact repair of a damaged tip.
 Protect allocator configuration and the workflow against deletion, renaming or reset. If sequence continuity is uncertain, stop issuance pending a reviewed recovery that reserves even abandoned numbers. Never infer a safe restart from merged IDs alone.
 
@@ -102,7 +107,8 @@ At cutover, run the old inventory reader from the trusted parent against that pa
 Bind subsequent comparisons to the verified first-parent transition and require a fresh target before merging. Never execute historical or candidate scripts with a credential. Use a dedicated read-only verification job, separate from candidate tests, that reads candidate blobs as bounded data.
 Install its trusted logic in A and switch modes at B. Check path filters even for metadata-only changes. Restore rejected ownership or policy from the last verified state rather than legitimising damage on the next push.
 
-A installs a separate [pull_request_target workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target) on main for every PR to main, with no path exclusions.
+R replaces the blocked automatic event with a [workflow run trigger](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) after PR CI completes. Check the source head and exact live Git merge ref before and after analysis.
+A manual refresh from main covers runs without an unambiguous PR or after the base moves. Never load upstream caches, code or artifacts.
 Grant only contents and Actions read access and PR read access. Use the trusted main definition and verifier. Fetch the synthetic merge as Git objects and verify both parents against the current base and head. Never check out or execute the candidate, install its dependencies or use shared caches.
 Protect the verifier and its entrypoint under the same drift checks as the allocator. Record the PR, parent SHAs and tree in the result. Support a manual rerun from current main by PR number when the base moves.
 
@@ -120,6 +126,8 @@ Compare every pre-cutover relationship and lookup after migration. Run a real di
 
 ## Migration, rollout and recovery
 
+R must be reviewed and merged separately because the candidate cannot verify its own replacement. The old push diagnostic protects its own files and can reject the repair itself. Inspect the exact repair diff and qualify the installed verifier against the refreshed cutover before accepting B.
+
 1. Land the allocator workflow and isolated migration tooling first. Keep current readers and the retirement gate active. Verify initial numbering against the frozen register, all sidecars and the separate BI-073 origin. Stop on unknown IDs, duplicate owners or ambiguous evidence.
 2. Generate an old-to-new path map from a fresh main tree. Keep BI-010, BI-026 and BI-027 with their current follow-ups. Their unnumbered prior implementations retain their own names. Include BI-073 once.
    Create dated cancellation records for BI-007 and BI-012 using the migration date as archival date. Preserve the original reasons and replacement of BI-012 by BI-074. Never infer delivery for an unassessed archive.
@@ -131,5 +139,5 @@ Compare every pre-cutover relationship and lookup after migration. Run a real di
 
 ## Risks and open decisions
 
-GitHub availability affects only numbered creation and verification of new allocations. Run history can expire before an unmerged change lands. Reconcile missing proof explicitly against retained evidence before accepting it.
+GitHub availability affects numbered creation and trusted CI verification of all claims since the last checkpoint. Run history can expire before an unmerged change lands. Reconcile missing proof explicitly against retained evidence before accepting it.
 Old local branches and external bookmarks cannot be rewritten by a repository PR. Publish the mapping in the cutover PR and preserve old-name lookup. No outstanding product decision.

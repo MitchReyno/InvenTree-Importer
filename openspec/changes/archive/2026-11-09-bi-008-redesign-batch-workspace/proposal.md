@@ -23,12 +23,12 @@ The working app feels rough next to the original prototype. Four things stand ou
 - **Masthead.** Option A: the electronics current stays inside one masthead bar.
 - **A four-tab batch:**
 
-  | Tab | Role | Sub-views |
-  | --- | --- | --- |
-  | Capture | gives | — |
-  | Processing | works | Overview · Examine · Research · Images · Inventory |
-  | Review | checks | Lots · Map · Records |
-  | Changes | commits | Ready to add · Added |
+  | Tab        | Role    | Sub-views                                          |
+  | ---------- | ------- | -------------------------------------------------- |
+  | Capture    | gives   | —                                                  |
+  | Processing | works   | Overview · Examine · Research · Images · Inventory |
+  | Review     | checks  | Lots · Map · Records                               |
+  | Changes    | commits | Ready to add · Added                               |
 
   - A second tab row shows counts and attention badges.
   - A "need you" panel opens from the batch header.
@@ -39,7 +39,7 @@ Sources:
 
 - the design system ([Bench Intake Design System](https://claude.ai/artifact/TbKY47cDmdA3Nuh2jufTmo));
 - the screens and reasoning ([Bench Intake Redesign canvas](https://claude.ai/artifact/TFjujLEMdBcqdRUBbvJKRf), Screens and Journey & ownership pages);
-- the original prototype (`docs/bench-intake/reference/`).
+- the original prototype, later removed from this repository.
 
 ## Change identity and linked items
 
@@ -68,6 +68,7 @@ Sources:
   - an empty Review middle and right pane until "Inspect" is pressed;
   - approval-boundary warnings repeated on each page.
 - **Planned agent work.** `bi-006-simplify-intake-entry` plans the agent sessions, the outbox and inbox, AI-proposed lots and the Examine stage, but none of it is implemented yet. The canvas, and its revision merged in #95, refined the model:
+
   - a single **Examine lead session** finds observations (regions of photos), groups them into lots and identifies them in one loop;
   - Sort is no longer a separate step.
 
@@ -141,17 +142,17 @@ Sources:
 
 ## Reuse and dependency assessment
 
-| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
-| --- | --- | --- | --- | --- |
-| **Keep styled-components 6.6.0 and drive it with CSS custom properties generated from the design system `tokens.json`** | Already in place, used by every component and approved. Variables switch themes without re-rendering. The design system ships the same variable names. | Some components must be rewritten anyway, and module-scope literals must be removed from about 90 files. | `frontend/package.json`, `frontend/ARCHITECTURE.md`; design system `tokens.json` and `tokens.css` (2026-11-05) | A lint rule or check is needed to stop new literal colours |
-| Tailwind CSS v4 or vanilla-extract | Strong token tooling | A full styling rewrite and a second styling system during migration, with no gain in capability | — | Rejected |
-| **Self-host fonts via `@fontsource-variable/public-sans` 5.3.0 and `@fontsource/ibm-plex-mono` 5.3.0** (OFL-1.1) | No third-party network at runtime, which suits the loopback, offline-friendly dev app. The variable build renders the design system's 650 and 750 weights exactly. Pinned versions. | Adds roughly 200–400 KB of woff2 font files, loaded lazily | npm registry, 2026-11-05 | None |
-| Google Fonts CDN | Zero bundling | A runtime network call, and fonts are unavailable offline | — | Rejected for the app; the design system artifact keeps it |
-| **Custom ARIA tree** (WAI-ARIA tree pattern) for "What will change" | The tree is shallow (at most 5 levels), small (under 200 nodes) and read-mostly | Keyboard navigation has to be written by hand | WAI-ARIA APG tree pattern | Tests are needed for keyboard navigation |
-| react-arborist 4.0.1 (MIT) | Virtualisation and drag-and-drop | Overkill, adds 40+ KB, and its drag-and-drop model isn't needed | npm registry, 2026-11-05 | Rejected |
-| **Existing `@radix-ui/react-popover` 1.3.1** for the "need you" panel, activity and connection disclosures | Already installed and accessible | — | `frontend/package.json` | — |
-| **Record edits through the existing capture subject commands and mapped-reference model** (`InventoryPartSpec`, `mappedReference`), adding batch-scoped record commands for shared references | Reuses revision, CAS and provenance authority. Effects stay inside supported kinds. | Needs a new read model that groups Parts, companies, categories and templates across lots | `contracts/src/effects.ts`, `intake-server/src/capture/*`, `review/effects-plan.ts` | Design decides the command shapes and how a record-wide edit fans out to lots |
-| A separate "records" service with its own storage | A clean API | Duplicates capture authority and risks divergent truth | — | Rejected |
+| Option and relevant version                                                                                                                                                                   | Goal fit and strengths                                                                                                                                                              | Limitations, risks and total adoption cost                                                               | Primary evidence and date checked                                                                              | Unknowns / proof of fit                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Keep styled-components 6.6.0 and drive it with CSS custom properties generated from the design system `tokens.json`**                                                                       | Already in place, used by every component and approved. Variables switch themes without re-rendering. The design system ships the same variable names.                              | Some components must be rewritten anyway, and module-scope literals must be removed from about 90 files. | `frontend/package.json`, `frontend/ARCHITECTURE.md`; design system `tokens.json` and `tokens.css` (2026-11-05) | A lint rule or check is needed to stop new literal colours                    |
+| Tailwind CSS v4 or vanilla-extract                                                                                                                                                            | Strong token tooling                                                                                                                                                                | A full styling rewrite and a second styling system during migration, with no gain in capability          | —                                                                                                              | Rejected                                                                      |
+| **Self-host fonts via `@fontsource-variable/public-sans` 5.3.0 and `@fontsource/ibm-plex-mono` 5.3.0** (OFL-1.1)                                                                              | No third-party network at runtime, which suits the loopback, offline-friendly dev app. The variable build renders the design system's 650 and 750 weights exactly. Pinned versions. | Adds roughly 200–400 KB of woff2 font files, loaded lazily                                               | npm registry, 2026-11-05                                                                                       | None                                                                          |
+| Google Fonts CDN                                                                                                                                                                              | Zero bundling                                                                                                                                                                       | A runtime network call, and fonts are unavailable offline                                                | —                                                                                                              | Rejected for the app; the design system artifact keeps it                     |
+| **Custom ARIA tree** (WAI-ARIA tree pattern) for "What will change"                                                                                                                           | The tree is shallow (at most 5 levels), small (under 200 nodes) and read-mostly                                                                                                     | Keyboard navigation has to be written by hand                                                            | WAI-ARIA APG tree pattern                                                                                      | Tests are needed for keyboard navigation                                      |
+| react-arborist 4.0.1 (MIT)                                                                                                                                                                    | Virtualisation and drag-and-drop                                                                                                                                                    | Overkill, adds 40+ KB, and its drag-and-drop model isn't needed                                          | npm registry, 2026-11-05                                                                                       | Rejected                                                                      |
+| **Existing `@radix-ui/react-popover` 1.3.1** for the "need you" panel, activity and connection disclosures                                                                                    | Already installed and accessible                                                                                                                                                    | —                                                                                                        | `frontend/package.json`                                                                                        | —                                                                             |
+| **Record edits through the existing capture subject commands and mapped-reference model** (`InventoryPartSpec`, `mappedReference`), adding batch-scoped record commands for shared references | Reuses revision, CAS and provenance authority. Effects stay inside supported kinds.                                                                                                 | Needs a new read model that groups Parts, companies, categories and templates across lots                | `contracts/src/effects.ts`, `intake-server/src/capture/*`, `review/effects-plan.ts`                            | Design decides the command shapes and how a record-wide edit fans out to lots |
+| A separate "records" service with its own storage                                                                                                                                             | A clean API                                                                                                                                                                         | Duplicates capture authority and risks divergent truth                                                   | —                                                                                                              | Rejected                                                                      |
 
 **Recommendation.**
 

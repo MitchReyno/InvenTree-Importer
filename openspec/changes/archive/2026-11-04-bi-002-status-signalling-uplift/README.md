@@ -18,9 +18,9 @@ Connection health and workflow activity are distinct concepts and must remain in
 
 ## Original references and proposal follow-up
 
-- [Original mockup and provenance](../../../../docs/bench-intake/reference/README.md).
-- [Interactive original mockup](../../../../docs/bench-intake/reference/bench-intake.html): select **Processing in progress** and inspect the header activity control, including while switching tabs.
-- [Original Processing screenshot](../../../../docs/bench-intake/reference/04-processing.png) and [Capture header](../../../../docs/bench-intake/reference/03-capture.png).
+- Original mockup and provenance notes, later removed from this repository.
+- Interactive original mockup, including the **Processing in progress** header activity control. Later removed from this repository.
+- [Original Processing screenshot](assets/04-processing.png) and [Capture header](assets/03-capture.png).
 - Current masthead: `frontend/src/components/masthead/Masthead.tsx`.
 - Existing live-update signal: `frontend/src/components/operations/LiveUpdates.tsx`; this represents update transport and does not establish InvenTree reachability.
 - Existing agent-session UI: `frontend/src/components/agents/AgentSessions.tsx`; assess its retained data and visibility boundaries before reuse.

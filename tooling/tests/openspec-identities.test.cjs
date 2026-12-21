@@ -266,14 +266,32 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
     bytes,
   )
 })
-const { checkTarget, entry } = require('../openspec/verify.cjs')
+const { checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
 test('only an intact main invocation may verify a fresh merge', () => {
   const pr = {
     state: 'open',
     base: { repo: { full_name: repo }, ref: 'main', sha: 'base' },
     head: { sha: 'head' },
   }
-  checkTarget(pr, 'base', 'head', 'merge', 'base head', 'merge')
+  const target = { base: 'base', head: 'head', merge: 'merge', parents: 'base head' }
+  const refs = []
+  let live = 'merge'
+  const get = (path) => {
+    refs.push(path)
+    if (path === 'pulls/1124') return pr
+    assert.equal(path, 'git/ref/pull/1124/merge')
+    return { object: { type: 'commit', sha: live } }
+  }
+  confirmTarget('1124', target, 'head', get)
+  confirmTarget('1124', target, undefined, get)
+  assert.equal(refs.length, 4)
+  assert.throws(() => confirmTarget('1124', target, 'wrong', get), /Stale/)
+  live = 'updated'
+  assert.throws(() => confirmTarget('1124', target, 'head', get), /Stale/)
+  assert.throws(
+    () => confirmTarget('1124', target, 'head', (path) => (path === 'pulls/1124' ? pr : {})),
+    /Stale/,
+  )
   for (const values of [
     ['old', 'head', 'merge', 'old head'],
     ['base', 'head', 'other', 'base head'],
@@ -282,9 +300,12 @@ test('only an intact main invocation may verify a fresh merge', () => {
     assert.throws(() => checkTarget(pr, ...values, 'merge'))
   }
   const yaml = require('yaml').parse(fs.readFileSync(entry, 'utf8'))
-  assert.deepEqual(yaml.on.pull_request_target.branches, ['main'])
+  assert.equal(yaml.on.pull_request_target, undefined)
+  assert.deepEqual(yaml.on.workflow_run, { workflows: ['CI'], types: ['completed'] })
+  assert.match(yaml.jobs.verify.if, /workflow_run.event == 'pull_request'/)
+  assert.match(yaml.jobs.verify.steps.at(-1).env.CI_HEAD, /workflow_run.head_sha/)
+  assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
-  assert.equal(yaml.jobs.verify.if, undefined)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
   assert.match(yaml.jobs.verify.steps.at(-1).run, /node tooling\/openspec\/verify.cjs/)
   assert.deepEqual(Object.values(yaml.permissions), ['read', 'read', 'read'])

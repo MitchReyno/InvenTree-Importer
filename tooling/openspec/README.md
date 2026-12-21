@@ -7,6 +7,7 @@
 **Exclude** — See [OpenSpec planning](../../docs/openspec.md) for creation and assessment.
 
 The main branch workflow in `.github/workflows/verify-bi.yml` checks merge objects without executing candidate code.
+When PR CI completes, the verifier requires one associated PR and checks its head against the CI run. For missing or ambiguous associations, including fork runs, use the manual refresh. Both routes check the live Git merge ref and both parents before and after verification.
 Before merging, verify that the exact workflow from main ran successfully. Check the verification step and its PR number, base, head, merge and tree against the current candidate.
 Reject a missing, skipped, stale or same-named substitute. Refresh with **Run workflow** on main using the PR number. Push results are diagnostic.
 
