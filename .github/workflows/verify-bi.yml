@@ -1,0 +1,54 @@
+name: Verify BI ownership
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'push' && github.event.before || 'refs/heads/main' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install only the verifier dependency
+        working-directory: ${{ runner.temp }}
+        run: npm install --ignore-scripts --no-audit --no-fund yaml@2.9.1
+      - name: Check merge objects with trusted main
+        env:
+          NODE_PATH: ${{ runner.temp }}/node_modules
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          gh auth setup-git --hostname github.com
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git fetch --no-tags origin "$GITHUB_SHA"
+            if [[ ! -f tooling/openspec/verify.cjs ]]; then
+              git cat-file -e "$GITHUB_SHA:tooling/openspec/verify.cjs"
+              echo "No prior verifier. Check the initial installation manually."
+              exit 0
+            fi
+          else
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
+          fi
+          node tooling/openspec/verify.cjs

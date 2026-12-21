@@ -19,7 +19,7 @@ const decisions = [
 const text = (value) => typeof value === 'string' && value.trim().length > 0
 const names = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-function validate(rows) {
+function validateFields(rows) {
   const byName = new Map()
   const ids = new Set()
   for (const row of rows) {
@@ -85,6 +85,11 @@ function validate(rows) {
       fail('only cancelled work can have a replacement')
     }
   }
+  return byName
+}
+
+function validate(rows) {
+  const byName = validateFields(rows)
   const visited = new Set()
   const stack = new Set()
   function visit(name) {
@@ -104,6 +109,9 @@ function validate(rows) {
         throw new Error(row.name + ' depends on cancelled change ' + dependency)
       }
       visit(dependency)
+    }
+    if (row.successor) {
+      visit(row.successor)
     }
     if (row.replacement) {
       visit(row.replacement)
@@ -392,4 +400,4 @@ if (require.main === module) {
     console.log(values.json ? JSON.stringify(result, null, 2) : result.map(display).join('\n'))
   }
 }
-module.exports = { inventory, select, validate, records, changePaths }
+module.exports = { inventory, select, validate, validateFields, records, changePaths }
