@@ -452,6 +452,22 @@ Open item: accepted values skip confirmation only for Parts already started, or 
 
 Impact search: `grep -n "set_mpn\|identity edit\|identity confirmation"` over the change. D6 and its requirement are updated. Other matches describe started Parts and stand.
 
+### Review round 52 (Opus subagent on `ca67d5796`)
+
+2 blocking, both fixed:
+
+1. DF-12 promised "Review's existing Part start", but no form starts a Part for a lot with no Part. `PartDecision` renders only for a lot with a Part, and `start_part` is sent only by Confirm all. D6 now names a new Part-start form, with a category picker, as task 3.4 work (final display in 8.2). The requirement and its scenarios say the same.
+2. No change could carry a `basis`. `CaptureEdit` now gains an optional `field_basis`, checked in `capture.service.ts` under the capture lock (tasks 1.3 and 3.4, tests in 3.3). A new scenario covers a stale start.
+
+This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer path names a write that exists today, or says it is new and gives it a task. Impact search: `grep -n "existing\|today's" design.md` over D6. Each claim of existing behaviour was checked against `records.ts`, `capture.ts` and `RecordDetail.tsx`.
+
+4 non-blocking, all fixed:
+
+- D9's Confirm all wording now matches the requirement.
+- The Review-confirmation requirement is scoped to lots with a Part.
+- A lot linked to a Part with no spec uses `PartDecision` with `field_basis`.
+- A manufacturer is drafted as a separate edit before the start.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

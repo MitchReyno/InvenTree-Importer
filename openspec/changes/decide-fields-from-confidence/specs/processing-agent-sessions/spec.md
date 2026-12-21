@@ -204,7 +204,7 @@ An answer to a field question SHALL make the typed value its chosen option stand
 
 ### Requirement: An identity answer can start the Part
 
-On a lot whose Part has no spec yet, an MPN or manufacturer answer SHALL open Review's Part start, prefilled with the chosen MPN and manufacturer and Research's category when there is one. Starting the Part SHALL make the identity the operator's, and SHALL carry the question's `basis`.
+On a lot with no Part, an MPN or manufacturer answer SHALL open a Part-start form for the lot, prefilled with the chosen MPN and manufacturer and Research's category when there is one, with a category picker otherwise. Starting the Part SHALL make the identity the operator's. The start SHALL carry the question's `basis` and be refused, creating no Part, when the question has changed.
 
 #### Scenario: A held MPN on a new lot
 
@@ -212,9 +212,15 @@ On a lot whose Part has no spec yet, an MPN or manufacturer answer SHALL open Re
 - **WHEN** the operator chooses a candidate, gives the category and starts the Part
 - **THEN** the Part is started with that MPN and manufacturer as the operator's, the MPN no longer holds Research, and Match searches again unless it already searched that pair
 
+#### Scenario: A stale Part start
+
+- **GIVEN** that Part-start form opened from the question
+- **WHEN** Examine publishes a newer identity before the operator starts the Part
+- **THEN** the start is refused as changed, no Part is created, and the current question is shown
+
 ### Requirement: MPN and manufacturer are answered in Review
 
-MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.
+On a lot with a Part, MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.
 
 #### Scenario: A manufacturer not in the catalogue
 
