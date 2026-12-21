@@ -311,6 +311,12 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
 
+#### Scenario: A checked credential's list before Save
+
+- **GIVEN** a Claude card showing the list a new key's check read, before the page is saved
+- **WHEN** the operator opens the model row's popover or the list
+- **THEN** neither offers Read again or Try again, since a read would read a held credential, and both say the list was read when the key was checked
+
 #### Scenario: Refreshing a current list
 
 - **GIVEN** Claude's list read today, and unsaved changes on the page
@@ -646,7 +652,7 @@ Closing a sign-in dialog SHALL stop its polling, cancel queued requests that hav
 
 ### Requirement: Model list states
 
-Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level.
+Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level. On the agent VM, while the draft chooses a checked credential whose check listed models, the provider's pickers SHALL show that list, marked as read when the credential was checked, and a page save that adopts it SHALL make that list the new credential's current list from the save's commit, so the page's next catalogue answer shows it without waiting for a read. When the draft changes a provider's credential or method without such a list, the list shown SHALL be marked as from an earlier sign-in, raise no warnings and say the list is read after the save.
 
 #### Scenario: First read
 
@@ -662,13 +668,31 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: After a sign-in change
 
-- **GIVEN** Claude's list read under one token, and a new token saved by the page Save
+- **GIVEN** Claude's list read under one token, and a new token saved by the page Save whose check listed no models
 - **WHEN** a Claude picker or a Processing step page is open, or opens, before a read under the new token lands, or after that read failed
 - **THEN** it marks the earlier list as from an earlier sign-in with its time, shows no "Not offered" or "Not accepted" warning, once the bar has confirmed the save, that view never shows a list read under the old token as current, other visible views stop doing so at their next refresh, within about 60 seconds, a hidden view when it is shown again, and all of them update without a reload once the new list lands.
 
+#### Scenario: A checked key's list before Save
+
+- **GIVEN** a new Claude API key checked in its dialog, whose check listed 14 models, added to the draft and not yet saved
+- **WHEN** a Claude picker or the card's model popover opens
+- **THEN** it lists those 14 models with "Read when the key was checked" and the check time, keeps the saved and drafted model, marks a drafted model the list lacks as that requirement says, and offers no Read again
+
+#### Scenario: Saved with its checked list
+
+- **GIVEN** a new Claude token checked with a listed model list and in the draft
+- **WHEN** the page save adopts it
+- **THEN** from the save's commit the token's version has that list as current, the page's next catalogue answer, requested at once, shows it, not as from an earlier sign-in, and the read the save requests later replaces it
+
+#### Scenario: A sign-in with no list before Save
+
+- **GIVEN** a new ChatGPT sign-in or Codex API key checked in its dialog and in the draft, or a replacement Claude token held by shape only
+- **WHEN** a picker for that provider opens before the page is saved
+- **THEN** it shows the saved credential's list marked as from an earlier sign-in, with no "Not offered" or "Not accepted" warning and "The list for <method> is read after you save."
+
 #### Scenario: The list couldn't be marked
 
-- **GIVEN** a new Claude token in a page save
+- **GIVEN** a new Claude token in a page save, whose check listed no models
 - **WHEN** the save's settings transaction commits
 - **THEN** Claude's list shows as from an earlier sign-in from that commit on, because it was read with a token that is no longer in use, so no separate request can fail to mark it. It stays so until a list read with the new token lands. A save that changes no credential marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
 
