@@ -24,6 +24,8 @@ The main branch workflow in `.github/workflows/verify-bi.yml` inspects the merge
 That file must contain the numeric `workflowId`, fixed numeric `offset`, allocator Git blob ID in `definition` and migration `date`.
 The cutover replaces the one-time verifier with the ongoing verifier at the same path. Review its implementation separately. A successful import comparison alone cannot qualify its future behaviour.
 
+When PR CI completes, the verifier requires one associated PR and checks its head against the CI run. For missing or ambiguous associations, including fork runs, use the manual refresh. Both routes check the live Git merge ref and both parents before and after verification.
+
 Before merging the cutover, open the run from the exact trusted workflow on main. Require a successful verification step and a verified transition with the current PR number, base, head, synthetic merge and tree.
 Reject missing results, skipped steps, stale revisions and same-named checks from other workflows. Refresh using **Run workflow** on main with the PR number.
 Push verification compares the before revision with the pushed tree and is diagnostic. On initial installation there is no previous verifier.

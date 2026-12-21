@@ -10,7 +10,7 @@
 
 ## Open items
 
-None.
+Related: #1125. Qualify the installed repair on the refreshed cutover before merge.
 
 ## Implementation decisions
 
@@ -19,3 +19,9 @@ None.
 - **2026-12-21T13:34+11:00** PR A pre-review impact. Checked CLI and workflow readers, Git history, lockfile, sidecars and tests. Simulated interruption and stale merges. The transition executes from the trusted parent and B must replace it with the ongoing ownership check at the same path.
 - **2026-12-21T13:38+11:00** PR A round 1. Publication could expose an empty destination if the process died. Use a single exclusive rename via the host library. Node rename alone can replace an empty directory. The transition also needed to reject lost artifacts even with correct metadata.
   Pre-review impact covered Python availability, interrupted staging, competing empty directories, Git modes and per-owner artifact paths. Added regression cases for both findings.
+
+## Verifier repair
+
+- **2026-12-21T15:16+11:00** PR R. Automatic target runs failed at startup. The manual verifier rejected matching parents because the pinned PR response omitted the merge SHA. Use the Git merge ref and trusted main after PR CI. Keep repository permissions unchanged.
+  The approved cutover now verifies introductions since a reviewed checkpoint, including earlier failed pushes. Local reads remain offline.
+- **2026-12-21T15:19+11:00** PR R pre-review impact. Checked the CI trigger, manual and push routes, checkout, permissions, parents and both ref reads. The recorded #1124 objects pass at their original base and fail against newer main. Refresh after R merges.
