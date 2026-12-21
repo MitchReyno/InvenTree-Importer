@@ -59,7 +59,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 RED: add contract vectors for a scalar stock field's operator value (packaging, date code, condition; never tags, whose suggestions survive any tag selection) from each `decided` case (set, cleared, unknown, an inherited set default) taking rule 1 over every agent value, and an inherited default that is not set leaving the agent's value in play; add a contract test that walks every registered output schema for `confidence` properties and checks `lotFields` places each (an outcome or shown only); contract vectors for Research's aliases and cross-references shown only; and contract vectors for `lotFields` over Research's catalogue output (each value with a level, including the name, at each level; one not applicable to the chosen record and the type, each shown only and never blocking; the datasheet getting no outcome), and further vectors, including values meeting several rules at once (conflict, importance, importability, an MPN or manufacturer before and after Match settles with its counterpart blank, at High, Medium and Low and from Examine or Research, an Examine pair taken from two candidates whose confirmation searches again, a Research MPN against searched keys of an MPN, an MPN and manufacturer, an NSN only, and each Low setting), for `lotFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and for `valueOutcome` (both parts of every table row), and the new schema shapes, and run them failing.
 
-- [ ] 1.3 GREEN: write `lotFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, `fieldBasis` (the opaque basis for a stock question and the identity basis for an MPN or manufacturer question, over both fields from `lotFields` plus each asked step), the question projection carrying it, `CaptureEdit`'s optional `field_basis` (lot and the echoed basis) and the `field_question_changed` refusal carrying the current questions, and the settings fields as unregistered additions.
+- [ ] 1.3 GREEN: write a synchronous SHA-256 in `contracts` (checked against known vectors), `lotFields` and `valueOutcome`, the question material, the identity's `undetermined` and `questions`, `fieldBasis` (the opaque basis for a stock question and the identity basis for an MPN or manufacturer question, over both fields from `lotFields` plus each asked step), the question projection carrying it, `CaptureEdit`'s optional `field_basis` (lot and the echoed basis) and the `field_question_changed` refusal carrying the current questions, and the settings fields as unregistered additions.
 
 - [ ] 1.4 Verify the contract, typecheck and build gates.
 
@@ -119,7 +119,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
 
-- [ ] 3.7 Fix the shared Part-with-no-spec `field_basis` limit (design risks), or file it as a Low `known-issue` and list it in the PR body.
+- [ ] 3.7 Fix the shared-Part `field_basis` limit (with or without a spec) (design risks), or file it as a Low `known-issue` and list it in the PR body.
 
 - [ ] 3.8 Verify the named tests, the flows `processing-examine` and `agent-question-answer`, and the build.
 

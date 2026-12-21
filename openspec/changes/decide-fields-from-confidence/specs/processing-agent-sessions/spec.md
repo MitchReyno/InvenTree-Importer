@@ -248,7 +248,7 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 
 ### Requirement: A stale field answer is refused
 
-An answer to a field question, including an identity answer through Review's confirmation, SHALL name the records it was worked out from, and SHALL be refused, with the current question shown, if the question has changed since it was shown. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
+An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
 
 #### Scenario: The question changed
 

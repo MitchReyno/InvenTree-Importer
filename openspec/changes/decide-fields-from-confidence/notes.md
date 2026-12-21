@@ -494,9 +494,18 @@ This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer
 
 2 non-blocking, fixed: the deferred limit is now in the design's risks with PR-B task 3.7, and `field_basis` has a single definition.
 
+### Review round 56 (Opus subagent on `fd9f5cafe`)
+
+No blocking findings, so the loop has converged. 4 non-blocking, all fixed as wording and doc changes after the clean round:
+
+1. The stale-answer requirement now says the answer echoes the question's `basis`.
+2. The shared-Part limit now also covers `set_mpn` on a started Part.
+3. `fieldBasis` uses a small synchronous SHA-256 kept in `contracts` (64 hex characters, no package), written in task 1.3.
+4. D5's "They" now names its subject.
+
 ## Open items
 
-- Low: an identity answer through the Part-start form on a Part with no spec shared by several lots checks only the answering lot's basis (round 54). PR-B fixes it or files the known issue.
+- Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
 
 - DF-8 and DF-9, before the interface PR (task 7).
 
