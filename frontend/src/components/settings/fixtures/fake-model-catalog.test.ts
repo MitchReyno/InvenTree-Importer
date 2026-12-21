@@ -41,6 +41,15 @@ describe('the fixture’s model catalogue', () => {
     expect(shown).toMatchObject({ state: 'current', source: 'api', authentication: 'api_key' })
     expect(shown.models).toEqual(checked)
     expect(shown.read_at).toBe('2026-12-21T01:00:00.000Z')
+
+    // The save's read lands a list for the same key, from the API.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await lists(catalog)).claude).toMatchObject({
+      state: 'current',
+      authentication: 'api_key',
+      source: 'api',
+      read_underway: false,
+    })
   })
 
   test('a list from an earlier sign-in keeps its mark while it is read again', async () => {

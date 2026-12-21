@@ -3601,6 +3601,13 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
 - Impact check of the fixes: `usable` is read only by `modelOption` and `chosenOption`, and a held Claude list never carries it. The waiting branch's note uses the same helper as the other notes.
 - Also in this commit: the Settings fixture's Claude checks list the current models, and its save publishes an adopted hold's list (`fakeModelCatalog().published`, citing `publishCheckList`), for the demo.
 
+## 2026-12-21 — Task 20 review round 2 (Codex, cbb9ef20c)
+
+- Codex again read no files at first and was resumed. No blocking findings, and no regressions from the round 1 fixes. Two non-blocking findings, both fixed before merge:
+  - The Settings fixture's simulated read landed a subscription list over a published API-key list. It now keeps the key's method and the API source, as the server reads a key's version.
+  - A saved list whose reread failed kept its failure state under a credential change, without the earlier-sign-in mark. It is now marked, and keeps Try again.
+- Impact check: the failed-list change is read by `catalogLine`, the card's list warning, `listRead` (Try again stays, since the reread failed) and the picker's earlier-sign-in note, which replaces the failure note for this case. The fixture change affects only the fixture page and its test.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

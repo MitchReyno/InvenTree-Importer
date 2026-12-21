@@ -152,6 +152,19 @@ describe('draftLists', () => {
     expect(changed.models.every((model) => model.usable === null)).toBe(true)
   })
 
+  test('a saved list whose reread failed is still marked as from an earlier sign-in', () => {
+    const failed = catalogViews(
+      modelCatalog({ codex: providerCatalog(CODEX_MODELS, { state: 'failed' }) }),
+      true,
+    )
+    const values = pageValues(saved())
+    values.providers.codex.authentication = 'api_key'
+    const list = draftLists(failed, { values, saved: saved(), expired: new Set() }).codex
+
+    expect(list).toMatchObject({ state: 'stale_sign_in', readFailed: true, warns: false })
+    expect(listRead(list)).toMatchObject({ name: 'Try again', warn: true })
+  })
+
   test('a built-in list keeps its state, says it is read after the save and raises no warning', () => {
     const builtin = catalogViews(modelCatalog({ codex: builtinCatalog(CODEX_MODELS) }), true)
     const values = pageValues(saved())

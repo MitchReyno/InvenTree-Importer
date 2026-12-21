@@ -63,8 +63,8 @@ function draftList(
   if (!held && method === saved.providers[provider].authentication) {
     return view
   }
-  // A list read under the saved credential, unless the first read hasn't landed or none can.
-  const read = !view.builtin && !view.waiting && view.state !== 'failed'
+  // A list read under the saved credential, failed reread or not, unless none has landed.
+  const read = !view.builtin && !view.waiting
 
   return {
     ...view,
