@@ -3542,6 +3542,17 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 **Impact check before round 4.** Readers of the save reply: the page's save confirmation and its replay after a lost answer (`Try again` with the same save ID), which reads the receipt; a replayed reply carries no catalogue answer, so the page marks the list stale as today and the refetch shows the published row. Siblings: providers saved without a list keep today's stale mark. Ordering: `signInsSaved` cancels reads in flight before writing, as today.
 
+### Model list before Save: plan review round 4 (`4e85bf272`, Codex)
+
+| # | Severity | Finding                                                                            | Fixed in the plan |
+| - | -------- | ---------------------------------------------------------------------------------- | ----------------- |
+| 1 | Blocking | A late save reply could overwrite a newer catalogue answer written into the cache. | By design, below. |
+| 2 | Blocking | A save replayed after a lost reply carried no answer, so the gap came back.        | By design, below. |
+
+**Same class again, so the page-side copy goes.** Rounds 1 to 4 all turned on a list the page placed in its cache or kept beside it, racing newer answers. The plan now adds nothing on the page: after Save it marks and refetches as today, and the refetch already shows the row the save published. The earlier-sign-in mark lasts one catalogue request instead of a VM read. That gives up the instant hand-over rounds 1 to 3 asked for, which the plan itself had promised; the list before Save, the point of option 2, is unchanged. The save reply carries no catalogue answer. Told Mitch.
+
+**Impact check before round 5.** Readers: only the server changes what the refetch returns; `signInsSaved`, its cancel and refetch, replay and other tabs run as today. Sibling: a save with no list behaves as today.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
