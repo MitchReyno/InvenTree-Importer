@@ -205,7 +205,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - **Preparation:** `review/stage-plan.service.ts`, `effects-plan.ts` and `preparation-tree.ts` (NOS gate, catalogue ordering, expectation reads, binding of stock details into review facts).
   - **Contracts:** preview and result rows.
   - **Records:** `records/reader.ts` passes `stockDetails` to the projection, and Batch settings read the same, once the deployment's capability applies stock details, in place of the build constant `STOCK_DETAILS_APPLIED`, so stock records and stock defaults stop saying they are not applied by this deployment yet.
-  - **Migration:** operation kinds and result codes.
+  - **Migration:** operation kinds and result codes, and the `/5` deployment migration (design, "Migrations"): `executor_deployment_capability_check` admits `owned-fake-effects/5` and `inventree-effects/2`, each bound to `bench-effects/5`, and `0069`'s `deployment_designation_bound()`, `executor_deployment_designated` trigger and `executor_deployment_origin_target()` treat `inventree-effects/2` as designated.
   - **Open items from task 2:** the batch's default tags merged with a lot's own can exceed the 32 a stock item holds, as each list is limited separately; decide how preparation refuses or reports it. A stock detail merged lots disagreed on (`unknown`) adds nothing; decide whether it holds preparation until chosen.
 
 - Prerequisites: tasks 2–4; BI-042 PR-D merged.
@@ -217,13 +217,14 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
     - preparation PG tests for the NOS gate, catalogue ordering, `catalogue_record_exists`, `existing_value_changed` and `absence_unproved`;
     - executor PG tests against the `/5` fake for each step's confirmation, lost reply and conflict;
+    - migration PG regressions: an `owned-fake-effects/5` deployment on `bench-effects/5` and an `inventree-effects/2` one with its designation commit; either on another build is refused; `inventree-effects/2` without a designation (`designated_deployment_without_designation`), on a non-designated target (`deployment_target_profile_mismatch`) or with a non-canonical origin is refused; a designation naming an owned `/5` deployment is refused (`designation_deployment_mismatch`); `/4` deployments behave as before;
     - a seeded sequence test with events (crash, cancel, recovery choice, fake faults, Review edits to the batch) injected between create, link, tags and each catalogue create. It checks that no record is created twice, tags are set only on confirmed and linked stock, and dependants of an unknown create are never sent.
 
     All fail because `/5` doesn't exist.
   - GREEN: implement until they pass. Print the seed and sequence on failure.
 
 - Verification:
-  - the touched PG test files and the sequence test;
+  - the touched PG test files, the migration regressions and the sequence test;
   - `/1`–`/4` byte-stability tests;
   - contract regeneration;
   - `pnpm lint:readability`;

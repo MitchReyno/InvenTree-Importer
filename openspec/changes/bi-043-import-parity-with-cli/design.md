@@ -339,9 +339,14 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
   - catalogue draft tables;
   - the derivation kind for extracts and the media source kind for fetched copies;
   - `/5` operation kinds and result codes;
-  - manifest rows.
+  - manifest rows;
+  - `/5` deployments, in task 5, since its executor tests provision them. Without it a `/5` deployment can't be inserted, because the database names the `/4` capabilities literally:
+    - `executor_deployment_capability_check` (last replaced in `0070_owned_fake_fourth_effects.sql`) is replaced again to admit `owned-fake-effects/5` and `inventree-effects/2`.
+    - Two build bindings pair each with `bench-effects/5`, like `0070`'s `executor_deployment_owned_fourth_build` and `0069_designated_inventree.sql`'s `executor_deployment_designated_build`.
+    - Every designated-capability test in `0069` that compares with `'inventree-effects/1'` is replaced to accept `inventree-effects/2` as well: `deployment_designation_bound()` (a designation names a designated deployment), the `WHEN` clause of the `executor_deployment_designated` constraint trigger (a designated deployment commits only with its designation), and the `designated` flag in `executor_deployment_origin_target()` (designated capability exactly on a `designated-inventree` target, and its origin rules).
+    - `target_profile_check` and `target_profile_bound()` name profiles, not capabilities, and stay as they are.
 
-  All are additive.
+  All are additive or widen a check; no row changes.
 - **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, where an older mock namespace fails normal validation, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
 - **Rollback:** before task 8, nothing uses `/5`. After it, moving back to `/4` means wiping the namespace or designation and provisioning `/4` again; earlier runs are not kept (BI-042 D8).
 - **Retained effects** in InvenTree are not removed by rollback.

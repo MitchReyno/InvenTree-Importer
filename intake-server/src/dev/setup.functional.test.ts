@@ -205,17 +205,24 @@ describe('setup', () => {
     },
   )
 
-  test('cleanup that cannot read its log fails and keeps the log, rather than dropping nothing', async (t) => {
-    const own = ownedResources(t)
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-log-')))
-    own(() => rm(root, { recursive: true, force: true }))
-    const log = environment(root).INTAKE_TEST_DATABASE_LOG
-    // A log setup wrote but this process can't read: EACCES, not the ENOENT of no log yet.
-    await writeFile(log, `intake_dev_${'0'.repeat(32)}\n`, { mode: 0o000 })
-    own(() => rm(log, { force: true }))
-    await expect(dropOwned(root)).rejects.toThrow(/EACCES/)
-    assert.isTrue((await stat(log)).isFile(), 'the log is kept')
-  })
+  // Root ignores file modes, so the unreadable log below can't stand in for a read failure.
+  const runningAsRoot = process.getuid?.() === 0
+
+  test(
+    'cleanup that cannot read its log fails and keeps the log, rather than dropping nothing',
+    { skip: runningAsRoot /* 'an unreadable log does not stop root' */ },
+    async (t) => {
+      const own = ownedResources(t)
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-log-')))
+      own(() => rm(root, { recursive: true, force: true }))
+      const log = environment(root).INTAKE_TEST_DATABASE_LOG
+      // A log setup wrote but this process can't read: EACCES, not the ENOENT of no log yet.
+      await writeFile(log, `intake_dev_${'0'.repeat(32)}\n`, { mode: 0o000 })
+      own(() => rm(log, { force: true }))
+      await expect(dropOwned(root)).rejects.toThrow(/EACCES/)
+      assert.isTrue((await stat(log)).isFile(), 'the log is kept')
+    },
+  )
 
   test(
     'cleanup drops only what setup logged, not another role with privileges on its database',

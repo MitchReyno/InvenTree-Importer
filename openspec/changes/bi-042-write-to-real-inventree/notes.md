@@ -660,3 +660,30 @@ One unit test now shows that a `/3`-capability mock state fails with `invalid_de
   - Fixed: BI-042 `.openspec.yaml:4` and BI-033 `design.md:398`.
   - Not about the mock: `effects-cutover.functional.test.ts:625`, `execution/cutover.md:20`, `execution/ARCHITECTURE.md:105` and `cutover-policy.service.ts:79` (packaged cutover and plan-version refusals).
 - `setupRefusal(` callers: `dev/setup.ts` and `dev-local-writer.integration.test.ts:308`, both back to one argument.
+
+### Review round 4 (task 6, `e3548877`), 2026-12-22T01:23+11:00
+
+Codex found the code clean. Two plan findings and one non-blocking test finding are fixed in the next commit.
+
+- **BI-043 lacked the migration `/5` needs.** On this branch the database names the `/4` capabilities literally:
+  - `executor_deployment_capability_check` was last replaced in `0070_owned_fake_fourth_effects.sql`.
+  - `0069_designated_inventree.sql` has `executor_deployment_designated_build`.
+  - Three places in `0069` compare with `'inventree-effects/1'`: `deployment_designation_bound()`, the `WHEN` clause of the `executor_deployment_designated` constraint trigger, and the `designated` flag in `executor_deployment_origin_target()`.
+  - `0070` binds `owned-fake-effects/4` to its build in `executor_deployment_owned_fourth_build`.
+  - No later migration (`0071`–`0080`) names either capability. `target_profile_check` and `target_profile_bound()` name profiles only.
+
+  BI-043's design "Migrations" and task 5 (scope, RED and verification) now plan a forward migration that:
+  - widens the capability check for `owned-fake-effects/5` and `inventree-effects/2`;
+  - binds both to `bench-effects/5`;
+  - makes the three `0069` tests accept `inventree-effects/2`.
+
+  Its PostgreSQL regressions cover commits, build mismatches, the three designation refusals by their codes, and unchanged `/4` behaviour.
+- **BI-049 `proposal.md:10,32`** now say `/4` is delivered (BI-042 PR-D) and `/5` is planned. I grepped every active change's `proposal.md` and `tasks.md` for claims that `/4` is unmerged or planned:
+  - **Contradicted main, fixed:** BI-049 `proposal.md:10` and `32`.
+  - **Correct, unchanged:** BI-043 `tasks.md:33,211` (prerequisite "BI-042 PR-D merged", now met), BI-042 `tasks.md:222` (delivered task 5 text), and unrelated `PR-D`s in BI-040 `proposal.md:129` and `tasks.md:306,481` and `revalidate-stale-lots-in-session/tasks.md:180`.
+  - **Searches:**
+    - `grep -niE "/1.{1,3}/3[^0-9]|/1\`?–\`?/3|plans? \`?/4|/4\`? (is|are|stays?) (planned|unmerged|not (yet )?merged)|(un|not yet |hasn't |has not )merged|bench-effects-plan/4|effects-plan/4|not merged"`;
+    - `grep -niE "plans \`?/4|…|neither has merged|has(n't| not) merged its apply"`;
+    - `grep -niE "PR-D[^.]{0,40}(not|un)merged|PR-D, not yet|until PR-D|once PR-D|BI-042 PR-D merged"`.
+  - The other matches are `/1`–`/3` byte-stability and compatibility statements in BI-042, and other changes' own merge conditions (BI-066, BI-072).
+- **Non-blocking:** the unreadable-log test is skipped when running as root, as `tests/execution/designation.functional.test.ts:443` does.
