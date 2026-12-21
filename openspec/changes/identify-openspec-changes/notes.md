@@ -11,3 +11,9 @@
 ## Open items
 
 None.
+
+## Implementation decisions
+
+- **2026-12-21T13:29+11:00** PR A, tasks 1 and 2. The existing CI job installed the pinned CLI after tooling tests. Install it before those tests to exercise native creation and archiving. Simulated runs cannot establish GitHub dispatch access or numbering. Task 3.1 owns that qualification.
+- **2026-12-21T13:29+11:00** Task 2.2. The estimates for automatic qualification cleanup and prepared VM guests include prerequisites about open findings. Retain the original estimates as comments and copy these constraints into conditions.
+- **2026-12-21T13:34+11:00** PR A pre-review impact. Checked CLI and workflow readers, Git history, lockfile, sidecars and tests. Simulated interruption and stale merges. The transition executes from the trusted parent and B must replace it with the ongoing ownership check at the same path.

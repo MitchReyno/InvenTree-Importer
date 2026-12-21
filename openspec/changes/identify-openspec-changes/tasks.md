@@ -26,23 +26,23 @@ Target `main` in order. Each row covers all checklist work of the named tasks an
 
 PR A. Prove the creation and recovery rules in isolated worktrees before enabling dispatch.
 
-- [ ] 1.1 RED — exercise a shared local maximum in two independent checkouts, then require distinct workflow-backed IDs. Show that an uppercase CLI name fails and that plain native creation still works without network or assessment.
-- [ ] 1.2 GREEN — add the stable manual workflow, disabled-until-configured client, explicit unnumbered mode, CLI scaffolding and non-overwriting publication. Keep the number out of the caller’s inputs. Verify secondary stores cannot allocate against this repository.
-- [ ] 1.3 Cover lost dispatch responses, concurrent attempts for one slug, explicit resume, reruns, cancelled and failed jobs, wrong repository, workflow, branch, request or definition, absent permissions, expiry and counter resets. Exercise gaps, 999 and 1000. Never silently allocate twice on retry.
-- [ ] 1.4 Refactor common validation and run `pnpm test:tooling`, `pnpm lint:tooling`, `pnpm test:obligations` and workflow syntax checks. Document what the simulated responses cannot prove.
+- [x] 1.1 RED — exercise a shared local maximum in two independent checkouts, then require distinct workflow-backed IDs. Show that an uppercase CLI name fails and that plain native creation still works without network or assessment.
+- [x] 1.2 GREEN — add the stable manual workflow, disabled-until-configured client, explicit unnumbered mode, CLI scaffolding and non-overwriting publication. Keep the number out of the caller’s inputs. Verify secondary stores cannot allocate against this repository.
+- [x] 1.3 Cover lost dispatch responses, concurrent attempts for one slug, explicit resume, reruns, cancelled and failed jobs, wrong repository, workflow, branch, request or definition, absent permissions, expiry and counter resets. Exercise gaps, 999 and 1000. Never silently allocate twice on retry.
+- [x] 1.4 Refactor common validation and run `pnpm test:tooling`, `pnpm lint:tooling`, `pnpm test:obligations` and workflow syntax checks. Document what the simulated responses cannot prove.
 
 ## 2. Prepare the migration and reader
 
 PR A. Use disposable copies. Keep the live register check and existing planning workflow intact.
 
-- [ ] 2.1 RED — use the current inventory and small fixtures. Show the reader needs the old register and cannot resolve YAML-only owners. Reproduce extension loss through a typed rewrite. Test both numbered and unnumbered paths, with and without prior metadata.
-- [ ] 2.2 GREEN — implement bounded YAML editing, field validation, backlog output and old-name, ID and canonical lookup. Classify each sidecar value. Test mixed notes, comments with punctuation or newlines, operative conditions, unknown extensions, invalid YAML, duplicate keys and comment preservation on repeated edits.
-- [ ] 2.3 Build a deterministic dry run that lists moves, field and comment destinations, affected links and unresolved records. Preserve cancellation, acceptance, historical evidence, redirects and prior ownership. Reject collisions, missing owners, false completion and edits since the input snapshot.
-- [ ] 2.4 Exercise native creation, list, status, instructions, validation and archive under the pinned CLI. Rehearse twice, including interrupted recovery. Compare a normalized inventory and every reference, including historical links the ordinary checker excludes.
-- [ ] 2.4a Install the read-only verifier in A. Load it from the trusted target parent on PRs and the before revision on pushes. Test the transition on fixtures and leave enforcement of new ownership dormant until B.
+- [x] 2.1 RED — use the current inventory and small fixtures. Show the reader needs the old register and cannot resolve YAML-only owners. Reproduce extension loss through a typed rewrite. Test both numbered and unnumbered paths, with and without prior metadata.
+- [x] 2.2 GREEN — implement bounded YAML editing, field validation, backlog output and old-name, ID and canonical lookup. Classify each sidecar value. Test mixed notes, comments with punctuation or newlines, operative conditions, unknown extensions, invalid YAML, duplicate keys and comment preservation on repeated edits.
+- [x] 2.3 Build a deterministic dry run that lists moves, field and comment destinations, affected links and unresolved records. Preserve cancellation, acceptance, historical evidence, redirects and prior ownership. Reject collisions, missing owners, false completion and edits since the input snapshot.
+- [x] 2.4 Exercise native creation, list, status, instructions, validation and archive under the pinned CLI. Rehearse twice, including interrupted recovery. Compare a normalized inventory and every reference, including historical links the ordinary checker excludes.
+- [x] 2.4a Install the read-only verifier in A. Load it from the trusted target parent on PRs and the before revision on pushes. Test the transition on fixtures and leave enforcement of new ownership dormant until B.
   Exercise a missing or altered verification workflow, a skipped job, a same-named result and a stale merge tree. Verify the independent main invocation and manual refresh.
   Test consecutive transfers through numbered and unnumbered successors, including lookup, completion, cancellation, missing links and competing successors.
-- [ ] 2.5 Run `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/openspec-overlap.test.mjs tooling/tests/unused-code.test.mjs`, `pnpm test:tooling`, `pnpm lint:tooling`, `pnpm docs:check` and `pnpm test:obligations`. Review the lockfile and new dependency.
+- [x] 2.5 Run `node --test tooling/tests/openspec-backlog.test.mjs tooling/tests/openspec-overlap.test.mjs tooling/tests/unused-code.test.mjs`, `pnpm test:tooling`, `pnpm lint:tooling`, `pnpm docs:check` and `pnpm test:obligations`. Review the lockfile and new dependency.
 
 ## 3. Switch existing work and future creation
 
