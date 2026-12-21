@@ -307,7 +307,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 
 - `/1`–`/4` are unchanged.
 - Review shows the new kinds as "Not supported yet" with the reason on deployments without `/5` (spec "New category on an earlier capability").
-- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. A retained `pnpm dev` mock namespace on an earlier build is refused with `development_state_earlier_effects_build` and the reset that wipes it (`pnpm inventree:dev reset --yes --database-server`).
+- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. A retained `pnpm dev` mock namespace on an earlier build is refused with `development_state_earlier_effects_build` and the remedy for its database server: `pnpm inventree:dev reset --yes --database-server` for the shared one, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` names another, which the reset never reaches.
 
 ### Security
 

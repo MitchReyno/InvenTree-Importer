@@ -10,6 +10,10 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import {
+  namespaceSnapshot,
+  writeEarlierMockNamespace,
+} from '#test/support/earlier-mock-namespace.ts'
 import { parseDevState } from './state.ts'
 
 useSystemClock()
@@ -75,15 +79,16 @@ describe('state', () => {
     return JSON.stringify(state)
   }
 
-  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY]) {
+  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY] as const) {
     test(`a retained mock namespace on ${capability} is refused as an earlier effects build`, async () => {
-      const root = await namespace()
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-state-')))
       try {
-        const state = mockState(root, capability)
-        const text = await withRunner(state)
+        const text = await writeEarlierMockNamespace(root, capability, DATABASE)
+        const before = await namespaceSnapshot(root)
         await expect(parseDevState(root, text)).rejects.toThrow(
           /^development_state_earlier_effects_build$/,
         )
+        assert.deepEqual(await namespaceSnapshot(root), before)
       } finally {
         await rm(root, { recursive: true, force: true })
       }

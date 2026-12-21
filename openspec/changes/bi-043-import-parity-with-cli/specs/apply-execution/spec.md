@@ -70,11 +70,11 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 - **WHEN** it applies
 - **THEN** all three effects run under the `/3` runner, which is the target's only writer.
 
-#### Scenario: Owned fake moves to the fourth version
+#### Scenario: Owned fake on the fifth version
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it
-- **THEN** its only deployment runs build `bench-effects/4` with `owned-fake-effects/4`, the fake answers as InvenTree 1.5.0, the web reads with the fake's reader token, and only the apply runner holds the writer token.
+- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.5.0, the web reads with the fake's reader token, and only the apply runner holds the writer token.
 
 #### Scenario: Earlier plan against a designated server
 

@@ -271,7 +271,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - Scope and approach:
   - `src/dev/setup.ts` provisions a new mock namespace with `manualFixture({ fourth: true })` and stores the fake's reader token as the state's `readKey`;
-  - `src/dev/state.ts` accepts only a `/4` mock and refuses an `owned-fake-effects/1` or `/3` one with `development_state_earlier_effects_build`; `src/dev/setup-refusal.ts` names the reset for it;
+  - `src/dev/state.ts` accepts only a `/4` mock and refuses an `owned-fake-effects/1` or `/3` one with `development_state_earlier_effects_build`; `src/dev/setup-refusal.ts` names the remedy for its database server: `pnpm inventree:dev reset --yes --database-server` for the shared one, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` names another, which the reset never reaches;
   - `src/dev/fake-main.ts` runs the fake's `inventree-1.5.0` behaviour, and the launcher gives the API the reader token;
   - the dev `/1`→`/3` migration (`src/dev/effects-migration.ts`), its verify-only child, its retained-runner bind and its launch gate go, since nothing can reach them now;
   - no cutover to `/4`: the `/2`→`/3` cutover code stays as it is, with no build list and no change to migration `0065`'s indexes;

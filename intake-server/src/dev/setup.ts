@@ -243,4 +243,4 @@ async function main() {
   )
 }
 
-runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error)))
+runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error, process.env)))
