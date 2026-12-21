@@ -40,35 +40,40 @@ repos:
         pass_filenames: false
       - id: remark
         name: remark (format and lint changed Markdown)
-        entry: pnpm exec remark --frail --output --
+        entry: node tooling/docs/format-changed-markdown.cjs
         language: system
-        files: (?i)\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$
-      # Same checks as the Lint / Markdown CI job. docs:check, retirement and backlog always run:
-      # any tracked path can be a link target. Prose lint runs when Markdown or its config changes.
+        files: \.(?:md|markdown|mdown|mkdn|mkd|mkdown)$
+      # Same checks as the Lint / Markdown CI job. Retirement and backlog always run because CI
+      # runs them on every change. docs:check always runs because any tracked path can be a link
+      # target. Prose lint runs when Markdown or its lint config changes.
       - id: openspec-retirement
         name: Check frozen register and planning owners
         entry: node tooling/openspec/retirement.cjs --staged
         language: system
         always_run: true
         pass_filenames: false
+        stages: [pre-commit]
       - id: openspec-backlog
         name: Validate change-local decisions
         entry: node tooling/openspec/backlog.cjs --validate-only --staged
         language: system
         always_run: true
         pass_filenames: false
+        stages: [pre-commit]
       - id: docs-check
         name: Check documentation against HEAD
         entry: pnpm docs:check --staged
         language: system
         always_run: true
         pass_filenames: false
+        stages: [pre-commit]
       - id: lint-markdown
         name: Lint Markdown
         entry: node tooling/docs/lint-tracked-markdown.cjs
         language: system
-        files: (?i)(?:\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$|(?:^|/)\.remark|^\.gitignore$|^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.node-version$)
+        files: (?:\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$|(?:^|/)\.remark|^\.gitignore$|^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.node-version$)
         pass_filenames: false
+        stages: [pre-commit]
       # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.
       - id: impact-analysis
         name: Impact analysis acknowledged for the staged changes

@@ -128,13 +128,16 @@ test('staged retirement follows main after a pre-retirement branch merges it', (
   const { root, write, git, commit } = fixture(t)
   const original = '# Old register\n\n## Features\n'
   write(register, original)
-  const base = commit()
+  commit()
   git('checkout', '-qb', 'feature')
   write('feature.txt', 'work\n')
   commit()
   git('checkout', '-q', 'main')
-  write(register, notice(base) + original)
-  write(marker, base + '\n')
+  const edited = original + '\nBI-001\n'
+  write(register, edited)
+  const revision = commit()
+  write(register, notice(revision) + edited)
+  write(marker, revision + '\n')
   const retired = commit()
   git('checkout', '-q', 'feature')
   git('merge', '--no-ff', '-qm', 'merge main', 'main')
@@ -149,12 +152,37 @@ test('staged retirement follows main after a pre-retirement branch merges it', (
     join(root, 'tooling/impact-analysis/git.cjs'),
     readFileSync(join(repo, 'tooling/impact-analysis/git.cjs')),
   )
+  assert.throws(() => verify(root, 'HEAD', 'HEAD', { index: true }), /Reconcile register changes/)
   execFileSync('node', ['tooling/openspec/retirement.cjs', '--staged'], { cwd: root })
   write(register, original)
   git('add', '--', register)
-  assert.throws(() =>
-    execFileSync('node', ['tooling/openspec/retirement.cjs', '--staged'], { cwd: root }),
+  assert.throws(
+    () => execFileSync('node', ['tooling/openspec/retirement.cjs', '--staged'], { cwd: root }),
+    (error) => /Restore the original retirement marker/.test(String(error.stderr)),
   )
+})
+
+test('staged retirement falls back to main, then HEAD, when origin/main is missing', (t) => {
+  const { root, write, git, commit } = fixture(t)
+  const original = '# Old register\n\n## Features\n'
+  write(register, original)
+  const base = commit()
+  write(register, notice(base) + original)
+  write(marker, base + '\n')
+  commit()
+  mkdirSync(join(root, 'tooling/openspec'), { recursive: true })
+  mkdirSync(join(root, 'tooling/impact-analysis'), { recursive: true })
+  writeFileSync(
+    join(root, 'tooling/openspec/retirement.cjs'),
+    readFileSync(join(repo, 'tooling/openspec/retirement.cjs')),
+  )
+  writeFileSync(
+    join(root, 'tooling/impact-analysis/git.cjs'),
+    readFileSync(join(repo, 'tooling/impact-analysis/git.cjs')),
+  )
+  execFileSync('node', ['tooling/openspec/retirement.cjs', '--staged'], { cwd: root })
+  git('branch', '-m', 'trunk')
+  execFileSync('node', ['tooling/openspec/retirement.cjs', '--staged'], { cwd: root })
 })
 
 test('staged backlog validation ignores untracked plans and reads the index', (t) => {

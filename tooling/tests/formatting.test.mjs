@@ -43,6 +43,8 @@ function fixture(t, { impactGate = false, markdownLint = false } = {}) {
     'tooling/test-placement/eslint.mjs',
     'tooling/test-placement/intake-rules.cjs',
     'tooling/test-placement/suites.mjs',
+    'tooling/docs/remark-files.cjs',
+    'tooling/docs/format-changed-markdown.cjs',
     ...impactAnalysisFiles,
     // The typed rules need each package's TypeScript project.
     'intake-server/tsconfig.json',
@@ -347,9 +349,23 @@ test('the markdown lint hook rejects a bare URL and leaves valid Markdown alone'
   const mdown = hook('lint-markdown', 1)
   assert.match(mdown, /note\.mdown/)
   git('rm', '-f', 'note.mdown')
+  write('docs/d.md', '# Title\n\nA sentence.\n')
+  write('docs/[draft].md', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'docs/d.md', 'docs/[draft].md')
+  const globbed = hook('lint-markdown', 1)
+  assert.match(globbed, /\[draft\]\.md/)
+  git('rm', '-f', '--', 'docs/d.md', 'docs/[draft].md')
+  write('ok.md', '# Title\n\nA sentence.\n')
+  write('note.mdwn', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'ok.md', 'note.mdwn')
+  const mdwn = hook('lint-markdown', 1)
+  assert.match(mdwn, /note\.mdwn/)
+  git('rm', '-f', 'note.mdwn')
   write('ignored.md', '# Title\n\nSee https://example.com\n')
   git('add', '-f', 'ignored.md')
   write('.gitignore', read('.gitignore') + '\nignored.md\n')
   git('add', '.gitignore')
   hook('lint-markdown')
+  hook('remark')
+  assert.equal(read('ignored.md'), '# Title\n\nSee https://example.com\n')
 })

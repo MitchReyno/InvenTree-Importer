@@ -1,42 +1,34 @@
 'use strict'
 
 // Pre-commit counterpart of `pnpm lint:markdown`: lint tracked Markdown only, so an untracked
-// draft cannot fail a commit that CI would accept. Remark still reads the working tree; pre-commit
-// stashes unstaged tracked edits first, so those bytes are the index.
+// draft cannot fail a commit that CI would accept. Remark reads the working tree. During a
+// commit, pre-commit stashes unstaged tracked edits first, so those bytes are the index.
+// `pnpm hooks:check` and a direct run lint the working tree.
 
-const { spawnSync } = require('node:child_process')
+const { existsSync } = require('node:fs')
+const { join } = require('node:path')
 const { trackedFiles, repositoryRoot } = require('../impact-analysis/git.cjs')
+const { isRemarkMarkdown, remarkFiles } = require('./remark-files.cjs')
 
-const markdown = /\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$/i
 const root = repositoryRoot(process.cwd())
 const files = trackedFiles(root, { kind: 'index' })
   .map((entry) => entry.path)
-  .filter((path) => markdown.test(path))
+  .filter((path) => isRemarkMarkdown(path))
+const args = [
+  '--ignore-pattern',
+  '.claude/worktrees/**',
+  '--ignore-pattern',
+  '.amp/**',
+  '--frail',
+  '--no-stdout',
+  '--silently-ignore',
+]
 
 if (!files.length) {
   process.exit(0)
 }
-
-const result = spawnSync(
-  'pnpm',
-  [
-    'exec',
-    'remark',
-    '--ignore-path',
-    '.gitignore',
-    '--ignore-pattern',
-    '.claude/worktrees/**',
-    '--ignore-pattern',
-    '.amp/**',
-    '--frail',
-    '--no-stdout',
-    '--silently-ignore',
-    '--',
-    ...files,
-  ],
-  { cwd: root, stdio: 'inherit' },
-)
-if (result.error) {
-  throw result.error
+if (existsSync(join(root, '.gitignore'))) {
+  args.unshift('--ignore-path', '.gitignore')
 }
-process.exit(result.status ?? 1)
+
+process.exit(remarkFiles(root, args, files, { lintIgnores: true }))
