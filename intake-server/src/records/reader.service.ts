@@ -112,10 +112,18 @@ export function recordsReader(
       })
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
+      // Attention counts field questions beside the agents' own; Records alone needs none.
+      const asked =
+        requireProcessing && processing
+          ? await withFieldQuestions(client, binding, snapshot, processing, match)
+          : processing
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
       const stageWork = processing
-        ? { lots: live.size, steps: countStageWork(jobs, live) }
+        ? {
+            lots: live.size,
+            steps: countStageWork(jobs, live, asked?.field_questions?.length),
+          }
         : undefined
       const matchWork =
         match && processing
@@ -131,11 +139,6 @@ export function recordsReader(
               snapshot.archived,
             )
           : undefined
-      // Attention counts field questions beside the agents' own; Records alone needs none.
-      const asked =
-        requireProcessing && processing
-          ? await withFieldQuestions(client, binding, snapshot, processing, match)
-          : processing
       return { records, processing: asked, match, matchWork, stageWork }
     })
 

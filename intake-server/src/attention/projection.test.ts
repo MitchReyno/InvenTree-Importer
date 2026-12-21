@@ -579,6 +579,62 @@ describe('projection', () => {
     })
   })
 
+  test('an asked field is listed for its lot in Review and counted as an open question', () => {
+    const asked = (lotId: string, field: 'quantity' | 'packaging') => ({
+      lot_id: lotId,
+      field,
+      prompt: `What is the lot’s ${field}?`,
+      read_as: [],
+      step: {
+        id: field,
+        prompt: `What is the lot’s ${field}?`,
+        assumption: 'Uses 50 until answered',
+        answer: { kind: 'number' as const },
+      },
+      basis: digest,
+    })
+    const withFields = {
+      ...processing,
+      jobs: [],
+      field_questions: [asked(lot(2), 'quantity'), asked(lot(2), 'packaging')],
+    } as unknown as ProcessingSnapshotDto
+
+    const read = projectAttention({
+      batchId: batch,
+      processing: withFields,
+      review,
+      manual,
+      records,
+    })
+    validate('BatchAttention', read)
+    assert.deepEqual(
+      read.items.filter((item) => item.group === 'question'),
+      ['quantity', 'packaging'].map((field) => ({
+        key: `field:${lot(2)}:${field}`,
+        group: 'question',
+        tab: 'review',
+        title: `What is the lot’s ${field}?`,
+        detail: 'Uses 50 until answered',
+        question: { steps: [{ kind: 'number' as const, assumption: 'Uses 50 until answered' }] },
+        route: `${batch}/review/lots/${lot(2)}`,
+      })),
+    )
+    // Two fields on one lot: two questions, one lot needing an answer.
+    assert.strictEqual(read.processing.questions, 2)
+    assert.strictEqual(read.processing.steps.examine.questions, 2)
+    assert.strictEqual(read.review.needs_answer, 1)
+
+    const answered = projectAttention({
+      batchId: batch,
+      processing: { ...withFields, field_questions: [] },
+      review,
+      manual,
+      records,
+    })
+    assert.strictEqual(answered.processing.questions, 0)
+    assert.strictEqual(answered.review.needs_answer, 0)
+  })
+
   test('each lot job counts toward its step, so failed or replaced work is never done', () => {
     const states = ['ready', 'ready', 'superseded', 'failed', 'cancelled']
     const jobs = states.map((state, index) => ({ ...job(10 + index, 'research', []), state }))

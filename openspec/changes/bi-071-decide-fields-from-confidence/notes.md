@@ -643,6 +643,13 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - `processing/field-questions.service.ts` works them out for each active lot over the read's capture, Processing and Match, with the settings read once. `processingService.read` adds them when it reads sessions, and the records reader's `withProcessing` read (attention's) adds them over the Match read it already makes. Fill confirmations and media kinds are not read: in the model they change only Research's parameter fields, which never ask.
 - The array is bounded at 6000 (six fields for a thousand lots); the byte budget charged at publish is the real limit (task 3.2).
 
+### PR-B task 3: counting field questions
+
+- Attention lists each asked field as a `field:<lot>:<field>` question item routed to the lot in Review, counts it in Processing's questions and Examine's step, and adds its lot to Needs answer. `countStageWork` takes the asked-field count for Examine's step, so the attention read and the header count them by one rule.
+- The header's step counts now read a session-free Processing snapshot and the settings for each counted `/7` batch, to work out its asked fields. That is a heavier header read (at most `MAX_HEADER_BATCH_STEPS` batches); left as is unless the speed tiers show it.
+- The frontend's `questionedLotIds` adds lots with an asked field to Review's Needs answer filter and Processing's questioned lots. `openQuestionsByLot` stays agent-only, because Answer in place is for the agent's questions until PR-C draws the field question.
+- The attention route and the header's import part need Changes' grants, which the formed-batch fixture lacks, so the integration test reads the records reader's `withProcessing` read and the header's Processing part; `projectAttention` is covered by a unit test.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

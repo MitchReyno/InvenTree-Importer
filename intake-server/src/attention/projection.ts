@@ -62,6 +62,19 @@ function questionItems({ batchId, processing }: AttentionSources): AttentionItem
     })
 }
 
+/** Each asked field, routed to its lot in Review, where it is answered. */
+function fieldQuestionItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
+  return (processing?.field_questions ?? []).map((question) => ({
+    key: `field:${question.lot_id}:${question.field}`,
+    group: 'question' as const,
+    tab: 'review' as const,
+    title: question.prompt,
+    detail: question.step.assumption,
+    question: { steps: [stepSummary(question.step)] },
+    route: `${batchId}/review/lots/${question.lot_id}`,
+  }))
+}
+
 /** Open match questions, oldest first, routed to the Match step. */
 function matchQuestionItems({ batchId, match }: AttentionSources): AttentionItemDto[] {
   return (match?.questions ?? [])
@@ -124,8 +137,8 @@ function openLots(review: OperatorReviewDto) {
 }
 
 /**
- * Lots Review's Needs answer filter shows: not excluded, with an open Processing question on the lot
- * or on its Part, since a job can be about a Part that several lots share.
+ * Lots Review's Needs answer filter shows: not excluded, with an asked field or an open Processing
+ * question on the lot or on its Part, since a job can be about a Part that several lots share.
  */
 function lotsNeedingAnswer({ processing, review }: AttentionSources) {
   const asked = new Set(
@@ -135,6 +148,9 @@ function lotsNeedingAnswer({ processing, review }: AttentionSources) {
       .map((question) => question.subject_id)
       .filter((subject): subject is string => Boolean(subject)),
   )
+  for (const question of processing?.field_questions ?? []) {
+    asked.add(question.lot_id)
+  }
 
   return review.lots.filter((lot) => {
     const onPart = lot.part_subject_id !== null && asked.has(lot.part_subject_id)
@@ -183,7 +199,11 @@ function stepWork(processing: ProcessingSnapshotDto | undefined, review: Operato
   const retired = new Set(review.retired_lots.map((lot) => lot.lot_id))
   const live = new Set(review.lots.map((lot) => lot.lot_id))
 
-  return countStageWork(activeSubjectJobs(processing?.jobs ?? [], retired), live)
+  return countStageWork(
+    activeSubjectJobs(processing?.jobs ?? [], retired),
+    live,
+    processing?.field_questions?.length,
+  )
 }
 
 /** A `/7` batch's Match work, counted as the header read counts it; undefined for an earlier one. */
@@ -193,7 +213,11 @@ function withMatchWork(work: MatchWorkDto | undefined) {
 
 /** Tab counts and need-you items projected together, so badges and the panel agree. */
 export function projectAttention(sources: AttentionSources): BatchAttentionDto {
-  const questions = [...matchQuestionItems(sources), ...questionItems(sources)]
+  const questions = [
+    ...matchQuestionItems(sources),
+    ...questionItems(sources),
+    ...fieldQuestionItems(sources),
+  ]
   const failedJobs = failedJobItems(sources)
   const changed = changedLotItems(sources)
   const decisions = decisionItems(sources)

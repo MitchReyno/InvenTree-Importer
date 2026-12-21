@@ -13,6 +13,7 @@ import {
   GROUP_LABELS,
   matchesFilter,
   openQuestionsByLot,
+  questionedLotIds,
   queueGroup,
   REVIEW_FILTERS,
 } from './review-model'
@@ -75,6 +76,23 @@ describe('the Needs answer filter', () => {
     expect(questions.get('c')).toMatchObject({ id: 'q-part', step: 'examine' })
     expect(matchesFilter(lot('a'), 'needs_answer', questions)).toBe(true)
     expect(matchesFilter(lot('b'), 'needs_answer', questions)).toBe(false)
+  })
+
+  it('shows a lot with an asked field as needing an answer, beside the agents’ questions', () => {
+    const asked = {
+      ...processing,
+      field_questions: [
+        { lot_id: 'b', field: 'quantity' },
+        { lot_id: 'gone', field: 'quantity' },
+      ],
+    } as unknown as ProcessingSnapshotDto
+    const ids = questionedLotIds(asked, batch)
+
+    expect([...ids].sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(matchesFilter(lot('b'), 'needs_answer', ids)).toBe(true)
+    // Answering it is not one of the agents' questions, so the panel offers none.
+    expect(openQuestionsByLot(asked, batch).has('b')).toBe(false)
+    expect(questionedLotIds({ ...asked, field_questions: [] }, batch).has('b')).toBe(false)
   })
 
   it('offers a lot its oldest open question, whichever job asked it', () => {

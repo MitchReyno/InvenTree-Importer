@@ -29,6 +29,7 @@ import {
   blockingIssues,
   openWarnings,
   openQuestionsByLot,
+  questionedLotIds,
   parseReviewLocation,
   reviewHash,
   retiredLotIds,
@@ -219,8 +220,9 @@ export function ReviewWorkspace({
   const retired = retiredLotIds(operatorReview, batch)
   const activeLotIds = batch.lots.filter((lot) => !retired.has(lot.id)).map((lot) => lot.id)
   const openQuestions = openQuestionsByLot(processing, batch)
+  const questioned = questionedLotIds(processing, batch)
   const agentLines = processing ? subjectStatuses(processing) : new Map<string, LotStatus>()
-  const visibleIds = visibleQueueLotIds(batch, operatorReview, route.filter, openQuestions)
+  const visibleIds = visibleQueueLotIds(batch, operatorReview, route.filter, questioned)
   const focused = route.lotId && activeLotIds.includes(route.lotId) ? route.lotId : null
 
   // Review opens on the first queued lot, so its evidence shows without a separate step.
@@ -481,7 +483,7 @@ export function ReviewWorkspace({
         <ReviewFilters
           review={operatorReview}
           filter={route.filter}
-          questionLotIds={openQuestions}
+          questionLotIds={questioned}
           questionsKnown={processing !== undefined}
           choose={(filter: ReviewFilter) => navigate({ filter })}
         />

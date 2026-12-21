@@ -89,7 +89,7 @@ import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
 import { useDirtySources } from '#/operator/useDirtySources'
-import { openQuestionsByLot } from '#/operator/review-model'
+import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useApiClients, useServerScope, useRetainedPollInterval } from '#/context'
 import type { CaptureEdit } from '#/capture/types'
@@ -1472,7 +1472,7 @@ export function ProcessingWorkspace({
                               )}
                               media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
                               // A question on a shared Part questions every lot that uses it, as in Review.
-                              questionedLots={new Set(openQuestionsByLot(snapshot, batch).keys())}
+                              questionedLots={questionedLotIds(snapshot, batch)}
                               edit={fenced ? undefined : edit}
                               locked={answerDirty || drafts.isDirty('instructions')}
                               askSharper={askSharper}

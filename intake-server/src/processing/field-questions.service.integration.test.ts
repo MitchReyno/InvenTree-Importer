@@ -7,6 +7,11 @@ import { running } from '#test/support/stage-sessions.ts'
 import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
+import { processingHeaderWork } from '#/header/processing.service.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { recordsReader } from '#/records/reader.service.ts'
+import { processingActivity } from './read.service.ts'
 import { processingService } from './processing.service.ts'
 
 useSystemClock()
@@ -79,6 +84,31 @@ describe('field questions', () => {
     return (read.field_questions ?? []).filter((question) => question.lot_id === lotId)
   }
 
+  /** The lot's asked fields as attention reads them, and the Examine step's question counts. */
+  async function openCounts(batch: Batch, lotId: string) {
+    // The read attention projects Needs you, Needs answer and the step counts from.
+    const read = await recordsReader(
+      batch.fixture.api.pool,
+      batch.fixture.config,
+      batch.fixture.config,
+      true,
+    ).withProcessing(batch.batchId)
+    // The header's Processing part; this pool has no grants for its import part.
+    const header = await transaction(batch.fixture.api.pool, async (client) => {
+      await prepareMediaTransaction(client)
+      const activity = await processingActivity(client, batch.fixture.config)
+      return processingHeaderWork(client, batch.fixture.config, activity, batch.batchId)
+    })
+    const steps = header.batchSteps.find((entry) => entry.batch_id === batch.batchId)!
+    return {
+      asked: (read.processing?.field_questions ?? []).filter(
+        (question) => question.lot_id === lotId,
+      ).length,
+      examine: read.stageWork!.steps.examine.questions,
+      header: steps.steps.examine.questions,
+    }
+  }
+
   test('a field’s question opens, follows the settings, and ends with a newer record or the operator’s value', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
@@ -86,6 +116,8 @@ describe('field questions', () => {
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    const before = await openCounts(batch, led.lot.id)
+    assert.strictEqual(before.asked, 0)
 
     const low = await result(session.propose(lead, facts(led, estimate(led, '50', 'low', ['100']))))
     assert.strictEqual(low.ok, true, JSON.stringify(low))
@@ -99,6 +131,12 @@ describe('field questions', () => {
         : [],
       ['Keep 50', '100'],
     )
+    // Attention's read carries it, and both Examine step counts count it.
+    assert.deepEqual(await openCounts(batch, led.lot.id), {
+      asked: 1,
+      examine: before.examine + 1,
+      header: before.header + 1,
+    })
 
     // Saving Low values as holding changes the assumption, and so the basis, at once.
     const saved = await readAgentSettings(fixture.api.pool, fixture.config)
@@ -129,5 +167,6 @@ describe('field questions', () => {
       quantity: { mode: 'set', value: '58' },
     })
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    assert.deepEqual(await openCounts(batch, led.lot.id), before)
   })
 })

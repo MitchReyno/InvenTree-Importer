@@ -135,6 +135,24 @@ export function openQuestionsByLot(
   return byLot
 }
 
+/**
+ * Lots with something to answer: an asked field of their own, or an open Processing question on the
+ * lot or its Part.
+ */
+export function questionedLotIds(
+  processing: ProcessingSnapshotDto | undefined,
+  batch: { lots: readonly Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>[] },
+): ReadonlySet<string> {
+  const ids = new Set(openQuestionsByLot(processing, batch).keys())
+  const lots = new Set(batch.lots.map((lot) => lot.id))
+  for (const question of processing?.field_questions ?? []) {
+    if (lots.has(question.lot_id)) {
+      ids.add(question.lot_id)
+    }
+  }
+  return ids
+}
+
 export function matchesFilter(
   lot: OperatorLotDto,
   filter: ReviewFilter,
