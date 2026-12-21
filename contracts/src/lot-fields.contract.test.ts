@@ -744,6 +744,35 @@ describe('facts', () => {
   })
   const jobs = processing([examineJob(proposal(640, facts))])
 
+  test('a fact Review’s Confirm mapping drops gets no field, and its level is shown only', () => {
+    const blank = examineFacts({
+      date_code: { value: ' ', confidence: 'high', sources: [photoRef] },
+      packaging: {
+        value: { kind: 'Cut\ttape', seal: 'sealed' },
+        confidence: 'low',
+        sources: [photoRef],
+      },
+      condition: {
+        value: 'new',
+        confidence: 'high',
+        sources: [photoRef],
+        alternatives: [{ value: ' ', confidence: 'low', sources: [photoRef] }],
+      },
+    })
+    const all = fields({ processing: processing([examineJob(proposal(640, blank))]) })
+    assert.isFalse(all.some((field) => field.key === 'date_code' || field.key === 'packaging'))
+    assert.deepEqual(byKey(all, 'condition').alternatives, [])
+    const others = all.filter((field) => field.field === 'other')
+    assert.sameMembers(
+      others.map((field) => field.origin),
+      [`${id(640)}#/date_code`, `${id(640)}#/packaging`, `${id(640)}#/condition/alternatives/0`],
+    )
+    for (const other of others) {
+      assert.strictEqual(valueOutcome(other, HOLDING).used, 'shown')
+      assert.isFalse(valueOutcome(other, HOLDING).asked)
+    }
+  })
+
   test('each fact holds its typed value and alternatives, and every one asks', () => {
     const all = fields({ processing: jobs })
     const packaging = byKey(all, 'packaging')

@@ -584,6 +584,14 @@ Two blocking findings, both the round 5 and 6 class (the model re-deriving what 
 
 Search for other rules the model re-derives (`grep -n "existingTarget\|targetAgrees\|decidedStockFact\|effectiveLotStock\|existingPartFills\|candidatesOf\|examinePick\|stockFactConfirm\|confirmedSearched" contracts/src/lot-fields.ts`): each existing-Part, stock-fact, identity-pick, mapping and search rule now calls Review's, Capture's or Match's helper; the quantity rule mirrors capture's `effectiveLotQuantity`, which lives in the server and has no `contracts` copy.
 
+### PR-A review round 8 (fresh Claude subagent on `be7d59304`)
+
+Codex refused through three resumes in the scratch copy; Mitch chose a fresh read-only Claude reviewer for this round and the rest of the PR. It checked each helper the model calls against Review's and Match's own calls and found no other re-derived rule.
+
+- **Blocking, fixed: a fact Review's Confirm mapping drops.** A blank date code or condition, or a packaging kind that is blank or holds a control character, maps to nothing in Review, which shows no value, but the model placed it as provisional (and asked or held at Low), so PR-B would hold on a value the operator cannot see. Such a value now gets no field and such an alternative leaves `alternatives`; the level sweep shows each as an `other` value. Conflict still counts every alternative, as Review's does. The regression fails on `be7d59304`; a trailing newline is trimmed before the control-character check, so it uses a tab.
+- **Non-blocking, fixed: stale references.** Design D1 and D2 now name `stockFactConfirm`, `examinePick` and `confirmedSearched` in `identifiers.ts`.
+- **Out of scope, added to its owner.** On a shared Part, a lot with no merged identity of its own takes a sibling's Examine pick but its own question material. This is the design's deferred "A Part shared by several lots" risk, owned by PR-B task 3.7, which now names the case.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

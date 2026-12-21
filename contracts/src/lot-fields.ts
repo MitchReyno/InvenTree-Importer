@@ -765,8 +765,17 @@ function factFields(context: LotContext): LotField[] {
       })
       continue
     }
+
+    // A value Review's Confirm mapping drops is not shown there, so it gets no field; the level
+    // sweep shows it as an `other` value.
+    const recordable = (value: unknown) =>
+      field === 'quantity' || stockFactConfirm(field, value) !== null
+
+    if (!recordable(fact.value)) {
+      continue
+    }
     const shown = factValue(field, fact.value, path, fact, originOf(facts.id, `/${field}`))
-    const alternatives = (fact.alternatives ?? []).map((other, index) =>
+    const read = (fact.alternatives ?? []).map((other, index) =>
       factValue(
         field,
         other.value,
@@ -775,11 +784,12 @@ function factFields(context: LotContext): LotField[] {
         originOf(facts.id, `/${field}/alternatives/${index}`),
       ),
     )
+    const alternatives = read.filter((other) => recordable(other.value))
     const summary = summariseSources({
       value: fact.value,
       compare: 'exact',
       sources: [],
-      alternatives: alternatives.map((other) => ({ value: other.value, from: other.path })),
+      alternatives: read.map((other) => ({ value: other.value, from: other.path })),
     })
     fields.push({
       ...base,
