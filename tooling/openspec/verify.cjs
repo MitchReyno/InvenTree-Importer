@@ -11,18 +11,32 @@ function git(args) {
 function revision(ref) {
   return git(['rev-parse', '--verify', ref]).trim()
 }
-function checkTarget(pr, base, head, merge, parents) {
+function checkTarget(pr, base, head, merge, parents, liveMerge) {
   if (
     pr.state !== 'open' ||
     pr.base?.repo?.full_name !== repo ||
     pr.base.ref !== 'main' ||
     pr.base.sha !== base ||
     pr.head?.sha !== head ||
-    pr.merge_commit_sha !== merge ||
+    liveMerge !== merge ||
     parents !== base + ' ' + head
   ) {
     throw Error('Stale or unrelated merge')
   }
+}
+function confirmTarget(number, target, ciHead, get = api) {
+  const { base, head, merge, parents } = target
+  if (ciHead !== undefined && ciHead !== head) throw Error('Stale CI head')
+  const pr = get('pulls/' + number)
+  const live = get('git/ref/pull/' + number + '/merge')
+  checkTarget(
+    pr,
+    base,
+    head,
+    merge,
+    parents,
+    live.object?.type === 'commit' ? live.object.sha : undefined,
+  )
 }
 function filesAt(ref) {
   const files = new Map()
@@ -160,13 +174,13 @@ function verify(number) {
     throw Error('Invalid push comparison')
   }
   const head = push ? merge : revision('FETCH_HEAD^2')
+  const ciHead =
+    process.env.GITHUB_EVENT_NAME === 'workflow_run' ? process.env.CI_HEAD || '' : undefined
   const confirm = () =>
-    checkTarget(
-      api('pulls/' + number),
-      base,
-      head,
-      merge,
-      git(['show', '-s', '--format=%P', merge]).trim(),
+    confirmTarget(
+      number,
+      { base, head, merge, parents: git(['show', '-s', '--format=%P', merge]).trim() },
+      ciHead,
     )
   if (!push) {
     confirm()
@@ -191,4 +205,4 @@ function verify(number) {
 if (require.main === module) {
   verify(process.env.PR_NUMBER)
 }
-module.exports = { checkTarget, transition, entry, policy }
+module.exports = { checkTarget, confirmTarget, transition, entry, policy }
