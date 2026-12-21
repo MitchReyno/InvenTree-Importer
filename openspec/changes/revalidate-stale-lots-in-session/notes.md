@@ -452,8 +452,43 @@ The sessions spec has a scenario for the last one and task 4 has all four, so th
 ### Coordinator's adversarial pass before review round 5 (2026-12-21)
 
 - **A correction, then the lead's republish.** The hold sits at the row's generation g. The republish's search at g+1 answers it, whether by the same-revision item or by the `match` item.
-- **A correction while a search at g+1 is requested but not settled.** The `stale` hold is keyed at g+1 and needs a later generation. The in-flight settlement searches the identity the correction staled, so it correctly does not answer the hold.
+- **A correction while a search at g+1 is requested but not settled.** The `stale` hold is keyed at g+1 and needs a later generation. The in-flight settlement searches the identity the correction staled, so it correctly does not answer the hold. (This note was the coordinator's and was wrong, review round 5: it holds only for a same-revision request made while the identity was current. In the common new-revision case, a `search` hold at g+1 is already unanswered, so the correction sends no `stale` hold; the settlement answers the `search` hold, the lot still waits, and the lead's next identity sends a new `search` hold. Design D5 now lists both orders.)
 - **The lead never republishes.** The lot stays held, which is correct because its identity is stale. BI-072 tells the lead to republish.
+
+### Review round 5 (Opus subagent on `f81d186d4`)
+
+The round 4 fixes, the hold rule included, were verified. Round 5 found one blocking and three non-blocking findings, all fixed in the plan; none goes to the issue register.
+
+**Blocking**
+
+1. **Order descriptions ignored the hold rule's dedupe in the new-revision case.** Fixed in D5, the sessions spec, task 4, D13, and the coordinator's round-5 note (corrected in place and marked as wrong):
+
+   - Order 4, its spec scenario and its task case are now limited to a same-revision request made while the identity was current.
+   - The new-revision variant is added as its own D5 order, a spec scenario ("A correction while a new revision's search is in flight") and a task 4 case.
+   - D13 now says one hold for two changes before Match settles.
+
+   Walked against the rule, dedupe included:
+
+   - D5: all five orders.
+   - D13: "Two identity changes before Match settles", "An identity change between a session's read and its store" (no hold dependence), "The lead republishes the same content…" (no hold while current) and "A stage the new outcome holds".
+   - Spec: "One hold until the session is told to decide", "Same content after a hold, nothing to decide", "The session's own amendment", both in-flight scenarios and "The hold alone does not wake a session".
+   - Task 4: the hold cases.
+
+   Each matches the rule as written.
+
+**Non-blocking**
+
+1. **Order inside `requestSearch`.** Holds are written first, then the same-revision items. Stated in D5 and both state-table rows; task 4.1 names the hold rule and this order.
+2. **The same-revision item's `identity` change.** It now runs from the lineage's effective revision (`effectiveMatch`) to the row's, with empty `fields` when they are equal (D5, state table). A lineage on an older revision is moved by the `match` item that follows.
+3. **Requeued lots.** D9 says the old group's hold is not carried to a requeued lot's new group G′, which is harmless (G′'s claim waits on `lotMayRun`, and G′ has done no work there). The invariant now reads "delivered to a group that still holds the lot".
+
+**Impact check.** Every change is to the plan's text; no code reader changes. The searches:
+
+- `grep -n "hold" design.md`, reading every order bullet in D5 and D13;
+- `grep -n "hold" specs/processing-agent-sessions/spec.md`;
+- the task 4 hold cases.
+
+Each match was walked against the hold rule, as listed above. The `effectiveMatch` reader the same-revision item now uses is D3's (`processing/match/modes.service.ts:83`), unchanged.
 
 ## Open items
 

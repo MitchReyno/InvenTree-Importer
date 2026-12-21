@@ -70,9 +70,15 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 
 #### Scenario: A correction while a settlement is in flight
 
-- **GIVEN** a Research session holding lot A, whose new identity's search Match has not yet settled
+- **GIVEN** a Research session holding lot A, whose identity Examine replaced with the same content, at the same revision, and whose search Match has not yet settled
 - **WHEN** the operator corrects a reading A's identity cites, and then Match settles the search
-- **THEN** the session gets a hold, the settlement's `match` item does not end it, and the session stays held until the lead publishes A's identity again and Match settles that
+- **THEN** the session gets a hold, the settlement's item does not end it, and the session stays held until the lead publishes A's identity again and Match settles that
+
+#### Scenario: A correction while a new revision's search is in flight
+
+- **GIVEN** a Research session holding lot A, which got a hold when Examine published A's identity with a different MPN, before Match settled its search
+- **WHEN** the operator corrects a reading A's identity cites, and then Match settles the search
+- **THEN** the session gets no second hold, A still waits after the settlement because its identity is not current, and when the lead publishes A's identity again the session gets a new hold, ended by that identity's settlement
 
 #### Scenario: Same content after a hold, nothing to decide
 
