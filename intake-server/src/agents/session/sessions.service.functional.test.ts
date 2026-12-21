@@ -901,6 +901,37 @@ describe('sessions', () => {
     })
   }
 
+  test(
+    'claude: a chat the CLI runs as its own turn after the result finishes the turn and is acknowledged',
+    { timeout: 60000 },
+    async () => {
+      const h = await sessionHarness('claude')
+      try {
+        const running = runSessionTurn(
+          h.deps('later-turn', undefined, { deliver: true }),
+          h.session.attempt,
+          new AbortController().signal,
+        )
+        const deadline = Date.now() + 20000
+        while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+          await delay(50)
+        }
+        const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
+        assert.strictEqual(await running, 'finished', JSON.stringify(await h.events()))
+        const answered = (await h.events()).find((event) => event.event === 'later-turn')
+        assert.match(String(answered?.item), new RegExp(receipt.item_id))
+        // The later turn read no inbox, so the turn's own success acknowledged the item.
+        const cursor = await h.fixture.db.pool.query<{ acked_seq: string }>(
+          'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
+          [h.session.job],
+        )
+        assert.strictEqual(cursor.rows[0].acked_seq, receipt.seq)
+      } finally {
+        await h.dispose()
+      }
+    },
+  )
+
   test('claude: deferred tool calls are refused', { timeout: 60000 }, async () => {
     const h = await sessionHarness('claude')
     try {
