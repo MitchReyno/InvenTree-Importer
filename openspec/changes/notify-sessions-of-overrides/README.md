@@ -35,6 +35,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - **Reliance is too coarse to target readers.** `relies_on.fields` says "identity" or "quantity", not which value. A session that used only the date code cannot be told apart from one that used the MPN.
 - **An observation edit makes the identity stale whatever was edited.** The identity keeps each member observation's revision, so correcting a visible count marks the identity stale and releases the lot, even though `confidence-and-sources-on-every-value` moves the quantity out of the identity. That change defers this limit to here.
 - **A session is not told when a lot's fact changes.** After `confidence-and-sources-on-every-value`, a fact Examine republishes reaches a working session only through its brief's current view. That change defers this limit to here too.
+- **The lead is not told when the operator settles a field.** Once [`decide-fields-from-confidence`](../decide-fields-from-confidence/) lands, an operator's quantity no longer makes Examine's facts stale, so the lead gets no stale notice for it (its design D7), and a field question's answer is stored only as the operator's edit, so the lead is never sent it (its design D6).
 
 ## Relation to other work
 

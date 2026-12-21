@@ -1,6 +1,6 @@
 # decide-fields-from-confidence
 
-Status: brief only. No proposal, design or tasks yet. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](planning.json).
+Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the second of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-071](planning.json).
 
 ## Intended outcome
 
@@ -97,6 +97,8 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Open decisions
 
+All settled on 2026-12-20 apart from where a provisional value's reason is read, which the proposal settles by assumption; [notes.md](notes.md) records the decisions (DF-1 to DF-7 and DF-10, and DF-11 decided on 2026-12-21). The list stays as the discussion recorded it.
+
 - Whether Low defaults to provisional or holding.
 - Which fields are important by default, and whether that is a setting. The plan for `confidence-and-sources-on-every-value` already requires sources on identity values and quantity.
 - Whether BI-050 folds into this change.
@@ -108,7 +110,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 - **How an outcome shows, "unconfirmed on the value, questions below it".** Mitch chose on 2026-12-19, from options on the Bench Intake Redesign board (section "Confidence and sources on every value"):
   - **The chip.** It shows confidence and sources only, never an outcome segment or border.
-  - **A provisional value.** It is in use until it is confirmed at approval. The value is italic with a dashed underline, and CSS adds a muted trailing `?`, so the `?` is not part of a copied value. A full row adds a light italic "Unconfirmed" after it; in a table the value alone carries it.
+  - **A provisional value.** It is in use until it is confirmed at approval (in a field that does not ask, it is imported only once confirmed, DF-11). The value is italic with a dashed underline, and CSS adds a muted trailing `?`, so the `?` is not part of a copied value. A full row adds a light italic "Unconfirmed" after it; in a table the value alone carries it.
   - **A held value**, not yet used, shows as muted text without the dashed underline.
   - **A field that is asked about or holding work** gets a line under its row: a tinted box, blue for a question and orange for a hold. The box holds:
 
