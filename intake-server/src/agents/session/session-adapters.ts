@@ -24,9 +24,9 @@ import {
   requireCodexSessionConfig,
   requireCodexSessionVersion,
   requireClaudeSessionVersion,
-  requireClaudeSessionConfig,
 } from './session-admission.ts'
-import { claudeBareMode, requireClaudeKeySource } from './claude-auth.ts'
+import { claudeBareMode } from './claude-auth.ts'
+import { ClaudeTurns } from './claude-turns.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { sleep } from '#/time/clock.ts'
 
@@ -245,78 +245,13 @@ export async function runClaudeSession(
   }
 
   let initialized = false
-  let assistantError: unknown
-
-  /** Checks the init frame; returns the model it reports. */
-  const checkInit = (message: Record<string, unknown>) => {
-    requireClaudeSessionConfig(message)
-    const tools = Array.isArray(message.tools) ? [...message.tools].sort() : []
-    const servers = Array.isArray(message.mcp_servers) ? message.mcp_servers.map(record) : []
-    const onlyAppTools =
-      JSON.stringify(tools) === JSON.stringify(expectedTools) &&
-      servers.length === 1 &&
-      servers[0].name === SESSION_MCP_SERVER &&
-      servers[0].status === 'connected'
-    if (initialized || message.session_id !== sessionId || typeof message.model !== 'string') {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (!onlyAppTools) {
-      throw new NativeSessionError('agent_tool_refused')
-    }
-    requireClaudeKeySource(selection, message)
-    return message.model
-  }
-
-  /** Checks any frame; returns whether it is the turn's successful result. */
-  const checkFrame = (message: Record<string, unknown>) => {
-    if (
-      message.type === 'assistant' &&
-      message.error === 'authentication_failed' &&
-      (host.guestClaudeToken || selection.authentication === 'api_key')
-    ) {
-      throw new NativeSessionError('agent_login_required', {
-        providerError: providerError('claude', { kind: message.error }),
-      })
-    }
-    if (message.type === 'assistant' && message.error !== undefined) {
-      // Kept to name why the turn fails; only a listed kind is ever retained.
-      assistantError = message.error
-    }
-    if (message.type === 'assistant') {
-      const content = record(message.message).content
-      if (!Array.isArray(content)) {
-        throw new NativeSessionError('agent_protocol_invalid')
-      }
-      for (const block of content.map(record)) {
-        const appTool =
-          block.type === 'tool_use' &&
-          typeof block.name === 'string' &&
-          expectedTools.includes(block.name)
-        if (!appTool && !['text', 'thinking', 'redacted_thinking'].includes(String(block.type))) {
-          throw new NativeSessionError('agent_tool_refused')
-        }
-      }
-    }
-    if (message.type !== 'result') {
-      return false
-    }
-    if (!initialized || message.session_id !== sessionId) {
-      throw new NativeSessionError('agent_protocol_invalid')
-    }
-    if (message.is_error !== false || message.subtype !== 'success') {
-      const login =
-        selection.authentication === 'api_key' &&
-        (message.api_error_status === 401 || message.api_error_status === 403)
-      throw new NativeSessionError(login ? 'agent_login_required' : 'agent_turn_failed', {
-        providerError: providerError('claude', {
-          kind: assistantError,
-          result: message.subtype,
-          httpStatus: message.api_error_status,
-        }),
-      })
-    }
-    return true
-  }
+  const turns = new ClaudeTurns(
+    selection,
+    sessionId,
+    expectedTools,
+    SESSION_MCP_SERVER,
+    Boolean(host.guestClaudeToken) || selection.authentication === 'api_key',
+  )
 
   let stopDelivery: (() => Promise<void>) | undefined
   try {
@@ -333,7 +268,11 @@ export async function runClaudeSession(
       }
       const message = fromFrame(() => record(value))
       if (message.type === 'system' && message.subtype === 'init') {
-        const model = fromFrame(() => checkInit(message))
+        const model = fromFrame(() => turns.begin(message))
+        // A later turn of the process is checked as above and changes nothing it reported.
+        if (initialized) {
+          continue
+        }
         if (typeof message.claude_code_version === 'string') {
           turn.onCliVersion?.(message.claude_code_version)
         }
@@ -364,8 +303,9 @@ export async function runClaudeSession(
           () => child.exited,
         )
       }
-      if (fromFrame(() => checkFrame(message))) {
-        // Provisional: the drain below still checks the rest of the output and the exit.
+      if (fromFrame(() => turns.read(message)) && !ending.succeeded) {
+        // Provisional: the drain below still checks the rest of the output, any later turn and
+        // the exit.
         ending.succeed()
         await stopDelivery?.()
         child.endInput()
@@ -374,7 +314,8 @@ export async function runClaudeSession(
     if (!initialized && turn.resume) {
       throw new SessionResumeUnavailable()
     }
-    if (!ending.succeeded) {
+    // A later turn that ended without its result may have left a delivered item unanswered.
+    if (!ending.succeeded || turns.open) {
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {

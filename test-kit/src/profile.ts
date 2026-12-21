@@ -24,6 +24,7 @@ export const CI_COUNTS = {
   'intake/match-sweep-schedule': 400,
   'intake/facts-identity': 4,
   'intake/check-list-sequence': 12,
+  'intake/claude-turns': 400,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,

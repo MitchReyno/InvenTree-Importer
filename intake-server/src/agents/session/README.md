@@ -16,6 +16,7 @@ Before changing settlement, follow the [held-slot and fence rules](../ARCHITECTU
 - **Turn error** (`session/turn/turn-error.ts`): a turn's result is whichever of the provider, the CLI process, the body or the delivery decided first.
   Each adapter records into a first-wins `TurnEnding` where it observes the result: the provider's failure where its body interprets the output (Claude's frame loop; for Codex, after the `turn/start` reply is validated), the child's failure where a read or write reports it, and a delivery failure where the delivery loop catches it, reading the child's failure through `AgentChild.failure` first so a CLI that failed while an inbox read was in flight keeps its own code.
   A success is provisional: it outranks only a later delivery failure, which no longer aborts the turn, so Claude still drains its output and a refusal or child failure after the success still fails it.
+  Claude may begin another turn after its result for input queued during the last one; [its turns](claude-turns.ts) require it to repeat the admitted init apart from `cwd` and `uuid` and reach its own successful result.
   A write the CLI refused is a separate fact, recorded at the write even after delivery has stopped, and turns a child's `agent_input_closed` into `agent_delivery_failed`.
   Both adapters call `turnError` once after teardown, which also maps a resumed Claude CLI that ended before its init to an unavailable resume and applies the memory kill (below).
   External cancellation, deadlines and worker stops stay with the runner.
