@@ -32,6 +32,17 @@ describe('the fixture’s model catalogue', () => {
     expect(after.claude.read_underway).toBe(false)
   })
 
+  test('a published check list is current, from the API, until the save’s read lands', async () => {
+    const catalog = fakeModelCatalog('current')
+    const checked = (await lists(catalog)).claude.models.slice(0, 2)
+
+    catalog.published('claude', 'api_key', checked, '2026-12-21T01:00:00.000Z')
+    const shown = (await lists(catalog)).claude
+    expect(shown).toMatchObject({ state: 'current', source: 'api', authentication: 'api_key' })
+    expect(shown.models).toEqual(checked)
+    expect(shown.read_at).toBe('2026-12-21T01:00:00.000Z')
+  })
+
   test('a list from an earlier sign-in keeps its mark while it is read again', async () => {
     const catalog = fakeModelCatalog('stale')
 

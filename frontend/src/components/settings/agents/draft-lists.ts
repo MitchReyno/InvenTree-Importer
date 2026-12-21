@@ -70,6 +70,10 @@ function draftList(
     ...view,
     state: read ? 'stale_sign_in' : view.state,
     warns: false,
+    // Which models a key can use was read for the saved key, so it says nothing of the new one.
+    models: view.models.map((model) =>
+      model.usable === null ? model : { ...model, usable: null },
+    ),
     draft: { kind: 'after_save', method: METHOD_WORDS[provider][method] },
   }
 }

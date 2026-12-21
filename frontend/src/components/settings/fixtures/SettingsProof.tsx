@@ -62,7 +62,11 @@ const agents = {
     if (expected_revision !== saved.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    fakeApplyCredentials(input)
+    for (const change of fakeApplyCredentials(input)) {
+      if (change.models && change.checkedAt) {
+        models.published(change.provider, change.authentication, change.models, change.checkedAt)
+      }
+    }
     saved = { ...fields, revision: String(Number(expected_revision) + 1) }
     return saved
   },

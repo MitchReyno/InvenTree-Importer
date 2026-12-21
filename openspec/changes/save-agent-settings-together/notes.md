@@ -3592,6 +3592,15 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
   - Clearing: clean-up removes a list with its deleted hold, or an orphan after 10 minutes; adoption never deletes it, and the published catalogue row is the version's own.
 - **Checks:** intake typecheck; new unit, integration and sequence tests; the affected PostgreSQL and functional files; frontend typecheck, lint, build and every frontend test, with load-related timeouts rerun alone and passing. Five server mutants and two frontend mutants were caught.
 
+## 2026-12-21 — Task 20 review round 1 (Codex, 729b6e9d3)
+
+- Codex read no files on the first run, so it was resumed with a corrective message, after which it read the diff and the plan.
+- No blocking findings. Two non-blocking ones, both fixed before merge:
+  - A Codex key replaced without a list kept the saved key's "Key can't use" marks. `draftLists` now clears `usable` on an after-Save list, since it was read for the saved key.
+  - A picker whose provider's first read is still running left out the after-Save note. The waiting branch now adds it, as the card line already did.
+- Impact check of the fixes: `usable` is read only by `modelOption` and `chosenOption`, and a held Claude list never carries it. The waiting branch's note uses the same helper as the other notes.
+- Also in this commit: the Settings fixture's Claude checks list the current models, and its save publishes an adopted hold's list (`fakeModelCatalog().published`, citing `publishCheckList`), for the demo.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

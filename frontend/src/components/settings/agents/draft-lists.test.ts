@@ -114,6 +114,44 @@ describe('draftLists', () => {
     expect(removed).toEqual(views)
   })
 
+  test('a changed key keeps no word of which models the saved key could use', () => {
+    const marked = catalogViews(
+      modelCatalog({
+        codex: providerCatalog(
+          CODEX_MODELS.map((model, index) => ({ ...model, usable: index === 0 ? false : true })),
+          { authentication: 'api_key' },
+        ),
+      }),
+      true,
+    )
+    const values = pageValues(saved())
+    values.providers.codex.authentication = 'api_key'
+    const list = draftLists(marked, {
+      values,
+      saved: {
+        providers: {
+          ...saved().providers,
+          codex: { ...saved().providers.codex, authentication: 'api_key' },
+        },
+      },
+      expired: new Set(),
+    }).codex
+
+    expect(list.draft).toBeNull()
+    values.credentials.codex.api_key = { ...hold(null), hold: { ...hold(null).hold } }
+    const changed = draftLists(marked, {
+      values,
+      saved: {
+        providers: {
+          ...saved().providers,
+          codex: { ...saved().providers.codex, authentication: 'api_key' },
+        },
+      },
+      expired: new Set(),
+    }).codex
+    expect(changed.models.every((model) => model.usable === null)).toBe(true)
+  })
+
   test('a built-in list keeps its state, says it is read after the save and raises no warning', () => {
     const builtin = catalogViews(modelCatalog({ codex: builtinCatalog(CODEX_MODELS) }), true)
     const values = pageValues(saved())
@@ -129,6 +167,29 @@ describe('draftLists', () => {
 })
 
 describe('the picker under a draft list', () => {
+  test('a list still on its first read says the switched method’s list is read after the save', () => {
+    const waiting = catalogViews(
+      modelCatalog({ codex: builtinCatalog(CODEX_MODELS, { state: 'reading' }) }),
+      true,
+    )
+    const values = pageValues(saved())
+    values.providers.codex.authentication = 'api_key'
+    const notes = modelMenu({
+      providers: ['codex'],
+      selectable: { claude: true, codex: true },
+      catalogs: draftLists(waiting, { values, saved: saved(), expired: new Set() }),
+      value: null,
+      query: '',
+      olderOpen: { claude: false, codex: false },
+      rows: menuRows(),
+      now: NOW,
+    })
+      .flatMap((group) => ('options' in group ? group.options : []))
+      .flatMap((option) => (option.kind === 'note' ? [option.text] : []))
+
+    expect(notes).toContain('The list for the API key is read after you save.')
+  })
+
   const menu = (catalogs: ReturnType<typeof lists>) =>
     modelMenu({
       providers: ['claude'],

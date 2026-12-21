@@ -189,6 +189,31 @@ export function fakeModelCatalog(state: FixtureListState) {
   }
 
   return {
+    /**
+     * A save adopting a held credential whose check listed models makes that its list, read at
+     * the check time, until the read the save requests lands (`publishCheckList`).
+     */
+    published: (
+      provider: AgentProviderId,
+      authentication: AgentProviderCatalogDto['authentication'],
+      models: AgentProviderCatalogDto['models'],
+      readAt: string,
+    ) => {
+      lists[provider] = {
+        ...lists[provider],
+        state: 'current',
+        authentication,
+        source: 'api',
+        cli_version: null,
+        builtin: false,
+        failure: null,
+        models,
+        read_at: readAt,
+        attempted_at: readAt,
+        read_underway: true,
+      }
+      landsAt[provider] = Date.now() + READ_MS
+    },
     modelCatalog: async (): Promise<AgentModelCatalogDto> => {
       land('claude')
       land('codex')

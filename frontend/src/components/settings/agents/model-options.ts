@@ -188,15 +188,14 @@ function stateNotes(view: ProviderCatalogView, read: ModelOption, now: number): 
   if (view.draft?.kind !== 'after_save') {
     return notes
   }
-  const waits: ModelOption = {
-    kind: 'note',
-    provider: view.provider,
-    tone: 'quiet',
-    text: afterSaveNote(view.draft.method),
-  }
+  const waits = afterSaveOption(view, view.draft.method)
   const [first, ...rest] = notes
 
   return first?.kind === 'note' ? [first, waits, ...rest] : [waits, ...notes]
+}
+
+function afterSaveOption(view: ProviderCatalogView, method: string): ModelOption {
+  return { kind: 'note', provider: view.provider, tone: 'quiet', text: afterSaveNote(method) }
 }
 
 function listNotes(view: ProviderCatalogView, read: ModelOption, now: number): ModelOption[] {
@@ -283,6 +282,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
     const saved = chosen?.model && (!query || matches(chosen.model, query))
     return [
       reading,
+      ...(view.draft?.kind === 'after_save' ? [afterSaveOption(view, view.draft.method)] : []),
       ...(saved ? [chosenOption(view, chosen)] : []),
       ...(acted.older ? [toggle] : []),
       ...(acted.read ? [read] : []),

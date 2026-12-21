@@ -335,7 +335,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
      * `applyCredentialChanges`, after the caller's page check passed: a hold is adopted and put in
      * use, and a removal leaves nothing in use. One refused change leaves every change undone, as
      * the save's transaction does (`saveAgentSettings` in settings.service.ts). Returns the kinds
-     * changed.
+     * changed, each with the list an adopted hold's check read and its check time.
      */
     apply(input: Pick<AgentSettingsUpdateDto, 'credentials'>) {
       const changes: { kind: Kind; hold: Recorded | null }[] = []
@@ -367,7 +367,11 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
         selected[kind.provider][kind.authentication] = hold?.hold_id ?? null
       }
 
-      return changes.map(({ kind }) => kind)
+      return changes.map(({ kind, hold }) => ({
+        ...kind,
+        models: hold?.models ?? null,
+        checkedAt: hold?.checked_at ?? null,
+      }))
     },
 
     /** Whether a receipt is kept for this key, so a resend is answered with it. */
