@@ -307,7 +307,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 
 - `/1`–`/4` are unchanged.
 - Review shows the new kinds as "Not supported yet" with the reason on deployments without `/5` (spec "New category on an earlier capability").
-- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. A retained `pnpm dev` mock namespace on an earlier build is refused with `development_state_earlier_effects_build` and the remedy for its database server: `pnpm inventree:dev reset --yes --database-server` for the shared one, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` names another, which the reset never reaches.
+- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. A retained `pnpm dev` mock namespace on an earlier build is refused with `development_state_earlier_effects_build` and its namespace directory to delete or move.
 
 ### Security
 
@@ -342,7 +342,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
   - manifest rows.
 
   All are additive.
-- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, refusing a mock namespace on `/4` or earlier with the reset, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
+- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, refusing a mock namespace on `/4` or earlier with its directory to delete or move, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
 - **Rollback:** before task 8, nothing uses `/5`. After it, moving back to `/4` means wiping the namespace or designation and provisioning `/4` again; earlier runs are not kept (BI-042 D8).
 - **Retained effects** in InvenTree are not removed by rollback.
 
@@ -358,7 +358,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
 - **Offered currencies (open decision for task 5).** InvenTree refuses a currency it doesn't offer, which settles the stock create as a known refusal at apply. On the local stack, `XAU`, absent from the keys of `GET /api/currency/exchange/`, was refused, and `AUD` and `USD`, present, were accepted; task 1 didn't prove that read lists exactly the accepted choices. Task 5 decides whether preparation reads it to block earlier.
 - **Merged stock tags past 32 (open decision for task 5).** A lot's own tags and the batch's default tags are each limited to 32, but the stock item takes both merged, which can exceed the 32 a stock item holds. Task 5 decides whether preparation refuses the lot or reports it.
 - **Undecided stock details (open decision for task 5).** A detail merged lots disagreed on is `unknown`, and preparation reads only set values, so it adds nothing. Review says it is undecided. Task 5 decides whether it holds preparation until the operator chooses.
-- **Media downloads on the local stack.** The local development InvenTree serves no media files: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so it can't be qualified on that stack as it stands. BI-042 PR-C, not yet merged, adds the local media proxy to BI-042's plan: `bi-042-write-to-real-inventree` task 7 builds an authenticating media proxy in `tooling/inventree-dev` (BI-042 PR-F), and task 8 qualifies attachment confirmation through it (BI-042 PR-G). This change's task 8 relies on that proxy and waits for BI-042 PR-F; until PR-C merges, the limit is an open item in `notes.md`.
+- **Media downloads on the local stack.** The local development InvenTree serves no media files itself: a download of an uploaded attachment with the writer token is redirected (302 to `/web`), and without it is refused (401). Attachment confirmation compares downloaded bytes, so BI-042's task 7 (PR-F, merged) added an authenticating media proxy in `tooling/inventree-dev`, and BI-042's task 8 (PR-G) qualifies attachment confirmation through it. This change's task 8 relies on that proxy.
 - **Overlap with BI-022.** Both modify `review-records` "Unsupported record changes are honest"; this change syncs after BI-022's archive and rebases its block then.
 
 ### Review round 4 (2026-12-11T09:16+11:00)

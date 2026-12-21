@@ -95,7 +95,7 @@ The development launcher SHALL default to the owned mock inventory and select th
 
 The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
 
-The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability: it SHALL refuse it, changing nothing, with a refusal that names the remedy for the namespace's database server: the reset that wipes the shared server, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` names another server, which the reset never reaches.
+The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability: it SHALL refuse it, changing nothing, with a refusal that names the namespace directory and says to delete or move it, a remedy that works with any database server and any `INTAKE_APP_STATE`; setup then makes a new namespace there.
 
 #### Scenario: External read-only target
 
@@ -125,7 +125,7 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 
 - **GIVEN** a retained mock namespace whose runner holds `owned-fake-effects/1`, `owned-fake-effects/3` or `owned-fake-effects/4`
 - **WHEN** `pnpm dev` runs development setup
-- **THEN** setup stops with `development_state_earlier_effects_build`, names `pnpm inventree:dev reset --yes --database-server` (or only a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` is set), and leaves the namespace's state and database as they were.
+- **THEN** setup stops with `development_state_earlier_effects_build`, names the namespace directory to delete or move, and leaves the namespace's state, files and database as they were; once the directory is gone, the next start makes a new namespace.
 
 #### Scenario: Mock takes precedence
 

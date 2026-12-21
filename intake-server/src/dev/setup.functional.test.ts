@@ -1,7 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { execFile, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,10 +20,7 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
-import {
-  namespaceSnapshot,
-  writeEarlierMockNamespace,
-} from '#test/support/earlier-mock-namespace.ts'
+import { directorySnapshot } from '#test/support/directory-snapshot.ts'
 
 useSystemClock()
 
@@ -54,35 +52,15 @@ describe('setup', () => {
   }
 
   /**
-   * Drops what setup made on the test server, read from its database log rather than its state,
-   * so a setup that failed before saving `app.json` or wrote one no reader accepts leaves nothing.
-   * Roles are those the log names, those holding privileges or objects in a logged database
-   * (`pg_shdepend`) and its agent writer; `DROP ROLE` refuses one still used elsewhere.
+   * The databases and roles setup logged by name before creating each (`tests/support/database.ts`).
+   * Cleanup reads only this, never `app.json`, so a setup that stopped before saving its state or
+   * saved one no reader accepts still leaves nothing, and nothing setup didn't create is dropped.
    */
-  async function owned(admin: ReturnType<typeof database>, root: string) {
+  async function owned(root: string) {
     const log = environment(root).INTAKE_TEST_DATABASE_LOG
     const lines = (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean)
     const databases = lines.filter((line) => /^intake_dev_[a-f0-9]{32}$/.test(line))
-    const roles = new Set(
-      lines.flatMap((line) => /^role (intake_[a-z0-9_]+)$/.exec(line)?.[1] ?? []),
-    )
-    for (const name of databases) {
-      const held = await admin.pool.query<{ rolname: string }>(
-        `SELECT DISTINCT r.rolname FROM pg_shdepend d
-           JOIN pg_roles r ON r.oid=d.refobjid
-           JOIN pg_database db ON db.datname=$1
-          WHERE d.refclassid='pg_authid'::regclass
-            AND (d.dbid=db.oid OR (d.classid='pg_database'::regclass AND d.objid=db.oid))
-         UNION
-         SELECT rolname FROM pg_roles WHERE shobj_description(oid,'pg_authid')=$2`,
-        [name, `bench-intake-agent-writer:${name}`],
-      )
-      for (const { rolname } of held.rows) {
-        if (/^intake_[a-z0-9_]+$/.test(rolname)) {
-          roles.add(rolname)
-        }
-      }
-    }
+    const roles = lines.flatMap((line) => /^role (intake_[a-z0-9_]+)$/.exec(line)?.[1] ?? [])
     return { log, databases, roles }
   }
 
@@ -90,7 +68,7 @@ describe('setup', () => {
   async function dropOwned(root: string) {
     const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
     try {
-      const { log, databases, roles } = await owned(admin, root)
+      const { log, databases, roles } = await owned(root)
       for (const name of databases) {
         await admin.pool.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(name)} WITH (FORCE)`)
       }
@@ -99,7 +77,7 @@ describe('setup', () => {
       }
       const left = await admin.pool.query(
         'SELECT datname AS name FROM pg_database WHERE datname=ANY($1) UNION ALL SELECT rolname FROM pg_roles WHERE rolname=ANY($2)',
-        [databases, [...roles]],
+        [databases, roles],
       )
       assert.deepEqual(left.rows, [], 'setup left a database or role behind')
       await rm(log, { force: true })
@@ -131,24 +109,19 @@ describe('setup', () => {
         'cleanup finds the database by its log',
       )
       // Every role the namespace names is one cleanup finds without reading its state.
-      const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
-      try {
-        const { roles } = await owned(admin, root)
-        const writer = JSON.parse(await readFile(join(root, 'agent-writer.json'), 'utf8'))
-        for (const url of [
-          state.apiUrl,
-          state.processingUrl,
-          state.mediaUrl,
-          state.fakeUrl,
-          state.runnerConfig.runnerDatabaseUrl,
-          state.runnerConfig.applyDatabaseUrl,
-          state.runnerConfig.schedulerDatabaseUrl,
-          writer.url,
-        ]) {
-          assert.isTrue(roles.has(new URL(url).username), 'cleanup finds every namespace role')
-        }
-      } finally {
-        await admin.close()
+      const { roles } = await owned(root)
+      const writer = JSON.parse(await readFile(join(root, 'agent-writer.json'), 'utf8'))
+      for (const url of [
+        state.apiUrl,
+        state.processingUrl,
+        state.mediaUrl,
+        state.fakeUrl,
+        state.runnerConfig.runnerDatabaseUrl,
+        state.runnerConfig.applyDatabaseUrl,
+        state.runnerConfig.schedulerDatabaseUrl,
+        writer.url,
+      ]) {
+        assert.include(roles, new URL(url).username, 'cleanup finds every namespace role')
       }
       const profile = state.runnerConfig.profile
       assert.strictEqual(profile.effectsCapability, OWNED_FOURTH_EFFECTS_CAPABILITY)
@@ -223,20 +196,61 @@ describe('setup', () => {
     },
   )
 
-  // INTAKE_DEV_ADMIN_URL names the test server, which the shared-server reset never reaches, so the
-  // remedy is a new INTAKE_APP_STATE (`setup-refusal.test.ts` covers the shared server's).
-  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY] as const) {
+  test(
+    'cleanup drops only what setup logged, not another role with privileges on its database',
+    { timeout: 180000 },
+    async (t) => {
+      assert.ok(process.env.INTAKE_TEST_ADMIN_URL)
+      const own = ownedResources(t)
+      const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-cleanup-')))
+      own(() => rm(root, { recursive: true, force: true }))
+      own(() => dropOwned(root))
+      await setup(own, root)
+      const state = await readDevState(root)
+      const bystander = `intake_${randomUUID().replaceAll('-', '')}`
+      const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
+      try {
+        await admin.pool.query(`CREATE ROLE ${escapeIdentifier(bystander)} NOLOGIN`)
+        own(async () => {
+          const cleanup = database(process.env.INTAKE_TEST_ADMIN_URL!)
+          try {
+            await cleanup.pool.query(`DROP ROLE IF EXISTS ${escapeIdentifier(bystander)}`)
+          } finally {
+            await cleanup.close()
+          }
+        })
+        await admin.pool.query(
+          `GRANT CONNECT ON DATABASE ${escapeIdentifier(state.databaseName)} TO ${escapeIdentifier(bystander)}`,
+        )
+        await dropOwned(root)
+        const left = await admin.pool.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [bystander])
+        assert.strictEqual(left.rowCount, 1, 'cleanup dropped a role setup did not create')
+      } finally {
+        await admin.close()
+      }
+    },
+  )
+
+  // The earlier namespace is one today's setup made on `/4`, with only the capability in `app.json`
+  // rewritten: the refusal reads that before any other field, path, file or database, so nothing
+  // else of an earlier build's layout can change what setup does.
+  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY]) {
     test(
-      `a retained mock namespace on ${capability} is refused unchanged, naming a new INTAKE_APP_STATE`,
-      { timeout: 60000 },
+      `a retained mock namespace on ${capability} is refused unchanged, naming its directory to remove`,
+      { timeout: 180000 },
       async (t) => {
         assert.ok(process.env.INTAKE_TEST_ADMIN_URL)
         const own = ownedResources(t)
         const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-earlier-')))
         own(() => rm(root, { recursive: true, force: true }))
         own(() => dropOwned(root))
-        await writeEarlierMockNamespace(root, capability, `intake_dev_${'b'.repeat(32)}`)
-        const before = await namespaceSnapshot(root)
+        await setup(own, root)
+        const state = JSON.parse(await readFile(join(root, 'app.json'), 'utf8'))
+        state.runnerConfig.profile.effectsCapability = capability
+        await writeFile(join(root, 'app.json'), JSON.stringify(state), { mode: 0o600 })
+        const log = environment(root).INTAKE_TEST_DATABASE_LOG
+        const logged = await readFile(log, 'utf8')
+        const before = await directorySnapshot(root)
 
         const refused = await setup(own, root).then(
           () => assert.fail('setup accepted an earlier effects build'),
@@ -244,14 +258,26 @@ describe('setup', () => {
         )
         assert.notStrictEqual(refused.code, 0)
         assert.include(refused.stderr, 'development_state_earlier_effects_build')
-        assert.include(refused.stderr, 'new INTAKE_APP_STATE')
-        assert.notInclude(refused.stderr, 'reset')
-        assert.deepEqual(await namespaceSnapshot(root), before)
-        assert.strictEqual(
-          await readFile(environment(root).INTAKE_TEST_DATABASE_LOG, 'utf8').catch(() => ''),
-          '',
-          'a refused setup creates no database',
+        assert.include(
+          refused.stderr,
+          `delete or move the namespace directory ${root}, then start again`,
         )
+        assert.deepEqual(await directorySnapshot(root), before)
+        assert.strictEqual(await readFile(log, 'utf8'), logged, 'a refused setup creates nothing')
+
+        // The remedy works: with the directory gone, as the launcher makes it again, setup starts over.
+        await rm(root, { recursive: true })
+        await mkdir(root, { mode: 0o700 })
+        await setup(own, root)
+        const fresh = await readDevState(root)
+        assert.strictEqual(fresh.version, 1)
+        if (fresh.version === 1) {
+          assert.strictEqual(
+            fresh.runnerConfig.profile.effectsCapability,
+            OWNED_FOURTH_EFFECTS_CAPABILITY,
+          )
+          assert.notStrictEqual(fresh.databaseName, state.databaseName)
+        }
       },
     )
   }

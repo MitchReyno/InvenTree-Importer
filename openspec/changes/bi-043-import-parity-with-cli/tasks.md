@@ -331,7 +331,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - Documentation states what is qualified.
 
 - Scope and approach (no cutover and no compatibility path, as BI-042's D8 decides: development data is wiped, not migrated):
-  - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` and add `owned-fake-effects/4` to the earlier builds refused with `development_state_earlier_effects_build`, whose remedy names the reset, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` is set.
+  - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` and add `owned-fake-effects/4` to the earlier builds refused with `development_state_earlier_effects_build`, whose remedy names the namespace directory to delete or move.
   - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with the reset above and designated again.
   - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
@@ -349,7 +349,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - [ ] 8.1 RED: add the `/5` setup and earlier-mock refusal tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: provision the mock and designation on `/5`, refuse a `/4` mock with the reset, then wipe the local stack and designate it again on `/5`.
+- [ ] 8.2 GREEN: provision the mock and designation on `/5`, refuse a `/4` mock, naming its directory to delete or move, then wipe the local stack and designate it again on `/5`.
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
 

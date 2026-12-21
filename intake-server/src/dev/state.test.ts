@@ -10,10 +10,7 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
-import {
-  namespaceSnapshot,
-  writeEarlierMockNamespace,
-} from '#test/support/earlier-mock-namespace.ts'
+import { directorySnapshot } from '#test/support/directory-snapshot.ts'
 import { parseDevState } from './state.ts'
 
 useSystemClock()
@@ -31,9 +28,8 @@ describe('state', () => {
     return `postgres://intake_${role}:p@127.0.0.1:55433/${DATABASE}`
   }
 
-  /** A mock (v1) state as first setup writes it, for the given effects capability. */
-  function mockState(root: string, capability: string) {
-    const fourth = capability === OWNED_FOURTH_EFFECTS_CAPABILITY
+  /** A mock (v1) state as first setup writes it. */
+  function mockState(root: string) {
     const runnerConfig = {
       runnerDatabaseUrl: runtime('runner'),
       schedulerDatabaseUrl: runtime('scheduler'),
@@ -46,9 +42,9 @@ describe('state', () => {
         contextId: IDS.context,
         origin: 'http://127.0.0.1:4351',
         protectedOrigins: ['https://protected.invalid'],
-        credential: fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token',
+        credential: FAKE_WRITER_TOKEN,
         attachmentCapability: MEDIA_CAPABILITY,
-        effectsCapability: capability,
+        effectsCapability: OWNED_FOURTH_EFFECTS_CAPABILITY as string,
       },
       mediaBlobRoot: join(root, 'retained/blobs'),
     }
@@ -64,7 +60,7 @@ describe('state', () => {
       runnerConfigPath: join(root, 'retained/runner.json'),
       blobRoot: join(root, 'retained/blobs'),
       channelSecret: 'c'.repeat(64),
-      ...(fourth ? { readKey: FAKE_READER_TOKEN } : {}),
+      readKey: FAKE_READER_TOKEN,
     }
   }
 
@@ -79,16 +75,21 @@ describe('state', () => {
     return JSON.stringify(state)
   }
 
-  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY] as const) {
+  // The earlier state is a `/4` one with only its capability rewritten: the refusal reads the
+  // capability before any other field, path or file (`setup.functional.test.ts` does the same).
+  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY]) {
     test(`a retained mock namespace on ${capability} is refused as an earlier effects build`, async () => {
-      const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-state-')))
+      const root = await namespace()
       try {
-        const text = await writeEarlierMockNamespace(root, capability, DATABASE)
-        const before = await namespaceSnapshot(root)
+        const state = mockState(root)
+        await withRunner(state)
+        state.runnerConfig.profile.effectsCapability = capability
+        const text = JSON.stringify(state)
+        const before = await directorySnapshot(root)
         await expect(parseDevState(root, text)).rejects.toThrow(
           /^development_state_earlier_effects_build$/,
         )
-        assert.deepEqual(await namespaceSnapshot(root), before)
+        assert.deepEqual(await directorySnapshot(root), before)
       } finally {
         await rm(root, { recursive: true, force: true })
       }
@@ -98,7 +99,7 @@ describe('state', () => {
   test("a mock namespace on effects plan 4 keeps the fake's writer token for the runner and its reader token for the web", async () => {
     const root = await namespace()
     try {
-      const state = mockState(root, OWNED_FOURTH_EFFECTS_CAPABILITY)
+      const state = mockState(root)
       const read = await parseDevState(root, await withRunner(state))
       assert.strictEqual(read.version, 1)
       if (read.version === 1) {
@@ -117,7 +118,7 @@ describe('state', () => {
   test('a mock namespace on effects plan 4 names no verify-only runner and reads with the reader token only', async () => {
     const root = await namespace()
     try {
-      const state = mockState(root, OWNED_FOURTH_EFFECTS_CAPABILITY)
+      const state = mockState(root)
       await withRunner(state)
       const verify = { ...state, verifyRunnerConfigPath: join(root, 'retained/verify.json') }
       await expect(parseDevState(root, JSON.stringify(verify))).rejects.toThrow(/invalid_dev_paths/)

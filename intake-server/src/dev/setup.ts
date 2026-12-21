@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
+import { logTestRole } from '../../tests/support/database.ts'
 import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
@@ -72,6 +73,7 @@ async function newState(
     async function role(purpose: 'processing' | 'media' | 'fake') {
       const name = `intake_${randomUUID().replaceAll('-', '')}`
       const password = generatePassword()
+      logTestRole(name)
       const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
       await fixture.db.pool.query(
         `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}; ${rolePasswordSql(name, password)}`,
@@ -231,7 +233,7 @@ async function main() {
     await grantProjection(db.pool, mediaRole)
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
-    await ensureAgentWriter(db.pool, root, url.toString())
+    await ensureAgentWriter(db.pool, root, url.toString(), logTestRole)
     if (state.version === 3) {
       await localWriter(db.pool, root, state)
     }
@@ -243,4 +245,6 @@ async function main() {
   )
 }
 
-runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error, process.env)))
+runEntrypoint('dev-setup', main, (error) =>
+  process.stderr.write(setupRefusal(error, process.env.INTAKE_APP_STATE)),
+)

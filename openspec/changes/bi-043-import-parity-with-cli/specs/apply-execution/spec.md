@@ -74,7 +74,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it
-- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.5.0, the web reads with the fake's reader token, and only the apply runner holds the writer token.
+- **THEN** its only deployment runs build `bench-effects/5` with `owned-fake-effects/5`, the fake answers as InvenTree 1.5.0, the API is given only the fake's reader token, and only the apply runner writes with the writer token, which the namespace's private `app.json` and runner configuration hold.
 
 #### Scenario: Earlier plan against a designated server
 

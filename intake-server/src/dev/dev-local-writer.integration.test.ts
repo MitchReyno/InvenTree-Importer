@@ -305,7 +305,7 @@ describe('dev-local-writer', () => {
 
       assert.strictEqual(failures.length, 3)
       for (const error of failures) {
-        const printed = setupRefusal(error, {})
+        const printed = setupRefusal(error, undefined)
         assert.match(printed, /^Development setup refused( \([a-z_]+\))?; /)
         for (const token of [WRITER, READER]) {
           assert.strictEqual(printed.includes(token), false, printed)

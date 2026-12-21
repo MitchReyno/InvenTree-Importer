@@ -102,7 +102,7 @@ test('the API child gets the local origin, reference and state key without readi
     INTAKE_DEV_API_KEY: 'inv-read-20261106',
     INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
   })
-  // The mock's API reads with the fake's reader token; its writer token stays with the runner.
+  // The mock's API reads with the fake's reader token and never gets its writer token.
   const fake = {
     version: 1,
     readKey: 'owned-fake-reader-token',

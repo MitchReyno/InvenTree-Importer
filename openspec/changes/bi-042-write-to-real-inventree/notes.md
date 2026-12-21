@@ -547,3 +547,76 @@ Codex reviewed `6bb40391`. The coordinator verified nine blocking findings and o
 - `INTAKE_TEST_DATABASE_LOG` users: `tests/support/database.ts:611,619` (writes) and the process test (reads). The log sits beside the namespace root in the temporary directory and is removed by cleanup.
 
 **Adversarial pass:** tried an empty `INTAKE_DEV_ADMIN_URL` (treated as unset, as `pg-identity.ts` does); a refusal leaking the admin URL's password or port (asserted absent); a refusal that rewrites a retained file (the snapshot catches modes and bytes, checked by mutation); a setup that fails before `app.json` (cleanup reads only the log); and a role granted only `CONNECT` on the database (found through `pg_shdepend`'s database entry, checked by the every-role assertion).
+
+### Review round 2 (task 6, `e9b71a72`), 2026-12-22T00:30+11:00
+
+Codex reviewed `e9b71a72`: five blocking findings and two non-blocking ones. Three classes recurred from round 1, so this round changes the design so that none of them can recur, rather than patching each case.
+
+**Class A, the refusal remedy (R1-1, R2-2).** Round 1 branched the advice on `INTAKE_DEV_ADMIN_URL`. Round 2 found the reset branch also fails with an explicit `INTAKE_APP_STATE`, because the reset refuses then (`reset_refused_explicit_app_state`), and setup can't tell the cases apart, since it always receives a resolved directory. The shared rule is that a remedy depending on the database server or the launcher's settings has a configuration it misses. Design change: one remedy that works everywhere. The refusal prints the namespace directory (`INTAKE_APP_STATE`, to the developer's terminal only) and says to delete or move it, then start again.
+- Checked in `dev/setup.ts` that this works:
+  - With no `app.json`, `main` calls `newState`.
+  - `newState` creates `initializing` with `wx` and `retained/` without `recursive`, so leftover files block it (EEXIST). The remedy therefore says to remove the whole directory.
+  - The launcher's `privateState` (`tooling/dev.cjs:183`) makes the directory again.
+- The earlier `intake_dev_…` database stays on its server, unused, which D8 allows. `docs/development.md` says when the shared-server reset also clears it.
+- `setupRefusal(error, root)` replaces the `env` parameter.
+- The process test deletes the directory after the refusal and checks that setup then makes a new `/4` namespace with a new database.
+
+**Class B, test fixtures and cleanup (R1-4, R1-5, R2-1, R2-3).** Hand-built historical layouts kept drifting from what the real code wrote; round 2 found an agent-writer login no reader accepts. Cleanup that discovered roles (`pg_shdepend`) could drop a role the test did not create.
+- **Fixture change:** the earlier namespace is one today's setup made on `/4`, with only `runnerConfig.profile.effectsCapability` in `app.json` rewritten to `/1` or `/3`. The refusal reads that before any other field, path, file or database (`dev/state.ts`), so no other part of an earlier layout can change the outcome. The unit test does the same on its `/4` state.
+- `tests/support/earlier-mock-namespace.ts` is removed. `tests/support/directory-snapshot.ts` keeps the every-entry kind, mode and bytes comparison.
+- **Cleanup change:** setup's own roles (`dev/setup.ts`, `role`) and the agent writer (`ensureAgentWriter`'s new `beforeCreate`, passed `logTestRole` by setup) are logged by name before creation, as `manualFixture`'s roles and `isolatedDatabase` already were (`tests/support/database.ts`, `logTestRole` and `logDatabase`). Cleanup drops only logged names; the `pg_shdepend` discovery is gone.
+- Regression: an independently created `intake_*` role granted `CONNECT` on the fixture database survives cleanup. It failed against the round-1 cleanup (RED), and passes now.
+- The fresh-namespace test checks that the log names every role the namespace uses.
+- `shard-durations.json` gives the process test its new 68.6 s.
+
+**Class C, plan text drift (R1-3, R1-7, R1-9, R2-4, R2-5, non-blocking 1 and 2).** Each round found more stale sentences. Design change: one exhaustive sweep over the active changes under `openspec/changes/` (41, not `archive/`), `docs/`, `tooling/`, and `intake-server/README.md` and every `ARCHITECTURE.md`/`README.md` under `intake-server/src`.
+
+Search 1: `grep -rniIn -E "cutover|generalis|bindRetainedRunner|retained bind|effects activation|stage writer|verify-only|apply-verify|writer token"` found 189 matches. `retained bind` had none.
+- **Fixed:**
+  - BI-042 `tasks.md:248` (task 6 "generalises the `0065` indexes").
+  - BI-042 `.openspec.yaml:4` ("a generalised cutover").
+  - BI-042 `design.md:227`, `274` and `tasks.md:274`, `292`: the remedy.
+  - BI-042 `specs/apply-execution/spec.md:76` and BI-043 `specs/apply-execution/spec.md:77` (R2-4): these now state the actual guarantee. The API is given only the reader token, and only the apply runner writes with the writer token, which the private `app.json` and runner configuration hold.
+  - BI-043 `design.md:310` (remedy) and `design.md:361`: the media proxy is now described as merged in BI-042 PR-F (#687).
+  - BI-033 `design.md:398` and `tasks.md:182` (non-blocking 1): there is no dev bind left to keep.
+  - `tooling/deployment/credentials.md:103` (non-blocking 2): the sentence is deleted.
+  - `tooling/dev/stack.cjs:33` and `tooling/tests/dev-stack.test.cjs:105`: comments claimed the writer token stays in the runner's configuration. They now say the API never gets it.
+- **Accurate, unchanged:**
+  - Packaged `/2`→`/3` cutover, activation and verify-only code, which still exists (`execution/cutover*.ts`, `operations/effects-activation.service.ts`, `runner-config.ts` `verifyOnly`): `intake-server/src/execution/ARCHITECTURE.md:7,76,80,125`, `docs/tech-debt.md:128`, `tooling/deployment/credentials.md:101`, `host-apply.compose.yaml:27,28`, `release.md:155,156,181`, `tooling/test-obligations/gaps.txt:653–657,1016`, `tooling/tests/test-scripts.test.mjs:135`, `tooling/dev/wipe-batches.cjs:48`.
+  - BI-033 `design.md:21,75,148,150,180`, `proposal.md:35`, `tasks.md:194`: the packaged apply-upgrade bind (`bindEarlierClaimLocation`).
+  - BI-011 `README.md:15,20`. BI-042 `design.md:223,225,228,236,243,267,275,281,285,312`, `proposal.md:37,71`, `tasks.md:42,134,276–278,282,286,294,296,310,332`, `specs/apply-execution/spec.md:46`. BI-042 `specs/inventory-target-protection/spec.md:141,167,224,231,249,273,275,285`: the real designated writer token, which does reach only the runner's private configuration.
+  - BI-043 `.openspec.yaml:11`, `design.md:64`, `proposal.md:101`, `tasks.md:10,333`, `specs/apply-execution/spec.md:47`, `specs/inventory-target-protection/spec.md:96,122`. BI-049 `design.md:18,116,119`, `proposal.md:51`, `tasks.md:11`.
+  - `docs/development.md:118,179,185,188` and `intake-server/README.md:90,94`: writer-token statements, all accurate.
+  - `tooling/inventree-dev/lib.cjs:639` and `tooling/tests/inventree-dev-contract.test.cjs:27`, `dev-stack.test.cjs:286`, `dev-settings.test.cjs:845`.
+  - Other senses of "cutover", unrelated to effects: pack cutovers in BI-071 (`.openspec.yaml:4`, `design.md:217`, `proposal.md:63,99`, `tasks.md:21,35,92,108,120`), BI-072 (`.openspec.yaml:4`, `design.md:233`, `proposal.md:82,95,127`, `tasks.md:22,25,28,39`, `specs/processing-agent-sessions/spec.md:267`) and `revalidate-stale-lots-in-session` (`.openspec.yaml:4`, `design.md:33,305,352`, `proposal.md:66,80,113`, `tasks.md:24,28,38,76,86`); BI-028 `design.md:322,527`; BI-034 `design.md:224`, `proposal.md:50`, `tasks.md:292`; the OpenSpec store cutover in `tooling/openspec/allocation.cjs:102`, `create.cjs:25,82`, `verify.cjs:165,304`. `speed-up-intake-test-tiers` `design.md:52` and `tasks.md:181,189,196` name the packaged cutover tests, which still exist.
+  - Dated history in `notes.md` files, which records what was true then: BI-042 `notes.md` (30 lines: 21, 45, 47, 61, 67, 85, 103, 107, 113, 130–135, 159, 167, 187, 201, 239, 249, 273, 286, 356, 455, 474, 511, 514, 520, 539), BI-049 `notes.md:15,31,35,47,48,58,79,81,101`, BI-043 `notes.md:27`, BI-033 `notes.md:37,44`, BI-034 `notes.md:43`, BI-029 `notes.md:262`, BI-040 `notes.md:245`, `revalidate-stale-lots-in-session/notes.md:265,296`.
+
+Search 2: `grep -rniIn -E "(mock|fake|pnpm dev)[^.]{0,80}(/4|fourth)|(/4|fourth)[^.]{0,80}(mock|pnpm dev)"`, outside `notes.md`, found 56 matches.
+- **Fixed:**
+  - BI-042 `tasks.md:270`: the outcome named a reset.
+  - BI-042 `design.md:334`: rollout step 2 said "wiped".
+  - BI-042 `proposal.md:79`: "wiped" is now "refused and replaced".
+  - BI-043 `design.md:345` and `tasks.md:334,352`, and both inventory-target specs (`143`/`173` and `98`/`128`): the remedy.
+- **Accurate, unchanged:** the rest, which state where the mock runs and which capabilities apply: BI-042 `design.md:107,209,249,267,312,329,333`, `proposal.md:74,163`, `tasks.md:29,40,42,176,183,189,221,256,266,273,282,284`, `specs/apply-execution/spec.md:7,10,20,72`, `specs/inventory-target-protection/spec.md:51,56,58,76`; BI-043 `.openspec.yaml:11`, `tasks.md:10,344`, `specs/apply-execution/spec.md:7,11`, `specs/inventory-target-protection/spec.md:12,14,34`; `docs/development.md:118,238`; `execution/ARCHITECTURE.md:104,123`; BI-033 `design.md:398` (fixed above).
+
+Search 3: `grep -rniIn -E "cut (it|them|.{0,20}) over|cuts? over"` found 3 matches. Fixed BI-049 `design.md:9` (R2-5): `/4` is on `main`, and BI-043 PR-H provisions `/5` fresh. BI-042 `proposal.md:79` and `176` already say there is no cutover; BI-029 `notes.md:31` is unrelated.
+
+Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL`, "names the reset" and "with the reset" in BI-042, BI-043 and BI-049, outside `notes.md`):
+- Remaining matches: BI-042 `tasks.md:345` (task 8's precondition, a deliberate wipe of the shared server with no `INTAKE_APP_STATE`) and BI-043 `design.md:345` and `tasks.md:335` (wiping a designation on the local stack). All three are correct.
+
+**Impact check:**
+- `setupRefusal` callers: `dev/setup.ts:246` now passes `process.env.INTAKE_APP_STATE`. `dev/dev-local-writer.integration.test.ts:308` passes `undefined` (local-writer refusals, which print no directory). `setup-refusal.test.ts`.
+- `ensureAgentWriter` callers: `dev/setup.ts:234` (passes `logTestRole`). `agent-writer.test.ts:70,89,92`, `agent-writer.credential-redaction.test.ts:24` and `agent-writer.integration.test.ts:17,20,31,42` rely on the no-op default.
+- `logTestRole` callers: `tests/support/manual.ts:238` and now `dev/setup.ts` (its three roles). It appends only when `INTAKE_TEST_DATABASE_LOG` is set, which the launcher never sets, so `pnpm dev` is unchanged.
+- Sibling role creators, searched with `grep -rln "CREATE ROLE" intake-server/src/dev` (`setup.ts`, `agent-writer.ts`, `readonly-setup.ts`) plus `local-writer.ts`, which builds the statement as `${verb} ROLE`:
+  - `setup.ts` and `agent-writer.ts`: now logged.
+  - `local-writer.ts` (`intake_local_*`): created only for the writable local target, which the process test does not run. Not logged.
+  - `readonly-setup.ts`: real and read-only targets, not run by this test. Not logged.
+
+**Adversarial pass:**
+- Leftover `initializing` or `retained/` after a partial delete: blocks `newState`. The remedy says to remove the whole directory.
+- A moved directory: the launcher recreates the path.
+- An explicit `INTAKE_APP_STATE`, or an admin URL: the same remedy applies; the refusal reads only `INTAKE_APP_STATE`.
+- A bystander role with `CONNECT`: it survives cleanup, checked by the regression above.
+- A role created but never granted: logged before `CREATE ROLE`, so cleanup still drops it.
+- A setup killed between logging and creation: `DROP ROLE IF EXISTS` and `DROP DATABASE IF EXISTS` tolerate it.

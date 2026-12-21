@@ -235,17 +235,17 @@ Configuration and anything the change can still read stay ([Database contents](.
 
 ### Retained mock namespaces from before plan 4
 
-A mock namespace made before the mock moved to `bench-effects-plan/4` holds an `owned-fake-effects/1` or `/3` runner. Setup does not migrate it: it stops with `development_state_earlier_effects_build`, names the remedy for its database server and changes nothing.
-Development databases are wiped rather than migrated, so make a new namespace. On the shared database server, the default:
+A mock namespace made before the mock moved to `bench-effects-plan/4` holds an `owned-fake-effects/1` or `/3` runner. Setup does not migrate it: it stops with `development_state_earlier_effects_build`, prints the namespace directory and changes nothing.
+Development data is wiped rather than migrated, so replace the namespace. This works with any database server and any `INTAKE_APP_STATE`:
 
 1. Stop `pnpm dev`.
-2. Run `pnpm inventree:dev reset --yes --database-server`. It removes the shared database server with every intake dev database, and resets the local InvenTree.
-3. Start `pnpm dev` again. The new database server has a new identity, so setup makes a new namespace on `/4`.
+2. Delete or move the directory the refusal prints. Remove the whole directory: setup does not start over a directory that holds an earlier setup's files.
+3. Start `pnpm dev` again. The launcher makes the directory again and setup makes a new namespace there on `/4`.
 
-The reset refuses while `INTAKE_APP_STATE` is set; choose a new directory for it instead.
-With `INTAKE_DEV_ADMIN_URL` set, the namespace's database is on the server that URL names, which the reset never reaches, so setup names only a new `INTAKE_APP_STATE`: stop `pnpm dev`, set it to a new directory and start again. The earlier database stays on that server until you drop it.
+The earlier namespace's `intake_dev_…` database and its roles stay on the database server, unused.
+On the shared database server with no `INTAKE_APP_STATE` set, `pnpm inventree:dev reset --yes --database-server` also removes them, with every other intake dev database, and resets the local InvenTree; it refuses while `INTAKE_APP_STATE` is set.
+On a server `INTAKE_DEV_ADMIN_URL` names, drop them yourself if you need the space.
 `pnpm dev:wipe-batches` does not help, because it keeps the namespace's deployment.
-The earlier namespace's directory under the private state directory is no longer used; remove it by hand once you no longer need it.
 
 ### Clearing batches
 

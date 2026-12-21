@@ -245,7 +245,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
 
-- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
+- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets; task 6 then dropped the cutover to `/4` (D8).
 
 - [x] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
   - [x] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
@@ -267,11 +267,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - PR delivery: PR-E.
 
-- Outcome: `pnpm dev`'s writable mock runs `owned-fake-effects/4` (`bench-effects-plan/4`), provisioned directly in a new namespace, with the fake answering as InvenTree 1.5.0. A retained mock namespace on an earlier build is refused with a reset to run, not migrated (D8).
+- Outcome: `pnpm dev`'s writable mock runs `owned-fake-effects/4` (`bench-effects-plan/4`), provisioned directly in a new namespace, with the fake answering as InvenTree 1.5.0. A retained mock namespace on an earlier build is refused, naming its directory to delete or move, not migrated (D8).
 
 - Scope and approach:
   - `src/dev/setup.ts` provisions a new mock namespace with `manualFixture({ fourth: true })` and stores the fake's reader token as the state's `readKey`;
-  - `src/dev/state.ts` accepts only a `/4` mock and refuses an `owned-fake-effects/1` or `/3` one with `development_state_earlier_effects_build`; `src/dev/setup-refusal.ts` names the remedy for its database server: `pnpm inventree:dev reset --yes --database-server` for the shared one, or a new `INTAKE_APP_STATE` when `INTAKE_DEV_ADMIN_URL` names another, which the reset never reaches;
+  - `src/dev/state.ts` accepts only a `/4` mock and refuses an `owned-fake-effects/1` or `/3` one with `development_state_earlier_effects_build`; `src/dev/setup-refusal.ts` prints the namespace directory to delete or move;
   - `src/dev/fake-main.ts` runs the fake's `inventree-1.5.0` behaviour, and the launcher gives the API the reader token;
   - the dev `/1`→`/3` migration (`src/dev/effects-migration.ts`), its verify-only child, its retained-runner bind and its launch gate go, since nothing can reach them now;
   - no cutover to `/4`: the `/2`→`/3` cutover code stays as it is, with no build list and no change to migration `0065`'s indexes;
@@ -289,7 +289,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 6.1 RED: the dev state, refusal, setup and launcher tests fail on the `/1`→`/3` mock.
 
-- [x] 6.2 GREEN: provision the mock on `/4`, refuse an earlier build with the reset, and remove the dev migration.
+- [x] 6.2 GREEN: provision the mock on `/4`, refuse an earlier build, naming its directory to delete or move, and remove the dev migration.
 
 - [x] 6.3 Verify a retained `/1` or `/3` mock namespace is refused unchanged, and the `/2`→`/3` cutover tests still pass.
 
