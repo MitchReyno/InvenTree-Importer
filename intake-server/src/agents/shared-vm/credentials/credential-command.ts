@@ -30,12 +30,6 @@ import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import { trimModelsPage } from './credential-catalog.ts'
 
 export const COMMAND_PROTOCOL = 'bench-credential-command/4'
-/** Earlier guests' greetings, recognised so this worker can answer them as outdated. */
-export const LEGACY_COMMAND_PROTOCOLS = [
-  'bench-credential-command/1',
-  'bench-credential-command/2',
-  'bench-credential-command/3',
-] as const
 /** Beside the status socket, in the credential container's private `/tmp`. */
 export const COMMAND_SOCKET = '/tmp/bench-status/command.sock'
 /** Room for a Claude token of the longest accepted shape. */
