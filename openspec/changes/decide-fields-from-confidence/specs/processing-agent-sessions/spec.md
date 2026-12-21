@@ -204,7 +204,7 @@ An answer to a field question SHALL make the typed value its chosen option stand
 
 ### Requirement: An identity answer can start the Part
 
-On a lot with no Part, or linked to a Part with no spec, an MPN or manufacturer answer SHALL open a Part-start form for the lot, prefilled with the chosen MPN and manufacturer and Research's category when there is one, with a category picker otherwise. Starting the Part SHALL make the identity the operator's. The start SHALL carry the question's `basis` and be refused, creating no Part, when the question has changed.
+On a lot with no Part, or linked to a Part with no spec, an MPN or manufacturer answer SHALL open a Part-start form for the lot, prefilled with the chosen MPN and manufacturer and Research's category when there is one, with a category picker otherwise. Starting the Part SHALL make the identity the operator's. The start SHALL echo the identity question's `basis` and be refused, creating no Part, when the question has changed.
 
 #### Scenario: A held MPN on a new lot
 

@@ -488,6 +488,12 @@ This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer
 1. Fixed: `recordOwnParts` runs only after `start_part`.
 2. Deferred limit, Low: a Part with no spec linked to several lots. The `part` create sets the identity for every linked lot, but `field_basis` checks only the answering lot. Reaching this needs an operator Part shared across lots with different Examine identities. Owner: a follow-up issue filed at delivery if PR-B does not fix it.
 
+### Review round 55 (Opus subagent on `07b27e27a`)
+
+1 blocking, fixed. The client could not build the identity basis the server checks. The projections carry no manufacturer proposal ID and clip values, and the plan defined the basis two ways. A question's `basis` is now an opaque digest from one `contracts` function, `fieldBasis`. For identity questions it covers both fields. The projection carries it, the edit echoes it, and the capture check recomputes it (D5, D6, spec, tasks 1.3 and 3.3). This is the identity-answer class. Added to its rule: the token is one the client echoes, never builds.
+
+2 non-blocking, fixed: the deferred limit is now in the design's risks with PR-B task 3.7, and `field_basis` has a single definition.
+
 ## Open items
 
 - Low: an identity answer through the Part-start form on a Part with no spec shared by several lots checks only the answering lot's basis (round 54). PR-B fixes it or files the known issue.
