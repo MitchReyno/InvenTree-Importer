@@ -248,9 +248,10 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
   cli('new', 'change', name, '--schema', 'bench-intake')
   const dir = join(cwd, 'openspec/changes', name)
   const file = join(dir, '.openspec.yaml')
-  fs.copyFileSync('openspec/changes/identify-openspec-changes/.openspec.yaml', file)
+  const fixture = 'openspec/changes/archive/2026-12-21-identify-openspec-changes'
+  fs.copyFileSync(join(fixture, '.openspec.yaml'), file)
   for (const artifact of ['proposal.md', 'design.md', 'notes.md']) {
-    fs.copyFileSync('openspec/changes/identify-openspec-changes/' + artifact, join(dir, artifact))
+    fs.copyFileSync(join(fixture, artifact), join(dir, artifact))
   }
   fs.writeFileSync(join(dir, 'tasks.md'), '- [x] Probe\n')
   const bytes = render(fs.readFileSync(file, 'utf8'), { id: 'BI-099', size: 'M' }, 'Probe only')
