@@ -14,14 +14,14 @@ function git(args) {
 function revision(ref) {
   return git(['rev-parse', '--verify', ref]).trim()
 }
-function checkTarget(pr, base, head, merge, parents) {
+function checkTarget(pr, base, head, merge, parents, liveMerge) {
   if (
     pr.state !== 'open' ||
     pr.base?.repo?.full_name !== repo ||
     pr.base.ref !== 'main' ||
     pr.base.sha !== base ||
     pr.head?.sha !== head ||
-    pr.merge_commit_sha !== merge ||
+    liveMerge !== merge ||
     parents !== base + ' ' + head
   ) {
     throw Error('Stale or unrelated merge')
@@ -98,7 +98,7 @@ function compare(previous, rows, prove) {
   for (const old of previous) {
     const next = current.get(old.name)
     if (!next) {
-      if (old.id || old.priorChange || old.successor) {
+      if (old.historical || old.id || old.decision || old.priorChange || old.successor) {
         throw Error('Missing owner ' + old.name)
       }
       continue
@@ -137,8 +137,39 @@ function compare(previous, rows, prove) {
     }
   }
 }
+const protectedPaths = [
+  workflow,
+  entry,
+  policy,
+  'tooling/openspec/verify.cjs',
+  'tooling/openspec/allocation.cjs',
+  'tooling/openspec/model.cjs',
+  'tooling/openspec/planning.cjs',
+]
+
+// Bind the original import to the exact metadata blobs and complete artifact
+// inventory checked by the pre-cutover verifier. Later prose edits stay free.
+function checkImport(files, expected) {
+  const records = []
+  for (const [path, file] of files) {
+    if (!path.startsWith('openspec/changes/')) {
+      continue
+    }
+    const description = path.endsWith('/.openspec.yaml')
+      ? [file.mode, file.type, file.oid].join(' ')
+      : file.mode
+    records.push(description + '\t' + path)
+  }
+  const fingerprint = execFileSync('git', ['hash-object', '--stdin'], {
+    input: records.join('\0'),
+    encoding: 'utf8',
+  }).trim()
+  if (fingerprint !== expected) {
+    throw Error('Unverified import inventory')
+  }
+}
 function preserved(anchor, files) {
-  for (const path of [workflow, entry, policy, 'tooling/openspec/verify.cjs']) {
+  for (const path of protectedPaths) {
     if (!anchor.has(path) || !isDeepStrictEqual(anchor.get(path), files.get(path))) {
       throw Error('Restore protected file ' + path)
     }
@@ -156,6 +187,7 @@ function verifyHistory(base, merge) {
   }
   const anchor = filesAt(first)
   const config = JSON.parse(blob(anchor, policy))
+  checkImport(anchor, config.importInventory)
   const cache = new Map()
   function metadata(files, path) {
     const oid = files.get(path)?.oid
@@ -178,9 +210,7 @@ function verifyHistory(base, merge) {
     first + '..' + base,
     '--',
     'openspec/changes',
-    policy,
-    entry,
-    workflow,
+    ...protectedPaths,
     register,
     marker,
   ])
@@ -243,6 +273,7 @@ function verify(number) {
       head,
       merge,
       git(['show', '-s', '--format=%P', merge]).trim(),
+      api('git/ref/pull/' + number + '/merge').object?.sha,
     )
   if (!push) {
     confirm()

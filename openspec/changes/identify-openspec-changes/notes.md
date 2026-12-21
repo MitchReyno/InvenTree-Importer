@@ -10,7 +10,7 @@
 
 ## Open items
 
-None.
+Related: #1125. The trusted verifier on main must confirm this cutover independently. Keep task 3.5 open pending the earlier introduction proof decision and task 3.7 open until qualification succeeds.
 
 ## Implementation decisions
 
@@ -22,3 +22,6 @@ None.
 - **2026-12-21T14:52+11:00** PR B, tasks 3.1–3.4. The two qualification requests consumed BI-075 and BI-076. Keep both gaps. The trusted parent treated the archive placeholder as an owner. Removed the empty placeholder and repaired the inherited BI-012 anchor to point to BI-074.
   Preserved the source text of the historical inventory recordings and its matching assertion. The test comment and current planning references use the canonical name. Keep migrated comments and historical narrative verbatim for the trusted import comparison.
 - **2026-12-21T14:52+11:00** PR B pre-review impact. Compared archived and active paths, inventory and Git modes with the trusted transition. Checked creation against main, prior owners, stale branches and repair after a deleted identity. The PR lists old branch names for reconciliation.
+- **2026-12-21T15:04+11:00** PR B round 1. Review found that a damaged first import, modified verifier dependencies, a deleted unnumbered archive or an unchecked earlier claim could become trusted. Bound the import to its inventory, protected all local verifier imports and tested archive retention.
+  Reopened 3.5 because preserving offline historical checks while independently proving earlier introductions needs a decision. Pre-review impact included damaged histories, mode changes and unnumbered lifecycles.
+- **2026-12-21T15:04+11:00** PR B, task 3.7. The automatic event failed at startup. Manual verification on main could not see a merge SHA in the PR response. The candidate checks the live Git merge ref instead. It cannot change the code verifying its own transition. See #1125.

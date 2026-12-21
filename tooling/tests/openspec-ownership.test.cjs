@@ -24,6 +24,8 @@ test('archive retains ownership, stale deletion cannot establish a new baseline'
   assert.throws(() => compare([current], [{ ...current, name: 'bi-011-reused' }]))
   assert.throws(() => compare([current], [{ ...current, historical: true }]))
   assert.throws(() => compare([done], [current]))
+  assert.throws(() => compare([{ name: 'past', historical: true }], []), /Missing owner/)
+  assert.throws(() => compare([{ name: 'idea', decision: 'Idea' }], []), /Missing owner/)
   compare([current], [done])
   compare([current], [current])
   assert.throws(() => compare([current], [{ ...current, previousName: 'replacement' }]))
@@ -60,9 +62,10 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   for (const key of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
     delete env[key]
   }
-  const run = (command, args, extra = {}) =>
+  const run = (command, args, extra = {}, input) =>
     execFileSync(command, args, {
       cwd,
+      input,
       env: { ...env, ...extra },
       encoding: 'utf8',
       stdio: 'pipe',
@@ -92,6 +95,9 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     '.github/workflows/verify-bi.yml',
     '.github/workflows/allocate-bi.yml',
     'tooling/openspec/verify.cjs',
+    'tooling/openspec/model.cjs',
+    'tooling/openspec/planning.cjs',
+    'tooling/openspec/allocation.cjs',
     sequence,
   ]) {
     write(file, '{}')
@@ -99,6 +105,19 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   const owner = 'openspec/changes/bi-011-owner/.openspec.yaml'
   const source = 'schema: bench-intake\nx-planning:\n  id: BI-011\n  previousName: owner\n'
   write(owner, source)
+  const bad = commit()
+  assert.throws(() => compareTree(bad, bad), /import inventory/)
+  git('switch', '--orphan', 'verified')
+  git('checkout', bad, '--', '.')
+  const record = git('ls-files', '-s', owner).split(' ')
+  const fingerprint = run(
+    'git',
+    ['hash-object', '--stdin'],
+    {},
+    '100644 blob ' + record[1] + '\t' + owner,
+  )
+  const valid = JSON.stringify({ importInventory: fingerprint })
+  write(sequence, valid)
   const base = commit()
   git('rm', '-q', owner)
   const damaged = commit()
@@ -113,11 +132,14 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write(sequence, '{"offset":0}')
   const reset = commit()
   assert.throws(() => compareTree(repaired, reset), /protected file/)
-  write(sequence, '{}')
+  write(sequence, valid)
   const restored = commit()
   assert.equal(compareTree(reset, restored), 'Verified ownership')
+  write('tooling/openspec/planning.cjs', 'changed')
+  const drift = commit()
+  assert.throws(() => compareTree(restored, drift), /protected file/)
   git('switch', '-q', '--detach', repaired)
-  git('fetch', '.', 'main')
+  git('fetch', '.', restored)
   const push = (sha) =>
     run(process.execPath, [script], { GITHUB_EVENT_NAME: 'push', GITHUB_SHA: sha })
   assert.equal(JSON.parse(push(restored)).base, repaired)

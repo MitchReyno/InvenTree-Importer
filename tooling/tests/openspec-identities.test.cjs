@@ -272,15 +272,14 @@ test('only an intact main invocation may verify a fresh merge', () => {
     state: 'open',
     base: { repo: { full_name: repo }, ref: 'main', sha: 'base' },
     head: { sha: 'head' },
-    merge_commit_sha: 'merge',
   }
-  checkTarget(pr, 'base', 'head', 'merge', 'base head')
+  checkTarget(pr, 'base', 'head', 'merge', 'base head', 'merge')
   for (const values of [
     ['old', 'head', 'merge', 'old head'],
     ['base', 'head', 'other', 'base head'],
     ['base', 'head', 'merge', 'head base'],
   ]) {
-    assert.throws(() => checkTarget(pr, ...values))
+    assert.throws(() => checkTarget(pr, ...values, 'merge'))
   }
   const yaml = require('yaml').parse(fs.readFileSync(entry, 'utf8'))
   assert.deepEqual(yaml.on.pull_request_target.branches, ['main'])
