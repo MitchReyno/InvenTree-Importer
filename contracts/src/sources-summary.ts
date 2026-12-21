@@ -55,13 +55,13 @@ export interface SourcesSummary<S, G = never> {
 }
 
 /** JSON with object keys sorted, so two facts that differ only in key order compare equal. */
-function canonical(value: unknown): string {
+export function keySortedJson(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonical).join(',')}]`
+    return `[${value.map(keySortedJson).join(',')}]`
   }
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`).join(',')}}`
+    return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${keySortedJson(entry)}`).join(',')}}`
   }
   return JSON.stringify(value)
 }
@@ -69,7 +69,7 @@ function canonical(value: unknown): string {
 /** Whether two values are the same value for the field. */
 function sameValue(compare: ValueComparison, a: unknown, b: unknown) {
   if (compare === 'exact' || typeof a !== 'string' || typeof b !== 'string') {
-    return canonical(a) === canonical(b)
+    return keySortedJson(a) === keySortedJson(b)
   }
   return compare === 'company' ? companiesAgree(a, b) : partNumber(a) === partNumber(b)
 }

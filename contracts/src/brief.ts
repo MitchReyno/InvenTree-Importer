@@ -8,7 +8,7 @@ import {
   EvidenceReadings,
   EvidenceRegion,
 } from './evidence-observations.ts'
-import { RetainedSessionProposal } from './processing.ts'
+import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
 
@@ -257,7 +257,7 @@ export const BriefIdentityEntry = object({
   kind: Type.Literal('identity'),
   proposal_id: Id,
   stale: Type.Boolean(),
-  proposal: RetainedSessionProposal,
+  proposal: Type.Union([ExamineIdentityV2, ResearchIdentityV1]),
 })
 
 /**
@@ -268,7 +268,7 @@ export const BriefFactsEntry = object({
   kind: Type.Literal('facts'),
   proposal_id: Id,
   stale: Type.Boolean(),
-  proposal: RetainedSessionProposal,
+  proposal: ExamineFactsV1,
 })
 
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */

@@ -231,3 +231,62 @@ describe('examine-identity/2', () => {
     refuses(ExamineIdentityV2, { ...identity, nsn: { ...identity.nsn, value: '5961011234567' } })
   })
 })
+
+describe('question material', () => {
+  const figure = {
+    source: { kind: 'evidence_page', evidence_id: id(2), version_id: id(3), page: 1 },
+    view: {
+      region: { x: 0, y: 0, width: 100, height: 100 },
+      quarter_turns: 0,
+      straighten_millidegrees: 0,
+    },
+    caption: 'The bag’s label',
+    why: 'The count is printed here, but the bag is opened.',
+  }
+  const material = {
+    prompt: 'How many resistors are in the bag?',
+    figures: [figure],
+    free_text: true,
+  }
+
+  test('rides on a fact with a value and on one that could not be determined', () => {
+    accepts(ExamineFactsV1, {
+      ...facts,
+      quantity: { ...facts.quantity, confidence: 'low', question: material },
+      date_code: {
+        ...facts.date_code,
+        question: { prompt: 'What is the date code?', free_text: true },
+      },
+      condition: { ...facts.condition, question: material },
+    })
+  })
+
+  test('has a prompt of at most 500 characters and says whether a typed answer makes sense', () => {
+    const quantity = (question: object) => ({ ...facts, quantity: { ...facts.quantity, question } })
+    refuses(ExamineFactsV1, quantity({ ...material, prompt: 'x'.repeat(501) }), '/quantity')
+    accepts(ExamineFactsV1, quantity({ ...material, prompt: 'x'.repeat(500) }))
+    const { free_text: _freeText, ...unsaid } = material
+    refuses(ExamineFactsV1, quantity(unsaid), '/quantity')
+    refuses(ExamineFactsV1, quantity({ ...material, figures: Array(6).fill(figure) }), '/quantity')
+    refuses(ExamineFactsV1, quantity({ ...material, options: ['50', '100'] }), '/quantity')
+  })
+
+  test('an identity names the MPN or manufacturer it could not determine, and asks about it', () => {
+    const { maker: _maker, ...makerless } = identity
+    accepts(ExamineIdentityV2, {
+      ...makerless,
+      candidates: [],
+      undetermined: { mpn: { why: 'The marking is worn.' }, manufacturer: { why: 'No logo.' } },
+      questions: { mpn: material, manufacturer: material },
+    })
+    refuses(ExamineIdentityV2, { ...identity, undetermined: {} }, '/undetermined')
+    refuses(
+      ExamineIdentityV2,
+      { ...identity, undetermined: { type: { why: 'x' } } },
+      '/undetermined',
+    )
+    refuses(ExamineIdentityV2, { ...identity, undetermined: { mpn: {} } }, '/undetermined/mpn')
+    refuses(ExamineIdentityV2, { ...identity, questions: {} }, '/questions')
+    refuses(ExamineIdentityV2, { ...identity, questions: { nsn: material } }, '/questions')
+  })
+})

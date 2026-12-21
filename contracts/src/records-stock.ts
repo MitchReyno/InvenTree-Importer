@@ -103,7 +103,7 @@ export const UNDECIDED = 'Unknown: the merged lots disagreed. Choose a value.'
  * The text the operator holds for a field once they have decided it: set on the lot, cleared or
  * unknown there (null), or inherited from a set default. Undefined while undecided.
  */
-function decided<T>(
+export function decided<T>(
   own: Selection,
   fallback: Selection | undefined,
   text: (value: T) => string,
@@ -151,12 +151,12 @@ function hasControl(text: string) {
   return /[\x00-\x1f\x7f]/u.test(text)
 }
 
-type Facts = Output<ExamineFactsV1Dto>
+export type Facts = Output<ExamineFactsV1Dto>
 type Identity = Output<ExamineIdentityV2Dto>
 type Packaging = Extract<NonNullable<ExamineFactsV1Dto['packaging']>, { value: unknown }>['value']
 
 /** A fact Examine gave a value for; one it could not determine, or left out, gives none. */
-function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_signals'>(
+export function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_signals'>(
   facts: Facts,
   field: K,
 ) {
@@ -168,7 +168,7 @@ function given<K extends 'packaging' | 'date_code' | 'condition' | 'nos_signals'
 
 /** A fact's level and sources summary, its alternatives compared exactly (design D2). */
 // TODO(#1105): the fact's own `why` is dropped, so Review shows a generic reason.
-function factEvidence(
+export function factEvidence(
   input: StockRecordInput,
   facts: Facts,
   fact: {
@@ -207,12 +207,82 @@ function factEvidence(
 }
 
 /** Examine's packaging; a seal it couldn't read is left off. */
-function examinePackaging(value: Packaging): StockPackagingDto {
+export function examinePackaging(value: Packaging): StockPackagingDto {
   const kind = value.kind.trim()
   return value.seal === 'unknown' ? { kind } : { kind, seal: value.seal }
 }
 
 const packagingWords = (value: Packaging) => packagingText(examinePackaging(value))
+
+/** The stock fields Examine's facts give a value for, by the fact's name. */
+export type StockFact = 'date_code' | 'packaging' | 'condition'
+
+/**
+ * A fact's value as Review's Confirm takes it: the stock selection it sets and its text, or why it
+ * can't be confirmed as it stands. A blank value, or packaging whose kind has a control character,
+ * is not shown at all (null).
+ */
+export function stockFactConfirm(
+  field: StockFact,
+  value: unknown,
+): { text: string; original?: string; confirm: StockChange | { blocked: string } } | null {
+  if (field === 'date_code') {
+    const dateCode = (value as string).trim()
+    if (!dateCode) {
+      return null
+    }
+    const blocked = hasControl(dateCode)
+      ? 'This date code has a control character, so it can’t be a stock batch; set the batch on the lot.'
+      : [...dateCode].length > STOCK_BATCH_MAX_CHARACTERS
+        ? 'This date code is too long for a stock batch; set the batch on the lot.'
+        : null
+    return {
+      text: clip(dateCode),
+      confirm: blocked ? { blocked } : { batch: { mode: 'set', value: dateCode } },
+    }
+  }
+  if (field === 'packaging') {
+    const kind = (value as Packaging).kind.trim()
+    if (!kind || hasControl(kind)) {
+      return null
+    }
+    const packaging = examinePackaging(value as Packaging)
+    return {
+      text: clip(packagingText(packaging)),
+      confirm: packagingFits(packaging)
+        ? { packaging: { mode: 'set', value: packaging } }
+        : {
+            blocked:
+              'This is longer than InvenTree’s 50-character packaging; shorten it on the lot.',
+          },
+    }
+  }
+  const written = (value as string).trim()
+  if (!written) {
+    return null
+  }
+  const condition = conditionFromText(written)
+  return {
+    text: clip(condition ? STOCK_CONDITION_LABELS[condition] : written),
+    ...(condition ? { original: clip(written) } : {}),
+    confirm: condition
+      ? { condition: { mode: 'set', value: condition } }
+      : { blocked: 'This doesn’t name one of the five conditions; choose one on the lot.' },
+  }
+}
+
+/** The text the operator holds for a stock fact's field once decided, as `decided` reads it. */
+export function decidedStockFact(capture: CaptureSnapshotDto, lotId: string, field: StockFact) {
+  const own = lotStockSelections(capture.stock, lotId)
+  const defaults = stockDefaults(capture.stock)
+  if (field === 'date_code') {
+    return decided(own.batch, defaults.batch, same)
+  }
+  if (field === 'packaging') {
+    return decided(own.packaging, defaults.packaging, packagingText)
+  }
+  return decided(own.condition, undefined, same)
+}
 
 function examineCandidates(input: StockRecordInput, facts: Facts) {
   const own = lotStockSelections(input.capture.stock, input.lot.id)
@@ -221,32 +291,26 @@ function examineCandidates(input: StockRecordInput, facts: Facts) {
   const candidates: Candidate[] = []
 
   const dateFact = given(facts, 'date_code')
-  const dateCode = dateFact?.value.trim()
-  if (dateFact && dateCode) {
-    const blocked = hasControl(dateCode)
-      ? 'This date code has a control character, so it can’t be a stock batch; set the batch on the lot.'
-      : [...dateCode].length > STOCK_BATCH_MAX_CHARACTERS
-        ? 'This date code is too long for a stock batch; set the batch on the lot.'
-        : null
+  const date = dateFact ? stockFactConfirm('date_code', dateFact.value) : null
+  if (dateFact && date) {
     candidates.push({
       field: 'batch',
       label: 'Stock batch',
-      value: clip(dateCode),
+      value: date.text,
       ...from,
       evidence: factEvidence(input, facts, dateFact, same as (value: never) => string),
-      confirm: blocked ? { blocked } : { batch: { mode: 'set', value: dateCode } },
-      state: stateAgainst(decided(own.batch, defaults.batch, same), dateCode),
+      confirm: date.confirm,
+      state: stateAgainst(decided(own.batch, defaults.batch, same), dateFact.value.trim()),
     })
   }
   const packagingFact = given(facts, 'packaging')
-  const packagingKind = packagingFact?.value.kind.trim()
-  if (packagingFact && packagingKind && !hasControl(packagingKind)) {
-    const packaging = examinePackaging(packagingFact.value)
-    const text = packagingText(packaging)
+  const packaging = packagingFact ? stockFactConfirm('packaging', packagingFact.value) : null
+  if (packagingFact && packaging) {
+    const text = packagingText(examinePackaging(packagingFact.value))
     candidates.push({
       field: 'packaging',
       label: 'Packaging',
-      value: clip(text),
+      value: packaging.text,
       ...from,
       evidence: factEvidence(
         input,
@@ -254,32 +318,27 @@ function examineCandidates(input: StockRecordInput, facts: Facts) {
         packagingFact,
         packagingWords as (value: never) => string,
       ),
-      confirm: packagingFits(packaging)
-        ? { packaging: { mode: 'set', value: packaging } }
-        : {
-            blocked:
-              'This is longer than InvenTree’s 50-character packaging; shorten it on the lot.',
-          },
+      confirm: packaging.confirm,
       state: stateAgainst(decided(own.packaging, defaults.packaging, packagingText), text),
     })
   }
   const conditionFact = given(facts, 'condition')
-  const written = conditionFact?.value.trim()
-  if (conditionFact && written) {
-    const condition = conditionFromText(written)
+  const condition = conditionFact ? stockFactConfirm('condition', conditionFact.value) : null
+  if (conditionFact && condition) {
+    const confirm = condition.confirm
+    const mapped = 'condition' in confirm ? confirm.condition : undefined
     candidates.push({
       field: 'condition',
       label: 'Condition',
-      value: clip(condition ? STOCK_CONDITION_LABELS[condition] : written),
-      ...(condition ? { original: clip(written) } : {}),
+      value: condition.text,
+      ...(condition.original ? { original: condition.original } : {}),
       ...from,
       evidence: factEvidence(input, facts, conditionFact, same as (value: never) => string),
-      confirm: condition
-        ? { condition: { mode: 'set', value: condition } }
-        : { blocked: 'This doesn’t name one of the five conditions; choose one on the lot.' },
-      state: condition
-        ? stateAgainst(decided(own.condition, undefined, same), condition)
-        : 'proposed',
+      confirm,
+      state:
+        mapped?.mode === 'set'
+          ? stateAgainst(decided(own.condition, undefined, same), mapped.value)
+          : 'proposed',
     })
   }
   return candidates

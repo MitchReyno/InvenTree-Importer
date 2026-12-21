@@ -512,7 +512,112 @@ No blocking findings. 4 wording notes, batch-fixed under the doc-drift rule with
 - the question requirement says it carries an opaque `basis`, and the stale-answer requirement also refuses when the field is no longer asked;
 - "runs in the browser" is scoped to fixtures and tests.
 
+## Implementation
+
+### PR-A: the rule and the contract additions
+
+- **2026-12-21T16:22+11:00, task 1.3. Brief entries are typed by kind.** With question figures on each fact, `ProcessingInputV7`'s inlined schema (1.55 MB on `main`, within 5% of the limit) overflowed V8's stack when its original-schema validator ran: issue lists on rejection, the deep test and the fallback if the schema rewrite fails. Examine's outputs reach it only through the brief's `identity` and `facts` entries, which were typed as every retained proposal kind. Mitch chose on 2026-12-21 to type them by what they hold: identity entries `examine-identity/2` or `research-identity/1`, facts `examine-facts/1`. Nothing agents read changes, proposals stay as published, and the inlined input is 0.62 MB with figures on every field. Rejected: stripping the material from brief proposals (breaks "as published"), listing issues from the shared validator when the original overflows (leaves the input at the edge), and dropping figures (narrows D4).
+- **2026-12-21T16:22+11:00, task 1.3. `field_basis` joins `CaptureEdit` with its check.** The `FieldBasis` shape is in `contracts` now, but `CaptureEdit` gains it in task 3.4, beside the `capture.service.ts` check. Adding it in PR-A would let the server accept a basis it does not check. Tasks 1.3 and 3.4 say so.
+- **2026-12-21T16:22+11:00, task 1.3. Shared helpers move into `contracts`.** `confirmedSearched` moves from Match's `correction.service.ts` into `contracts/src/identifiers.ts`, calling `partNumber` where it called `mpnKey`, its alias in `keys.ts`, so the field model and Match share one coverage rule. Review's Confirm mappings for the date code, packaging and condition become `stockFactConfirm`, and Examine's MPN and manufacturer pick becomes `examinePick`. Review keeps calling both, so the model and Review select and map one way.
+- **2026-12-21T16:22+11:00, task 1.3. Rule 5's "unsearched" covers only an MPN pair.** D2 defines coverage over the selected MPN with its manufacturer. A manufacturer with no MPN before Match settles has no pair to search, so it is not "unsearched"; once Match settles it is shown only (rule 2).
+- **2026-12-21T16:22+11:00, task 1.2. Vectors written after the first draft.** `lotFields` and `valueOutcome` were drafted before their vectors. Thirteen mutations were reintroduced to prove the vectors detect them. Two survived (a Medium value held under the hold setting, and an unsettled guard that turned out to be redundant): a vector was added for the first and the guard removed. The SHA-256 length's high word survives as an equivalent mutant below 512 MiB.
+
+### PR-A pre-review impact check and adversarial pass
+
+- **Readers.** Brief identity and facts entries are read by the brief service, the frontend's `BriefIdentities` and the session history fixtures. Pins come from `pinsOf`: Examine's identity and Research's amendments, which `identityProposals` already validates as `ExamineIdentityV2` and `ResearchIdentityV1`. The facts entry comes from `currentLotFacts`, whose query filters on `examine-facts/1`. Notes (`research/1`) are never pinned. One frontend fixture put a `bench-intake-proposal/6` into an identity entry, a state the server cannot produce; it now holds an `examine-identity/2`.
+- **Siblings.** `grep -rn 'RetainedSessionProposal\b'` over `contracts/src`, `intake-server/src` and `frontend/src` finds `SessionEnvelope`'s proposal payload and the session history proposal entry (`sessions.ts`), `retainedSessionProposal` (`retained.service.ts`) and Images review (`images-review.service.ts`). Each carries whatever kind a session published, so each keeps the full union. Only the brief entries hold a fixed set.
+- **Refactors.** `examineCandidates` now uses `stockFactConfirm`, and `examineValue` uses `examinePick`. The 112 records tests and the 3,470 frontend tests pass unchanged.
+- **Adversarial.** Tried pinning a facts record as an identity and an identity as facts, and a facts record missing its confidence: `brief-proposals.test.ts` refuses each as `invalid_contract`, the failure a malformed retained proposal already gave. Tried a Research pick searched by MPN only and by NSN only (unsearched), a manufacturer with no MPN (not unsearched), every `decided` case for packaging, condition and date code (rule 1 wins), and a Low name (provisional, never asked). The value-outcome mutations are in the entry above. With figures on every asked field, `ProcessingInputV7` is 0.62 MB inlined; the deep validation test passes.
+
+### PR-A review round 1 (GPT-6.2 Sol on `4dcf263cf`)
+
+Three blocking findings, all fixed with regressions that fail on `4dcf263cf`:
+
+- A searched pair whose manufacturer names no catalogue company was accepted, though Review refuses its edit. `Candidate` gains `unimportable`, which `lotFields` maps to `edit_refuses` on both fields; design D2 lists the case.
+- On a shared draft Part, a lot could read a sibling's merged identity and so never mark its own Research amendment `shared_draft`. `lotContext` now orders the lot's own subject and Match lot first, keeping the same set; tested in both orders.
+- Examine candidates naming only a type or description, and every Examine candidate once Research gave the pick, lost their levels. Examine's candidates are now alternatives whatever gives the pick, and any candidate or maker no field holds is a shown-only `candidate` field. This is the field-coverage class of rounds 23 to 26. The rule they share is that every level in the lot's current outputs is placed once; the schema walk checks paths, so each case now has a vector.
+
+Impact check of the fixes: `grep -rn 'candidatesOf(\|\.\.\.candidate\b'` finds no reader that spreads a whole `Candidate`; Review spreads only `evidence`, and the other `candidatesOf` matches are unrelated local functions. Review's own Part record still takes the first linked lot, unchanged. The reorder keeps `partLots` the same set, so `sharedDraft` is unchanged, including for an excluded lot.
+
+### PR-A review round 2 (GPT-6.2 Sol on `4fb83bc19`)
+
+Two blocking findings, both the field-coverage class again: an amendment's MPN and manufacturer levels were lost once Research's catalogue choice gave the pick, and removing repeated alternatives dropped a candidate naming the shown MPN at another level. Rounds 1 and 2 both found this class, so the loop was not converging on it; Mitch was told, with the proposal below, which this commit carries.
+
+- **Design change so the class cannot recur.** `lotFields` ends with a sweep (`otherLevels`) that walks every output it reads (the lot's current outputs and the Part's `research/1`, without the `catalogue` copy `proposalsBySubject` adds) and places each level no field or alternative holds as a shown-only `other` value. A placed value takes the level at its path and confidence that it names (case ignored, each `·` part), else the first not yet taken. This replaces round 1's candidate-only catch-all.
+- **The rule tested directly.** A seeded generator test (`contracts/lot-fields-levels`, 300 runs in `ci`) draws Examine candidates with repeated and overlapping names and levels, a maker, a Research amendment with an alias, a catalogue choice and each pick source. It checks that every level has a placed value of its own, by bipartite matching. It passes at `deep` and, with the sweep removed, fails along with four scenario regressions. Two counterexamples found while writing it were faults in the test (substring matching, greedy matching).
+- **The path walk stays honest.** The schema-walk test now ignores `other` fields, so a builder that stops placing a path still fails it. On its rich fixture the sweep adds only Examine's maker (a repeat of Research's manufacturer) and the amendment's two levels under a catalogue pick.
+
+### PR-A review round 3 (GPT-6.2 Sol on `72ef42b3b`)
+
+The read-only run refused through three resumes; a scratch `workspace-write` run reviewed after one resume and changed no file. One blocking finding, fixed: the sweep matched a value to the first level it named even if another value had taken it, so two amendments repeating an alias at one level showed it again as `other`.
+
+- The sweep now matches placed values to levels by maximum bipartite matching, as the generator does, so the result does not depend on order. A field may take only its own proposal's levels. A value takes a level it names, or any at its path and level when it names none (a fact mapped for the record).
+- The generator draws a second amendment repeating the alias and checks that the number of `other` fields equals the levels the fields' own values leave unmatched, so a repeated placement fails it. Its levels now carry paths, as the sweep's do. Writing it found two more greedy-order cases in the round-2 sweep (two candidates sharing an MPN, one also naming the manufacturer), which the matching fixes; it passes at `deep`. The new regression and the duplicate check fail on `72ef42b3b`.
+
+### PR-A review round 4 (GPT-6.2 Sol on `8db9a7ab7`, scratch `workspace-write`)
+
+Two blocking findings.
+
+- **Fixed: matching could hide a candidate.** A candidate repeating the pick's MPN at the same level, with its own sources and reason, could be matched to the field the first candidate gave, so its evidence was lost. Round 4 is the fourth round on the field-coverage class, and the reviewer named the shared cause: the sweep measured which level a value could stand for, not where it came from. Every placed value now carries `origin` (`<proposal id>#<JSON pointer>`), and the sweep is a set difference over origins with no matching. The generator checks provenance: every level's origin is named, no `other` repeats a named origin, and each named origin's level and name agree with the value. The schema-walk test allows `other` only where a pick can leave a level unshown, so a builder naming a wrong origin fails it (checked by breaking the facts alternatives' origin). The new regression and the generator fail on `8db9a7ab7`; both pass at `deep`.
+- **Fixed after Mitch's decision: Examine's ranked candidates and conflict.** Since round 1 the field lists Examine's other candidates as alternatives whatever gives the pick, but `conflict` comes from Review's source summary, which does not count them (Review's merged-identity candidate has no alternatives). The spec says a value conflicts when it has an alternative that is a different value, so the two disagree. Mitch chose on 2026-12-21 that a lower-ranked candidate is not a conflict. Identity fields now list Examine's other ranked candidates and maker as `candidates`, shown with their levels and offered as answers (D5), and `alternatives` holds only Research's catalogue alternatives. The review-records delta says ranked candidates are not alternatives, with a scenario, and a vector checks a searched High pick with a lower-ranked candidate is accepted.
+
+### PR-A review round 5 (GPT-6.2 Sol on `ceb6033da`, scratch `workspace-write`)
+
+Two blocking findings, both fixed with regressions that fail on `ceb6033da`:
+
+- **Repeated parameter templates.** Research may give one template more than once, and `lotFields` joined each reading to Review's candidate by template, so an unmapped reading could take another's candidate and two fields shared a key. Review's parameter candidates now carry their `entry` index, which `lotFields` matches; a template given once keeps the key `parameter:template:<pk>`, and one given twice keys each reading `parameter:index:<i>`. Tested in both orders. Sibling search (`grep -n "template_pk\|template?.pk" contracts/src/records-proposed.ts contracts/src/lot-fields.ts`): Review's own `candidatesOf` and `parameterFills` also take the first reading for a repeated template. That predates this change, so it is filed as #1136 (Medium) with `TODO(#1136)` at the loop.
+- **A kept fill confirmation.** A confirmation counted as the operator's value even after Match stopped reporting the parameter missing, where Review shows `needs_recheck`. It now counts only for a `gap_fill_unconfirmed` parameter, one Match currently finds missing.
+
+### PR-A review round 6 (GPT-6.2 Sol on `c45e5aa42`, scratch `workspace-write`)
+
+Two blocking findings, both fixed with regressions that fail on `c45e5aa42`:
+
+- **An operator lot's inherited quantity.** An operator-made lot inheriting a set batch default has the operator's quantity (capture's `effectiveLotQuantity`; Review's records projection), but the model counted only the lot's own selection, so a Low Examine estimate was asked and held. `quantityGiven` now follows capture: the lot's own selection, or for a lot the operator made a default that is not unset; an agent lot never takes the default. Stock facts already followed `effectiveLotStock`, which takes defaults for every lot.
+- **A gap fill on an add-stock lot.** The gap-fill rule ignored the lot's decision. Rounds 5 and 6 both found the model's gap-fill rule drifting from Review's, so the model no longer works it out: `parameterFillState` reads the lot's parameter fill from Review's own `existingPartFills`, which keeps `fill_gaps` lots, parameters Match still finds missing, and `needs_recheck` for a kept confirmation. A fill being confirmed or ready is a gap fill; a ready one is the operator's value.
+
+### PR-A review round 7 (GPT-6.2 Sol on `9629dafcc`, scratch `workspace-write`)
+
+Two blocking findings, both the round 5 and 6 class (the model re-deriving what Review owns), fixed with regressions that fail on `9629dafcc`:
+
+- **A repeated template's fill.** A confirmed fill made every reading of a template Research gave twice the operator's. Review's fill takes the template's first reading (#1136), so only that reading (`ResearchValue.fills`) takes the fill state; the others are shown only.
+- **An existing Part Capture does not map.** The model used the lot's Match decision whatever Capture's Part choice, where Review counts a decision only when Capture maps the Part to that Part (`targetAgrees`). `mappedExisting` now applies the same check, so both the gap fill and the identity's `existing_part` follow it. The gap-fill fixture now maps the Part, as Review needs.
+
+Search for other rules the model re-derives (`grep -n "existingTarget\|targetAgrees\|decidedStockFact\|effectiveLotStock\|existingPartFills\|candidatesOf\|examinePick\|stockFactConfirm\|confirmedSearched" contracts/src/lot-fields.ts`): each existing-Part, stock-fact, identity-pick, mapping and search rule now calls Review's, Capture's or Match's helper; the quantity rule mirrors capture's `effectiveLotQuantity`, which lives in the server and has no `contracts` copy.
+
+### PR-A review round 8 (fresh Claude subagent on `be7d59304`)
+
+Codex refused through three resumes in the scratch copy; Mitch chose a fresh read-only Claude reviewer for this round and the rest of the PR. It checked each helper the model calls against Review's and Match's own calls and found no other re-derived rule.
+
+- **Blocking, fixed: a fact Review's Confirm mapping drops.** A blank date code or condition, or a packaging kind that is blank or holds a control character, maps to nothing in Review, which shows no value, but the model placed it as provisional (and asked or held at Low), so PR-B would hold on a value the operator cannot see. Such a value now gets no field and such an alternative leaves `alternatives`; the level sweep shows each as an `other` value. Conflict still counts every alternative, as Review's does. The regression fails on `be7d59304`; a trailing newline is trimmed before the control-character check, so it uses a tab.
+- **Non-blocking, fixed: stale references.** Design D1 and D2 now name `stockFactConfirm`, `examinePick` and `confirmedSearched` in `identifiers.ts`.
+- **Out of scope, added to its owner.** On a shared Part, a lot with no merged identity of its own takes a sibling's Examine pick but its own question material. This is the design's deferred "A Part shared by several lots" risk, owned by PR-B task 3.7, which now names the case.
+
+### PR-A review round 9 (fresh Claude subagent on `afe6024d2`)
+
+One blocking finding, the same class as rounds 5 to 8 (the model re-deriving a selection Review owns), fixed:
+
+- **The quantity Review shows.** The model placed the current facts record's quantity, but Review shows the lot's recorded estimate, and only for an agent lot inheriting it while `lotEstimate` finds it current. An operator edit stops `recordLotEstimate`, so newer facts leave the estimate withdrawn and Review shows none, while the model placed (and at High accepted) the new value. The model now places a quantity the operator has not given only when Review would show it: `inheritsEstimate` (now shared with the records projection) and `lotEstimate` current, or withdrawn for an undetermined one. Anything else falls to the sweep as `other`.
+- **The fixture.** Its agent lot had no `estimated_quantity`, a state Review reads as untyped. The test helper now records the current facts quantity on an agent lot as publishing does (`handlers.service.ts` → `recordLotEstimate`), and a test that gives its own estimate keeps it. The regression (an edited lot whose recorded estimate differs) and the operator-lot case fail on `afe6024d2`.
+- Design D2's Facts bullet now says how each fact is selected, and one more stale `examineValue` became `examinePick`.
+
+Helper search extended: `grep -n "lotEstimate\|inheritsEstimate" contracts/src/lot-fields.ts contracts/src/records-projection.ts` — the model and the projection both call them.
+
+### PR-A review round 10 (fresh Claude subagent on `ad685ff15`)
+
+No blocking findings; the round 9 fix and every other placement were checked against Review's helpers. Three non-blocking findings, all fixed with regressions (N1 and N3 fail on `ad685ff15`):
+
+- **N1, an existing Part read from the lot's own Match row only.** Review's existing-Part record takes an agreeing decision from any lot on the Part, and proposes no Research value for a Part Capture maps to an existing one. `mappedExisting` now takes the first agreeing decision among the Part's lots (own first), `parameterFillState` passes every agreeing decision to `existingPartFills` as Review does, and a Research value on any `set` Part is `existing_part` with or without a decision.
+- **N2, the estimate fixture.** It now skips an operator-edited or retired lot, as `recordLotEstimate` does.
+- **N3, the NOS conflict.** It now uses Review's exact comparison (`summariseSources`), so an alternative repeating the same signals is no conflict.
+- **Out of scope:** a lot on a shared Part reads its own Research first where Review's Part record reads the first lot's. Added to the design's "A Part shared by several lots" risk (PR-B task 3.7).
+
+### PR-A review round 11 (fresh Claude subagent on `9141ddb18`)
+
+No blocking findings; the round 10 fixes were checked for what they newly break and nothing new was found in the rest of the change. Two wording findings, batch-fixed without another round under the doc-drift rule: the `LotContext.existing` comment now says it may be a sibling's decision, and design D1 rule 2 and the pipeline spec now say every Research value beyond a gap fill on a Part Capture maps to an existing one is shown only. The loop stops here.
+
 ## Open items
+
+- \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
 
