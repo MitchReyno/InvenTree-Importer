@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D, #649) adds `bench-effects-plan/4` and its executor. Task 7 (PR-F) makes the local stack writable from `pnpm dev`, adds its media proxy and says where approvals write. Tasks 6, 8 and 9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D, #649) adds `bench-effects-plan/4` and its executor. Task 7 (PR-F) makes the local stack writable from `pnpm dev`, adds its media proxy and says where approvals write. Task 6 (PR-E, #1145) runs the mock on `/4`. Task 8 (PR-G) qualified writes on the local stack on 2026-12-22 ("Local qualification run" below). Task 9 remains.
 
 ## Changes to the plan
 
@@ -46,7 +46,23 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 - **2026-12-21T23:28+11:00, task 6 (PR-E):** The existing `/2`→`/3` cutover and the packaged `effects-activation` command stay, since moving the mock to `/4` doesn't need them gone. What moving the mock removed: the dev `/1`→`/3` migration (`src/dev/effects-migration.ts`, its process test and `setup.stage-cutover.functional.test.ts`), the launcher's `apply-verify` child and `INTAKE_DEV_STAGE_CUTOVER` gate, the dev retained-runner bind (`bindRetainedRunner` and its test in `tests/execution/effects-cutover.functional.test.ts`), and the two exports only they used (`ownership.service.ts`'s `replaceDurably`, `deployments`' `selectRetainedRunnerTarget`). The dev migration's known issue #680 sat only in the removed file, so PR-E fixes it.
 
+- **2026-12-22T02:29+11:00, task 8 (PR-G):** The gaps fill exercised is the existing Part's image and datasheet, not a parameter fill: Match reported the seeded Part `SEED-IC-0001` missing only a datasheet and a Part image (`parameters_known`), so no `confirm_fill` was possible. Parameter fills stay unqualified on a real server.
+
+- **2026-12-22T02:29+11:00, task 8 (PR-G):** The crash killed the apply worker, the runner's physical child, not the runner process. A killed supervisor keeps its host claim with no recovery command (`execution/ARCHITECTURE.md`, physical ownership), so it would have blocked the recovery the task checks. The supervisor saw its child exit (`apply_interrupted_inspect_original_run`) and the run became recovery-required; `pnpm dev` was then stopped with SIGTERM and started again before the recovery. No product code or test hook was added.
+
+## Local qualification run
+
+- **2026-12-22T02:29+11:00, task 8.1:** No supervisor lock was held and the stack had been stopped for about nine days. `pnpm inventree:dev reset --yes --database-server` at 02:05 wiped InvenTree and every intake dev database and ran `up`, which adopted the proxy: `inventree-proxy` publishes `127.0.0.1:4320`, `inventree-server` nothing. Through the proxy, `GET /api/` answered 1.5.0 / API 530 (`Via: 1.1 Caddy`), and `/media/` answered 401 without a token and Caddy's 404 for a missing file with the reader token. Token downloads of real files were checked in 8.2, by the runner with the writer token and by the read-back with the reader token. `pnpm dev` then started writable (`INTAKE_USE_LOCAL_INVENTREE=true`, `INTAKE_INVENTREE_READ_ONLY=false`) and designated the stack (`manual runner ready (designated-inventree)`).
+- **2026-12-22T02:29+11:00, task 8.2:** Batch 1 (two lots) was approved and applied at 02:19–02:20 in one run: new Part 5 (`QUAL555N timer`) with stock item 5 (qty 3) and its image; stock item 6 (qty 5) on seeded Part 1 by Match's "fill what's missing", with Part 1's image and datasheet (attachment 1); stock photos as attachments 2 and 3; both items keyed and in Drawer A1 (location 2). The run settled complete with every effect confirmed. The reader-token read-back of the Parts, stock, attachments, images, key scans and location matched, and all five downloaded files matched their approved digests.
+- **2026-12-22T02:29+11:00, task 8.3:** Batch 2 (one lot, add stock to Part 1, qty 4, one photo). A read-only watcher on the run's journal stopped and killed the worker once `create_stock`'s result committed (journal #41, stock item 7) and before any link intent. After the restart the run offered `verify_effect` on the stock line and `resume_effect` on the never-sent link (a link never sent resumes; `resend_link` was not offered). The operator inspected the stock line (matches), resumed the link (sent once, confirmed by scan), then resumed the photo (attachment 4, digest matched). InvenTree held exactly one new stock item, 7, whose `barcode_hash` is the key's MD5 and which the key's scan names; the app's run settled complete with `confirmed_stock_ids` `["7"]`.
+- **Staged steps** (the app or scripted agents can't produce them): photos were rendered JPEGs of drawn packets, and the datasheet a one-page PDF; photo notes scripted the identities (`MPN=… MAKER=… ×N`); the operator API set the new Part's spec (`start_part`, category 49), the batch location, the lot quantities and the image selections. The Part image had to go through the API, because the scripted Images session proposes only a stock image and the Images page offers a Part image only for a proposed one. Match was answered through its API (`fill_gaps_1`, `add_stock_1`). Ready to add, approval, queueing and the three recoveries used the UI in headless Chromium.
+- **Evidence** (outcome views at 1920 wide, JSON read-backs, digest list and trimmed journals) is kept outside the repository for the PR.
+- **Observations, not defects:** the header said "No provider can run agents" while scripted sessions ran; the uploaded datasheet PDF became a lot of its own, which was left out of the selection; a resume continues only the selected effect, so the stock photo needed its own resume after the link.
+- **Stack ownership:** the reset and `up` ran from this change's worktree, so the stack's Compose working directory is that checkout. `up` from another checkout refuses with `inventree_dev_owned_by_other_checkout` until `pnpm inventree:dev down` runs here.
+
 ## Unexpected challenges
+
+- **2026-12-22T02:29+11:00, task 8.1:** The `up` after the reset, and one `pnpm inventree:dev seed` after it, both failed with `inventree_dev_seed_import_failed`. Run by hand, `invimport parameters --write` then succeeded, creating the last 40 of 158 templates, and the next `seed` finished cleanly (22 fixtures created). The seed discards the importer's output, so the cause of the first failures is unknown. Not fixed here; filed as #1149 (see "Open items").
 
 - **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
 
@@ -122,10 +138,13 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test waits for a designated deployment that runs `/4`. `pnpm dev` can start one since task 7; task 8's local qualification owns the end-to-end run.
-- The shared local stack has not adopted the media proxy: the next `pnpm inventree:dev up` recreates `inventree-server` and then starts `inventree-proxy` on `127.0.0.1:4320`. Until then downloads on the stack still get 302, and a writable local run can't confirm attachments. Adoption is task 8's precondition; it was not rehearsed (see review round 1).
-- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"; task 8 decides whether an operator release is needed).
+- A full "run stays queued" scenario test (a changed writer refused with `writer_identity_changed` before any mutation) waits for a designated deployment that runs `/4`. It is still outstanding: task 8 exercised successful designated dispatch and crash recovery, not a changed writer, and `tests/execution/designation.functional.test.ts` covers the refusal with an identity stub and a `manual-no-dispatch` runner.
+- The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
+- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed; that decision is Mitch's, and the qualification's recommendation follows.
+  - **Recommendation (2026-12-22T02:29+11:00, task 8), not decided:** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server, and the decision stays with the owner.
 - \#632 (merged code): a `/3` Part attachment left unknown whose Part was deleted offers only a verification that can't succeed, and the run stays `recovery_required`. `/3` and `/4` datasheet fills, Part images and parameter fills (stage effects) do the same. Marked `TODO(#632)` in `part-attachment-apply.service.ts` and `stage-effects-apply.service.ts`.
+  - **Recommendation (2026-12-22T02:29+11:00, task 8), not decided:** raise #632 from Low to Medium and fix it before the first external server is designated. The qualification ran `/4` Part images and a datasheet fill against a real server through the stage-effects code #632 names. On a shared server other users can delete a Part, and a lost upload reply is likelier over a remote link than on loopback. The outcome blocks the source with no way out in the app (`source_history_unsettled`). It still needs two uncommon events in order, which is why Medium rather than High. The defect itself was not reproduced on the real server.
+- \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
 - Candidate follow-up, removing the cutover and activation machinery now that development data is wiped rather than migrated (overlaps BI-011's "effects cutover and activation" candidate). Estimate, on `main` after PR-E:
@@ -703,3 +722,42 @@ I merged `main` rather than rebasing, so no force-push is needed. #1139 conflict
   - **Correct, unchanged:** BI-042 `tasks.md:42,248,268,276`, `design.md:321` and `.openspec.yaml:10`; BI-043 `.openspec.yaml:10`, `tasks.md:36,47,50,341` and `proposal.md:193`; BI-049 `design.md:9` and `proposal.md:32`.
   - **Dated history, unchanged:** BI-029, BI-043 and BI-049 `notes.md`.
 - **Pre-existing:** `openspec validate --strict bi-011-remove-unused-legacy-code` fails on `main` as well. It is a README-only backlog change with no spec deltas and no `skip_specs`.
+
+### Pre-review pass (PR-G, head `7f81ac5a`), 2026-12-22
+
+Made by the coordinator, on `7f81ac5a`, before the first review round.
+
+**What the change does:**
+- Records task 8's local qualification run and ticks 8.1–8.3 and 8.5.
+- Adds "Qualification on a real server" to `intake-server/src/execution/ARCHITECTURE.md`, with short notes in the root and intake-server `ARCHITECTURE.md`.
+- Adds `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
+
+**Tried:**
+- Every operation and outcome name the new section cites (14) exists in `intake-server/src` or `contracts/src` (`git grep -w`).
+- Each "qualified" bullet traces to an evidence file. All 5 digests matched: the Part 5 and Part 1 images, the datasheet, and stock photos 2 and 3. The crash read-backs show one stock item, 7.
+- Nothing exercised is listed as unqualified: the datasheet fill on an existing Part is qualified, a new Part's `part_attachment` is not.
+- 8.4 stays unticked until the evidence is on the PR.
+- The evidence was scanned for tokens and passwords; none were found. Only words like "reader token" appear. Three lines hold local paths, all to be stripped before upload: `8.3-crash-watch.log:2` (the Node path) and `reset-up.log:26–27` (the handoff directory).
+
+**Found:** no change needed. The seed failure is filed as #1149 (Low).
+
+### Round 1 (PR-G, reviewed head `87bda68c`), 2026-12-22T02:38+11:00
+
+Codex found two blocking findings and one non-blocking; all three are fixed in one commit.
+
+1. **Blocking:** the open item said task 8 ran the "run stays queued" scenario by hand. Both runs dispatched writes, and the changed-writer refusal is tested only with `manual-no-dispatch`. The item now says task 8 exercised successful designated dispatch and crash recovery, and keeps the changed-writer queued run outstanding.
+2. **Blocking:** both architecture documents said every unqualified case rests on the fake alone. Task 1's recordings cover some of the endpoint behaviour, and the changed-writer refusal has a designation test with an identity stub. Each item in "Qualification on a real server" now names what is recorded, checked against `tests/fixtures/inventree-1.5.0/` and `inventree-1.5.0-recordings.test.ts`; only the resend, settle, lost-reply, conflict and cancellation cases still say "fake alone". `intake-server/ARCHITECTURE.md` now says the rest is not yet qualified end to end and that recordings cover some of it.
+3. **Non-blocking:** the pre-review pass named one local path in the evidence; there are three. The entry now names all three. The evidence files were left for the coordinator to strip.
+
+**Impact check:** `git grep -iE` across `openspec/` and every `ARCHITECTURE.md` for "fake alone", "rests on the fake", "rests on the `/4` fake" and "stays queued". The matches that concern this change:
+- `intake-server/ARCHITECTURE.md:22` and `intake-server/src/execution/ARCHITECTURE.md:139`: fixed (finding 2).
+- BI-042 `notes.md:141`: fixed (finding 1).
+- BI-042 `design.md:293` and `specs/inventory-target-protection/spec.md:273`: required behaviour, still correct; unchanged.
+
+The remaining matches are about agent sessions and slots, in `intake-server/src/processing/ARCHITECTURE.md:80`, main specs, archived changes, BI-029, BI-072 and `revalidate-stale-lots-in-session`. They don't concern this change and are unchanged.
+
+### Round 2 (PR-G, reviewed head `8678d6ec`), 2026-12-22
+
+- Clean: Codex found nothing blocking or non-blocking. Both round 1 blocking findings are resolved, and the journals and digests support the claims.
+- The coordinator's pre-review pass matched each behaviour named as recorded to its fixture under `intake-server/tests/fixtures/inventree-1.5.0/`: `sequence_part_tag_writes`, `parameter_create` and `sequence_parameter_update`, the manufacturer and supplier Part lists, `manufacturer_create`, `barcode_link_taken`, `stock_read_deleted`, `part_read_deleted`, `attachment_read_deleted`, `attachment_over_upload_limit`, `user_me_*` and `sequence_invalid_token`.
+- Following the reviewer's note, recommendation (a) now says the photo is also held when its dependency's latest inspection is `unavailable`, as `dependencyReady` reads it. The recommendation itself is unchanged.
