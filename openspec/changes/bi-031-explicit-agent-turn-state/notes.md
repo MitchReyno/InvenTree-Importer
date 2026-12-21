@@ -535,7 +535,7 @@ Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `c
 | Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation`                                                                                                          | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment)           |
 | Process files: `sessions`, `shared-vm-tools`                                                                                                                                             | 47 tests: 45 passed, 2 skipped (paired subscriptions)                       |
 | `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests)                                                | passed                                                                      |
-| `pnpm test:known-issues`, `openspec validate bi-031-explicit-agent-turn-state --strict`, remark on the changed docs                                                                      | passed                                                                      |
+| `pnpm test:known-issues`, `openspec validate bi-031-explicit-agent-turn-state --strict`, remark on the changed docs                                                                             | passed                                                                      |
 
 Left to CI: the full intake PostgreSQL and process tiers.
 

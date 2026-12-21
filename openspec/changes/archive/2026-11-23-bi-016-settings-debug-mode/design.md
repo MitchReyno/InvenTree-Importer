@@ -36,24 +36,24 @@ The change spans all three packages but adds no new architecture. Each part exte
 
 **New `agent_provider_settings` table.** One row per provider under the `agent_settings` key, with these columns:
 
-| Column           | Type                |
-| ---------------- | ------------------- |
-| `provider`       | `claude` or `codex` |
-| `enabled`        | boolean             |
-| `authentication` | text                |
-| `default_model`  | text                |
+| Column | Type |
+| --- | --- |
+| `provider` | `claude` or `codex` |
+| `enabled` | boolean |
+| `authentication` | text |
+| `default_model` | text |
 
 It has no revision of its own: it is written in the same transaction as its parent row and covered by the parent's `revision`.
 
 **`agent_settings` columns.** The single `provider`, `authentication` and `model` columns are replaced by the per-provider rows. These columns are added:
 
-| Column                   | Type and default                                                                                                                  |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `default_provider`       | text                                                                                                                              |
-| `stage_selections`       | `jsonb`, default `{}`; keys `examine`, `research`, `images` and `inventory`; each value `{provider, model}` or absent for Default |
-| `new_batch_instructions` | `text`                                                                                                                            |
-| `part_description_style` | `text`                                                                                                                            |
-| `auto_tags_default`      | `boolean`, default `false`                                                                                                        |
+| Column | Type and default |
+| --- | --- |
+| `default_provider` | text |
+| `stage_selections` | `jsonb`, default `{}`; keys `examine`, `research`, `images` and `inventory`; each value `{provider, model}` or absent for Default |
+| `new_batch_instructions` | `text` |
+| `part_description_style` | `text` |
+| `auto_tags_default` | `boolean`, default `false` |
 
 **Contract.** `AgentSettings` and `AgentSettingsUpdate` carry:
 
@@ -115,7 +115,6 @@ Models stay free text, as today. The form's suggestion lists (`PRESETS` in `fron
 - `default_provider` is nullable, and null exactly when no provider is on.
 - An actor with no saved settings has no row. It reads `revision: '0'`, both providers off with the first model of their suggestion lists as default models, no default provider, every step Default and empty texts, matching today's `selection: null` case.
 - The legacy `provider`, `authentication` and `model` columns (`NOT NULL`, with checks, migration 0011) keep a valid value for rollback:
-
   - the default provider's values while one is on;
   - otherwise their previous values, or Claude, subscription and its first suggested model on a first save.
 
@@ -266,15 +265,15 @@ The `ConnectionDetails` copy of the badge stays a static pill, as the server men
 
 ## State, authority and failure behavior
 
-| State                                                      | Owner                                                           | Revision or identity                      | Failure behavior                                                                                                                                                |
-| ---------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent settings, including provider rows and the new fields | intake-server `agent_settings` and `agent_provider_settings`    | the existing `revision` on the parent row | 412 conflict keeps the edit and offers Reload; `invalid_agent_settings` (422) is a field error                                                                  |
-| Replacement read token                                     | an owner-only secret file plus the in-memory `CredentialHolder` | the file's `saved_at`                     | written only after the target accepts it; a failed write leaves the old file and holder unchanged; a missing secrets directory gives `secret_store_unavailable` |
-| Batch defaults                                             | intake-server `batch_defaults`                                  | its own `revision`                        | the same conflict handling; a missing record is shown on load and skipped at creation                                                                           |
-| Attempt selection                                          | the attempt manifest                                            | the sealed settings revision              | unchanged by later saves                                                                                                                                        |
-| Batch's copied defaults                                    | capture tables at revision 1                                    | a batch-scoped revision                   | no link back to the app-level values                                                                                                                            |
-| Connection observation                                     | the server cache per target context                             | `observed_at`                             | one in-flight probe; at most one every 5 s; `unauthorized` kept apart from other failures                                                                       |
-| Debug mode                                                 | browser `localStorage`                                          | none                                      | storage errors fall back to memory, off                                                                                                                         |
+| State | Owner | Revision or identity | Failure behavior |
+| --- | --- | --- | --- |
+| Agent settings, including provider rows and the new fields | intake-server `agent_settings` and `agent_provider_settings` | the existing `revision` on the parent row | 412 conflict keeps the edit and offers Reload; `invalid_agent_settings` (422) is a field error |
+| Replacement read token | an owner-only secret file plus the in-memory `CredentialHolder` | the file's `saved_at` | written only after the target accepts it; a failed write leaves the old file and holder unchanged; a missing secrets directory gives `secret_store_unavailable` |
+| Batch defaults | intake-server `batch_defaults` | its own `revision` | the same conflict handling; a missing record is shown on load and skipped at creation |
+| Attempt selection | the attempt manifest | the sealed settings revision | unchanged by later saves |
+| Batch's copied defaults | capture tables at revision 1 | a batch-scoped revision | no link back to the app-level values |
+| Connection observation | the server cache per target context | `observed_at` | one in-flight probe; at most one every 5 s; `unauthorized` kept apart from other failures |
+| Debug mode | browser `localStorage` | none | storage errors fall back to memory, off |
 
 **Authority.** Every new route uses the existing binding (actor, target, context), CSRF on writes and strict decoding. Grants are added for every role that touches the new tables:
 

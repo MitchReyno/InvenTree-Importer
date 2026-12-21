@@ -13,19 +13,15 @@ Check task evidence, the archive path, issue links, status and the BI-052 depend
 ## Implementation decisions and open items
 
 - **2026-12-13T09:29+11:00, task 1.3.** Node passes numeric loopback binds through DNS lookup. The guard accepts those literal addresses as well as localhost. Loading SQLite through CommonJS first lets named ESM imports see the guarded constructor on the pinned Node.
-
 - **2026-12-13T09:37+11:00, task 3.2.1.** A local rehearsal exposed temporary descriptor writes, deletion of dangling links and a replacement HTTP socket after cancellation. The guard tracks open scratch descriptors and checks the parent of a link being removed. The HTTP fixture waits for the disconnect and the preview fixture creates its staging directory under the host temporary root.
-
 - **2026-12-13T09:39+11:00, PR-A.** The recording workflow needs a branch commit before the classification table exists. Record and fit are separate runs. The final head must be measured again before the move. PR-A owns #740 and #658. PR-B owns #657, #674 and #798.
 
 - **2026-12-13T09:52+11:00, tasks 3.2–3.5.** Several rule 1 files would overwrite each other. Qualify those names by behaviour and check for duplicate sources and destinations before moving. Two files read fixtures or open a fake pool with top-level await. Keep that setup outside the suite when wrapping them by hand.
 
 - **2026-12-13T09:58+11:00, tasks 1.3 and 3.8.** The seeded continuation tests and Match ordering case need their own deadlines. The group parent has to cover its subtests together. Keep the default elsewhere. Transport now labels its two ports by role.
-
 - **2026-12-13T09:58+11:00, task 3.4.** The move rehearsal confirmed the media suite walkers and the negative policy-audit fixture need their PR-B changes. Keep the fixes with the move.
 
 - **2026-12-13T10:15+11:00, tasks 3.1–3.5.** Discarded the partial recording after a cancelled shard. Checked every replacement record against the inventory from the same run and profile. Keep all real decoder starts, including setup. The connections besides PostgreSQL were fixture processes, fixture sockets and attempts against listeners the fixture had closed. Skipped VM smoke branches still require a guest or relay. No VM run is part of this change.
-
 - **2026-12-13T10:15+11:00, task 3.4.** Run tooling separately from source scans. Its temporary frontend probes disappeared while lint and typecheck were reading them. A loaded run also hit the keeper fixture and navigation deadlines.
 
 ## PR-C review scope and impact
@@ -45,9 +41,7 @@ Independent review found no blockers. The separate formatting CI fixture copied 
 Block ordinary missing or duplicate tests, wrong runner or deadline, changed assertions, imports or case outcomes, broken mounts and selectors. The outer suite and its enforcement belong to PR-C. Enabled VM runs remain outside this change.
 
 - **2026-12-13T18:52+11:00.** The base still had the same 358 tests. The move recomputes relative assets and retains smoke-relative imports. Searched active files for all old paths, including fragments without the tests prefix. Updated abbreviated references in the intake guide and three active changes. The archive keeps historical paths. Only the comparison table retains full source paths.
-
 - Checked each named runner with a repository search for `--test`. Deep adds child-differential with the old fast timeout. The media helper keeps the historical PG journeys disjoint from the process list. The two smoke scripts and the mixed-checkout contention runner retain their watchdogs. Tested a missing Deep flag, wrapped and unwrapped name chains, disjoint tier lists and a missing policy audit. Each contention checkout resolves its own source before launch.
-
 - Tried the old directory shape, stale destination references, duplicate destinations, the empty smoke selector and a pre-alias package image. The impossible selector loads the module and skips its cases. The added read-only mount supplies the checkout's test kit. Support, startup, assertions, application state, retries and persistent storage do not change.
 
 - **Type selection impact.** Searched for `test:unit`, `test:policy`, `INTAKE_TEST_JUNIT` and `collectedPatterns`. Traced each root command to the server and each CI step to its report. Checked that a combined local script cannot mask a missing owner, that a policy script collecting unit files fails placement, and that the serial phase follows a successful parallel run. Checked both profile settings against the same selectors. The workflow routing tests distinguish policy-only comment changes from code changes running both commands. Historical inventories retain the combined entry point.
@@ -105,7 +99,7 @@ Checked and found sound:
 
 - CI selects intake checks by the `intake-server/` prefix, so tests in `src` still trigger the intake jobs.
 - `tier-baseline.yml` exists.
-- \#740's HTTP case needs no move under the new kinds; the proposal already says so.
+- #740's HTTP case needs no move under the new kinds; the proposal already says so.
 - `test:unit` becoming the same as `test` only adds the former local integration and functional files.
 
 ### Round 1 (2026-12-13, GPT-6.2 Sol, reviewed `2322330f`)

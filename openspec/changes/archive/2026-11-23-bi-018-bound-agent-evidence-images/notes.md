@@ -22,7 +22,6 @@ PR-A (#238) bounds every `fetch_evidence` image and PR-B (#239) records the prov
 ## Decisions made during implementation
 
 - **2026-11-23T00:16+11:00, task 4 (PR-B):** A Claude login failure keeps the kind `authentication_failed` but no result type or HTTP status: the adapter settles `agent_login_required` at that assistant message, as before. Waiting a bounded time for a later result was rejected because it delays every login failure to add two fields to a case the kind already names.
-
 - **2026-11-23T00:16+11:00, task 5 (PR-B):** A browser tab left open across the upgrade rejects a diagnostic carrying `provider_error`, since contract objects are closed, and shows "details unavailable" until it is reloaded. A versioned endpoint was rejected for the same reason as the readiness change in `bi-017-simplify-vm-agent-web-and-setup`: the frontend checks the API version as a fixed literal, and this panel is debug-only.
 
 - **2026-11-23T00:02+11:00, task 4 (PR-B):** `http_status` comes from Codex's `httpConnectionFailed`-style kinds and from Claude's result `api_error_status`, which Claude reports when it gives up on an HTTP error such as 529. The kind lists are the values read from Claude Code 2.1.319 and codex-cli 0.166.0; a newer CLI's new kind is retained as `unknown` until the lists are updated.

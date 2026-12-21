@@ -283,6 +283,7 @@ When a tracked stream leaves a subscription that remains authorized, the server 
 
 The server SHALL report the database's history identity in bootstrap, in every `ready` frame and on every HTTP response, and a restore SHALL give the database a new one. When the client sees a different history identity, it SHALL treat the whole scope as a restored-history boundary. Earlier reads lose their proof, queued writes and waiters from before the boundary are abandoned, and drafts are kept for comparison. The server SHALL refuse a command naming an earlier history identity.
 
+
 #### Scenario: Server running without a database
 
 - **GIVEN** a configured web API started without a database

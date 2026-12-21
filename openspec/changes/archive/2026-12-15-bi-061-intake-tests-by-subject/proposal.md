@@ -28,9 +28,7 @@ No product behaviour changes. Every test keeps its cases and assertions.
 Measured on `main` at `7472713c8` (2026-12-14).
 
 - **Layout.** 363 intake test files: 161 under `src/` and 202 under `tests/<area>/`. The 202 are 39 unit, 3 policy, 88 integration, 68 functional and 4 serial.
-
 - **The rule.** The [intake testing guide](../../../../intake-server/TESTING.md#layout-and-scripts) says: "Put tests of several modules together in their closest common area under `src/`. Cross-area tests go directly in `tests/<area>/`." BI-060's table took "modules" to be the modules a file imports.
-
 - **What the 202 files use.** A count of how often each file's cases use the names it imports at run time from `src`, leaving out `config.ts`, the model files and `errors`, and counting each area-specific support helper as its area:
 
   | Group                              | Files |
@@ -43,20 +41,15 @@ Measured on `main` at `7472713c8` (2026-12-14).
   This is an estimate from text, not a placement. The reviewed table in task 2 decides each file.
 
 - **The check accepts any file under `tests/<area>/`.** `tooling/test-placement/check.cjs` reports `legacy-location` for a `tests/` file that is nested or sits in a reserved directory, and `missing-source` for a `src/` test in a directory with no source. Nothing asks why a file is in `tests/`.
-
 - **Unit tests that assemble the app.** Eight plain `.test.ts` files import `createServer` from `src/api/server.ts` or a route module at run time: `agents/credential-routes`, `api/api`, `api/web-logging`, `attention/attention-routes`, `capture/capture-static`, `events/request-recorder-sequence`, `header/header-routes` and `records/records-existing`, all under `tests/`. Others may reach the server through a support helper; task 2 finds them. Thirteen route modules exist under `src` (`routes.ts`, `credential-routes.ts`).
-
 - **Files that cannot move.** The deployment smoke scripts (`smoke.sh`, `live-tools.sh`) name nine files under `tests/agents/`, and the VM image mounts that directory tree.
-
 - **Readers of test paths.** After BI-060 few readers name a test file:
   - `intake-server/scripts/run-media-pg.cjs` lists about 35 paths;
   - `.github/workflows/deep.yml` names five, two of them under `tests/`;
   - `.github/scripts/test_ci_paths.py` names the required audits;
   - `tooling/test-budgets/allow.json` keys its entries by path;
   - fourteen active OpenSpec changes, the intake testing guide and one qualification README mention paths in prose.
-
 - **What already works for tests in `src`.** The app image, the source lints, knip, the three source scans, the budget report and the impact tool handle `src/**/*.test.ts` since BI-060. Support and fixtures are imported through `#test/`, so those imports do not change when a file moves.
-
 - **The move tooling is gone.** BI-060's `intake-move.cjs` and its table were deleted in #804. The inventory reporter, the suite reporter, the guard and `tier-baseline.yml`'s fast run remain.
 
 ## Scope and non-goals

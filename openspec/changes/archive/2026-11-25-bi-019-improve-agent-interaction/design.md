@@ -4,12 +4,12 @@
 
 The change touches three layers that already exist. No new service or table is needed; the only new dependency is `@radix-ui/react-dialog`, for task 1.
 
-| Layer             | Before this change                                                                                                                                                                                | Evidence                                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Dialog            | A native `<dialog>` opened with `showModal()`. It closed on `cancel` (Esc) or Close through the owner's `onClose`, and had no backdrop handling. Task 1 replaced it with Radix Dialog (see below) | `frontend/src/components/ui/Dialog.tsx`; owners guard unsaved work in `onClose` (`ProcessingWorkspace.tsx`, the drawer) |
-| Question contract | `SessionAskArgs` holds one `kind` (`quantity` or `clarification`) and one `prompt`. The retained envelope is `bench-intake-session/1` with the question payload                                   | `contracts/src/sessions.ts`, `intake-server/src/agents/tools/handlers.ts` (`ask`)                                       |
-| Answer            | `bench-intake-answer/1` holds one value. A session answer becomes one capture edit (a lot quantity or a note), plus an `answer` inbox item and relying-session notices, in one transaction        | `intake-server/src/processing/session-answers.ts`, `contracts/src/sessions.ts` (`SessionInboxItem`)                     |
-| UI                | `QuestionAnswer` is a single field, validated on submit with a generic message. `DrawerAnswers` pins drafts per question and shows disabled option placeholders                                   | `frontend/src/components/processing/QuestionAnswer.tsx`, `DrawerAnswers.tsx`                                            |
+| Layer | Before this change | Evidence |
+| --- | --- | --- |
+| Dialog | A native `<dialog>` opened with `showModal()`. It closed on `cancel` (Esc) or Close through the owner's `onClose`, and had no backdrop handling. Task 1 replaced it with Radix Dialog (see below) | `frontend/src/components/ui/Dialog.tsx`; owners guard unsaved work in `onClose` (`ProcessingWorkspace.tsx`, the drawer) |
+| Question contract | `SessionAskArgs` holds one `kind` (`quantity` or `clarification`) and one `prompt`. The retained envelope is `bench-intake-session/1` with the question payload | `contracts/src/sessions.ts`, `intake-server/src/agents/tools/handlers.ts` (`ask`) |
+| Answer | `bench-intake-answer/1` holds one value. A session answer becomes one capture edit (a lot quantity or a note), plus an `answer` inbox item and relying-session notices, in one transaction | `intake-server/src/processing/session-answers.ts`, `contracts/src/sessions.ts` (`SessionInboxItem`) |
+| UI | `QuestionAnswer` is a single field, validated on submit with a generic message. `DrawerAnswers` pins drafts per question and shows disabled option placeholders | `frontend/src/components/processing/QuestionAnswer.tsx`, `DrawerAnswers.tsx` |
 
 Admission does not pin tool input schemas. Only `agents/tools/server.ts` publishes `inputSchema` from the contract. So the `ask` schema can change for `native-agent/2` and `shared-vm-agent/3` sessions without a profile bump. `shared-vm-agent/2` is retired: the runner settles its attempts as failed before any worker starts, so only its retained history needs to stay readable.
 
@@ -182,9 +182,7 @@ Rejected: changing `CaptureEdit` to carry several changes. That is a wider contr
   - Both gain the batch's live `lots` and, per step, `ready_lots`: distinct live lots with a ready job at that step. Part jobs, which `countSteps` also counts, don't add to `ready_lots`. `lots` is Examine's "lots formed"; Research, Images and Inventory read "`ready_lots` of `lots` lots".
   - Each batch step entry gains `paused`, from `agents/pause.ts`. `batch_steps` holds at most five batches, chosen from the open batch and those with active work, so the header read also gains `paused_batches`: the scoped paused batches, the open one first, up to 20 with a `truncated` flag, each with its name, whether or not it has jobs.
   - All are counted in the same queries as the existing counts, in `header/processing.ts` and the attention read.
-
 - **States:** `SegmentState` becomes `done | working | waiting_for_you | paused | queued | not_started | failed`. `processingSegments` derives it in this order:
-
   1. failed;
   2. working, when `running > 0`, even in a paused batch, because a turn already started finishes;
   3. paused, when the batch is paused and the step isn't done;
@@ -194,20 +192,16 @@ Rejected: changing `CaptureEdit` to carry several changes. That is a wider contr
   7. otherwise not started.
 
   A stage the read doesn't count keeps today's fallback to its retained jobs' states, which `retainedState` maps to the new states (running to working, waiting for the operator to waiting for you, queued to queued), so an uncounted stage isn't drawn as not started.
-
 - **Fill:**
   - The fill is `ready_lots / lots` for Research, Images and Inventory, and Examine's lead job's state for Examine. A step in progress without counts tints the whole segment.
   - `RUNNING_WITHOUT_FRACTION` is removed, so no share is invented (the "Expand work steps" requirement).
   - Each state also has a glyph or pattern, so colour isn't the only cue.
-
 - **Motion:** only `working` animates, with a moving sheen built from the motion tokens, and only while the read it comes from is fresh and available. Rows kept from a failed or stale read, and an open batch whose state comes from cached attention counts that aren't current, are drawn still. It is still under `media.reducedMotion`.
-
 - **Popover:**
   - 520 px on desktop (`media` above compact), a full-width sheet on a phone.
   - Each stage row is a `Link` to `batchHref(batch, {tab: 'processing', step})`.
   - The status line is the newest `latest_status` among that stage's `active_sessions` whose attempt is the job's current one (a `current` flag task 8 adds) and not cancelled or superseded, else a reason derived from the counts (done, queued behind earlier steps, paused at, not started). `active_sessions` holds only queued, running, waiting or slot-holding sessions, up to 50, so a finished stage or one whose sessions fall outside that list shows the reason, not an older agent line. A cancelled or superseded attempt still holding a slot stays in the occupancy details but never supplies a stage's status line.
   - Resume uses the existing pause route. Pause all can pause a batch with no jobs, which today's popover, grouping by work items and sessions, wouldn't show; every batch in `paused_batches` gets a group with Resume, the open batch included; when the list is truncated, the popover says so and links to the Agents page, where Pause all and Resume all already live.
-
 - **Rejected:** a timer-based progress estimate. The header spec forbids invented progress.
 
 ### Session rows, failures and the Agents page (Fixes page S1–S3, S6)
@@ -251,15 +245,15 @@ The design is the canvas board FixAnsweredQuestion.
 
 **Named reasons instead of `stale`.** One pure function, `questionStanding`, returns why a pinned form is or isn't answerable, from the current read and the form's own confirmed result:
 
-| Standing                                       | Without a draft                                   | With a draft or an unconfirmed retry                                                                    |
-| ---------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `open`                                         | The form                                          | The form                                                                                                |
-| `context_moved` (capture revision moved)       | The clean form follows the new revision, as today | The draft is kept with "Its saved context changed…"                                                     |
-| `answered_here` (this form's confirmed answer) | The folded Answered line                          | Not possible: confirmation clears the draft                                                             |
-| `answered_elsewhere`                           | The folded Answered line                          | The draft is kept with "Answered elsewhere; your unsaved answer can't be sent", above the Answered line |
-| `replaced` (closed, with `replaced_by`)        | "Replaced by a newer question", linking it        | The draft is kept with the superseded warning                                                           |
-| `closed` (superseded, no replacement)          | "No longer asked", linking the session            | The draft is kept with the superseded warning                                                           |
-| `gone` (not in the read)                       | Nothing                                           | The draft is kept with the superseded warning                                                           |
+| Standing | Without a draft | With a draft or an unconfirmed retry |
+| --- | --- | --- |
+| `open` | The form | The form |
+| `context_moved` (capture revision moved) | The clean form follows the new revision, as today | The draft is kept with "Its saved context changed…" |
+| `answered_here` (this form's confirmed answer) | The folded Answered line | Not possible: confirmation clears the draft |
+| `answered_elsewhere` | The folded Answered line | The draft is kept with "Answered elsewhere; your unsaved answer can't be sent", above the Answered line |
+| `replaced` (closed, with `replaced_by`) | "Replaced by a newer question", linking it | The draft is kept with the superseded warning |
+| `closed` (superseded, no replacement) | "No longer asked", linking the session | The draft is kept with the superseded warning |
+| `gone` (not in the read) | Nothing | The draft is kept with the superseded warning |
 
 The superseded warning shows only with a draft or an unconfirmed retry. The decision is made during render from the read and from the answer handler's confirmed outcome; no Effect watches the read. The step page's first pin takes only an open question; a `?question=` that names an answered or replaced question renders its card, never a form.
 
@@ -347,22 +341,22 @@ Mark    = { kind: 'circle' | 'ellipse' | 'box' | 'arrow' | 'highlight', geometry
 
 ## State, authority and failure behavior
 
-| Case                                                              | Outcome                                                                                                                                                                                                                                                                                                                                             |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Question superseded or capture changed while drafting             | The existing stale banner. The draft is kept with every step; it can't be applied to another question                                                                                                                                                                                                                                               |
-| Question answered from this form                                  | It folds to its Answered line; no warning (task 13)                                                                                                                                                                                                                                                                                                 |
-| Question answered elsewhere, no draft                             | It folds to its Answered line; with a draft, the draft is kept with "Answered elsewhere" (task 13)                                                                                                                                                                                                                                                  |
-| A figure's source version is removed after the ask                | The card shows "Photo removed" for that figure; the question stays answerable (task 14)                                                                                                                                                                                                                                                             |
-| A figure render fails or is still queued                          | The card shows "Picture couldn't be made" or "Preparing picture…" in its place; the question stays answerable (task 14)                                                                                                                                                                                                                             |
-| Answer validation fails on the server                             | 422 `invalid_answer`; nothing recorded. The error body gains an optional `step_id`, which the client keeps on `IntakeRequestError`. A confirmed refusal clears the pinned submission, so the draft stays editable, and the form marks the named step, or shows a general message. An uncertain failure keeps the original payload and key, as today |
-| Lost response after commit                                        | Retry with the same key returns the first answer, as today                                                                                                                                                                                                                                                                                          |
-| `/1` question open when the change deploys                        | It keeps answering through `/1`; no migration                                                                                                                                                                                                                                                                                                       |
-| An agent sends the `/1` shape after deploy                        | Refused as `validation_failed`, with issues showing the `/2` shape, which the agent can correct (correctable validation already exists)                                                                                                                                                                                                             |
-| Backdrop click while saving (`closeDisabled`)                     | Ignored                                                                                                                                                                                                                                                                                                                                             |
-| History entry about a retired lot or removed evidence             | Details kept from the retained output; the link becomes "Lot retired" / "Photo removed"                                                                                                                                                                                                                                                             |
-| Live update while older pages are loaded                          | The page re-reads the newest page and replaces it, keeping loaded older pages de-duplicated by entry ID; if the new page doesn't reach them, they are dropped and Load older starts again from the new page                                                                                                                                         |
-| A row committed after a page that should hold it by time was read | `created_at` is the transaction's start time, so a slow write can sort behind rows already shown. It appears when the newest page is next re-read if it falls within it, and otherwise when the page is next opened                                                                                                                                 |
-| A cited URL that no longer resolves                               | The link opens it anyway; the app makes no claim about it                                                                                                                                                                                                                                                                                           |
+| Case | Outcome |
+| --- | --- |
+| Question superseded or capture changed while drafting | The existing stale banner. The draft is kept with every step; it can't be applied to another question |
+| Question answered from this form | It folds to its Answered line; no warning (task 13) |
+| Question answered elsewhere, no draft | It folds to its Answered line; with a draft, the draft is kept with "Answered elsewhere" (task 13) |
+| A figure's source version is removed after the ask | The card shows "Photo removed" for that figure; the question stays answerable (task 14) |
+| A figure render fails or is still queued | The card shows "Picture couldn't be made" or "Preparing picture…" in its place; the question stays answerable (task 14) |
+| Answer validation fails on the server | 422 `invalid_answer`; nothing recorded. The error body gains an optional `step_id`, which the client keeps on `IntakeRequestError`. A confirmed refusal clears the pinned submission, so the draft stays editable, and the form marks the named step, or shows a general message. An uncertain failure keeps the original payload and key, as today |
+| Lost response after commit | Retry with the same key returns the first answer, as today |
+| `/1` question open when the change deploys | It keeps answering through `/1`; no migration |
+| An agent sends the `/1` shape after deploy | Refused as `validation_failed`, with issues showing the `/2` shape, which the agent can correct (correctable validation already exists) |
+| Backdrop click while saving (`closeDisabled`) | Ignored |
+| History entry about a retired lot or removed evidence | Details kept from the retained output; the link becomes "Lot retired" / "Photo removed" |
+| Live update while older pages are loaded | The page re-reads the newest page and replaces it, keeping loaded older pages de-duplicated by entry ID; if the new page doesn't reach them, they are dropped and Load older starts again from the new page |
+| A row committed after a page that should hold it by time was read | `created_at` is the transaction's start time, so a slow write can sort behind rows already shown. It appears when the newest page is next re-read if it falls within it, and otherwise when the page is next opened |
+| A cited URL that no longer resolves | The link opens it anyway; the app makes no claim about it |
 
 Authority is unchanged. Only the operator's answer route applies capture edits from a question's answer; agents create the questions.
 

@@ -25,7 +25,6 @@
 
 - **Capacity stays at 2.** The design lowers the per-file capacity to 1 if the full tiers regress or a deadline is hit. No deadline was hit and no moved file failed in the full PG and process tiers with the host decoder. The before and after tier totals ran under different machine load, so they cannot show whether the tiers got slower or faster. The per-file comparison below, run back to back under the same load, is the evidence instead. The measurements are in the PR description.
 - **Files that ran slightly slower stay on the host decoder.** The design keeps a moved file's decodes on Docker if host decoding makes it slower. In the first paired run, `record-effects`, `batch-settings-journey` and `supported-effects` were 1 to 5 seconds slower on the branch. Three more paired rounds, alternating which side ran first, did not confirm it:
-
   - `record-effects` was slower on whichever side ran second, and the averages were within a second of each other.
   - `batch-settings-journey` took the same time on both sides.
   - `supported-effects` stayed 0 to 2 seconds slower, about 2% of 82 seconds.

@@ -22,14 +22,14 @@ Pino's defaults are looser than this server's logging rules, and two review roun
 
 Every record written through `log`, `request.log` or `fastify.log`, by any call shape, inside or outside a request:
 
-|    | Guarantee                                                             |
-| -- | --------------------------------------------------------------------- |
-| G1 | holds `time`, `level` and `role` once each, from the process          |
-| G2 | holds `event`, `message` or both                                      |
-| G3 | holds each bound identifier once, with the bound value                |
+| | Guarantee |
+| --- | --- |
+| G1 | holds `time`, `level` and `role` once each, from the process |
+| G2 | holds `event`, `message` or both |
+| G3 | holds each bound identifier once, with the bound value |
 | G4 | is written without throwing, whatever the logged value does when read |
-| G5 | has every string redacted and clipped                                 |
-| G6 | is valid JSON of at most 65536 bytes                                  |
+| G5 | has every string redacted and clipped |
+| G6 | is valid JSON of at most 65536 bytes |
 
 The contract test (task 1) runs every combination of:
 
@@ -92,13 +92,13 @@ Two mechanisms, each for what it does well:
 
 What is and is not in a request's context:
 
-| Code                                                             | Carries the request's ID?                                       |
-| ---------------------------------------------------------------- | --------------------------------------------------------------- |
-| The handler and the work it awaits                               | Yes, from the context                                           |
-| Anything logged through `request.log`                            | Yes, from the bound field                                       |
-| The request recorder's `finish`, `close` and upgrade paths       | Yes: it keeps passing `request.id` explicitly, as it does today |
-| An event listener or timer that fires after the handler returned | Only through `request.log` or an explicit field                 |
-| Work started outside any request                                 | No                                                              |
+| Code | Carries the request's ID? |
+| --- | --- |
+| The handler and the work it awaits | Yes, from the context |
+| Anything logged through `request.log` | Yes, from the bound field |
+| The request recorder's `finish`, `close` and upgrade paths | Yes: it keeps passing `request.id` explicitly, as it does today |
+| An event listener or timer that fires after the handler returned | Only through `request.log` or an explicit field |
+| Work started outside any request | No |
 
 **Media worker.** The context opens when a command is claimed and closes when it settles, so decoding, publication and their failures all carry `batch_id`. This replaces the one `child()` call, which is made only after a decode has failed. An idle pass runs outside it.
 
@@ -198,11 +198,11 @@ The codemod reads each event's level from the catalogue. Every logger parameter 
 
 No persisted state is added or altered. The module holds three process-local values:
 
-| Value          | Meaning                                               | Set by                                                               | Cleared by                  | Read by                              | Invariant                                                       |
-| -------------- | ----------------------------------------------------- | -------------------------------------------------------------------- | --------------------------- | ------------------------------------ | --------------------------------------------------------------- |
-| role and level | The process's role name and minimum level             | `configureLog`, once at the entry point                              | Never                       | Every record, on both Pino instances | A record before configuration has role `unset` and level `info` |
-| context store  | The identifiers of the request or command in progress | `withLogContext`, for its callback and the work that callback awaits | The end of that async chain | The `mixin`, per record              | Never visible to work started outside the chain                 |
-| output stream  | Where finished lines go                               | Module load (stderr); `captureLogs` and the test preload             | The helper's cleanup        | Every record                         | Production code never swaps it                                  |
+| Value | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| role and level | The process's role name and minimum level | `configureLog`, once at the entry point | Never | Every record, on both Pino instances | A record before configuration has role `unset` and level `info` |
+| context store | The identifiers of the request or command in progress | `withLogContext`, for its callback and the work that callback awaits | The end of that async chain | The `mixin`, per record | Never visible to work started outside the chain |
+| output stream | Where finished lines go | Module load (stderr); `captureLogs` and the test preload | The helper's cleanup | Every record | Production code never swaps it |
 
 Failure behaviour:
 

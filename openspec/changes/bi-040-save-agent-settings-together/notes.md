@@ -35,8 +35,8 @@ The plan is unmerged, so fixture and test detail warrants a lower bar.
 
 **Checks run on the round 1 commit:**
 
-| Check                                                                                                               | Result                                                                     |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Check                                                                                                        | Result                                                                     |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | `openspec validate bi-040-save-agent-settings-together --strict`                                                    | Passed                                                                     |
 | `pnpm openspec:overlap --change bi-040-save-agent-settings-together`                                                | Passed. It warns only that four active changes touch the same capabilities |
 | `npx remark docs/PLANNED_FUNCTIONALITY.md openspec/changes/bi-040-save-agent-settings-together --frail --no-stdout` | Passed                                                                     |

@@ -16,19 +16,19 @@ This change moves those groups into subfolders named for their responsibility. E
 
 Files directly in each folder on `main` at `fcdd32ef2`, tests included (`git ls-tree -r --name-only`):
 
-| Folder                               | Files | Existing subfolders                              |
-| ------------------------------------ | ----- | ------------------------------------------------ |
-| `frontend/src/components/processing` | 125   | `fixtures`                                       |
-| `frontend/src/components/ui`         | 124   | `fixtures`                                       |
-| `intake-server/src/processing`       | 99    | `match`                                          |
-| `intake-server/src/agents`           | 98    | `model-catalog`, `session`, `shared-vm`, `tools` |
-| `intake-server/src/media`            | 91    | none                                             |
-| `intake-server/src/agents/shared-vm` | 86    | none                                             |
-| `intake-server/src/agents/session`   | 61    | none                                             |
-| `contracts/src`                      | 57    | `testing`                                        |
-| `intake-server/src/review`           | 50    | none                                             |
-| `intake-server/src/capture`          | 49    | none                                             |
-| `intake-server/src/execution`        | 46    | `attachments`, `effects`                         |
+| Folder | Files | Existing subfolders |
+| --- | --- | --- |
+| `frontend/src/components/processing` | 125 | `fixtures` |
+| `frontend/src/components/ui` | 124 | `fixtures` |
+| `intake-server/src/processing` | 99 | `match` |
+| `intake-server/src/agents` | 98 | `model-catalog`, `session`, `shared-vm`, `tools` |
+| `intake-server/src/media` | 91 | none |
+| `intake-server/src/agents/shared-vm` | 86 | none |
+| `intake-server/src/agents/session` | 61 | none |
+| `contracts/src` | 57 | `testing` |
+| `intake-server/src/review` | 50 | none |
+| `intake-server/src/capture` | 49 | none |
+| `intake-server/src/execution` | 46 | `attachments`, `effects` |
 
 `media-decoder/src/chip-logos/logos` holds 483 files, but they are the reference logo set and stay as they are.
 

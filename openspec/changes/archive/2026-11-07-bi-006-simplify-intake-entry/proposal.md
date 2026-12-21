@@ -29,23 +29,19 @@ This change covers Claude and Codex only. Gemini/Antigravity is a separate futur
 ## Current behavior and evidence
 
 **Subjects are human-created.**
-
 - Processing jobs belong to a lot or Part subject that the operator adds through Review. The add controls are `frontend/src/components/review/ReviewWorkspace.tsx` "Add physical lot" and "Add shared Part proposal"; these produce `add_lot`/`add_part` capture edits (`contracts/src/capture.ts`).
 - `ProcessingWorkspace.tsx` lists only saved, non-retired subjects. Evidence links to subjects through `linked_subject_ids` (`contracts/src/media.ts`).
 - `bi-003-batch-settings-overhaul` removed the Capture lot panes. A fresh photo-only batch therefore shows "0 physical lots · 0 shared Part proposals" and cannot be processed.
 
 **There are five sequential stages.**
-
 - `stageOrder` is `reading → identifying → research → images → inventory` (`intake-server/src/processing/model.ts`).
 - A job is unique by batch, subject and stage. Consumers need *ready* exact predecessors (`processing/ARCHITECTURE.md`, "Exact predecessor lineage").
 
 **Each attempt returns one proposal or one question.**
-
 - The native prompt requires "exactly one non-null proposal or question" (`intake-server/src/agents/prompt.ts`).
 - A question ends the attempt and releases the lane. An accepted answer creates fresh attempts and replaces every attempt downstream of it ("Questions and human edits").
 
 **Native sessions are single-shot and have no tools.**
-
 - `claude.ts` runs `claude -p` with `--tools ""`, a strict empty MCP config and `--no-session-persistence`. It refuses any tool except `StructuredOutput`.
 - `codex.ts` starts one thread and one turn over app-server.
 - The agents architecture says no native session is ever revived automatically. Progress is "one bounded progress phase".
@@ -55,12 +51,10 @@ This change covers Claude and Codex only. Gemini/Antigravity is a separate futur
 **Inputs are sealed.** Evidence added to the attempt's scoped closure (its subject, linked Part and their media) after it is queued makes that input noncurrent, and it does not reach the running attempt. Evidence for unrelated subjects does not affect it.
 
 **What the installed CLIs offer** (checked 2026-11-05, from local help and generated schemas; no inference run):
-
 - **Claude Code 2.1.318:** `--resume`, `--fork-session`, `--session-id`, `--input-format stream-json`, `--mcp-config` and `--strict-mcp-config`.
 - **Codex 0.166.0 app-server:** stable `thread/resume`, `turn/start` and `turn/steer` (adds input to an in-flight turn), and a `config` override that can supply MCP servers. Client-supplied `dynamicTools` on `thread/start` exist only behind `--experimental`.
 
 **Not yet verified:**
-
 - Live provider behavior.
 - How Claude handles stream-JSON user messages that arrive mid-turn.
 - Whether either provider calls MCP tools reliably enough for streamed proposals.
@@ -70,7 +64,6 @@ All three need a qualification spike. Native agent support is still labelled `na
 ## Scope and non-goals
 
 **In scope**
-
 - **Agent session protocol.**
   - Long-lived, resumable native sessions for Claude and Codex.
   - An app-owned tool server scoped to one session, with tools for status, proposals, lot proposals, questions, chat replies, evidence fetch and inbox read.
@@ -97,7 +90,6 @@ All three need a qualification spike. Native agent support is still labelled `na
 - **Settings and copy.** Concurrency in Agent settings, and updated architecture docs.
 
 **Non-goals**
-
 - Gemini/Antigravity (BI-007).
 - Direct API SDK agents that bypass the CLIs.
 - Web, shell, filesystem or inventory-write tools for agents.
@@ -106,13 +98,11 @@ All three need a qualification spike. Native agent support is still labelled `na
 - Rewriting historical sealed inputs or migrating old jobs to the new stages.
 
 **Compatibility**
-
 - Existing profiles, inputs `/1`–`/5`, commands and envelopes keep their bytes and stay displayable.
 - The new behavior is a new profile, `native-agent/2`, plus a matching deterministic fixture profile for tests.
 - Old batches keep their Reading and Identifying history.
 
 **Authority changes the operator has approved**
-
 - Agents get the narrow app-owned tool server.
 - Session transcripts persist in the private agent state root.
 - The agent may create draft lots and evidence links, labelled AI-proposed. This relaxes "suggestions never write capture" for draft lots only. Human values, approval and inventory effects stay human.
@@ -121,7 +111,6 @@ All three need a qualification spike. Native agent support is still labelled `na
 ## Reuse and dependency assessment
 
 Existing stack:
-
 - Claude CLI and Codex app-server adapters (`intake-server/src/agents/*`).
 - DBOS 5.4.0 queues and workflows.
 - PostgreSQL with Drizzle and explicit locking SQL.
@@ -129,18 +118,17 @@ Existing stack:
 - typebox contracts.
 - No MCP, Claude Agent SDK or Codex SDK package is installed (`intake-server/package.json`).
 
-| Option and relevant version                                                                                                                                                           | Goal fit and strengths                                                                                                                                                                                                                                                                             | Limitations, risks and total adoption cost                                                                                                                                         | Primary evidence and date checked                                                                                                                               | Unknowns / proof of fit                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Extend the existing CLI adapters** (Claude Code 2.1.318, Codex 0.166.0) with resume and mid-turn input                                                                              | Keeps the qualified subscription/API-key auth boundary, environment allowlist and process-group reaping. Both CLIs resume. Codex `turn/steer` delivers mid-turn input.                                                                                                                             | Claude has no documented mid-turn injection beyond stream-JSON queuing. The adapters grow session state, and resume adds transcript retention.                                     | Local `claude --help`, `codex app-server generate-json-schema [--experimental]`, 2026-11-05                                                                     | Mid-turn behavior and resume after a worker restart need a deterministic-CLI test plus a later authorized live check. |
-| **App-owned MCP tool server** using the official MCP TypeScript SDK (v1 `@modelcontextprotocol/sdk` 1.32.1 maintenance line; v2 split `@modelcontextprotocol/server`/`node` packages) | One tool contract serves Claude (`--mcp-config`, tool allowlist), Codex (`config` MCP servers) and later Antigravity (MCP/ACP). Streamable HTTP on loopback with a per-session capability fits the worker. Reference implementation: v1 is MIT, and v2 (chosen in the design spike) is Apache-2.0. | New runtime dependency. v1/v2 transition means choosing a line now. Agents gain a tool surface that must stay narrow.                                                              | [typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk), [Socket 1.32.1](https://socket.dev/npm/package/@modelcontextprotocol/sdk), 2026-11-05 | The exact v2 version and its Fastify/Node 24 fit need a spike. A tool-only allowlist must be proven on both CLIs.     |
-| **Codex `dynamicTools`** (app-server experimental)                                                                                                                                    | Tools are handled in-protocol over the existing JSON-RPC, with no extra server.                                                                                                                                                                                                                    | Experimental API in 0.166.0. Codex-only, so Claude still needs MCP and there would be two tool paths.                                                                              | Generated experimental schema, 2026-11-05                                                                                                                       | Stability. Rejected for now; revisit if it becomes stable.                                                            |
-| **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`)                                                                                                                               | In-process `createSdkMcpServer`, async-iterable streaming input, `resume` and `forkSession`.                                                                                                                                                                                                       | Replaces the qualified CLI boundary and environment controls. Claude-only. Distributed under Anthropic's commercial terms rather than an OSI licence.                              | [Agent SDK TypeScript reference](https://platform.claude.com/docs/en/agent-sdk/typescript), 2026-11-05                                                          | Not adopted. Reconsider only if CLI stream-JSON cannot deliver mid-turn input acceptably.                             |
-| **DBOS messaging** (`DBOS.send`/`recv`/`setEvent`, 5.4.0)                                                                                                                             | Durable exactly-once delivery to a workflow, already a dependency.                                                                                                                                                                                                                                 | Messages belong to a workflow ID, while a session's inbox must outlive a worker restart and a new resume workflow. Operator-visible history and the UI need queryable rows anyway. | [Workflow communication](https://docs.dbos.dev/typescript/tutorials/workflow-communication), 2026-11-05                                                         | Used for waking and resume scheduling only. The inbox and outbox are Processing-owned PostgreSQL tables.              |
-| **ACP bridge adapters** (community `acp-adapter`, `adapter-acp`)                                                                                                                      | One protocol across Claude, Codex and Antigravity.                                                                                                                                                                                                                                                 | Community projects. The Claude path rides the Agent SDK. They add a layer between us and the containment flags we rely on.                                                         | [acp-adapter](https://awesome.ecosyste.ms/projects/github.com%2Fbeyond5959%2Facp-adapter), 2026-11-05                                                           | Rejected here. Antigravity's native `agy acp` is assessed under BI-007.                                               |
-| **Custom tool protocol** (structured tags in model text)                                                                                                                              | No dependency.                                                                                                                                                                                                                                                                                     | Fragile parsing, no schema enforcement by the provider, and no reuse for future providers.                                                                                         | —                                                                                                                                                               | Rejected.                                                                                                             |
+| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
+| --- | --- | --- | --- | --- |
+| **Extend the existing CLI adapters** (Claude Code 2.1.318, Codex 0.166.0) with resume and mid-turn input | Keeps the qualified subscription/API-key auth boundary, environment allowlist and process-group reaping. Both CLIs resume. Codex `turn/steer` delivers mid-turn input. | Claude has no documented mid-turn injection beyond stream-JSON queuing. The adapters grow session state, and resume adds transcript retention. | Local `claude --help`, `codex app-server generate-json-schema [--experimental]`, 2026-11-05 | Mid-turn behavior and resume after a worker restart need a deterministic-CLI test plus a later authorized live check. |
+| **App-owned MCP tool server** using the official MCP TypeScript SDK (v1 `@modelcontextprotocol/sdk` 1.32.1 maintenance line; v2 split `@modelcontextprotocol/server`/`node` packages) | One tool contract serves Claude (`--mcp-config`, tool allowlist), Codex (`config` MCP servers) and later Antigravity (MCP/ACP). Streamable HTTP on loopback with a per-session capability fits the worker. Reference implementation: v1 is MIT, and v2 (chosen in the design spike) is Apache-2.0. | New runtime dependency. v1/v2 transition means choosing a line now. Agents gain a tool surface that must stay narrow. | [typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk), [Socket 1.32.1](https://socket.dev/npm/package/@modelcontextprotocol/sdk), 2026-11-05 | The exact v2 version and its Fastify/Node 24 fit need a spike. A tool-only allowlist must be proven on both CLIs. |
+| **Codex `dynamicTools`** (app-server experimental) | Tools are handled in-protocol over the existing JSON-RPC, with no extra server. | Experimental API in 0.166.0. Codex-only, so Claude still needs MCP and there would be two tool paths. | Generated experimental schema, 2026-11-05 | Stability. Rejected for now; revisit if it becomes stable. |
+| **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`) | In-process `createSdkMcpServer`, async-iterable streaming input, `resume` and `forkSession`. | Replaces the qualified CLI boundary and environment controls. Claude-only. Distributed under Anthropic's commercial terms rather than an OSI licence. | [Agent SDK TypeScript reference](https://platform.claude.com/docs/en/agent-sdk/typescript), 2026-11-05 | Not adopted. Reconsider only if CLI stream-JSON cannot deliver mid-turn input acceptably. |
+| **DBOS messaging** (`DBOS.send`/`recv`/`setEvent`, 5.4.0) | Durable exactly-once delivery to a workflow, already a dependency. | Messages belong to a workflow ID, while a session's inbox must outlive a worker restart and a new resume workflow. Operator-visible history and the UI need queryable rows anyway. | [Workflow communication](https://docs.dbos.dev/typescript/tutorials/workflow-communication), 2026-11-05 | Used for waking and resume scheduling only. The inbox and outbox are Processing-owned PostgreSQL tables. |
+| **ACP bridge adapters** (community `acp-adapter`, `adapter-acp`) | One protocol across Claude, Codex and Antigravity. | Community projects. The Claude path rides the Agent SDK. They add a layer between us and the containment flags we rely on. | [acp-adapter](https://awesome.ecosyste.ms/projects/github.com%2Fbeyond5959%2Facp-adapter), 2026-11-05 | Rejected here. Antigravity's native `agy acp` is assessed under BI-007. |
+| **Custom tool protocol** (structured tags in model text) | No dependency. | Fragile parsing, no schema enforcement by the provider, and no reuse for future providers. | — | Rejected. |
 
 **Recommendation**
-
 - Extend the existing CLI adapters with resumable sessions.
 - Expose session tools through one app-owned MCP server built on the official TypeScript SDK. Pick v1 or v2 in the design spike, preferring v2 if it runs on Node 24.
 - Keep the inbox and outbox as Processing-owned PostgreSQL state, with DBOS used for waking and resume scheduling.
@@ -181,13 +169,11 @@ This keeps one provider-neutral tool contract and the existing containment bound
 ## Impact and dependencies
 
 **Applications**
-
 - `intake-server`: processing, agents, capture and media input boundaries; migrations; grants.
 - `contracts`: new input, command, envelope and session versions, and tool schemas.
 - `frontend`: Capture, Review and Processing views; Agent sessions; the header.
 
 **State**
-
 - New tables:
   - session state and transcript reference
   - outbox items, with typed kinds status/observation/lot/regroup/proposal/question/reply
@@ -198,7 +184,6 @@ This keeps one provider-neutral tool contract and the existing containment bound
 - A configurable concurrency limit replaces the single-lane rule for `native-agent/2`.
 
 **Prerequisites and evidence**
-
 - The merged `native-agent/1` integration is the base.
 - Live provider qualification is pending and needs separate authorization. Deterministic CLI fixtures and the synthetic profile carry automated evidence.
 - The shared Processing application name and large-preview limits are merged (#93), so the `bench-sessions` queue in design D9 registers under `bench-intake-processing`.

@@ -8,13 +8,13 @@ Planned; no delivery PR has started.
 
 Mitch decided on 2026-12-11 to split "Match with Examine" into four changes, so each is planned and reviewed on its own. This change holds the provisional answers part. See [`bi-048-match-with-examine`'s notes](../bi-048-match-with-examine/notes.md#changes-to-the-plan) for the whole split.
 
-| Task here                                                         | Task in `bi-048-match-with-examine` before the split |
-| ----------------------------------------------------------------- | ---------------------------------------------------- |
-| 1. Provisional answers                                            | 4                                                    |
-| 2. Confirm before approval                                        | 5                                                    |
-| 3. Sequence test: advice, provisional answers, Change and Confirm | 7                                                    |
-| 4. Live VM check of a provisional answer                          | The provisional part of 10                           |
-| 5. Sync specs and archive                                         | 11 (this change's share)                             |
+| Task here | Task in `bi-048-match-with-examine` before the split |
+| --- | --- |
+| 1. Provisional answers | 4 |
+| 2. Confirm before approval | 5 |
+| 3. Sequence test: advice, provisional answers, Change and Confirm | 7 |
+| 4. Live VM check of a provisional answer | The provisional part of 10 |
+| 5. Sync specs and archive | 11 (this change's share) |
 
 - Old PR-C became PR-A, and the provisional part of old PR-E became PR-E.
 - PM-4 and PM-7 moved here with their recommendations and alternatives unchanged.

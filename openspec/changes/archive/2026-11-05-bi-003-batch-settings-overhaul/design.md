@@ -30,15 +30,15 @@ Retain scoped validated HTTP commands and existing socket hints. Socket writes a
 
 Use a 500ms idle debounce for valid settings, flush on blur for valid completed fields, and pause during IME composition. A checkbox/select change can schedule immediately. The interval is a UI choice, not a persistence guarantee. Instructions participate in the same per-batch revision queue while retaining their own immutable instruction command. Settings and instructions may produce separate acknowledged commands; expose their pending/error states separately and mark the panel fully saved only when both match the current drafts.
 
-| State         | Behaviour                                                                                                                                                                         |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Clean         | Display acknowledged retained values and revision.                                                                                                                                |
-| Dirty/invalid | Preserve RHF draft, report navigation dirtiness synchronously; validate locally and do not send invalid values.                                                                   |
-| Saving        | Freeze exact payload, loaded revision and delivery key; retain later edits separately. One batch mutation at a time, including instructions.                                      |
-| Acknowledged  | Adopt only that receipt as the next revision. Do not reset newer draft fields; construct their next request from the acknowledged result only when no external conflict is known. |
-| Conflict      | Stop queue; preserve local and server versions. Offer explicit compare/reload/keep-and-resolve controls; no automatic merge.                                                      |
-| Unconfirmed   | Freeze original request identity and stop new commands. Reconcile saved state or explicitly retry identical bytes/key; no automatic newly keyed retry.                            |
-| Disconnected  | Disable/grey editable controls, keep draft and request state in the mounted owner. Reconnect performs scoped read/reconciliation before admitting writes.                         |
+| State | Behaviour |
+| --- | --- |
+| Clean | Display acknowledged retained values and revision. |
+| Dirty/invalid | Preserve RHF draft, report navigation dirtiness synchronously; validate locally and do not send invalid values. |
+| Saving | Freeze exact payload, loaded revision and delivery key; retain later edits separately. One batch mutation at a time, including instructions. |
+| Acknowledged | Adopt only that receipt as the next revision. Do not reset newer draft fields; construct their next request from the acknowledged result only when no external conflict is known. |
+| Conflict | Stop queue; preserve local and server versions. Offer explicit compare/reload/keep-and-resolve controls; no automatic merge. |
+| Unconfirmed | Freeze original request identity and stop new commands. Reconcile saved state or explicitly retry identical bytes/key; no automatic newly keyed retry. |
+| Disconnected | Disable/grey editable controls, keep draft and request state in the mounted owner. Reconnect performs scoped read/reconciliation before admitting writes. |
 
 A socket refresh never resets a dirty editor. When a server revision includes another client's change, accepting an own-command receipt does not authorize overwriting it. Navigation remains guarded while dirty/invalid/pending/unconfirmed, and intentional discard/reload is a recovery action even though normal Save/Discard buttons disappear. Do not promise draft persistence across a browser crash or reload; warn through the existing navigation/beforeunload protections. No general offline durable queue is introduced.
 
@@ -90,14 +90,14 @@ Additive versioned capture settings/context, note-current/tombstone records, ass
 
 ## Verification strategy
 
-| Boundary                 | Evidence required                                                                                                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Boundary | Evidence required |
+| --- | --- |
 | Controls and package fit | React 19/RHF tests and owned headless browser: keyboard, search races, IME, touch, disabled tooltip, Auto/None/Manual popover focus/Escape/return-focus and manual-area entry, manual tags + Auto, hide/remove, native date, 360/390px and real 200% browser zoom. |
-| Autosave                 | Fake-time component tests for debounce/blur/composition/serialization and navigation; HTTP/PG tests for conflict, lost acknowledgement, exact retry, instructions interleaving, disconnect/reconnect and stale scope.                                              |
-| Search and drafts        | Public-contract/HTTP tests for limits, permissions, fixed origins, pagination, ID/name matching, invalid parent, missing supplier role, stale responses and logo upload uncertainty. No live target needed.                                                        |
-| Assignment and inference | PG/Processing/Review tests for precedence, conflicting groups, retained overrides, question fallback, human correction over stale output, new-Part tags and existing-Part exclusions.                                                                              |
-| New-record effects       | Owned-fake PG/process tests for approval binding, duplicate/unknown creation, dependency attribution, cancellation, restart and known-output reuse. No synthetic result counts as real-target compatibility.                                                       |
-| Compatibility            | Old command/snapshot/input/approval fixtures still parse; migration/grants and restart verified against disposable databases, preserving history.                                                                                                                  |
+| Autosave | Fake-time component tests for debounce/blur/composition/serialization and navigation; HTTP/PG tests for conflict, lost acknowledgement, exact retry, instructions interleaving, disconnect/reconnect and stale scope. |
+| Search and drafts | Public-contract/HTTP tests for limits, permissions, fixed origins, pagination, ID/name matching, invalid parent, missing supplier role, stale responses and logo upload uncertainty. No live target needed. |
+| Assignment and inference | PG/Processing/Review tests for precedence, conflicting groups, retained overrides, question fallback, human correction over stale output, new-Part tags and existing-Part exclusions. |
+| New-record effects | Owned-fake PG/process tests for approval binding, duplicate/unknown creation, dependency attribution, cancellation, restart and known-output reuse. No synthetic result counts as real-target compatibility. |
+| Compatibility | Old command/snapshot/input/approval fixtures still parse; migration/grants and restart verified against disposable databases, preserving history. |
 
 Owning commands: root `pnpm typecheck`, `pnpm contracts:check`, `pnpm lint:frontend`, `pnpm lint:readability`, `pnpm test:frontend`, `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process` and `pnpm build`, plus formatting/Markdown checks. Use the configured owned disposable DB wrappers; do not migrate/reseed shared local data. Tests and live operation qualifications are separate.
 

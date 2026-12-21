@@ -22,14 +22,14 @@ No product behaviour changes. Every test keeps its cases and assertions; files c
 - Change name: `bi-060-intake-tests-by-name`. Branches and subjects use it, for example `test/intake-tests-by-name-rules` and `test(intake-tests-by-name): select intake tests by name`.
 - Linked item: BI-060 in [the functionality index](https://github.com/MitchReyno/InvenTree-Importer/blob/40142e3c56c71979c13ca30a4faa0a2cd71f01b1/docs/PLANNED_FUNCTIONALITY.md).
 - Known issues this change fixes (each delivering PR says `Fixes #n`):
-  - \#674: `shared-vm-terminal` tests sit in the process tier but start no worker process. Their fixture starts `openssl`, so under the new kinds, where functional means "starts any child process", the file is functional and correctly placed.
-  - \#657: the raw output deadline test imports `pg` only to stub it, and the unit lint refuses that import. The unit lint drops its `pg` ban, because the guard now refuses a real connect, so the test becomes unit.
-  - \#740: two structured-logging files hold cases of another kind. The source-text guards in `event-log` move to a policy file; the HTTP case in `log-error-record` needs no move once functional means "starts processes".
-  - \#658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
-  - \#798: the app-image smoke run cannot load the two smoke files that import the test kit, because the image has no dev dependencies. The move PR touches the smoke run's mounts anyway and needs that run to load every smoke file, so it also mounts the test kit read-only.
+  - #674: `shared-vm-terminal` tests sit in the process tier but start no worker process. Their fixture starts `openssl`, so under the new kinds, where functional means "starts any child process", the file is functional and correctly placed.
+  - #657: the raw output deadline test imports `pg` only to stub it, and the unit lint refuses that import. The unit lint drops its `pg` ban, because the guard now refuses a real connect, so the test becomes unit.
+  - #740: two structured-logging files hold cases of another kind. The source-text guards in `event-log` move to a policy file; the HTTP case in `log-error-record` needs no move once functional means "starts processes".
+  - #658: the media-decoder logo matcher unit test also audits shipped assets. That case moves to a policy file in media-decoder's existing `tests/policy/local/` layout, the one piece of this change outside the intake server.
+  - #798: the app-image smoke run cannot load the two smoke files that import the test kit, because the image has no dev dependencies. The move PR touches the smoke run's mounts anyway and needs that run to load every smoke file, so it also mounts the test kit read-only.
 - Related issues this change does not close:
-  - \#643 (unit files near the unit budget). The shared budget stays, and slow files stay slow.
-  - \#634 and #635 (forms the placement guard and check miss). The guard and check change here, but those gaps are their own.
+  - #643 (unit files near the unit budget). The shared budget stays, and slow files stay slow.
+  - #634 and #635 (forms the placement guard and check miss). The guard and check change here, but those gaps are their own.
 - Coordinates with BI-052 (`bi-052-intake-services-and-repositories`), which splits about 180 `src` files into `*.repository.ts` and `*.service.ts`. See [Impact and dependencies](#impact-and-dependencies).
 
 ## Current behavior and evidence
@@ -60,18 +60,17 @@ In scope, for `intake-server` only:
 
 - **New kinds**, each defined by what a test needs:
 
-  | Kind                  | Needs                                                                  | Name                          | Run by                             |
-  | --------------------- | ---------------------------------------------------------------------- | ----------------------------- | ---------------------------------- |
-  | Unit                  | Only the test process: fakes, temporary files, loopback sockets        | `x.test.ts`                   | `test:unit`                        |
-  | Policy                | Source or configuration read as data                                   | `x.policy.test.ts`            | `test:policy`                      |
-  | Integration           | A real isolated PostgreSQL; no child processes                         | `x.integration.test.ts`       | `test:integration`                 |
-  | Functional            | Real child processes: app workers, the decoder, Docker, agent children | `x.functional.test.ts`        | `test:functional` (parallel phase) |
-  | Functional, run alone | As functional, and the machine to itself                               | `x.functional.serial.test.ts` | `test:functional` (serial phase)   |
+  | Kind | Needs | Name | Run by |
+  | --- | --- | --- | --- |
+  | Unit | Only the test process: fakes, temporary files, loopback sockets | `x.test.ts` | `test:unit` |
+  | Policy | Source or configuration read as data | `x.policy.test.ts` | `test:policy` |
+  | Integration | A real isolated PostgreSQL; no child processes | `x.integration.test.ts` | `test:integration` |
+  | Functional | Real child processes: app workers, the decoder, Docker, agent children | `x.functional.test.ts` | `test:functional` (parallel phase) |
+  | Functional, run alone | As functional, and the machine to itself | `x.functional.serial.test.ts` | `test:functional` (serial phase) |
 
   Run each type independently. The existing database scripts remain available to shard work. Keep `test` as a convenience for unit and policy, and `TEST_PROFILE=deep` as an optional increase in seeded cases within a type.
 - **CI by type.** Run intake unit, policy, integration and functional tests in separate jobs. Keep package checks separate and retain the three required check names as summaries.
 - **Location:**
-
   1. A test of one source file sits next to it.
   2. A test of several files in one area sits in that area's `src` directory.
   3. A test spanning several areas, or the whole app, sits in `tests/<area>/`.
@@ -95,11 +94,11 @@ Compatibility: none of this reaches runtime, stored data or the API. Open branch
 
 The work is a layout change in an existing stack. The question is whether the runner can select by name without a custom file lister.
 
-| Option and relevant version                                                                                       | Goal fit and strengths                                                                                                                                                                                                         | Limitations, risks and total adoption cost                                                                                                   | Primary evidence and date checked                                                                                                                                                                                                                                                                                                                                       | Unknowns / proof of fit                                                  |
-| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Node's built-in test runner (Node 24.22.2, `.node-version`) through `tsx` 4.23.15, as today, selecting by extglob | Already in use; `node --test` expands its patterns with `fs.glob`, which supports extglob, so the fast script's pattern is `!(*.integration\|*.functional\|*.functional.serial).test.ts`, which collects unit and policy files | A long pattern per script; the placement check must read it to know what each script collects                                                | [Node test runner: running tests](https://nodejs.org/docs/latest-v24.x/api/test.html#running-tests-from-the-command-line) and [`fs.glob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), checked 2026-12-12. A probe on Node 24.22.2 ran exactly the plain `*.test.ts` files across `src/` and `tests/` and none of the suffixed ones | `tsx --test` passing the patterns through unchanged is checked in task 1 |
-| A small selector script that lists files by suffix and passes them to `tsx --test`                                | Simple patterns; one place for the rule                                                                                                                                                                                        | Custom code; the scripts become two-step; argument length grows with the file count                                                          | Repository scripts                                                                                                                                                                                                                                                                                                                                                      | Not needed if extglob works                                              |
-| Move the intake server to Vitest projects, as the frontend uses                                                   | Projects with include and exclude lists                                                                                                                                                                                        | A runner migration for 355 files, their JUnit and budget plumbing, the guard's Node hooks and `--test-global-setup`; far outside this change | [`frontend/vite.config.ts`](../../../../frontend/vite.config.ts)                                                                                                                                                                                                                                                                                                        | Not pursued                                                              |
+| Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
+| --- | --- | --- | --- | --- |
+| Node's built-in test runner (Node 24.22.2, `.node-version`) through `tsx` 4.23.15, as today, selecting by extglob | Already in use; `node --test` expands its patterns with `fs.glob`, which supports extglob, so the fast script's pattern is `!(*.integration\|*.functional\|*.functional.serial).test.ts`, which collects unit and policy files | A long pattern per script; the placement check must read it to know what each script collects | [Node test runner: running tests](https://nodejs.org/docs/latest-v24.x/api/test.html#running-tests-from-the-command-line) and [`fs.glob`](https://nodejs.org/docs/latest-v24.x/api/fs.html#fspromisesglobpattern-options), checked 2026-12-12. A probe on Node 24.22.2 ran exactly the plain `*.test.ts` files across `src/` and `tests/` and none of the suffixed ones | `tsx --test` passing the patterns through unchanged is checked in task 1 |
+| A small selector script that lists files by suffix and passes them to `tsx --test` | Simple patterns; one place for the rule | Custom code; the scripts become two-step; argument length grows with the file count | Repository scripts | Not needed if extglob works |
+| Move the intake server to Vitest projects, as the frontend uses | Projects with include and exclude lists | A runner migration for 355 files, their JUnit and budget plumbing, the guard's Node hooks and `--test-global-setup`; far outside this change | [`frontend/vite.config.ts`](../../../../frontend/vite.config.ts) | Not pursued |
 
 Recommendation: keep Node's runner and select by extglob. The proof above leaves only the `tsx` pass-through to confirm. No dependency is added.
 

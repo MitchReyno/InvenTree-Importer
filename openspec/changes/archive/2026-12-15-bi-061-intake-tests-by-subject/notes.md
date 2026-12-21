@@ -19,12 +19,12 @@ Final, at archive. This change fixes no known issue and leaves none: no finding 
 
 ### What changed
 
-| Before                                          | Parts                                                                                                                                                      | Cases   |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `tests/api/api.integration.test.ts`             | `src/api/server.integration.test.ts`, `src/config.research.test.ts` (unit)                                                                                 | 7, 3    |
-| `tests/events/event-log.test.ts`                | `src/events/event-log.test.ts`, `src/redaction/log-redaction.test.ts`                                                                                      | 25, 4   |
-| `tests/media/drizzle-locks.integration.test.ts` | `src/capture/repository.locks.integration.test.ts`, `src/media/worker.claim-locks.integration.test.ts`                                                     | 3, 1    |
-| `tests/redaction/credential-sources.test.ts`    | `src/dev/agent-writer.credential-redaction.test.ts`, `src/dev/state.credential-redaction.test.ts`, `src/review/runner-config.credential-redaction.test.ts` | 1, 1, 1 |
+| Before | Parts | Cases |
+| --- | --- | --- |
+| `tests/api/api.integration.test.ts` | `src/api/server.integration.test.ts`, `src/config.research.test.ts` (unit) | 7, 3 |
+| `tests/events/event-log.test.ts` | `src/events/event-log.test.ts`, `src/redaction/log-redaction.test.ts` | 25, 4 |
+| `tests/media/drizzle-locks.integration.test.ts` | `src/capture/repository.locks.integration.test.ts`, `src/media/worker.claim-locks.integration.test.ts` | 3, 1 |
+| `tests/redaction/credential-sources.test.ts` | `src/dev/agent-writer.credential-redaction.test.ts`, `src/dev/state.credential-redaction.test.ts`, `src/review/runner-config.credential-redaction.test.ts` | 1, 1, 1 |
 
 - Each part's outer suite is named for its subject module. Case names and bodies are unchanged, apart from calls to the two helpers that moved.
 - Helpers two parts needed: the lock helpers (`backendPid`, `observeBlocked`, `release`) are `tests/support/pg-locks.ts`, and the one-line error record is `loggedErrorLine` in `tests/support/logs.ts`.
@@ -115,7 +115,6 @@ No blocking finding. Three minor ones, all fixed:
 - The refusal case for a directory failed on its name before the regular-file check. It now uses a directory in the package whose name matches. Removing the check makes the case fail.
 - The root guide's command table called the integration command PostgreSQL tests. It now says PostgreSQL or the assembled app.
 - These notes said `deep.yml` was unchanged. It gains no entry; its one edit is a path.
-
 ## PR-A2: intake checks named by kind
 
 Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tests`, with a check per kind, and the bigger ones sharded. It is task 6.
@@ -143,9 +142,7 @@ Mitch asked for this on 2026-12-14, while PR-A was in CI: one group, `Intake Tes
 ### Round 1 (2026-12-14, GPT-6.2 Sol, reviewed `bc51e1feb`)
 
 - **Blocking, fixed: a rollup could pass with a shard missing.** When a runner never picks up one matrix leg, GitHub can still give the shard jobs a combined result of success, and the report script accepted any non-empty set of clean reports. The rollups on `main` have the same gap; it matters more now that they are the only required check for their kind, so it is fixed here. Each rollup passes its matrix's row count as `EXPECTED_SHARDS`, the script fails on any other number of reports, and a test ties the count to the matrix.
-
 - **Minor, fixed: the move plan said eight baseline manifests.** There are ten with `fast` set. Task 3.6 and the design now say every manifest the Baseline reports job lists.
-
 - **Minor, fixed: Unit and Policy inherited the caller's `actions: write`.** They now ask for `contents: read` only.
 
 - **Found on the draft's first CI run, fixed: a skipped shard group showed as `Intake Tests / matrix.tier.name`.** GitHub shows a skipped matrix job's name unexpanded. The job names now spell the kind out and take only the shard label from the matrix, so a skipped group reads as Integration or Functional. That run also showed the five required names report as written.

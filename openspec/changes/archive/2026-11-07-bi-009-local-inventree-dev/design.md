@@ -27,16 +27,16 @@ Constraints:
 
 These replace spec scenarios, because the change declares `skip_specs: true`.
 
-| ID  | Criterion                                                                                                                                                                                                                                                                                                                                                                                               |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AC1 | On a machine with Docker and the base image, `pnpm inventree:dev up` exits 0. Afterwards `GET http://127.0.0.1:4320/api/` returns API version 530. The admin can sign in to the web UI at `http://127.0.0.1:4320`.                                                                                                                                                                                      |
-| AC2 | After `up`, the private state file holds an admin password and read and write tokens. `GET /api/user/me/` succeeds with each token. The read token gets 403 on `POST /api/part/`. The write token can create a part.                                                                                                                                                                                    |
-| AC3 | After `up`, every category and parameter template defined in `backend/config/` exists. So do the seed fixture's locations, companies, parts and stock. A second `up`, or `seed`, creates no duplicates.                                                                                                                                                                                                 |
-| AC4 | `pnpm dev` with the default `fake` profile starts only `inventree-db` and provisions the intake app on it. It creates or starts no `bench-intake-dev-pg` container, and leaves an existing one untouched.                                                                                                                                                                                               |
-| AC5 | `pnpm dev` with `INTAKE_TARGET_PROFILE=local-inventree` and no other target settings starts the full stack and waits for bootstrap. The app's bootstrap reports a configured target. A Capture existing-Part read for a seeded part PK returns that part.                                                                                                                                               |
+| ID | Criterion |
+| --- | --- |
+| AC1 | On a machine with Docker and the base image, `pnpm inventree:dev up` exits 0. Afterwards `GET http://127.0.0.1:4320/api/` returns API version 530. The admin can sign in to the web UI at `http://127.0.0.1:4320`. |
+| AC2 | After `up`, the private state file holds an admin password and read and write tokens. `GET /api/user/me/` succeeds with each token. The read token gets 403 on `POST /api/part/`. The write token can create a part. |
+| AC3 | After `up`, every category and parameter template defined in `backend/config/` exists. So do the seed fixture's locations, companies, parts and stock. A second `up`, or `seed`, creates no duplicates. |
+| AC4 | `pnpm dev` with the default `fake` profile starts only `inventree-db` and provisions the intake app on it. It creates or starts no `bench-intake-dev-pg` container, and leaves an existing one untouched. |
+| AC5 | `pnpm dev` with `INTAKE_TARGET_PROFILE=local-inventree` and no other target settings starts the full stack and waits for bootstrap. The app's bootstrap reports a configured target. A Capture existing-Part read for a seeded part PK returns that part. |
 | AC6 | No secret appears in tracked files, process argv, Compose files or stdout. Exceptions: the explicit `pnpm inventree:dev credentials` and `env` commands. The tooling never prints `docker inspect` or `docker compose config` output. Failure log tails are redacted. The seeding child never loads the root `.env`. State files are 0600 in a 0700 directory. Malformed or symlinked state is refused. |
-| AC7 | The tooling refuses to act on a container or volume that has a reserved name but lacks the project labels. `reset --yes` removes only InvenTree's database, role, volume and state. Only `--database-server` also removes the labelled database volume. Without `--yes`, `reset` refuses.                                                                                                               |
-| AC8 | `local-inventree` combined with a user-supplied `INTAKE_READ_ORIGIN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_API_KEY` fails with `conflicting_development_target_settings`. The supervisor passes the setup child only the profile; only the API child receives the fixed origin, reference and the read key from state.                                                                                |
+| AC7 | The tooling refuses to act on a container or volume that has a reserved name but lacks the project labels. `reset --yes` removes only InvenTree's database, role, volume and state. Only `--database-server` also removes the labelled database volume. Without `--yes`, `reset` refuses. |
+| AC8 | `local-inventree` combined with a user-supplied `INTAKE_READ_ORIGIN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_API_KEY` fails with `conflicting_development_target_settings`. The supervisor passes the setup child only the profile; only the API child receives the fixed origin, reference and the read key from state. |
 
 ## Decisions and alternatives
 
@@ -44,12 +44,12 @@ These replace spec scenarios, because the change declares `skip_specs: true`.
 
 The Compose file is `tooling/inventree-dev/compose.yaml`, project name `bench-inventree-dev`. Every service carries the label `bench-intake.owner=inventree-dev`.
 
-| Service            | Image                        | Role                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inventree-db`     | `postgres:17`                | Container `bench-inventree-dev-db`. Publishes `127.0.0.1:55433:5432`. Volume `bench-inventree-dev-db`. Health check `pg_isready`. Runs with `max_connections=120` and `shared_buffers=64MB`. Limited to 1 CPU, 512 MiB and 256 PIDs. The drift check also covers the PID limit. These server limits are deliberately higher than the legacy 40 connections, 32 MiB, 0.5 CPU, 256 MiB and 128 PIDs, because the server now also hosts InvenTree. |
-| `inventree-init`   | base image, pinned by digest | One-shot, `restart: "no"`. Runs `invoke migrate`, `invoke static`, then `bootstrap.py` through the Django shell. Exits 0 when the instance is ready. The CLI runs it explicitly with `compose up --no-deps --exit-code-from inventree-init`, so no service depends on it.                                                                                                                                                                       |
-| `inventree-server` | base image                   | Gunicorn with 2 workers. Publishes `127.0.0.1:4320:8000`. Started with `--no-deps` only after `inventree-init` has exited 0, so starting it can never recreate the shared `inventree-db`.                                                                                                                                                                                                                                                       |
-| `inventree-worker` | base image                   | `invoke worker` with 1 background worker.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Service | Image | Role |
+| --- | --- | --- |
+| `inventree-db` | `postgres:17` | Container `bench-inventree-dev-db`. Publishes `127.0.0.1:55433:5432`. Volume `bench-inventree-dev-db`. Health check `pg_isready`. Runs with `max_connections=120` and `shared_buffers=64MB`. Limited to 1 CPU, 512 MiB and 256 PIDs. The drift check also covers the PID limit. These server limits are deliberately higher than the legacy 40 connections, 32 MiB, 0.5 CPU, 256 MiB and 128 PIDs, because the server now also hosts InvenTree. |
+| `inventree-init` | base image, pinned by digest | One-shot, `restart: "no"`. Runs `invoke migrate`, `invoke static`, then `bootstrap.py` through the Django shell. Exits 0 when the instance is ready. The CLI runs it explicitly with `compose up --no-deps --exit-code-from inventree-init`, so no service depends on it. |
+| `inventree-server` | base image | Gunicorn with 2 workers. Publishes `127.0.0.1:4320:8000`. Started with `--no-deps` only after `inventree-init` has exited 0, so starting it can never recreate the shared `inventree-db`. |
+| `inventree-worker` | base image | `invoke worker` with 1 background worker. |
 
 The base image is `inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53`. That is the repository digest of the named image ID `sha256:49b5d7a6…`.
 
@@ -110,14 +110,14 @@ InvenTree's own role and database (`inventree`) belong to `inventree:dev up`. `u
 
 Connection budget for `max_connections=120`, using the existing role limits:
 
-| Consumer                                          | Connections                                                                                          |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| InvenTree (`inventree` role)                      | up to 20                                                                                             |
-| Intake `intake_dev_migrator` and `intake_dev_app` | up to 8 each                                                                                         |
-| One fake namespace                                | up to 42: api, runner and apply 6 each; scheduler 12 (`setup.ts`); processing, media and fake 4 each |
-| One read-only or `local-inventree` namespace      | up to 24: four roles at 6 each (`readonly-setup.ts`)                                                 |
-| `superuser_reserved_connections`                  | 3                                                                                                    |
-| Superuser test databases, admin and PG17 tools    | the remaining 15                                                                                     |
+| Consumer | Connections |
+| --- | --- |
+| InvenTree (`inventree` role) | up to 20 |
+| Intake `intake_dev_migrator` and `intake_dev_app` | up to 8 each |
+| One fake namespace | up to 42: api, runner and apply 6 each; scheduler 12 (`setup.ts`); processing, media and fake 4 each |
+| One read-only or `local-inventree` namespace | up to 24: four roles at 6 each (`readonly-setup.ts`) |
+| `superuser_reserved_connections` | 3 |
+| Superuser test databases, admin and PG17 tools | the remaining 15 |
 
 One fake namespace and one local namespace can therefore run at the same time. Two concurrent fake namespaces would exceed the budget, and the docs say so.
 
@@ -160,7 +160,6 @@ pnpm dev ──(any profile)──▶ dev-services start ──▶ compose up --
 
 - **State files.** `~/.local/state/bench-intake/inventree-dev.json` holds the stack version, the image digest, generated secrets and tokens. `inventree-db.json` holds the shared server's superuser and the intake role secrets. The private `.env` files for Compose sit beside them. `INTAKE_DEV_STATE` overrides the directory. The existing private-state checks apply: 0700 directory, 0600 files, and symlinked, oversized or malformed files are refused.
 - **Failure handling.** `up` fails with a stable error code if any of these happens:
-
   - an `inventree-init` exit that isn't 0;
   - an `inventree-init` that has not exited within its own timeout. That timeout is 600 s on the first run on a fresh database and 120 s later, and task 2.1 measures it on this machine;
   - a server or worker health timeout of 60 s, which starts only after init has exited 0;
@@ -172,14 +171,14 @@ pnpm dev ──(any profile)──▶ dev-services start ──▶ compose up --
 
 ## Verification strategy
 
-| Check                                                                                                                                                                                                                                                                                                                                                                                                                   | Boundary established                                             |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Unit tests for `developmentTarget` and credentials, covering the profile, conflicts and the state-sourced key (AC8)                                                                                                                                                                                                                                                                                                     | Target selection                                                 |
-| Fake-docker tooling tests for `dev-services` in `intake-server/tests/tooling.test.ts`, run by the intake-server suite, and for the lifecycle CLI in a new `tooling/tests/inventree-dev.test.cjs` added to `test:dev`. Both use the existing fake docker pattern. They cover Compose argv, label and ownership refusals, the legacy container ignored, reset scope and `--yes`, and no secrets in argv (AC4, AC6, AC7)   | Docker command contract, without Docker                          |
-| Fixture loader tests in `tooling/tests/inventree-dev-seed.test.cjs`, added to `test:dev`, against a fake REST server: lookup by seed key, no duplicates on re-run, records it did not seed are left alone (AC3)                                                                                                                                                                                                         | Seeding idempotency                                              |
-| `pnpm test`, `pnpm test:dev`, `pnpm lint`, typecheck, and ruff over `tooling/inventree-dev/scripts/`, added to `lint:backend` and to the ruff path list in `.github/workflows/lint.yml`. `.github/scripts/ci_paths.py` selects the intake job for `tooling/inventree-dev/` and `tooling/tests/inventree-dev`, and backend lint for `.py` files under `tooling/inventree-dev/scripts/`, with cases in `test_ci_paths.py` | Repository suites                                                |
-| Local process tier `pnpm db:intake test` and `test:process` on the new server                                                                                                                                                                                                                                                                                                                                           | PG17 tooling on the shared server; these tiers are skipped in CI |
-| Manual live run: `up` twice, the API, token and UI checks, seed counts, `pnpm dev` under both profiles, and the peak `pg_stat_activity` count for the `inventree` role against its limit of 20 during seeding and UI use (AC1, AC2, AC3, AC5), recorded in the handover                                                                                                                                                 | Real InvenTree 1.5.0 on this machine                             |
+| Check | Boundary established |
+| --- | --- |
+| Unit tests for `developmentTarget` and credentials, covering the profile, conflicts and the state-sourced key (AC8) | Target selection |
+| Fake-docker tooling tests for `dev-services` in `intake-server/tests/tooling.test.ts`, run by the intake-server suite, and for the lifecycle CLI in a new `tooling/tests/inventree-dev.test.cjs` added to `test:dev`. Both use the existing fake docker pattern. They cover Compose argv, label and ownership refusals, the legacy container ignored, reset scope and `--yes`, and no secrets in argv (AC4, AC6, AC7) | Docker command contract, without Docker |
+| Fixture loader tests in `tooling/tests/inventree-dev-seed.test.cjs`, added to `test:dev`, against a fake REST server: lookup by seed key, no duplicates on re-run, records it did not seed are left alone (AC3) | Seeding idempotency |
+| `pnpm test`, `pnpm test:dev`, `pnpm lint`, typecheck, and ruff over `tooling/inventree-dev/scripts/`, added to `lint:backend` and to the ruff path list in `.github/workflows/lint.yml`. `.github/scripts/ci_paths.py` selects the intake job for `tooling/inventree-dev/` and `tooling/tests/inventree-dev`, and backend lint for `.py` files under `tooling/inventree-dev/scripts/`, with cases in `test_ci_paths.py` | Repository suites |
+| Local process tier `pnpm db:intake test` and `test:process` on the new server | PG17 tooling on the shared server; these tiers are skipped in CI |
+| Manual live run: `up` twice, the API, token and UI checks, seed counts, `pnpm dev` under both profiles, and the peak `pg_stat_activity` count for the `inventree` role against its limit of 20 during seeding and UI use (AC1, AC2, AC3, AC5), recorded in the handover | Real InvenTree 1.5.0 on this machine |
 
 Fake-docker tests show only the command contract. The live run on one arm64 machine is the evidence for real InvenTree behaviour.
 

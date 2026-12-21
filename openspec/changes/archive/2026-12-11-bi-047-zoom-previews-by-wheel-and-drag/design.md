@@ -11,7 +11,6 @@ Two previews zoom: the evidence viewer (`components/operator/EvidenceViewer.tsx`
   - The viewer's requested image size and full-resolution switch come from the zoom (`needsFullResolution`, and `previewImage`'s `sizes` in `media/images.ts`).
   - The dialog's arrow keys pan a focused, zoomed stage.
 - **Input handling today:** neither handles `wheel` or a pointer drag. Searched `frontend/src` for `react-moveable`, `pointerdown`, `onPointerDown`, `onMouseDown`, `wheel` and dnd-kit hooks:
-
   - `RegionStage` and `RotatedCropSelection` (the crop dialog) drag through react-moveable;
   - `EvidenceDragHandle` and `EvidenceDropZone` drag and drop through dnd-kit;
   - `StepInstructions` and `DisabledFeature` listen to presses.
@@ -41,7 +40,6 @@ Two previews zoom: the evidence viewer (`components/operator/EvidenceViewer.tsx`
   - `anchorScroll(...)`: the scroll offsets that keep an image point under the pointer (D3);
   - `requestZoom(zoom, step)`.
 - **`frontend/src/media/usePanZoom.ts`** takes:
-
   - the zoom the component owns, with its setter;
   - the range;
   - a `disabled` flag: the viewer sets it while its image is missing, has failed or has no fit. The dialog leaves it off; its pictures show their own fallback, and zooming one is harmless;
@@ -70,7 +68,6 @@ Three review rounds each found a wheel input the rules missed. Two causes are no
 **The stage** means the scroller's client area, excluding its scrollbars, in the spec and in D2, D3 and D4 alike. Whether an event is over it is judged by the event's target being inside the scroller and its position being within the client rectangle. The dialog's previous and next buttons and page badge sit outside the scroller, so they are not over it.
 
 **A gesture** is a run of wheel events, seen by a window-level listener, in which:
-
 - each event is less than 200 ms after the last;
 - `ctrlKey` doesn't change.
 
@@ -88,37 +85,30 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
 
 **Ownership** is decided by the first row that matches, top to bottom:
 
-| # | First event                                                   | Owner for the whole gesture                                                                                                   |
-| - | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1 | Origin elsewhere                                              | Native: whatever the gesture began doing                                                                                      |
-| 2 | `altKey` or `metaKey`                                         | Native                                                                                                                        |
-| 3 | `ctrlKey`                                                     | The preview: zoom by `deltaY`, always `preventDefault`, at either end too, so the browser never zooms the page from the stage |
-| 4 | Horizontal axis                                               | Native: the stage scrolls horizontally if it can, otherwise the nearest scrolling ancestor                                    |
-| 5 | Vertical, above the smallest zoom                             | The preview: zoom, consumed, including past the floor                                                                         |
-| 6 | Vertical, at the smallest zoom, room in the wheel's direction | Native scrolling of the stage (a tall document)                                                                               |
-| 7 | Vertical, at the smallest zoom, no room, forward              | The preview: zoom in, consumed                                                                                                |
-| 8 | Vertical, at the smallest zoom, no room, backward             | Native: the nearest scrolling ancestor (the page, or a dialog's body)                                                         |
+| # | First event | Owner for the whole gesture |
+| --- | --- | --- |
+| 1 | Origin elsewhere | Native: whatever the gesture began doing |
+| 2 | `altKey` or `metaKey` | Native |
+| 3 | `ctrlKey` | The preview: zoom by `deltaY`, always `preventDefault`, at either end too, so the browser never zooms the page from the stage |
+| 4 | Horizontal axis | Native: the stage scrolls horizontally if it can, otherwise the nearest scrolling ancestor |
+| 5 | Vertical, above the smallest zoom | The preview: zoom, consumed, including past the floor |
+| 6 | Vertical, at the smallest zoom, room in the wheel's direction | Native scrolling of the stage (a tall document) |
+| 7 | Vertical, at the smallest zoom, no room, forward | The preview: zoom in, consumed |
+| 8 | Vertical, at the smallest zoom, no room, backward | Native: the nearest scrolling ancestor (the page, or a dialog's body) |
 
 - **Listeners:**
   - the scroller's wheel listener is added with `{ passive: false }`;
   - a passive window listener follows every wheel event, so a gesture that began elsewhere is known as such;
   - `wheel-gesture.ts` caches each event's "starts a gesture" answer, so every listener that sees an event agrees on it, in whatever order they run, and a new gesture clears the owner;
   - while a preview owns a gesture, a non-passive window listener carries it on after the pointer leaves. It is removed 200 ms after the owner's last moving event, so page scrolling never waits on it otherwise. The scroller marks the events it handles and the window listener skips them, so each event is applied once.
-
 - **Outside the table:** a `disabled` hook keeps its listeners bound but they return at once, so every wheel passes through; an owned gesture stops applying events too. A wheel event with zero delta on both axes neither starts nor extends a gesture, but one 200 ms or more after the last moving event leaves the gesture with no owner.
-
 - **Overlays:** controls laid over the dialog's stage (previous and next buttons, page badge, zoom bar) are outside the scroller, so a gesture starting on them is not over the stage. Radix lets a pinch there zoom the page, as it does today.
 
 - **Zoom per event:** `exp(-deltaY × k)` after normalising `deltaMode` lines and pages to pixels, with `k` chosen so one mouse notch (about 100 px) is about 1.2×. A pinch's smaller deltas zoom smoothly by the same rule.
-
 - **The ceiling:** a wheel-in at the largest zoom is consumed and does nothing.
-
 - **Safari** reports a trackpad pinch as `gesturestart` and `gesturechange` with a `scale`, not as a ctrl-wheel. The hook prevents those over the stage and zooms by the change in scale, as row 3. Between `gesturestart` and `gestureend`, ctrl-wheel events are ignored, so a pinch never zooms twice. This is unverified headless and recorded as a manual check.
-
 - **Target zoom in a ref:** several wheel events can arrive before React renders, so the hook keeps the target zoom in a ref and computes each event from it, not from a stale prop.
-
 - **Trackpad trade-off:** a two-finger vertical swipe over a zoomed preview zooms (row 5), as a mouse wheel does, because the browser doesn't reliably tell a trackpad from a mouse. Trackpad users pan by a horizontal swipe (row 4), dragging, scrollbars or the keyboard. This follows Mitch's request for scroll to zoom.
-
 - **Rejected:**
   - ctrl-wheel only: Mitch asked for scroll to zoom.
   - Always consuming the plain wheel: it traps page scrolling and makes a tall document unreadable by wheel.
@@ -169,18 +159,17 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
 
 **Stored state:** none. Zoom is the component state each surface already has. The hook keeps per-gesture state in refs only:
 
-| Ref                        | Meaning                                                                                                   | Set                                                | Cleared                                                                                                                                                                 | Read                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| Window wheel time and ctrl | When the last moving wheel event anywhere was seen, and its ctrl key (module state in `wheel-gesture.ts`) | The first listener to see a moving wheel event     | Superseded by the next moving event                                                                                                                                     | Gesture start (D2), cached per event |
-| Gesture owner              | The owner decided on a gesture's first event                                                              | First event of a gesture                           | The next moving or still wheel event 200 ms or more after the last moving event (or with an earlier timestamp), or a moving event with a different `ctrlKey`            | Every event of the gesture           |
-| Target zoom                | The zoom the latest wheel event asked for                                                                 | Each zooming wheel event                           | When the rendered zoom matches, or on any other zoom change                                                                                                             | The next wheel event                 |
-| Pending anchor             | Image fraction and pointer offset, with target zoom and element                                           | A zooming wheel event                              | The layout effect that applies it; any other zoom change or a Whole photo switch; element replaced                                                                      | The layout effect                    |
-| Drag                       | Pointer id, start point, start scroll, whether it has moved 4 px (and so captured)                        | `pointerdown` inside the stage, off its scrollbars | `pointerup`, `pointercancel`, `lostpointercapture`, a move with no button held, `contextmenu`, window `blur`, the next press, element replaced, a move while `disabled` | Move                                 |
-| Suppress next click        | A moved drag just ended                                                                                   | `pointerup` after a moved drag                     | The next click, the next `pointerdown`, or 300 ms                                                                                                                       | The click handler (capture phase)    |
-| Safari gesture scale       | The last `scale` of a Safari pinch                                                                        | `gesturestart` (1) and each `gesturechange`        | `gestureend`                                                                                                                                                            | The next `gesturechange`             |
+| Ref | Meaning | Set | Cleared | Read |
+| --- | --- | --- | --- | --- |
+| Window wheel time and ctrl | When the last moving wheel event anywhere was seen, and its ctrl key (module state in `wheel-gesture.ts`) | The first listener to see a moving wheel event | Superseded by the next moving event | Gesture start (D2), cached per event |
+| Gesture owner | The owner decided on a gesture's first event | First event of a gesture | The next moving or still wheel event 200 ms or more after the last moving event (or with an earlier timestamp), or a moving event with a different `ctrlKey` | Every event of the gesture |
+| Target zoom | The zoom the latest wheel event asked for | Each zooming wheel event | When the rendered zoom matches, or on any other zoom change | The next wheel event |
+| Pending anchor | Image fraction and pointer offset, with target zoom and element | A zooming wheel event | The layout effect that applies it; any other zoom change or a Whole photo switch; element replaced | The layout effect |
+| Drag | Pointer id, start point, start scroll, whether it has moved 4 px (and so captured) | `pointerdown` inside the stage, off its scrollbars | `pointerup`, `pointercancel`, `lostpointercapture`, a move with no button held, `contextmenu`, window `blur`, the next press, element replaced, a move while `disabled` | Move |
+| Suppress next click | A moved drag just ended | `pointerup` after a moved drag | The next click, the next `pointerdown`, or 300 ms | The click handler (capture phase) |
+| Safari gesture scale | The last `scale` of a Safari pinch | `gesturestart` (1) and each `gesturechange` | `gestureend` | The next `gesturechange` |
 
 **Failure behaviour:**
-
 - **Missing or failed image, or no fit yet:** `disabled` is set, so the wheel passes through and drags don't start. The existing placeholder shows.
 - **Unmount or element replaced:** the callback ref unbinds and resets.
 
@@ -209,7 +198,6 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
   - settling at 100.3 %;
   - the viewer's `sizes` following the stepped zoom.
 - **Seeded sequence test:** a random sequence of events from a fixed seed, checking the invariants after each step:
-
   - wheel, ctrl-wheel and a wheel outside;
   - a ctrl change within 200 ms of a page scroll, and a non-cancelable wheel event;
   - two wheel events between renders;
@@ -219,7 +207,6 @@ A ctrl change, as when a pinch follows a page flick, starts a new gesture. The o
   - the scroller replaced mid-drag.
 
   The invariants:
-
   - zoom stays within range and settled;
   - no drag outlives up, cancel or a replaced element;
   - an anchor never applies after another zoom change;

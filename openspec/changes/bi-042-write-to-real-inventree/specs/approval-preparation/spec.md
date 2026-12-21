@@ -21,3 +21,4 @@ Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part
 - **GIVEN** a lot with a confirmed 12 MiB stock photo and a `/4` deployment
 - **WHEN** the lot is prepared
 - **THEN** preparation is blocked with `attachment_exceeds_server_limit` naming the photo, and nothing is planned for the lot.
+

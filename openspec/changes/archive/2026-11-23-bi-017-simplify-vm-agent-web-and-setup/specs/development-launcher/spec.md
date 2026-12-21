@@ -12,15 +12,15 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** the launcher resolves the profile
 - **THEN** it selects:
 
-| Mock agents | Sessions | VM    | Other       | Profile                                     |
-| ----------- | -------- | ----- | ----------- | ------------------------------------------- |
-| true        | false    | false |             | `synthetic-research/2`                      |
-| true        | true     | false |             | `synthetic-session/1` on the host           |
-| true        | true     | true  |             | `synthetic-session/1` through the VM bridge |
-| false       | false    | false |             | `native-agent/1`                            |
-| false       | true     | false |             | `native-agent/2`                            |
-| false       | true     | true  | tools false | `shared-vm-agent/1`                         |
-| false       | true     | true  | tools true  | `shared-vm-agent/3`                         |
+| Mock agents | Sessions | VM | Other | Profile |
+|---|---|---|---|---|
+| true | false | false | | `synthetic-research/2` |
+| true | true | false | | `synthetic-session/1` on the host |
+| true | true | true | | `synthetic-session/1` through the VM bridge |
+| false | false | false | | `native-agent/1` |
+| false | true | false | | `native-agent/2` |
+| false | true | true | tools false | `shared-vm-agent/1` |
+| false | true | true | tools true | `shared-vm-agent/3` |
 
 #### Scenario: Defaults
 

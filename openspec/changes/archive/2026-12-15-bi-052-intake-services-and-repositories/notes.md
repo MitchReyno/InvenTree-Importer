@@ -35,7 +35,6 @@ PR-A, 2026-12-14:
     - the PR order and its coordination with `bi-041-test-kinds-and-test-kit` and `bi-033-provision-grants-once`.
   - **Non-goals:** changing any SQL, splitting joins, database views, grant narrowing, new product tests, other packages.
   - **Blocking bar.** A finding blocks if it would:
-
     - let a PR change behaviour while passing its gates;
     - leave a table, module or cross-module access the plan does not cover;
     - rest on a repository fact that is wrong;
@@ -49,7 +48,6 @@ PR-A, 2026-12-14:
 - **2026-12-11, strict services rule (Mitch delegated the decision):** kept. Other modules call only the owner's services, with the design's listed exceptions. It is enforceable by import path, which the read-only-repository alternative is not, and the design and tasks were already written for it. The cost is some thin pass-through service functions.
 
 - **2026-12-14, ownership decisions (task 1.2.1):** recorded with reasons in the map. `manual_transfer_read_intent` and `manual_transfer_read_result` move to `review`; `processing_group_control_cursor` moves to `agents`, which alone writes and reads it as session bookkeeping; `agent_session_lineage` moves to `processing`, whose lot-group claim creates every group lineage; `processing_match_own_part` goes to `processing/match`. In review round 4, `processing_figure_render` and `processing_figure_blob_release` moved to `media`, whose `figure-renders.ts` owns the render queue and alone writes both. `processing_question_basis` and the remaining `processing_*` candidates stay with `processing`, and the deployment tables stay with `execution`. `history_identity` and `schema_migration` belong to `operations`.
-
 - **2026-12-14, PR-A review scope and bar.** Recorded before the first round.
   - **Scope:** the ownership map is complete and its decisions follow the design's rule; the analyser finds each failure the design lists, and passes the real tree; the ESLint rules refuse the design's imports and allow the listed exceptions; `entries-shrink.cjs` refuses growth and allows moves; the docs state the rules and where new SQL goes.
   - **Non-goals:** moving any SQL; the analyser's documented gaps (tests and scripts, dynamic SQL, triggers, table-free effects); performance of the check.
@@ -59,17 +57,16 @@ PR-A, 2026-12-14:
 
 Known issues from PR-A's review, all Low, each with a TODO at its site:
 
-- \#816: a bare import passes ESLint's fragment allowance.
-- \#817: a whole-module import of a file that re-exports `transaction` is not resolved.
-- \#818: DDL on a non-public schema is read as a table named for the schema.
-- \#821: the fragment producer exception can cover an identical direct query.
-- \#823: a same-module copy of a fragment producer passes as the original.
-- \#826: an import through a file that re-exports a repository function passes.
+- #816: a bare import passes ESLint's fragment allowance.
+- #817: a whole-module import of a file that re-exports `transaction` is not resolved.
+- #818: DDL on a non-public schema is read as a table named for the schema.
+- #821: the fragment producer exception can cover an identical direct query.
+- #823: a same-module copy of a fragment producer passes as the original.
+- #826: an import through a file that re-exports a repository function passes.
 
 Decision pending, from PR-B's review rounds:
 
 - Build PR-B's three placement checks into the policy test, so PR-C to PR-I meet the same rules mechanically:
-
   - repositories bind only their parameters;
   - services run no application SQL;
   - a file that passes a connection to a service is a service.
@@ -106,7 +103,6 @@ Eight blocking findings, all accepted:
 8. Test preservation now compares names with outcomes, collected files through the rename map, and sequence tuples under `TEST_PROFILE=ci`, against all seven base reports.
 
 Impact check before round 2:
-
 - Readers of the fingerprint: the legacy, joined, fragment and exempt entries, and `entries-shrink.cjs`. Including interpolation source would have broken moves that rename variables. Fingerprints are now shape-based, and the comparison script keeps full text.
 - Siblings: `entries-shrink.cjs` compared entries by file, which would have refused carry-overs that move file. It now compares by fingerprint. Listed grant exemptions would have blocked BI-033's new grant code under the shrink rule; privilege statements are now exempt by keyword.
 - Ordering: carry-overs let any owner move first, so the PR order is unchanged.
@@ -125,7 +121,6 @@ Eight blocking findings and one minor one, all accepted. Rounds 1 and 2 both fou
 - Finding 9: Task 9's search is narrowed, and Task 10 removes the transitional tools.
 
 Impact check before round 3:
-
 - Readers of the legacy conditions: the per-owner gates and Task 1's fixtures. The joined-write rule contradicted both conditions, so they now name joined writes waiting for their owner.
 - The trace's readers: the owner gates, test preservation and Task 1. Child processes started with an explicit environment drop `NODE_OPTIONS`; this is now a stated, measured limit.
 - Siblings: `sql-inventory.cjs` was referenced in the design, tasks and evidence list. A search for `sql-inventory` now matches only this history.
@@ -146,13 +141,11 @@ Five are open, pending Mitch's decision on how much the plan should prove:
 The loop is not converging. Rounds 1–3 found 24 blockers, and two classes recur: the static check's completeness, in all three rounds, and the precision of the proof of behaviour neutrality, in rounds 2 and 3.
 
 After Mitch chose option B (2026-12-11T14:05+11:00):
-
 - Findings 1–4 (trace deliverability) no longer apply: the trace is optional evidence, its limits are listed, and PR-A does not build it.
 - Finding 5: fragment edges now have stable identities (producer and consumer module and function), may relocate files, and cannot gain consumers.
 - Finding 7: commands whose relations come only from a fragment, and table-free effects such as advisory locks and savepoints, are listed as known gaps that review covers.
 
 Impact check before round 4:
-
 - Readers of the removed trace: the owner gates, the standard move, Task 1, the verification table, the evidence list, Task 10, the proposal and the index entry. A search for `trace` now matches only the optional-evidence paragraph and this history.
 - `entries-shrink.cjs`'s `fragments` rule changed from fingerprint transfer to edge identity; Task 1.7's tooling tests now cover relocation (allowed) and a new consumer (fails).
 - Task 1's checklist was renumbered after removing 1.7; no other section cites those numbers.
@@ -170,7 +163,6 @@ Six blocking findings and one minor one, all consistency or deliverability probl
 7. The owner gates now name the base and head dispatches, the binding and connection checks, and PR-I's expected policy-case difference.
 
 Impact check before round 5:
-
 - The service rule "no SQL text" had two readers: the layer table and the check's gaps. Both now carve out transaction control.
 - The fragment transfer touches `entries-shrink.cjs` and Task 1.7's tests; both are updated.
 - The ESLint change touches the design's ESLint list and PR-I; Task 9 says ESLint is turned on for every module, and the design names the rule PR-I adds.
@@ -198,7 +190,6 @@ Four blocking findings, all fixed:
 4. PR-I's policy-case additions and retirements are in the design's canonical test-preservation rule, and its acceptance says every retained negative fixture still fails.
 
 Impact check before round 7:
-
 - Readers of the edge identity: the fragments section, `entries-shrink.cjs` and Task 1.2.3 and 1.7. Task 1.2.3 now inventories private and constant producers; 1.7's fixtures already cover moved consumers and left-behind copies.
 - The ESLint exception's readers: the ESLint list and the policy test's fixtures; both name the namespace case.
 - Test preservation: the design's rule, the owner gates and Task 9 now say the same thing.
@@ -213,7 +204,6 @@ Three blocking findings and one minor one, all fixed:
 4. PR-I's outcome names the permanent exceptions separately from the legacy allowances.
 
 Impact check before round 8:
-
 - The fragment import rule's readers: the design's services and ESLint sections, and Task 1.7. ESLint already leaves foreign imports allowed by legacy statements to the policy test, so the legacy consumer case needs no ESLint change.
 - Siblings of the lock-function fix: a search for "lock" in the task scopes found the capture and media cases fixed here. The other owner tasks keep the standard move's rule that use cases go into services.
 
@@ -227,7 +217,6 @@ Three blocking findings and one minor one, all fixed:
 4. `lockCaptureSubjectHeads` is a repository primitive; the proposal describes `media/commands.ts` as mixed; Review's media revision lock keeps a thin service.
 
 Impact check before round 9:
-
 - The "caller's client" wording had readers in the layer table, the invariant table and the guidelines task. The invariant row now says callers pass their connection.
 - Other modules with no later PR: `operations` was the only owner without one. `db` and `research` are in PR-I, and the table-less consumers are listed there too. Checked against the PR map.
 
@@ -242,7 +231,6 @@ Four blocking findings and one minor one, all fixed:
 5. PR-B's summary matches Task 2's full `operations` scope.
 
 Impact check before round 10:
-
 - The search used: `grep -rlE "queryDatabase|executeDatabaseQuery|\.query\(|PoolClient|from 'pg'"` and `grep -rlE "SET TRANSACTION|BEGIN|SAVEPOINT|transaction\("` over `intake-server/src`. Matches by module: agents, attention, capture, db, dev, execution, header, inbox, live, media, operations, operator-review, processing, records, research, review, workers and the root `main.ts`. Each is now owned by a task: Task 2, 3, 4, 5, 6, 7 or 8 for owners, and Task 9 for the rest.
 - The PR-F prerequisite moved from PR-D to PR-C. Its readers are the task map, PR map, plan context, the design's order and BI-041 coordination, the proposal and the index entry, all updated.
 
@@ -256,8 +244,7 @@ Two blocking findings and two minor ones, all fixed:
 4. The BI-033 paragraph no longer implies `compatibleSchema()` takes the migration lock.
 
 Impact check before round 11:
-
-- The `fragments` allowance now has three readers (the fragments section, the check's failure rule and PR-I's ESLint rule), and all three name it. A search for "joined\` entr" across the design and tasks found no other rule that lists import allowances.
+- The `fragments` allowance now has three readers (the fragments section, the check's failure rule and PR-I's ESLint rule), and all three name it. A search for "joined` entr" across the design and tasks found no other rule that lists import allowances.
 - Scoping to PostgreSQL affects the layer table, PR-I and Tasks 5 and 8; all four are updated.
 
 ### Round 11 (2026-12-11, GPT-6.2 Sol, reviewed `69939d8b`, option B bar)
@@ -269,7 +256,6 @@ One blocking finding and two minor ones, all fixed:
 3. The archive paragraph points to the command-level exemptions and the rollout paragraph for BI-033's post-restore step, instead of saying it adds grants only.
 
 Impact check before round 12:
-
 - "Modules with no tables may have a joined-only repository": the design's joined section lists `operator-review` as allowed to, which remains true; Task 3 now says it needs none today.
 - No other section describes BI-033's post-restore step.
 
@@ -282,7 +268,6 @@ Two blocking findings and one minor one, all fixed:
 3. The capture audit covers both the record-edit dispatch and its handler.
 
 Impact check before round 13:
-
 - Readers of the layer table: the guideline section Task 1 writes (it copies the table) and the services rule. The services rule did not mention channels; it is unchanged.
 - A search for `LISTEN|pg_notify|NOTIFY` in `intake-server/src` found three channel adapters (`media/figure-render-consumer.ts`, `agents/provider-status-channel.ts`, `agents/credential-command-channel.ts`), one notification sent inside a transaction (`media/figure-renders.ts`, now a repository primitive), and two non-matches (a comment in `agents/session/session-worker-main.ts` and an HTTP port in `dev/listen.ts`). All are now covered.
 
@@ -296,7 +281,6 @@ Three blocking findings and one minor one, all fixed:
 4. The plain-module examples are pure files; `capture/stock-details.ts` is named as mixed.
 
 Impact check before round 14:
-
 - Readers of statement classification: the fingerprint, the legacy and joined rules and Task 1's fixtures. A function call adds relations to a statement, which can turn a single-owner statement into a joined one; the joined rules already handle that. Task 1.3 should include a function-call case, added below.
 - The migrations define 119 functions, most of them triggers. Only those the application calls get entries.
 
@@ -310,7 +294,6 @@ Three blocking findings and one minor one, all fixed:
 4. The provider-status worker's relisten loop is named in the channel checklist.
 
 Impact check before round 15:
-
 - Siblings of finding 3 (a whole file renamed into one layer): searched tasks.md for "becomes". `processing/commands.ts` "becomes `jobs.service.ts`" had the same problem the other way round (its SQL would stay in a service); it now splits too. `processing/currentness.ts` already becomes a service "over repositories". The design's test example is about tests, not a rename rule.
 - Readers of statement classification: the access rule, the PR assignment rule for joined writes and Task 1.3.6, all now consistent with function write sets.
 
@@ -323,7 +306,6 @@ Two blocking findings and one minor one, all fixed:
 3. Task 1's scope lists `functions` among the map's keys.
 
 Impact check before round 16:
-
 - Other tests that name source files by path: searched `intake-server/tests` for literal `src/…/*.ts` paths outside imports. Files read from disk: `capture-boundaries.test.ts` (retargeted in PR-D) and `support/database.ts` (PR-B, this round). The rest start `*-main.ts` entry points, which keep their names, name `db/storable-text.ts` (not moved), or load files from a baseline checkout at an older commit (`qualification/media-load.ts`), which this change does not affect. Imports are updated by the standard move.
 
 ### Round 16 (2026-12-11, GPT-6.2 Sol, reviewed `aaa2ad6f`, option B bar)
@@ -335,7 +317,6 @@ Three blocking findings, all fixed:
 3. Whichever change adds BI-033's shared migration-lock helper updates the test-template digest inputs; the BI-033 plan's task 2.2 now says so too.
 
 Impact check before round 17:
-
 - Other filters that drop commands before matching: function resolution (round 14) and exemptions (this round) both now run before the drop. The CLI-argument and catalogue rules exempt by rule, not by entry, so they need no match.
 - Other unqualified DDL in `src`: `CREATE TABLE IF NOT EXISTS` appears only in the runner and the SQLite stores, which are out of scope.
 
@@ -381,6 +362,7 @@ A tenth round on `207916b2` found no blocking issue.
   - Checked the shrink step's base on every trigger: pull requests use the base SHA; pushes run only on `main`, where `github.event.before` is the previous tip; a missing commit fails closed.
   - Changed an existing legacy statement: it fails, as intended, but the guidelines did not say so. **Fixed:** they now say a changed legacy statement moves to the owner's repository.
 - **Not covered:** the analyser's documented gaps (tests and scripts, SQL built at run time, triggers, table-free effects).
+
 
 ### PR-A round 1 (GPT-6.2 Sol, 152c88b0c)
 
@@ -454,7 +436,6 @@ The stages judge between 326 and 2219 expected failures each, and find none earl
 Three blocking findings, all fixed, and one non-blocking finding:
 
 1. The stage test counted a joined write as due once its own file's module migrated, so it missed a joined write failing one PR early. Each legacy entry now gets one due stage:
-
    - a joined write: its written tables' earliest owner PR;
    - a joined read, or a fragment producer's statement: its own module's PR;
    - otherwise: the earlier of its module's and its tables' owners' PRs.
@@ -605,7 +586,6 @@ Bar as round 1. No runtime or test-discovery regression was found.
 Rounds 1 to 3 found cases of the same three placement rules, each missed by a case-by-case or name-based search. So this round replaces the searches with checks that test each rule directly, by type and symbol, over every file in `execution` and `operations`, and fixes everything they report.
 
 - **Repositories bind only their parameters.** The TypeScript checker lists every identifier a repository function uses that is declared outside it, and every generator call (`randomUUID`, clocks, random). It allows tables and columns, query helpers, `sha256`, other repository functions and listed fragment producers, and flags everything else. Its first run found 14, all moved to services:
-
   - `DESIGNATED_CONTINUITY`, `DESIGNATED_EFFECTS_BUILD`, `STAGE_EFFECTS_BUILD` (three statements) and `STAGE_EFFECTS_CAPABILITY`. `execution/deployments.service.ts`'s forwarders now supply the designated and stage rows, and `cutover-policy.service.ts` passes the stage build.
   - `randomUUID()` for the designation epoch, the attachment verification and two assessment IDs. The epoch is generated in the forwarder, after `markTargetDesignated` and just before the insert, where the repository generated it.
   - `effectStepKey(step)` in four supported-journal functions, which now take the operation key.
@@ -796,7 +776,6 @@ Round 4 reviewed `671208fee`. It reported five blocking cases and one Low case a
   - `selectNextStockReadAttempt` returned `count(*)::int+1`. Now `selectStockReadAttempts` returns the count, and `verification.service.ts` adds one between the same read and insert.
   - `selectCancelVersion` mapped no cancellation to `0` with `coalesce`. It now returns `max(id)::text` or null, and `cancellation.service.ts` applies `?? '0'` right after the query.
 - **Three were storage shape that round 3's wording had dropped:**
-
   - `LIMIT 1` on six single-row reads;
   - `NULL` clearing the guards' `activeRun`;
   - `gen_random_uuid()` for the restored history identity. PR-B round 2's rule had allowed generated row IDs.
@@ -837,7 +816,6 @@ What the change does: moves every statement on Capture's tables into Capture's r
 What I tried, and what I found:
 
 - **Statement set.** The base has 1103 statements and the head 1061. 106 base fingerprints have no twin and 63 head fingerprints are new. Pairing them by tables, columns, operations and literals left 73 pairs that differ. Of these, 59 differ only in literals and computed values the callers now pass. I compared the risky ones by hand, the evidence-observation inserts and the lot estimate update among them: the values are the same expressions, moved into the call. I checked the other 14 by hand as well:
-
   - the pause locks inline the scope that `inScope` built;
   - the `captureParts` inserts use shorthand keys;
   - the subject revision bumps map to `touchSubject` and `relabelSubject`;
@@ -873,7 +851,6 @@ Findings 1 and 2 were in the 14 differences my adversarial pass checked by hand 
 
 - **Runtime trace.** A `pg` hook logs every statement text during the 18 PostgreSQL files listed in the PR body, on the base and on the head. After normalising IDs, strings and numbers, the sets differ by one more case and two test-only statements. The extra case is `settings-intent.service.ts`'s location check, which I had merged into `selectReferencedObservation`. That function orders its predicates `batch_id, id, …` where the base had `id, batch_id, …`. Fixed: `selectOwnedLocationObservation` keeps the base's order. The two test-only statements are an unordered catalogue `LOCK TABLE` in `agent-hints.integration.test.ts`, and that file's retry on random IDs. On the fixed head, only those two remain.
 - **Static strict shape.** Every statement's analyser shape is compared with order and nesting kept. Literals, field accesses and `values()`/`set()` arguments are blanked: Drizzle builds `INSERT` and `UPDATE SET` columns in table order, as `buildUpdateSet` and `buildInsertQuery` show. Every head statement matches a base statement except seven pairs:
-
   - five differ only by a value the service passes in (`limit + 1`, `Number(offset)`, `String(quantity)`, `!reexamine`, `BigInt(revision)`), or by the inbox lock's `rows[0].batch_id`, or by the batch list's archived ternary, whose condition is now a boolean;
   - the two Pause locks spell the nested `and` inline instead of `inScope(…)`, with the same SQL.
 
@@ -936,7 +913,6 @@ Tier baseline on the final head, `1ea89b2ed` against `13a432bac` (runs 493248403
 - **Other modules.** `media/reads.service.ts` has pass-through functions, each running on the caller's client, for the single-owner media statements in `agents`, `capture`, `operations`, `processing` and `review`. `operations/archived-blobs.repository.ts` is deleted, its blob page read now `selectBlobPage` in media's blobs repository, and Review's media label reads left `review/foreign-reads.repository.ts`. Joined reads of media tables in modules not yet migrated stay as legacy entries for their consumers' PRs.
 - **Joined statements.** Ten legacy entries in media's files became joined entries: the decode claim lock (`8891c90a4a004ed4`), the version observation read (`a444b9395dab1cc1`), the render sweep's joined delete (`adde575cc66c3cdb`), the two served-render reads (`e9286192581ef696`, `fe920fced15ffe09`), the two pin reads (`0444014d16121af6`, `f2c72704c7659022`), the region crop and photo-view reads (`7b0ead366789b19b`, `a890392de5cc39ec`) and the backfill recovery (`53e317d247b5cc23`).
 - **Declared text changes.** Eight raw statements wrote a literal or SQL-computed value, or limited a read by a literal, which the written-values rule does not allow in a repository. Each value is now a bound parameter the service passes, equal to the old value:
-
   1. backfill recovery: `SET outcome = 'interrupted'` became `$5`; `retry_after = $5::timestamptz + make_interval(secs => $6)` and `… $7)` became `$6::timestamptz` and `$7::timestamptz`, which the service computes as `now + BACKOFF_MS[0]` and `now + BACKOFF_MS[1]`. Both are whole milliseconds added to the same `now`, so the stored time is the same. The `CASE a.attempt` choosing between them stays in SQL.
   2. backfill claim insert: `'claimed'` became `$5` (`VALUES($1, …, $7)`), passed as `'claimed'`.
   3. backfill candidates: `LIMIT 10` became `LIMIT $5`, passed as `CANDIDATES_PER_PASS = 10`.
@@ -1040,21 +1016,21 @@ Low, fixed: the declared changes' old and new text is below. Out of scope: `inse
 
 Declared SQL text changes (old → new; each new placeholder is bound to the old value by its service):
 
-| Function                                       | Old                                               | New                                       |
-| ---------------------------------------------- | ------------------------------------------------- | ----------------------------------------- |
-| `updateMembershipsReleased`                    | `SET state='released'`                            | `SET state=$2`                            |
-| `selectExamineCandidates`                      | `LIMIT 50`                                        | `LIMIT $7`                                |
-| `insertSessionLineage`                         | `VALUES($1,$2,'group',$3)`                        | `VALUES($1,$2,$4,$3)`                     |
-| `updateReadyJobWaiting`                        | `SET state='waiting_for_user'`                    | `SET state=$3`                            |
-| `updateJobUnclaimed`                           | `state='unclaimed'`                               | `state=$4`                                |
-| `insertUnclaimedJob`                           | `VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)` | `VALUES($1,$2,$3,$4,NULL,$6,now(),$7,$5)` |
-| `updateJobClaimed`                             | `state='queued'`                                  | `state=$4`                                |
-| `updateDetachedJobSuperseded`                  | `SET state='superseded'`                          | `SET state=$2`                            |
-| `updateJobQueuedAttempt`                       | `state='queued'`                                  | `state=$3`                                |
-| `insertSupersededStale`                        | `VALUES ($1,'source_superseded')`                 | `VALUES ($1,$2)`                          |
-| `updateMemberOpenQuestions`                    | `SET state='superseded'`                          | `SET state=$3`                            |
-| observation removed, now `insertCascadedStale` | `SELECT unnest($1::uuid[]),'evidence_removed'`    | `SELECT unnest($1::uuid[]),$2`            |
-| `insertBrokenPinsStale`                        | `SELECT unnest($1::uuid[]),'source_superseded'`   | `SELECT unnest($1::uuid[]),$2`            |
+| Function | Old | New |
+| --- | --- | --- |
+| `updateMembershipsReleased` | `SET state='released'` | `SET state=$2` |
+| `selectExamineCandidates` | `LIMIT 50` | `LIMIT $7` |
+| `insertSessionLineage` | `VALUES($1,$2,'group',$3)` | `VALUES($1,$2,$4,$3)` |
+| `updateReadyJobWaiting` | `SET state='waiting_for_user'` | `SET state=$3` |
+| `updateJobUnclaimed` | `state='unclaimed'` | `state=$4` |
+| `insertUnclaimedJob` | `VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)` | `VALUES($1,$2,$3,$4,NULL,$6,now(),$7,$5)` |
+| `updateJobClaimed` | `state='queued'` | `state=$4` |
+| `updateDetachedJobSuperseded` | `SET state='superseded'` | `SET state=$2` |
+| `updateJobQueuedAttempt` | `state='queued'` | `state=$3` |
+| `insertSupersededStale` | `VALUES ($1,'source_superseded')` | `VALUES ($1,$2)` |
+| `updateMemberOpenQuestions` | `SET state='superseded'` | `SET state=$3` |
+| observation removed, now `insertCascadedStale` | `SELECT unnest($1::uuid[]),'evidence_removed'` | `SELECT unnest($1::uuid[]),$2` |
+| `insertBrokenPinsStale` | `SELECT unnest($1::uuid[]),'source_superseded'` | `SELECT unnest($1::uuid[]),$2` |
 
 Impact check of the round 1 fixes, before round 2:
 
@@ -1135,7 +1111,7 @@ No runtime behaviour change found. Three blocking findings, all under the layer 
 4. **Low: the validation lock wording.** Fixed in `tasks.md` section 7 and the adversarial pass: the standing and pin rechecks run under locks, the remote reads between transactions.
 5. **Low: two colocated tests kept the old stems.** Renamed to `sweep.service.test.ts` and `work.service.test.ts`.
 
-Class check: searched every `*.service.ts` in `intake-server/src` for `.query`, `.query<`, `sql\``, `.execute(`and Drizzle query helpers. The earlier search missed`.query<T>(`. The matches outside transaction control: the two above, and `operations`' `deployment-provision`, `effects-activation`and`archive\` services, which hold the role, catalogue and snapshot statements PR-B decided stay in services. No other match service runs SQL.
+Class check: searched every `*.service.ts` in `intake-server/src` for `.query`, `.query<`, `sql\``, `.execute(` and Drizzle query helpers. The earlier search missed `.query<T>(`. The matches outside transaction control: the two above, and `operations`' `deployment-provision`, `effects-activation` and `archive` services, which hold the role, catalogue and snapshot statements PR-B decided stay in services. No other match service runs SQL.
 
 ### PR-G: review round 2 (2026-12-15, GPT-6.2 Sol, `f9f6d1364`)
 
@@ -1182,7 +1158,7 @@ No blocking findings. Round 2's fix confirmed: the adapter keeps checkout, handl
 - Parameterised statements: `failure=$11` and `stale_sign_in=$14` take their column types; the new parameters are appended, so no existing placeholder was renumbered. `queuedAhead`'s timestamp is built in the repository from the same `Date` or `now()`.
 - `laneConditions`: a lot lane's cursor is read by the service before the statement, as before; the controls lane still reads its own cursor inside the statement. `ackedSeq` falls back to `0n` only for the controls lane, which never uses it.
 - Raw output: its statements moved unchanged and still run through the guarded `Statements` wrapper; the sweep's `set_config` and transaction stay in the service.
-- Services hold no table SQL: a search of every non-repository file under `agents` for `.query`, `.query<`, `sql\``, `queryDatabase`and`executeDatabaseQuery`leaves only the exempt catalogue reads,`set_config\` and transaction control, plus the channel adapters' notification commands.
+- Services hold no table SQL: a search of every non-repository file under `agents` for `.query`, `.query<`, `sql\``, `queryDatabase` and `executeDatabaseQuery` leaves only the exempt catalogue reads, `set_config` and transaction control, plus the channel adapters' notification commands.
 - Task 8.6: `shared-vm/claude-credential.ts`, `provider-status-channel.ts` and `credential-command-channel.ts` are unchanged from the base.
 
 ### PR-H: gates before round 1 (2026-12-15)
@@ -1239,20 +1215,20 @@ Round 2's fix confirmed; no runtime regression found. One blocking finding and t
 
 **This was the third round to find a written value outside the list**, each in the catalogue repository and each missed by the search before it: round 1's by not looking, round 2's by listing only what the review named, and round 3's because the search skipped lines that splice a constant. The rule the three share: every value a repository writes is a parameter or a shape the guideline names. So this round the check was made exhaustive instead of patching one more case. Every raw `INSERT`, `UPDATE` and `DELETE` in agents' repositories was printed with its constants expanded, and every Drizzle `.set`, `.values` and `onConflictDoUpdate` listed, and each written value classified:
 
-| Written value                                                                                                                              | Where                                                                     | Class                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| A bound parameter, or a row object the service built                                                                                       | Most writes                                                               | Parameter                                                                 |
-| `NULL`                                                                                                                                     | Slot release, capability revoke, catalogue clears                         | Listed                                                                    |
-| `now()`                                                                                                                                    | `queuedSince`, `completed_at`                                             | Listed                                                                    |
-| `<counter> + 1`, `<counter> + $n`                                                                                                          | `turn_count`, `refresh_seq`, `generation_seq`                             | Listed (own-counter step; the step is bound where the service decides it) |
-| `coalesce($n, <column>)`                                                                                                                   | `latest_generation`                                                       | Listed                                                                    |
-| `coalesce(<column>, $n)`                                                                                                                   | `refresh_requested_at`                                                    | Named in round 1                                                          |
-| `attempt_in=reading_in` with `reading_in=NULL`                                                                                             | Catalogue failure                                                         | Named in round 1                                                          |
-| `GREATEST(<column>, (SELECT max(revision) FROM pruned))`                                                                                   | Receipt prune                                                             | Named in round 1                                                          |
-| `CASE WHEN refresh_seq=$6 THEN NULL ELSE <column> END`                                                                                     | `CLEAR_ANSWERED_REQUEST`, three updates                                   | Named now                                                                 |
-| `excluded.<column>`                                                                                                                        | Group lane cursor and resume upserts                                      | Named now                                                                 |
-| Rows of an `INSERT … SELECT`                                                                                                               | Instruction withdrawals, item releases, raw output                        | Named now                                                                 |
-| What `request_model_catalog_refresh` writes (a seeded `refresh_seq`, a `CASE` step on `invalidation_seq`, `stale_sign_in OR p_invalidate`) | The stored function `selectCatalogRefreshRequest` calls, migration `0043` | Outside the rule (round 4): a stored function's body is its migration's   |
+| Written value | Where | Class |
+| --- | --- | --- |
+| A bound parameter, or a row object the service built | Most writes | Parameter |
+| `NULL` | Slot release, capability revoke, catalogue clears | Listed |
+| `now()` | `queuedSince`, `completed_at` | Listed |
+| `<counter> + 1`, `<counter> + $n` | `turn_count`, `refresh_seq`, `generation_seq` | Listed (own-counter step; the step is bound where the service decides it) |
+| `coalesce($n, <column>)` | `latest_generation` | Listed |
+| `coalesce(<column>, $n)` | `refresh_requested_at` | Named in round 1 |
+| `attempt_in=reading_in` with `reading_in=NULL` | Catalogue failure | Named in round 1 |
+| `GREATEST(<column>, (SELECT max(revision) FROM pruned))` | Receipt prune | Named in round 1 |
+| `CASE WHEN refresh_seq=$6 THEN NULL ELSE <column> END` | `CLEAR_ANSWERED_REQUEST`, three updates | Named now |
+| `excluded.<column>` | Group lane cursor and resume upserts | Named now |
+| Rows of an `INSERT … SELECT` | Instruction withdrawals, item releases, raw output | Named now |
+| What `request_model_catalog_refresh` writes (a seeded `refresh_seq`, a `CASE` step on `invalidation_seq`, `stale_sign_in OR p_invalidate`) | The stored function `selectCatalogRefreshRequest` calls, migration `0043` | Outside the rule (round 4): a stored function's body is its migration's |
 
 Nothing else is written. The last three rows were inherited from the base unchanged; splitting any of them would add a read and a window.
 
@@ -1395,13 +1371,13 @@ The fix is one sentence of documentation, so no further round.
 
 Known issues the change leaves open, each with a `TODO` at its site:
 
-- \#816: a bare import passes ESLint's fragment allowance.
-- \#817: a whole-module import of a file that re-exports `transaction` is not resolved.
-- \#818: DDL on a non-public schema is read as a table named for the schema.
-- \#823: a same-module copy of a fragment producer passes as the original.
-- \#826: an import through a file that re-exports a repository function passes.
-- \#908: the written-values check misses some forms of a repository-decided value.
-- \#918: the ownership check lists no fragment edge for a producer called inside a helper's standalone condition, as `laneConditions` calls `deliverableInboxItem`. Found in PR-Z's review.
+- #816: a bare import passes ESLint's fragment allowance.
+- #817: a whole-module import of a file that re-exports `transaction` is not resolved.
+- #818: DDL on a non-public schema is read as a table named for the schema.
+- #823: a same-module copy of a fragment producer passes as the original.
+- #826: an import through a file that re-exports a repository function passes.
+- #908: the written-values check misses some forms of a repository-decided value.
+- #918: the ownership check lists no fragment edge for a producer called inside a helper's standalone condition, as `laneConditions` calls `deliverableInboxItem`. Found in PR-Z's review.
 
 Closed by the change: #821 (PR-I), and #874, #875 and #876 (PR-Z).
 

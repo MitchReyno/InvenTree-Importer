@@ -18,10 +18,10 @@ The intended outcome:
 
 `fetch_evidence` (`intake-server/src/agents/tools/handlers.ts`) has two paths, and neither bounds pixel dimensions:
 
-| Path              | Who uses it                                                                                     | What the agent gets                                                                                                             |
-| ----------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Original delivery | Lot sessions (Research, Images, Inventory) fetching a manifest version without a page or region | The original upload's bytes, unchanged, if they fit the 8 MiB per-run budget                                                    |
-| Preview delivery  | Examine, and any page or region request                                                         | A whole page resized to 768 px long edge, or a region cut from the full-resolution decoded preview and returned unscaled as PNG |
+| Path | Who uses it | What the agent gets |
+| --- | --- | --- |
+| Original delivery | Lot sessions (Research, Images, Inventory) fetching a manifest version without a page or region | The original upload's bytes, unchanged, if they fit the 8 MiB per-run budget |
+| Preview delivery | Examine, and any page or region request | A whole page resized to 768 px long edge, or a region cut from the full-resolution decoded preview and returned unscaled as PNG |
 
 The provider limits, from [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision), checked 2026-11-22:
 
@@ -61,11 +61,11 @@ Non-goals:
 
 `sharp` 0.35.5 is already the intake server's image library: the Examine 768 px resize and `regionCropCache` use it. Bounding is one more `resize({ fit: 'inside', withoutEnlargement: true })` on images it already decodes. No new dependency is relevant.
 
-| Option                                              | Goal fit and strengths                                                             | Limitations and cost                                                                                                                          | Evidence (2026-11-22)                                                                                                                            | Unknowns                                     |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| Resize with the existing `sharp` in the tool server | Covers host and VM sessions in one place; reuses the decoded preview and crop code | A resize per whole-page fetch, already done for the 768 px overview                                                                           | `handlers.ts`, `media/region-crops.ts`, `intake-server/package.json`                                                                             | Encoding size at 2,576 px; measured in tests |
-| Claude Files API (`file_id`)                        | Avoids inline base64                                                               | Not reachable from Claude Code subscription sessions; needs an API key; `file_id` in `tool_result` undocumented; the pixel limits still apply | [Files API](https://platform.claude.com/docs/en/build-with-claude/files), [vision](https://platform.claude.com/docs/en/build-with-claude/vision) | None needed; rejected                        |
-| Resize in the guest (`stageEvidence`)               | Leaves host traffic unchanged                                                      | Host-run sessions stay unbounded; decodes images in the guest; two code paths                                                                 | `shared-vm/stage-evidence.ts`                                                                                                                    | Rejected                                     |
+| Option | Goal fit and strengths | Limitations and cost | Evidence (2026-11-22) | Unknowns |
+| --- | --- | --- | --- | --- |
+| Resize with the existing `sharp` in the tool server | Covers host and VM sessions in one place; reuses the decoded preview and crop code | A resize per whole-page fetch, already done for the 768 px overview | `handlers.ts`, `media/region-crops.ts`, `intake-server/package.json` | Encoding size at 2,576 px; measured in tests |
+| Claude Files API (`file_id`) | Avoids inline base64 | Not reachable from Claude Code subscription sessions; needs an API key; `file_id` in `tool_result` undocumented; the pixel limits still apply | [Files API](https://platform.claude.com/docs/en/build-with-claude/files), [vision](https://platform.claude.com/docs/en/build-with-claude/vision) | None needed; rejected |
+| Resize in the guest (`stageEvidence`) | Leaves host traffic unchanged | Host-run sessions stay unbounded; decodes images in the guest; two code paths | `shared-vm/stage-evidence.ts` | Rejected |
 
 The tool server owns the bound, so every runtime gets the same images. Error kinds come from the providers' own structured fields; no text matching is needed, and none is added.
 

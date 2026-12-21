@@ -319,3 +319,4 @@ One non-blocking finding, fixed: the shared guidelines still said the VM smoke t
 ### PR-Z review round 3 (on `c1a467e3e`): one blocking by the reviewer's reading, recorded as a known issue
 
 A database disconnect while a media worker publishes a claimed command stops the process, and the stop record is written outside the command's context, so it lacks `batch_id`. The failure is recorded with its error; only the identifier is missing, and reaching it needs a database failure. Under the bar agreed for this change (a failure logged with less detail is Low, not blocking) it is filed as [#961](https://github.com/MitchReyno/InvenTree-Importer/issues/961) with a `TODO(#961)` at the site. Two non-blocking notes: the envelope's 256-character cap on `type`, `name` and `code` is not spelled out in the spec, and #829 again. The loop stops here: no finding remains that a user reaches on an ordinary path.
+

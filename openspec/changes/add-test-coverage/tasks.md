@@ -10,14 +10,14 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 ## Task map and dependencies
 
-| Task                                               | Type             | Prerequisites                                                                                  |
-| -------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------- |
-| 1. Local coverage command                          | Tooling          | None                                                                                           |
-| 2. CI coverage jobs and Coveralls upload           | CI configuration | Task 1                                                                                         |
-| 3. Documentation                                   | Documentation    | Tasks 1 and 2                                                                                  |
+| Task                                               | Type             | Prerequisites                                                                           |
+| -------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| 1. Local coverage command                          | Tooling          | None                                                                                    |
+| 2. CI coverage jobs and Coveralls upload           | CI configuration | Task 1                                                                                  |
+| 3. Documentation                                   | Documentation    | Tasks 1 and 2                                                                           |
 | 4. Integration and functional tier coverage        | CI configuration | Coverage measured in the test jobs, which `bi-066-test-coverage-obligations` task 11 delivered |
-| 5. Sync specs and archive                          | Lifecycle        | Every other task merged                                                                        |
-| 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged                                                                                    |
+| 5. Sync specs and archive                          | Lifecycle        | Every other task merged                                                                 |
+| 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged                                                                             |
 
 ## PR delivery map
 

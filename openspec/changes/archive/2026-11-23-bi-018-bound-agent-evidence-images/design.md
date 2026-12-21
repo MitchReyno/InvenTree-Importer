@@ -6,15 +6,15 @@ Two independent fixes share one change because they come from one incident: a VM
 
 Affected boundaries:
 
-| Boundary             | Current code                                                              | Change                                                                    |
-| -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Agent images         | `agents/tools/handlers.ts` `fetch_evidence` and `previewFetchEvidence`    | One bounded delivery path from the decoded preview (`fetchEvidenceImage`) |
-| Tool result contract | `contracts/src/sessions.ts` `SessionToolResult`                           | Adds `delivered`                                                          |
-| Guest staging        | `agents/shared-vm/stage-evidence.ts`                                      | Stages the delivered image, checked against `delivered.sha256`            |
-| Failure record       | `agents/failure-model.ts`, `contracts/src/session-failures.ts`            | Adds an optional `provider_error`                                         |
-| Provider adapters    | `agents/session/session-adapters.ts` (Claude stream and Codex app-server) | Capture the structured error kind                                         |
-| Guest outcome        | `shared-vm/native-outcome.ts`, `guest-turn.ts`, `coordinator.ts`          | Final failure frame carries `provider_error`                              |
-| Diagnostic panel     | `frontend/src/components/agents/SessionFailureDetails.tsx`                | Shows the provider error                                                  |
+| Boundary | Current code | Change |
+| --- | --- | --- |
+| Agent images | `agents/tools/handlers.ts` `fetch_evidence` and `previewFetchEvidence` | One bounded delivery path from the decoded preview (`fetchEvidenceImage`) |
+| Tool result contract | `contracts/src/sessions.ts` `SessionToolResult` | Adds `delivered` |
+| Guest staging | `agents/shared-vm/stage-evidence.ts` | Stages the delivered image, checked against `delivered.sha256` |
+| Failure record | `agents/failure-model.ts`, `contracts/src/session-failures.ts` | Adds an optional `provider_error` |
+| Provider adapters | `agents/session/session-adapters.ts` (Claude stream and Codex app-server) | Capture the structured error kind |
+| Guest outcome | `shared-vm/native-outcome.ts`, `guest-turn.ts`, `coordinator.ts` | Final failure frame carries `provider_error` |
+| Diagnostic panel | `frontend/src/components/agents/SessionFailureDetails.tsx` | Shows the provider error |
 
 **Complexity:** moderate. It's conventional work along existing seams. The risk lies in the guest–host frame, whose old and new versions must interoperate, and in the citation rule (crop bytes are never the cited digest), which must survive the path merge.
 
@@ -104,16 +104,16 @@ Compatibility: an old guest sends no field. An old host drops the unknown key, b
 
 ## Verification strategy
 
-| Outcome                        | Check                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outcome | Check |
+| --- | --- |
 | Bound, scale, encoding and cap | `fetch_evidence` handler tests with a 3000 × 4000 synthetic preview (over the bound in the same 3:4 shape as the failing photos): whole page, a large region, a small region, a detailed region too large as PNG, an Examine overview. Each asserts the dimensions, scale, media type, `delivered.sha256`, the 1.25 MiB cap, and that `source` is the original. |
-| No original bytes sent         | Handler test: the fetch reads the preview blob and never the original upload's blob.                                                                                                                                                                                                                                                                            |
-| No preview                     | Handler test: refusal, and no `deliveredMedia` grant.                                                                                                                                                                                                                                                                                                           |
-| Guest staging                  | `stage-evidence` tests: a delivered digest match stages; a mismatch throws.                                                                                                                                                                                                                                                                                     |
-| Claude and Codex error kinds   | Adapter tests with the fake CLIs emitting `error: 'invalid_request'` plus `subtype: 'error_during_execution'`, and `codexErrorInfo` as a string and as an `httpConnectionFailed` object. Unlisted values become `unknown`.                                                                                                                                      |
-| Frame and settle               | `native-outcome` and coordinator tests. Contract tests for `SessionFailure` with and without `provider_error`.                                                                                                                                                                                                                                                  |
-| Panel                          | `SessionFailureDetails` test renders the provider error, and renders nothing for its absence.                                                                                                                                                                                                                                                                   |
-| Live                           | With Mitch's go-ahead: a VM lot session fetching a 6144 × 8160 original succeeds, and Mitch's Examine batch is retried.                                                                                                                                                                                                                                         |
+| No original bytes sent | Handler test: the fetch reads the preview blob and never the original upload's blob. |
+| No preview | Handler test: refusal, and no `deliveredMedia` grant. |
+| Guest staging | `stage-evidence` tests: a delivered digest match stages; a mismatch throws. |
+| Claude and Codex error kinds | Adapter tests with the fake CLIs emitting `error: 'invalid_request'` plus `subtype: 'error_during_execution'`, and `codexErrorInfo` as a string and as an `httpConnectionFailed` object. Unlisted values become `unknown`. |
+| Frame and settle | `native-outcome` and coordinator tests. Contract tests for `SessionFailure` with and without `provider_error`. |
+| Panel | `SessionFailureDetails` test renders the provider error, and renders nothing for its absence. |
+| Live | With Mitch's go-ahead: a VM lot session fetching a 6144 × 8160 original succeeds, and Mitch's Examine batch is retried. |
 
 The PostgreSQL and process tiers run locally, because the handlers and session flow are covered there.
 

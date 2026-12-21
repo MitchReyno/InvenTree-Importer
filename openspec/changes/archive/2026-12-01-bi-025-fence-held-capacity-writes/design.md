@@ -50,13 +50,13 @@ W takes shared fence after B took the lock    ->  W sees B as holder         -> 
 
 **Where the check runs.** First in each transaction, so a fenced transaction takes the fence before any row lock:
 
-| Transaction                                     | Write it fences                                             | Permitted when                 |
-| ----------------------------------------------- | ----------------------------------------------------------- | ------------------------------ |
-| Session claim (`runSessionTurn`'s `claim`)      | Slot claim, turn record, capability                         | This worker holds the lock     |
-| `recordTurnChild` (now its own transaction)     | `host` or `vm` record, before the child starts              | This worker holds the lock     |
-| `claimProcessingCommand` with a fence           | `/1` lane claim                                             | This worker holds the lock     |
-| Settlement in `runSessionTurn`                  | Session state, capability revocation, slot release          | No other worker holds the lock |
-| Each interruption of `interruptRunningSessions` | A running session left without a slot becomes `interrupted` | This worker holds the lock     |
+| Transaction | Write it fences | Permitted when |
+| --- | --- | --- |
+| Session claim (`runSessionTurn`'s `claim`) | Slot claim, turn record, capability | This worker holds the lock |
+| `recordTurnChild` (now its own transaction) | `host` or `vm` record, before the child starts | This worker holds the lock |
+| `claimProcessingCommand` with a fence | `/1` lane claim | This worker holds the lock |
+| Settlement in `runSessionTurn` | Session state, capability revocation, slot release | No other worker holds the lock |
+| Each interruption of `interruptRunningSessions` | A running session left without a slot becomes `interrupted` | This worker holds the lock |
 
 Rejected:
 
@@ -98,21 +98,21 @@ Rejected: putting the fence on `ProcessingConfig`. The config is a static scope 
 
 ## Verification strategy
 
-| Check                                                                                                                                                                                                    | Boundary it establishes                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Unit: `fencePermits` for ownership and settlement with this holder, another holder, a reused PID and no holder                                                                                           | The decision.                                                                                                 |
-| PG: A loses its lock, B acquires; A's session claim is refused, the session stays queued and no driver runs                                                                                              | Claim fence, real `pg_locks` and runtime role. Fails on today's code (the claim commits and the driver runs). |
-| PG: during B's check (inside the VM confirmation), A records a VM command for its `none` slot; the record is refused and B releases the slot and starts                                                  | Record fence. Fails today: the record commits and B refuses with `held_capacity_changed`.                     |
-| PG: A loses its lock, B acquires with the lane free; A's `/1` claim is refused and the lane stays free                                                                                                   | Lane fence. Fails today: the lane is claimed after B's check.                                                 |
-| PG: A's claim transaction passes the fence, A loses its lock, B's acquire waits until A commits, then B's check releases the claimed slot                                                                | Barrier ordering. Fails today: B's check finishes first and the slot stays held.                              |
-| PG: a fenced transaction held open past a short bound makes B refuse with `agent_supervisor_writes_in_flight` and leaves the lock free                                                                   | Bounded barrier.                                                                                              |
-| PG: A settles after losing its lock: refused while B holds the lock, committed while no one does, and committed on retry once B releases the lock                                                        | Settlement rule and retry.                                                                                    |
-| PG: the production claim blocks on the claims' `agent-slots` advisory lock after its fence; A loses its lock; B's barrier waits on that claim; B's check then sees the committed claim                   | Barrier ordering through the real claim transaction.                                                          |
-| PG: a barrier blocked for longer than the pool's 5 s statement timeout still succeeds                                                                                                                    | The barrier's own timeouts.                                                                                   |
-| PG: a settlement refused while the replacement's barrier is queued past 5 s, after which the replacement refuses to start on the `host` slot, still settles and releases the slot                        | Non-blocking fence and settlement retry through the real startup check.                                       |
-| PG: the new supervisor's connection ends while it waits at the barrier; it refuses with `agent_supervisor_lock_lost`                                                                                     | Lock loss during startup is handled.                                                                          |
-| PG: A's interruption sweep after B took the lock is refused                                                                                                                                              | Sweep fence.                                                                                                  |
-| Existing `tests/held-capacity.test.ts`, `tests/pg/held-capacity.test.ts`, `tests/pg/agents.test.ts`, `tests/pg/session-slots.test.ts`, `tests/process/stale-slots.test.ts` and the session process tests | No change to the check, claims and worker start.                                                              |
+| Check | Boundary it establishes |
+| --- | --- |
+| Unit: `fencePermits` for ownership and settlement with this holder, another holder, a reused PID and no holder | The decision. |
+| PG: A loses its lock, B acquires; A's session claim is refused, the session stays queued and no driver runs | Claim fence, real `pg_locks` and runtime role. Fails on today's code (the claim commits and the driver runs). |
+| PG: during B's check (inside the VM confirmation), A records a VM command for its `none` slot; the record is refused and B releases the slot and starts | Record fence. Fails today: the record commits and B refuses with `held_capacity_changed`. |
+| PG: A loses its lock, B acquires with the lane free; A's `/1` claim is refused and the lane stays free | Lane fence. Fails today: the lane is claimed after B's check. |
+| PG: A's claim transaction passes the fence, A loses its lock, B's acquire waits until A commits, then B's check releases the claimed slot | Barrier ordering. Fails today: B's check finishes first and the slot stays held. |
+| PG: a fenced transaction held open past a short bound makes B refuse with `agent_supervisor_writes_in_flight` and leaves the lock free | Bounded barrier. |
+| PG: A settles after losing its lock: refused while B holds the lock, committed while no one does, and committed on retry once B releases the lock | Settlement rule and retry. |
+| PG: the production claim blocks on the claims' `agent-slots` advisory lock after its fence; A loses its lock; B's barrier waits on that claim; B's check then sees the committed claim | Barrier ordering through the real claim transaction. |
+| PG: a barrier blocked for longer than the pool's 5 s statement timeout still succeeds | The barrier's own timeouts. |
+| PG: a settlement refused while the replacement's barrier is queued past 5 s, after which the replacement refuses to start on the `host` slot, still settles and releases the slot | Non-blocking fence and settlement retry through the real startup check. |
+| PG: the new supervisor's connection ends while it waits at the barrier; it refuses with `agent_supervisor_lock_lost` | Lock loss during startup is handled. |
+| PG: A's interruption sweep after B took the lock is refused | Sweep fence. |
+| Existing `tests/held-capacity.test.ts`, `tests/pg/held-capacity.test.ts`, `tests/pg/agents.test.ts`, `tests/pg/session-slots.test.ts`, `tests/process/stale-slots.test.ts` and the session process tests | No change to the check, claims and worker start. |
 
 Limits: the tests drive two supervisors' connections in one process against real PostgreSQL. A real network partition, where the server keeps the old session alive until TCP times out, is not simulated: until then the old worker still holds the lock and its writes are legitimately permitted.
 

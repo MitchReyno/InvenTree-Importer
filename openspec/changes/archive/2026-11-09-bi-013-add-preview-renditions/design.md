@@ -33,13 +33,10 @@ Constraints:
 The result header gains, per page, `renditions: [{ size, width, height, byte_size, digest }]`, and the rendition bytes follow the page bytes in a fixed order.
 
 - **Header bound.** The 8192-byte result-header bound in `decoder-output.ts` and `decoder-runner.ts` is too small: 30 pages with three renditions each need roughly 16.5 KB. One shared constant raises it to 64 KiB in the parser and runner. Task 1 tests a 30-page result through the real framing.
-
 - **Limits versus failures.** Rendition bytes count toward `totalOutputBytes`. Only a positively identified limit ends `limit_exceeded` with nothing published: the output-byte budget, a per-output limit, or the pixel limits. Anything else is recorded `interrupted`, as today, with nothing published. That covers an unexpected encoder or library failure, the inner `timeout` or outer watchdog expiring, and the container being killed for memory.
 
 - **Rejected: resizing in the API on request.** It would put image CPU and a cache into the web process, the way the agent path does today.
-
 - **Rejected: a second, separate rendition command.** It would double container start-up and split one decode's outputs across two commits.
-
 - **Accepted trade-off:** more decoder time and stored bytes. A 960 px WebP is typically 100–200 KB against a multi-megabyte page PNG, so storage grows by only a few percent.
 
 Proof of fit (task 1): run a 50 MP JPEG and a 30-page PDF through `decodeIsolated()`, which enforces both the container's inner 25 s `timeout` and the 30 s outer watchdog, and require them to complete successfully with margin against the 25 s bound. If the margin is thin, lower `effort` before reducing the sizes.
@@ -108,7 +105,6 @@ How attempts are claimed and published:
 
 - **Authority scope.** Selection, abandoned-claim recovery and publication join each preview to its batch's capture binding and keep only the worker's configured actor, target and target context, the same filters `claimCommand()` applies in `worker.ts`. The decoder role's broad table reads don't limit the scope, so these filters do.
 - **Claiming.** Each claim is one transaction that serializes on the preview:
-
   1. Select candidate previews in scope.
   2. For each, take `pg_advisory_xact_lock` on the preview ID, then re-check eligibility under the lock: no `completed` or `skipped_mismatch` attempt, no `claimed` attempt, `retry_after` passed, fewer than three attempts, and renditions still missing.
   3. If it still qualifies, insert the attempt as `claimed` with `owner_id` and `attempt = prior attempts + 1`, and commit. If not, release the lock and move to the next candidate.
@@ -134,12 +130,12 @@ Rendition and crop output sizes come from one shared function, `renditionDimensi
 
 Usage profiles:
 
-| Usage       | Surfaces                                                                               | `sizes` / sizes offered                                                                                                            |
-| ----------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `thumbnail` | `ExamineView`, `LotObservations`, `UnassignedObservations`, `ProposedLotsGlance` crops | thumb, card and view; `sizes` is the cover-fitted width (below)                                                                    |
-| `card`      | `MediaEvidenceCard`, `EvidenceFileTile`, crop output check                             | thumb and card, with `sizes` from the card width                                                                                   |
-| `viewer`    | `EvidenceViewer`, `MediaCropDialog` selection                                          | thumb, card and view; the viewer replaces `src` and `srcSet` with the full page once zoom × displayed width exceeds the view width |
-| `full`      | `ProcessingImages` open link                                                           | full page (the original download link keeps using the version route)                                                               |
+| Usage | Surfaces | `sizes` / sizes offered |
+| --- | --- | --- |
+| `thumbnail` | `ExamineView`, `LotObservations`, `UnassignedObservations`, `ProposedLotsGlance` crops | thumb, card and view; `sizes` is the cover-fitted width (below) |
+| `card` | `MediaEvidenceCard`, `EvidenceFileTile`, crop output check | thumb and card, with `sizes` from the card width |
+| `viewer` | `EvidenceViewer`, `MediaCropDialog` selection | thumb, card and view; the viewer replaces `src` and `srcSet` with the full page once zoom × displayed width exceeds the view width |
+| `full` | `ProcessingImages` open link | full page (the original download link keeps using the version route) |
 
 No rendition listing is sent to the client. Which sizes a page has follows from its dimensions alone, and the route serves the full page for a size not yet rendered (before backfill), so the client needs only the page dimensions it already receives.
 
@@ -187,7 +183,6 @@ observation region ─▶ cut from full page PNG ─▶ downscaled per size (cac
 - **Decoder unit tests.** A 30-page result passes through the real header framing, and an injected encoder failure stays `interrupted`, not `limit_exceeded`. Fixtures cover a JPEG with EXIF orientation, a small PNG, a three-page PDF, a recipe crop and a rotated region. Each checks the expected sizes, dimensions and omitted sizes, that the output is WebP, and that the full page is unchanged. An oversized total output must end `limit_exceeded` with no renditions.
 - **Decoder bounds (process tier).** Run the real decoder image through `decodeIsolated()` against a 50 MP photo and a 30-page PDF. Both must complete within the inner 25 s bound, and the times go on the PR. Also run a `media-renditions/1` input with a matching page, a digest mismatch and a dimension mismatch.
 - **PostgreSQL tier.** Run the concurrent first-claim test with two workers on the restricted worker role. Check the migration, the immutability trigger, grants (decoder inserts; API, `processing`, `processing-reader` and `gc` read; none update), a processing-side snapshot read run as the restricted processing reader, and `blobReferenced()` and collection with rendition blobs run as the restricted `gc` role. Check atomic publication. Check the backfill:
-
   - it upgrades without touching previews, versions, commands or decode results, and marks a mismatch skipped;
   - it never selects small pages, and defers to pending commands;
   - two concurrent workers never claim one preview;
@@ -204,7 +199,6 @@ observation region ─▶ cut from full page PNG ─▶ downscaled per size (cac
 - **Migration.** Migration `0020_media_preview_renditions.sql` adds the table, the trigger, the grants and the reference check. Dev setup reapplies grants on start, so retained namespaces upgrade automatically.
 - **Backfill.** It then runs in the background worker, and the UI shows full previews until each page is upgraded.
 - **Rollback.** Older code cannot run against an upgraded database. The schema compatibility gate (`operations/compatibility.ts`) quarantines a database whose migration names and hashes don't exactly match the checkout. So rollback means restoring a backup, not running older code:
-
   - Before migrating a retained namespace, check out the **pre-change** build, with its migration files, and take a coherent archive with `pnpm --filter @invimport/intake-server operations backup`. Backup and restore both require the database or archive migrations to match the executing checkout, so the upgraded build can do neither for the old schema.
   - To go back, check out the pre-change build again, restore that archive into a fresh `intake_restore_*` database with `operations restore`, and point that build at it.
   - The restored database predates the rendition tables, so the older collector has no rendition references to miss. Work done after the upgrade is not carried back.

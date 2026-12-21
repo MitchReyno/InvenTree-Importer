@@ -24,16 +24,16 @@ These are the change's remaining open items. Each task's own section below has t
 
 Each merged bundle's reviewed head, local review and CI. CI is the selected checks; the PostgreSQL and process tiers are skipped in CI and run locally where a bundle touches the intake server (see each PR).
 
-| Bundle | Tasks      | PR   | Reviewed head | Local review                                                                                                                                                    | CI                                                                |
-| ------ | ---------- | ---- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Plan   | —          | #189 | `808cbc2e`    | 18 rounds of fresh reviewer subagents; round 18 at `808cbc2e` clean. The merged head `784e95f4` differs from it only by one trailing space                      | Markdown lint passed                                              |
-| PR-F   | 10         | #190 | `d09655b0`    | 5 rounds of fresh reviewer subagents; round 5 at the head found nothing Critical, Important or Minor                                                            | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
-| PR-A   | 1          | #191 | `d75ad9a9`    | 5 rounds; round 5 at `cd72e2b9` clean, then the merge of `interactive-app` (`d75ad9a9`) reviewed clean                                                          | Frontend, TypeScript lint, Markdown lint passed                   |
-| PR-D   | 6, 7       | #192 | `b7944f8b`    | 3 rounds; round 3 at the head clean                                                                                                                             | Frontend, TypeScript lint, Markdown lint passed                   |
-| PR-B   | 2, 3, 4    | #194 | `c9ef7a29`    | 4 rounds; round 4 at `1075878a` clean apart from a `notes.md` nitpick, which `c9ef7a29` fixes alone                                                             | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
-| PR-E   | 8, 9       | #204 | `b1aea6d2`    | 11 rounds; round 11 at the head, with the merge, clean                                                                                                          | Frontend, TypeScript lint, Markdown lint passed                   |
-| PR-C   | 5          | #205 | `90e2125d`    | 7 rounds; round 7 at the head, with the merges of `interactive-app` and PR-E, clean                                                                             | Frontend, TypeScript lint, Markdown lint passed                   |
-| PR-G   | 11, 12, 13 | #206 | `b61fcd44`    | Task 11: 3 rounds, clean at `f141a79f`. Whole PR: 5 rounds; round 5 at `6ce7efd4` clean apart from a `notes.md` timestamp nitpick, which `b61fcd44` fixes alone | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
+| Bundle | Tasks | PR | Reviewed head | Local review | CI |
+| --- | --- | --- | --- | --- | --- |
+| Plan | — | #189 | `808cbc2e` | 18 rounds of fresh reviewer subagents; round 18 at `808cbc2e` clean. The merged head `784e95f4` differs from it only by one trailing space | Markdown lint passed |
+| PR-F | 10 | #190 | `d09655b0` | 5 rounds of fresh reviewer subagents; round 5 at the head found nothing Critical, Important or Minor | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
+| PR-A | 1 | #191 | `d75ad9a9` | 5 rounds; round 5 at `cd72e2b9` clean, then the merge of `interactive-app` (`d75ad9a9`) reviewed clean | Frontend, TypeScript lint, Markdown lint passed |
+| PR-D | 6, 7 | #192 | `b7944f8b` | 3 rounds; round 3 at the head clean | Frontend, TypeScript lint, Markdown lint passed |
+| PR-B | 2, 3, 4 | #194 | `c9ef7a29` | 4 rounds; round 4 at `1075878a` clean apart from a `notes.md` nitpick, which `c9ef7a29` fixes alone | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
+| PR-E | 8, 9 | #204 | `b1aea6d2` | 11 rounds; round 11 at the head, with the merge, clean | Frontend, TypeScript lint, Markdown lint passed |
+| PR-C | 5 | #205 | `90e2125d` | 7 rounds; round 7 at the head, with the merges of `interactive-app` and PR-E, clean | Frontend, TypeScript lint, Markdown lint passed |
+| PR-G | 11, 12, 13 | #206 | `b61fcd44` | Task 11: 3 rounds, clean at `f141a79f`. Whole PR: 5 rounds; round 5 at `6ce7efd4` clean apart from a `notes.md` timestamp nitpick, which `b61fcd44` fixes alone | Frontend, TypeScript lint, Markdown lint, intake contracts passed |
 
 ## Task 1: design-system foundation
 
@@ -197,37 +197,26 @@ None for task 10.
 ### Changes to the plan
 
 - **2026-11-10T03:00+11:00, task 11 (PR-G):** The 11.6 claim that an app build without the change still runs with the table unused was false: `operations/compatibility.ts` requires the applied migrations to match the build's set exactly, and startup quarantines on a mismatch, so an older build refuses a database with `0031`. Rollback means keeping this build; there is no down-migration (coordinator decision). Task 11.6 and design "Migration, rollout and recovery" now say so. `tests/pg/media-removal-upgrade.test.ts` proves the rest: `0031` applies over a database migrated to 0030 with existing evidence, which stays present with no removal rows.
-
 - **2026-11-10T03:00+11:00, task 11 (PR-G):** The tests were written after the implementation, not before (11.2). To show they discriminate, three behaviours were disabled together (the snapshot filter, the stale marking, the publication refusal): four of the six Postgres tests then present failed, and all passed once restored. The append-only and Examine-trigger tests don't depend on those behaviours; the upgrade and process tests were written afterwards.
-
 - **2026-11-10T03:00+11:00, task 11 (PR-G), approval deviation:** `pinned_by`, `lot_ids`, `sole_evidence_lot_ids` and `selected_attachment_of` appear only on the operator's snapshot (`operatorMediaSnapshot`, used by GET `/media` and edit responses), not on every media snapshot. `mediaSnapshot` is also read by Processing, preparation and records under roles that can't read `executor_run`, so it keeps its shape apart from leaving removed items out. The new fields and the `removed` list are optional and omitted when empty, so existing snapshots keep their bytes.
-
 - **2026-11-10T03:00+11:00, task 11 (PR-G), approval deviation:** Review's existing `no_supporting_evidence` rule counts any lot-attachment selection row as support, `unset` included. A lot whose only evidence was its selected lot attachment therefore keeps counting as supported after the delete clears the selection to `unset`, and doesn't raise the warning the spec describes. `sole_evidence_lot_ids` mirrors the gate rather than contradicting it. The quirk predates this change.
-
 - **2026-11-10T03:00+11:00, task 11 (PR-G):** No lot-session tool lists observations; only the Examine lead's `read_batch` does. Removal is enforced for lot sessions through the proposal publication check and their media inputs.
 
 - **2026-11-10T07:40+11:00, task 11 (PR-G, review round 1):** Added `GET /api/v1/batches/{batchId}/media/removal-impact?evidence_ids=…` (`MediaRemovalImpact`), which the plan didn't list. A bulk "Delete N files" must name a lot left with no other evidence, and that can depend on the whole set: two photos that each leave the other supporting a lot leave it bare together. The read returns `lot_ids`, `sole_evidence_lot_ids` and `selected_attachment_of` for the set removed together; per-item fields use the same computation.
-
 - **2026-11-10T07:40+11:00, task 11 (PR-G, review round 1):** Native (non-session) prompts staged from an input sealed before a removal now leave out the removed item's versions, evidence notes and media context. Native proposals carry no `relies_on`, so they aren't marked stale individually. Instead, a native proposal citing a removed source fails the inspected-source check, and the attempt reads as superseded because its input no longer matches the batch.
 
 ### Unexpected challenges
 
 - **2026-11-10T03:00+11:00, task 11:** Almost every evidence consumer reads through `mediaSnapshot`: Processing inputs and their evidence notes, the lead's manifest, preparation and its supporting-evidence gate, records and operator review. Leaving removed items and their derivations out of its `evidence` covers them at once. Code that reads media rows directly checks removal itself with `versionRemovedSql`: `media/content.ts` (which also serves native prompts, the research broker and session fetches), the session tools, the Examine trigger, `requireEvidenceRegion`, `leadBatchView`, the capture snapshot's observations, `lockApprovedMedia` and the batch list's counts and thumbnail.
-
 - **2026-11-10T03:00+11:00, task 11:** Evidence notes reach sessions as manifest notes whose `note_id` is a `media_evidence_note` id, so the third stale join goes through `media_evidence_note.evidence_id`. Session proposals cite in their value and rely through `relies_on`; both are checked.
-
 - **2026-11-10T03:00+11:00, task 11:** Hiding observations on removed evidence from the capture snapshot reads `media_version` and the new table, so `grantCaptureRead` now grants `SELECT` on `media_evidence_removal` and on `media_version(id,batch_id,evidence_id)`. Existing namespaces need their grants reapplied after migrating, as for any new table.
 
 - **2026-11-10T07:40+11:00, task 11 (review round 1):** The first stale query read only a proposal's top-level `sources` and `relies_on`, while publication also checked catalogue values' sources. A proposal citing a removed photo only for one parameter value stayed current. The query now walks every nested `sources` array (`lax $.**.sources[*]`).
-
 - **2026-11-10T07:40+11:00, task 11 (review round 1):** The batch-list counts and thumbnail, and a removal queued behind an approval, already behaved as intended, so their new tests passed on first run. To show they discriminate, the batch-list filter and the pin refusal were disabled from backups; both tests then failed, and passed again once restored.
 
 - **2026-11-10T07:40+11:00, task 11 (review round 1):** Earlier full PostgreSQL tier runs each had one or two child-process startup or decoder deadline failures, and the failing test changed between runs. The last of them was `media-startup-authority.test.ts` › "actual main reopens its bound store…" (`manual_checkpoint_timeout`), which failed twice and passed once when rerun alone. Review found the change adds no startup work and timed that test at 8.3 s under load, so these were load timeouts. After review round 1, a serial run of the full tier on `786bde3c` passed 316 of 316, so 11.5 is ticked.
-
 - **2026-11-12T20:02+11:00, task 11 (review round 2):** 11.5 rests on runs at `4b3310e1`, the merge of `interactive-app` at `a95b2818`; later commits touch only these notes. The full gate passed. The full PostgreSQL tier passed 316 of 316, run serially. `test:intake:process` passed with 0 failures: 85 of 96 tests ran, and 11 were skipped by environment. The 7 paired-VM tests need a VM pairing, and the 4 sandbox probe tests need `INTAKE_MEDIA_PROBE_IMAGE`.
-
 - **2026-11-12T20:02+11:00, task 11 (review round 2):** Two earlier full runs at `ffecd767` failed:
-
   - **`capture-process.test.ts` › "actual capture web process restart…":** failed once each, with `capture_child_start_timeout`. Its readiness poll waits about 5 seconds for the restarted web process. The test passes alone in 6.4–6.7 s, and passed within the full tier at `4b3310e1`.
   - **Backend demo test `test_timeout_after_applied_stock_recovers_original_locator_without_replay`:** failed once, while the backend suite took 11 minutes instead of the usual 4–5 under load. It passed in the next run.
 
@@ -236,25 +225,16 @@ None for task 10.
 ### Decisions made during implementation
 
 - **2026-11-10T03:00+11:00, task 11:** Restoring an item that isn't removed is refused with `media_evidence_not_removed` (409), and removing one already removed with `media_evidence_removed`.
-
 - **2026-11-10T03:00+11:00, task 11:** Each `removed` entry carries `id`, `label`, `preview_id` (the original's first page, null before decoding), `removed_revision` and `removed_at`. Restore decides the group, so the entry doesn't list one.
-
 - **2026-11-10T03:00+11:00, task 11:** `pinned_by` names the earliest pinning approval, timed by its run's command.
-
 - **2026-11-10T03:00+11:00, task 11:** The lead's batch notice and the lots' notices are `revision` items with fields `["identity"]`, keyed `evidence_removed:<revision>:<session>`, one per session per removal. Owners of directly stale proposals are told the same way, and the cascade sends its existing `cascade:<proposal>` notices. Affected lots are the active lots the removed items feed through links or active observations.
-
 - **2026-11-10T03:00+11:00, task 11:** `media/removal-impact.ts` reimplements Review's supporting-evidence rule rather than importing `review/model.ts` into media. It counts retired ancestors' attachment selections, which the gate may not.
-
 - **2026-11-10T03:00+11:00, task 11:** Native prompts list a removed version sealed in an older input as unavailable instead of failing the attempt.
-
 - **2026-11-10T03:00+11:00, task 11:** The batch list's evidence counts and thumbnail skip removed items, so a deleted file leaves Batches too.
-
 - **2026-11-10T03:00+11:00, task 11:** Company logo drafts (`retainedImageVersion`) still accept a removed version; refusing it would block complete-state settings saves. Preparation already reports such a logo as unavailable, because the snapshot leaves it out.
-
 - **2026-11-10T03:00+11:00, task 11:** `requireEvidenceRegion` takes the media revision lock after the capture lock it already holds, matching `lockMediaBatch`'s order.
 
 - **2026-11-10T07:40+11:00, task 11 (review round 1):** The combined impact is a `GET` with a comma-separated `evidence_ids` query, like the other media reads. It refuses an empty, duplicated or over-200 list (400), an unknown item (404) and a removed one (`media_evidence_removed`, 409).
-
 - **2026-11-10T07:40+11:00, task 11 (review round 1):** `pinned_by` assumes every approval pin has its run, which the approval writes in the same transaction. A pin without one is now an error rather than being skipped.
 
 ### Open items
@@ -316,29 +296,19 @@ None for task 10.
 ### Decisions made during implementation
 
 - **2026-11-10T08:00+11:00, task 5:** The back link's return route is followed by `useNavigationGuard` (`settingsReturn`), which accepts every route change: entering Settings remembers the previous route, moving between sections keeps it, and it is stored in the history entry's state, so reload and Back restore it. A batch route is named "<batch> › <tab>" from the batch's cached capture read ("the batch" if it was evicted); the link returns to the exact route, query included.
-
 - **2026-11-10T08:00+11:00, task 5:** Only the open section is mounted, so the credential hooks and the Codex poll unmount when another section opens, and coming back starts with a closed panel and "Not checked".
-
 - **2026-11-10T08:00+11:00, task 5:** The sessions stepper is labelled by its row and by itself ("Sessions at once"), so the row and the stepper are two groups with the same name. `NumberStepper` takes only a label; a labelled-by option would be a ui change for one caller.
-
 - **2026-11-10T08:00+11:00, task 5:** The slot meter compares slots in use with the saved limit, not an unsaved stepper value, because the server applies only the saved one.
-
 - **2026-11-10T08:00+11:00, task 5:** `tests/fixtures/settings.html` (`SettingsProof`) renders Settings, opened from a batch's Processing, from in-memory clients for screenshots and the film; the hash picks the section.
 
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** A confirmed save writes the saved settings into the `agent-settings` query, so the slot meter's limit follows it. The form keeps its own state from its first `initial`, so the write doesn't reset a draft.
-
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** While Save or Discard and reload is pending, the sign-in method and the sessions stepper show `aria-disabled`. `SegmentedControl` gained a `disabled` option that marks every segment and ignores choices while focus can still reach them.
-
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** The model field is described by its presets help and, when invalid, its error. Each provider card's status is its radio's description rather than part of its name.
-
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** A refused navigation re-pushes the protected page with its own Settings return route (`withSettingsReturn`), since `history.state` at that point belongs to the destination. Other keys of that state are kept as before.
-
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** The Codex runner's serial queue is now module-scoped (one queue, since `/personal-runner/codex` is one same-origin endpoint; round 2 dropped the server-scope key), so a panel remounted after a section switch waits for a call the earlier mount left running. The Claude credential panel needs no queue: it sends one request at a time behind `busy`, its save and remove carry the last acknowledged revision, which a remounted panel only gets from a fresh status check, and a stale revision is refused by the guest.
-
 - **2026-11-10T08:40+11:00, task 5 (review round 1):** After a reload the batch read is no longer cached, so the back link names the tab only ("Back to the batch › Review"); it still returns to the exact route.
 
 - **2026-11-10T09:10+11:00, task 5 (review round 2):** A confirmed reload (Discard and reload, or the conflict's Reload) also reports the settings it read (`onLoaded`, formerly `onSaved`), so the slot meter follows it.
-
 - **2026-11-10T09:10+11:00, task 5 (review round 2):** Each Codex runner call fails after 90 seconds (round 3: the guest's 20-second limit for each of up to four RPCs in a disconnect, plus a margin), reading the answer included, with the panel's usual failure message, so a hung call can't hold the shared queue. It uses an `AbortController` and `setTimeout` rather than `AbortSignal.timeout`, because the latter doesn't follow Vitest's fake clock and the test couldn't drive it. Tests reset the queue after each test (`resetRunnerQueue`).
 
 - **2026-11-10T09:45+11:00, task 5 (review round 3):** Before writing confirmed settings into the `agent-settings` query, the section cancels any read of it still running, so an older answer can't replace them.
@@ -346,7 +316,6 @@ None for task 10.
 - **2026-11-12T13:50+11:00, task 5 (merge of `interactive-app` 608251fd):** `usePersonalClaudeCredential` now uses the shared `useAsyncAction` (#198) for its busy flag and failure text, as the trunk's panel did; the card still reads "Check failed" from that text. `useChatGPTSignIn` keeps its own busy flag and message, as the trunk left `ChatGPTSignIn`: its guard also waits for a poll still running, and it keeps the last message shown until a call settles. Likewise, `AgentSettingsForm` keeps its own, since it tells a revision conflict apart. Settings imports its contexts from `#/context` (#196). The hooks lint (#197) found nothing in this branch's code.
 
 - **2026-11-12T19:44+11:00, task 5 (demo film):** The hover rule that skips disabled segments outranked the pressed rule, so hovering the selected segment showed the hover ground under its light text. `SegmentedControl` now leaves the pressed segment's fill alone on hover, as `FilterChips` does; a test checks that no hover rule in the injected styles matches the pressed segment.
-
 - **2026-11-12T19:54+11:00, task 5 (merge of `interactive-app` a95b2818):** The form's start hint names the split dev settings (`INTAKE_USE_MOCK_AI_AGENTS`, `INTAKE_USE_AGENT_SESSIONS`, #202). The docs keep the trunk's settings text with the "Settings › Agents" location. The section test types its fetch mock as `fetch`, so the type-aware promise rules (#203) see that its implementations return promises.
 
 ### Open items
@@ -364,25 +333,16 @@ None for task 5.
 ### Decisions made during implementation
 
 - **2026-11-10T06:48+11:00, task 8:** A location's path is InvenTree's `pathstring`, which only the existing-values read returns. So the read now also runs while Records › Locations lists a mapped location, not only while a mapped record is open; it is still one bounded read of the batch's mapped records. A new location drafted in Capture shows its parent's label and its own name. The In InvenTree table no longer has a Path row, because the detail shows the path once.
-
 - **2026-11-10T06:48+11:00, task 8:** "Why it's used" compares the record with the batch default (its pk, or the default's new-location draft). Any other location reads "from N lot overrides", whether a lot, its shared Part or its evidence group set it, because each of those lots overrides the default. A location record that needs a decision reads "needs a decision".
-
 - **2026-11-10T06:48+11:00, task 8:** The location type renders as a disabled "Location type" field, because the server doesn't read location types yet (design D7, BI-015). This also covers the location type description Task 6 left to this task.
-
 - **2026-11-10T06:48+11:00, task 8:** The Ask Inventory box reuses `AskControl` and `RecordsStage`'s session lookup, so it appears only when an Inventory session still reading messages works on one of the location's lots, as per-field Ask does.
-
 - **2026-11-10T06:48+11:00, task 8:** A lot row's location is omitted when the stock effect's location is the batch default: the same pk, or, for a default that is a new-location draft, a stock item placed by an operation key, since a plan creates a location only for that draft. With no batch default, every row names its location.
-
 - **2026-11-10T06:48+11:00, task 8:** `PreparationTreeView` now renders `TreeView`, as Task 1 planned, and keeps its toolbar (counts, Expand all or Collapse all through `TreeView`'s controlled collapse, Only changes). The folded summary, a node's detail and change lines, and the Review link of a lot left out are the node's `detail`. `TreeView` has no selected state, so rows lose `aria-selected`; focus still marks the one tab stop. Rows of lots left out use `TreeView`'s `dimmed`.
-
 - **2026-11-10T06:48+11:00, task 8:** Unticking a lot marks its stock item and its attachments Not ticked ("Left for later") through `withTicks` until the new preparation is read; a lot ticked again shows its preparation's own Not ticked row until then, because what it would create is not known yet.
 
 - **2026-11-10T07:17+11:00, task 8 (review round 1):** Each lot's quantity under a location, and in the Inventory comparison, comes from the projection's stock item record rather than being re-derived from the capture, because the projection never gives an AI lot that inherits its quantity the batch default. An Examine estimate reads "About N pcs · Examine’s estimate, not yet accepted", and a lot with no count reads "Quantity needs a decision".
-
 - **2026-11-10T07:17+11:00, task 8 (review round 1):** A failed or paused existing-values read shows "Path unavailable: InvenTree couldn’t be read" in the list and the detail. A new location's path is its parent's InvenTree path and its name, only when the default's draft parent is valid and the read gives the parent's path; otherwise it reads "Not known". The location type is a disabled select rather than a description field.
-
 - **2026-11-10T07:17+11:00, task 8 (review round 1):** The Ready to add heading, footer and By type use the same ticked nodes as the Tree. A failed preparation leaves the previous one shown, so a status line says the unticked lots aren't prepared without them yet, and approval waits.
-
 - **2026-11-10T07:37+11:00, task 8 (review round 2):** After an untick, a record whose prepared stock is all unticked lots' is also marked Not ticked and left out of the counts: a Part (with its parameters, sourcing and images, through `parent_key`) and a location (through the stock items' `location_key`). A company has no link in the tree to the stock it serves, so it stays counted as prepared. The footer's "Approve N lots" counts the ticked lots.
 
 ### Open items

@@ -16,31 +16,19 @@ Final state, 2026-12-16T08:40:57+11:00: PR-A (#921), PR-B (#936), PR-C (#944), P
 ### PR-A, task 1
 
 - 2026-12-15T18:07:28+11:00, task 1.2. Departure: real timers are put back by the shared runner, not a setup file. A setup file's `afterEach` runs before a test's `onTestFinished` hooks, and the leak fixture has a hook that still reads the fake clock. A Node package's project opts in with `TEST_RUNNER_NODE_PACKAGE` in `test.env`, so the frontend keeps its timing. `design.md` now says so.
-
 - 2026-12-15T18:07:28+11:00, task 1.3. A forked Vitest worker does not run `process.on('exit')` listeners. The plan expected a launch from one to be refused; it never happens. The fixture is now a characterisation of that, and a second fixture launches from a timer that outlives the file. That one passed unrefused while the runner deactivated the guard after the verdict, so a Node package's project now keeps the guard on (`seal`).
-
 - 2026-12-15T18:07:28+11:00, task 1.3. The functional rule's verdict needs the case count PR-E builds. Until then the intake policy fails a functional file run under Vitest, so one cannot pass unchecked. No intake file is in a Vitest project yet.
-
 - 2026-12-15T18:07:28+11:00, task 1.3. The collection check is a new file, `tooling/test-placement/node-collection.cjs`; the frontend's `vitest-collection.cjs` is unchanged. It follows the package scripts by reading them, and compares the result with `vitest list`. `vitest list` ignores `--shard`, so the shard proof in task 1.8 reads the files from real runs.
-
 - 2026-12-15T18:07:28+11:00, task 1.5. Departure: under Vitest `testCleanup` registers one `onTestFinished` hook per context and runs the helper's hooks in registration order. Calling `onTestFinished` once per hook would reverse `vm-hops.ts` and `vm-lanes.ts`, which register several. Search for tests that register several cleanup hooks in one test: `grep -n "onTestFinished\|afterAll\|afterEach" test-kit/tests/*/local/*.test.ts media-decoder/tests/*/local/*.test.ts`. Matches: `io.test.ts:11`, `integration/local/owned.test.ts:16`, `owned-cleanup.test.ts:65` and `:80`. Each test registers one hook, so none depends on order.
-
 - 2026-12-15T18:07:28+11:00, task 1.8. Vitest gives a `describe`'s timeout to each case; the built-in runner bounds the suite. The fixture's two cases exceed it only in sum and both pass. One suite in the repository sets one, `intake-server/src/processing/match/ui-events-channel.test.ts`; task 3.2 now owns it.
-
 - 2026-12-15T18:07:28+11:00, task 1.9. The kept `tests/unit/local/owned.test.ts` is byte-identical, and the Vitest pair is a new file, `owned-cleanup.test.ts`. The comparison's mapping therefore lists nine added rows and no folded ones. Case lists: `test-kit` 39 cases in 7 files with those nine entries, `media-decoder` 114 cases in 8 files, both equal to the base at `eca4ab329`.
-
 - 2026-12-15T18:07:28+11:00, task 1.9. Coverage measures the Vitest run only, so the kept file adds nothing to `test-kit`'s figure. It adds no covered file: `src/owned.ts` is loaded by the Vitest tests too. Covered source files, against a run of the base at `eca4ab329`: `test-kit` has the base's seven plus the new `src/cleanup.ts`; `media-decoder` has twelve of the base's thirteen. The one lost is `src/decoder-main.ts`, which the functional test runs as a child process: the built-in runner's coverage follows children and Vitest's does not. The figures also count differently (the decoder's lines went from 3,207 to 1,159 counted), so they are not comparable across the change. Coverage has no threshold and is not a required check; `TESTING.md` names the limit. Vitest's coverage needed `exclude: ['tests/**']` with no `include`: `include: ['src/**']` counted every file under `src`, loaded or not, and the decoder's 483 logo images with them.
-
 - 2026-12-15T18:07:28+11:00, task 1.9. Neither package has a mock or fake-timer test, so the two mutations were source lines the converted tests assert on: `sha256Hex` returning base64 failed 1 test, and `roundHalfEven` always rounding down failed 5. Both restored from copies. The runner's own leak and teardown tests cover mocks and timers. A third mutation, `fraction >= 0.5`, passed: nothing tests the tie. That gap is in merged code and predates this change.
-
 - 2026-12-15T18:07:28+11:00, task 1.10. The launcher resolved `vitest/vitest.mjs`, which the package does not export, so its Vitest path would have thrown on first use. It now finds the binary through the package's manifest, and a test runs it.
-
 - 2026-12-15T18:07:28+11:00, task 1.10. Callers the launcher changes: a filter that runs no case fails, where `run-media-pg.cjs` passed with none; `run-media-pg.cjs`, the deep workflow and the contention check now load the placement guard; `test:files` with a serial file runs the others two at a time first. PR-D's `globalSetup` must skip the sweep under `INTAKE_TEST_NO_SWEEP`; task 4.2 says so.
 
 - 2026-12-15T19:05:00+11:00, task 1.10. The contention check ran from this branch against a checkout of `eca4ab329`, which has no launcher: both cases arrived on their own sockets and the check exited 0. `pnpm db:intake test:files` ran one integration and one functional file through the launcher, 6 and 16 cases passed. The deep workflow dispatch waits for the pushed head.
-
 - 2026-12-15T19:05:00+11:00, task 1.3. The runner probes first wrote into the real package test directories. The collection check, run in parallel by `pnpm test:tooling`, saw one and failed. They now run in a stand-in directory under `.temp/`, built from the same project definitions.
-
 - 2026-12-15T19:05:00+11:00, task 1.9. `media-decoder` no longer uses `tsx`; the unused-code check refused the leftover dependency, so it and its lockfile entry are removed.
 
 ### PR-A review
@@ -302,12 +290,12 @@ The codemod converted all 150 files: 143 unit and 7 policy. By hand afterwards:
 
 Case lists, base against converted, under the `quick` profile. Policy is equal at 62 cases in 7 files. Unit is equal with the mapping at 1,329 cases in 143 files, 466 entries applied; the base has 2,356 rows. Before round 1 it was 1,334: the clock file then had five cases that only checked the case before them. The 139 files without subtests are equal with no mapping.
 
-| File                                                                   | Old rows | New rows | What the mapping says                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/inventory/transport.test.ts`                                      | 36       | 35       | One parent dropped. It bound a listener, looped over its subtests and closed the listener. The subtests are cases of a `describe` with its name; the listener is bound in `beforeAll` and closed in `afterAll`.                                                                                                                                                                                                                                                                                                                                              |
-| `src/research/research-protocol.test.ts`                               | 18       | 16       | Two parents dropped. Each only looped over its subtests, which are cases of a `describe` with its name.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts` | 119      | 26       | One looping parent dropped, as above. 92 `stopped after step N` rows dropped: `everyStop` started one subtest per step until the change finished. Each step now runs in a `cleanupScope` inside its parent case, which keeps the step's own guest directory and its removal, and a failed step throws `the invariants failed after a stop at step N` with the assertion as its cause. The four rollback parents become `stopped at every step of the import`, beside `stopped before the import started`, and keep the parent's check of how many steps ran. |
-| `tests/app/clocks.test.ts`                                             | 1,145    | 214      | Four `inside` rows dropped: each parent ran one subtest and then asserted what its end put back. The parent is now one case with the subtest's body, and it makes that assertion in the last cleanup it registers, which runs after the helpers' own. The sequence parent is dropped: it started the seeds and checked each one's end, and each seed is now a case that makes that check in its last cleanup. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step.               |
+| File | Old rows | New rows | What the mapping says |
+| --- | --- | --- | --- |
+| `src/inventory/transport.test.ts` | 36 | 35 | One parent dropped. It bound a listener, looped over its subtests and closed the listener. The subtests are cases of a `describe` with its name; the listener is bound in `beforeAll` and closed in `afterAll`. |
+| `src/research/research-protocol.test.ts` | 18 | 16 | Two parents dropped. Each only looped over its subtests, which are cases of a `describe` with its name. |
+| `src/agents/shared-vm/credentials/shared-vm-credential-intent.test.ts` | 119 | 26 | One looping parent dropped, as above. 92 `stopped after step N` rows dropped: `everyStop` started one subtest per step until the change finished. Each step now runs in a `cleanupScope` inside its parent case, which keeps the step's own guest directory and its removal, and a failed step throws `the invariants failed after a stop at step N` with the assertion as its cause. The four rollback parents become `stopped at every step of the import`, beside `stopped before the import started`, and keep the parent's check of how many steps ran. |
+| `tests/app/clocks.test.ts` | 1,145 | 214 | Four `inside` rows dropped: each parent ran one subtest and then asserted what its end put back. The parent is now one case with the subtest's body, and it makes that assertion in the last cleanup it registers, which runs after the helpers' own. The sequence parent is dropped: it started the seeds and checked each one's end, and each seed is now a case that makes that check in its last cleanup. 926 `sub` rows dropped, in 361 entries: a nested stretch is a `cleanupScope` inside its seed, checked by the same `endSub` step. |
 
 Departures from the plan:
 
@@ -381,13 +369,13 @@ Neither is fixed. The five timer lists and every `before` and `after` in the int
 
 2026-12-16T02:14:15+11:00, PR-C, task 3.5. From CI on `eb028782d` (runs 49569025982 and 49569025595), against `main`'s runs on `5d4106922` under the built-in runner (49531160669 and 49534968447). Every check passed.
 
-| Run                                                              | Built-in runner       | Vitest                           |
-| ---------------------------------------------------------------- | --------------------- | -------------------------------- |
-| `test:unit`, timed whole, `ci` profile                           | 127.2 s               | 65.0 s                           |
-| `Intake Tests / Unit` job                                        | 2 min 36 s            | 1 min 35 s                       |
-| `Intake Tests / Policy` job                                      | 34 s                  | 27 s                             |
-| Deep `Intake unit` job                                           | 7 min 39 s            | 5 min 18 s; the run itself 290 s |
-| The three `fast-check: sequences of Review events` cases, `deep` | 44.4, 46.4 and 38.2 s | 32.4, 33.8 and 29.0 s            |
+| Run | Built-in runner | Vitest |
+| --- | --- | --- |
+| `test:unit`, timed whole, `ci` profile | 127.2 s | 65.0 s |
+| `Intake Tests / Unit` job | 2 min 36 s | 1 min 35 s |
+| `Intake Tests / Policy` job | 34 s | 27 s |
+| Deep `Intake unit` job | 7 min 39 s | 5 min 18 s; the run itself 290 s |
+| The three `fast-check: sequences of Review events` cases, `deep` | 44.4, 46.4 and 38.2 s | 32.4, 33.8 and 29.0 s |
 
 - **Gate.** `intake-server test:unit` is re-based from 168 s to 130 s, twice the measured run. CI's own report replayed against the new gate passes at 64.95 s. The two files over the 2.6 s file budget in that report, `projection-gate.service.test.ts` at 3.02 s and `dispatcher-client.test.ts` at 2.71 s, are the ones already allowed under #643. The two credential files that were over it locally are not over it in CI.
 - **Deep.** The three seeded cases that stopped at the deadline on the loaded machine pass in CI with about half the deadline to spare, faster than under the built-in runner. The deep unit run has 143 files and 1,506 cases.

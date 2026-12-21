@@ -13,16 +13,16 @@ Check a box only after its work is done and verified, and stage the `tasks.md` u
 
 ## Task map and dependencies
 
-| Task                                                 | Type               | Prerequisites          | Acceptance                                                                                            |
-| ---------------------------------------------------- | ------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| 1. Frame geometry and display components             | Behaviour (shared) | None                   | Spec: frames sized before load; stage fits over its blurred copy                                      |
-| 2. Tiles keep extreme regions whole                  | Behaviour          | Task 1                 | Spec: tiles fill a fixed shape without cutting a region to a sliver                                   |
-| 3. Capture justified rows                            | Behaviour          | Task 1 (geometry only) | Spec: Capture shows evidence in justified rows                                                        |
-| 4. Evidence viewer by shape, with a rail             | Behaviour          | Task 1                 | Spec: the evidence viewer fits by the page's shape; Review places observations beside portrait pages  |
-| 5. Processing › Images cards                         | Behaviour          | Tasks 1, 4             | Spec: stage scenarios for Processing › Images; image fails; Processing › Images cards open the viewer |
-| 6. Bounded editor, file viewer and question pictures | Behaviour          | Task 1                 | Spec: region editor scenario; question pictures keep a bounded size; `processing-workspace` delta     |
-| 7. Region chips beside readings                      | Behaviour          | Task 1                 | Spec: region chips take their width from the region; image arrives late                               |
-| 8. Sync specs and archive                            | Lifecycle          | Tasks 1–7 merged       | Change archived                                                                                       |
+| Task                                                 | Type               | Prerequisites          | Acceptance                                                                                           |
+| ---------------------------------------------------- | ------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1. Frame geometry and display components             | Behaviour (shared) | None                   | Spec: frames sized before load; stage fits over its blurred copy                                     |
+| 2. Tiles keep extreme regions whole                  | Behaviour          | Task 1                 | Spec: tiles fill a fixed shape without cutting a region to a sliver                                  |
+| 3. Capture justified rows                            | Behaviour          | Task 1 (geometry only) | Spec: Capture shows evidence in justified rows                                                       |
+| 4. Evidence viewer by shape, with a rail             | Behaviour          | Task 1                 | Spec: the evidence viewer fits by the page's shape; Review places observations beside portrait pages |
+| 5. Processing › Images cards                         | Behaviour          | Tasks 1, 4             | Spec: stage scenarios for Processing › Images; image fails; Processing › Images cards open the viewer                                           |
+| 6. Bounded editor, file viewer and question pictures | Behaviour          | Task 1                 | Spec: region editor scenario; question pictures keep a bounded size; `processing-workspace` delta                                  |
+| 7. Region chips beside readings                      | Behaviour          | Task 1                 | Spec: region chips take their width from the region; image arrives late                              |
+| 8. Sync specs and archive                            | Lifecycle          | Tasks 1–7 merged       | Change archived                                                                                      |
 
 ## PR delivery map
 
@@ -32,7 +32,7 @@ Check a box only after its work is done and verified, and stage the `tasks.md` u
 | PR-B   | Capture's evidence grid as justified rows                                                                           | Task 3                  | One component with its own drag, selection and upload behaviour; reviewed on its own             | PR-A merged (geometry module) | `main`; `feat/frame-photos-by-shape-capture`; `feat(frame-photos-by-shape): lay Capture out in justified rows`        | As PR-A, plus Capture browser captures at 1440 and 390 px                |
 | PR-C   | The evidence viewer fits by shape with the observation rail; Processing › Images as equal stage cards               | Tasks 4, 5              | Both change the viewer and its callers together                                                  | PR-A merged                   | `main`; `feat/frame-photos-by-shape-viewer`; `feat(frame-photos-by-shape): fit the evidence viewer by shape`          | As PR-A, plus Review › Lots and Processing › Images captures             |
 | PR-D   | Region editor, Capture file viewer and question pictures bounded; region chips beside readings; history crops sized | Tasks 6, 7              | The remaining surfaces, each a small box change on the shared primitives                         | PR-A merged                   | `main`; `feat/frame-photos-by-shape-surfaces`; `feat(frame-photos-by-shape): bound editors, figures and region chips` | As PR-A, plus Examine, Map and question captures                         |
-| PR-Z   | Sync the three delta specs into the main specs and archive the change                                               | Task 8                  | Closes the change after its work merges                                                          | PR-A to PR-D merged           | `main`; `docs/frame-photos-by-shape-archive`; `docs(frame-photos-by-shape): sync specs and archive`                   | Overlap check, strict validation, no unchecked box, review, CI green     |
+| PR-Z   | Sync the three delta specs into the main specs and archive the change                                                      | Task 8                  | Closes the change after its work merges                                                          | PR-A to PR-D merged           | `main`; `docs/frame-photos-by-shape-archive`; `docs(frame-photos-by-shape): sync specs and archive`                   | Overlap check, strict validation, no unchecked box, review, CI green     |
 
 The plan itself lands first in `docs/frame-photos-by-shape-plan` (`docs(frame-photos-by-shape): plan photo framing`).
 

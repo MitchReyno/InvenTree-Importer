@@ -58,11 +58,10 @@ This is a large, mostly frontend change, with one bounded backend addition: reco
 ### D2. Theme control
 
 - **Decision.** The `data-theme` attribute is set on `<html>`:
-
   - from `matchMedia('(prefers-color-scheme: dark)')` by default;
   - overridden by a Light, Dark or System menu in the masthead overflow;
   - persisted in `localStorage` under `bench-intake.theme`, with every read and write in try/catch.
-
+  
   `color-scheme` is set on each theme block. An inline script in `index.html` sets the attribute before first paint, so the page doesn't flash the wrong theme.
 - **Rejected.** A server-side user preference. The app has one operator per browser and no profile store, and the proposal records this assumption.
 
@@ -84,28 +83,26 @@ This is a large, mostly frontend change, with one bounded backend addition: reco
 
 - **Decision.** New batch routes:
 
-  | Tab        | Routes                                                                                                          |
-  | ---------- | --------------------------------------------------------------------------------------------------------------- |
-  | Capture    | `#<batch>/capture`                                                                                              |
-  | Processing | `#<batch>/processing/<step>`, where step is overview, examine, research, images or inventory                    |
-  | Review     | `#<batch>/review/lots[/<lot>][?view=table]`, `#<batch>/review/map`, `#<batch>/review/records/<type>[/<record>]` |
-  | Changes    | `#<batch>/changes/ready[/<preparation>][?view=tree&group=category\|location]`, `#<batch>/changes/added[/<run>]` |
+  | Tab | Routes |
+  | --- | --- |
+  | Capture | `#<batch>/capture` |
+  | Processing | `#<batch>/processing/<step>`, where step is overview, examine, research, images or inventory |
+  | Review | `#<batch>/review/lots[/<lot>][?view=table]`, `#<batch>/review/map`, `#<batch>/review/records/<type>[/<record>]` |
+  | Changes | `#<batch>/changes/ready[/<preparation>][?view=tree&group=category\|location]`, `#<batch>/changes/added[/<run>]` |
 
   - `Batch.tsx` keeps the old segments as redirects:
 
-    | Old                                                                      | New                                     |
-    | ------------------------------------------------------------------------ | --------------------------------------- |
-    | `approve` and `approve/<p>`                                              | `changes/ready` and `changes/ready/<p>` |
-    | `results` and `results/<r>`                                              | `changes/added` and `changes/added/<r>` |
-    | `review`                                                                 | `review/lots`                           |
-    | `review/<lot>`, where `<lot>` is not `lots`, `map` or `records`          | `review/lots/<lot>`                     |
-    | `processing`                                                             | `processing/overview`                   |
-    | `processing/reading[/<question>]`, `processing/identifying[/<question>]` | `processing/examine[/<question>]`       |
+    | Old | New |
+    | --- | --- |
+    | `approve` and `approve/<p>` | `changes/ready` and `changes/ready/<p>` |
+    | `results` and `results/<r>` | `changes/added` and `changes/added/<r>` |
+    | `review` | `review/lots` |
+    | `review/<lot>`, where `<lot>` is not `lots`, `map` or `records` | `review/lots/<lot>` |
+    | `processing` | `processing/overview` |
+    | `processing/reading[/<question>]`, `processing/identifying[/<question>]` | `processing/examine[/<question>]` |
 
   - Every redirect keeps the full query string unchanged, including `filter`, `edit` and the pinned evidence parameters `source`, `version`, `page` and `preview` (`frontend/src/operator/review-model.ts`, `evidence-location.ts`).
-
   - Redirects run through `useNavigationGuard`, so dirty drafts block them as before.
-
   - Existing legacy subject redirects are chained, never dropped.
 - **Rejected.** Keeping Approve and Results as hidden routes with their old components. That gives two UIs for one authority.
 
@@ -113,25 +110,25 @@ This is a large, mostly frontend change, with one bounded backend addition: reco
 
 - **Decision.** Add one `CaptureEdit` change kind, `record`, in `contracts/src/capture.ts`. Its target is a discriminated `RecordRef`:
 
-  | Variant                                                             | Meaning                                                    |
-  | ------------------------------------------------------------------- | ---------------------------------------------------------- |
-  | `{ kind: 'company', role: 'manufacturer' \| 'supplier', pk }`       | An observed company in one role, used by one or more Parts |
-  | `{ kind: 'parameter_template', pk }`                                | An observed parameter template used by one or more Parts   |
-  | `{ kind: 'part', part_subject_id }`                                 | A Part                                                     |
-  | `{ kind: 'manufacturer_part' \| 'supplier_part', part_subject_id }` | A Part's manufacturer or supplier part                     |
-  | `{ kind: 'parameter', part_subject_id, template_pk }`               | One parameter on a Part                                    |
+  | Variant | Meaning |
+  | --- | --- |
+  | `{ kind: 'company', role: 'manufacturer' \| 'supplier', pk }` | An observed company in one role, used by one or more Parts |
+  | `{ kind: 'parameter_template', pk }` | An observed parameter template used by one or more Parts |
+  | `{ kind: 'part', part_subject_id }` | A Part |
+  | `{ kind: 'manufacturer_part' \| 'supplier_part', part_subject_id }` | A Part's manufacturer or supplier part |
+  | `{ kind: 'parameter', part_subject_id, template_pk }` | One parameter on a Part |
 
   It carries an operation:
 
-  | Operation                                                                 | Applies to                       | Effect                                                                                         |
-  | ------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------- |
-  | `map_to_existing { reference }`                                           | company                          | Point every Part using the company in that role at another observed company with the same role |
-  | `map_template { template, category_mappings, exclude_parts }`             | parameter_template               | Point every affected Part's parameter at another observed template                             |
-  | `set_category { reference, parameter_mappings, drop_parameters }`         | part                             | Change one Part's category                                                                     |
-  | `set_name { value }`, `set_tags { tags }`                                 | part                             | Rename a Part, replace its tags                                                                |
-  | `set_description { value \| null }`                                       | part                             | Set a Part's description, or clear it with `null`                                              |
-  | `set_parameter { template, category_mapping, value }`, `remove_parameter` | parameter                        | Add, edit or remove a parameter                                                                |
-  | `set_mpn { company, mpn }`, `set_sku { company, sku }`                    | manufacturer_part, supplier_part | Edit the manufacturer or supplier part                                                         |
+  | Operation | Applies to | Effect |
+  | --- | --- | --- |
+  | `map_to_existing { reference }` | company | Point every Part using the company in that role at another observed company with the same role |
+  | `map_template { template, category_mappings, exclude_parts }` | parameter_template | Point every affected Part's parameter at another observed template |
+  | `set_category { reference, parameter_mappings, drop_parameters }` | part | Change one Part's category |
+  | `set_name { value }`, `set_tags { tags }` | part | Rename a Part, replace its tags |
+  | `set_description { value \| null }` | part | Set a Part's description, or clear it with `null` |
+  | `set_parameter { template, category_mapping, value }`, `remove_parameter` | parameter | Add, edit or remove a parameter |
+  | `set_mpn { company, mpn }`, `set_sku { company, sku }` | manufacturer_part, supplier_part | Edit the manufacturer or supplier part |
 
   - The server applies the change in a single transaction at `expected_revision`.
   - It rewrites every affected Part's `InventoryPartSpec` in place, re-validated with `validatePartSpec`.
@@ -158,10 +155,9 @@ This is a large, mostly frontend change, with one bounded backend addition: reco
   - When unset or cleared, the property is deleted from the spec, never written as `null` or `""`. That way `canonical(spec)`, `partSpecDigest()` and the recomputed effects stay byte-identical for every existing frozen plan.
   - Location and company creates already send descriptions, so this follows an existing pattern.
 - **Proposed-new and unsupported values.** Today no store holds structured catalogue proposals that cannot be mapped: `ProcessingProposal` carries only summaries and sources. The records projection therefore has two sources:
-
   - **From capture state, available now:** mapped records, and the "Needs a decision" Parts above.
   - **From BI-006, once it lands:** the `catalogue` block of its `bench-intake-proposal/5` (its design D13). There, each value is `existing` or `proposed_new` with sources, and values the executor can't apply carry a reason. A `proposed_new` company with a likely existing match is shown as a decision whose actions are `map_to_existing` or "not supported yet".
-
+  
   Neither source writes an unsupported value into a Part spec. Before BI-006 the screen shows no proposed-new values rather than inventing them.
 
 ### D7. Records and What-will-change projections
@@ -188,22 +184,20 @@ This is a large, mostly frontend change, with one bounded backend addition: reco
 ### D8. Need-you aggregate
 
 - **Decision.** Add `GET /api/v1/batches/:id/attention`, returning counts and items grouped by owner:
-
   - processing questions, and failed or interrupted attempts in their step;
   - review lots changed since review, blocking, or needing an answer;
   - record decisions: the records read's records waiting for a choice (a Part, a lot's Part or quantity, a location), one per record and routed to it, not status such as an earlier approval;
   - changes failures or uncertain results.
-
+  
   Each item carries a route. The tab badges and the panel both use it.
 - **Rejected.** Computing counts separately in each tab, which would let them disagree.
 
 ### D9. Agent-backed panels before `bi-006-simplify-intake-entry`
 
 - **Decision.** Processing, the Agents page, the Map and the session drawer depend on a `ProcessingSource` adapter interface in `frontend/src/processing/`. Today's adapter maps retained jobs to steps:
-
   - Reading/Identifying shows as Examine;
   - research, image and inventory jobs map to their steps.
-
+  
   Questions map to Needs you, and the adapter has no sessions. The `bi-006-simplify-intake-entry` adapter replaces it once those contracts land. Region-level Map links need observations, so the Map renders file-level links until then (spec: Review map). In the revised `bi-006-simplify-intake-entry`, observations are stored in `capture_evidence_observation` and `capture_lot_evidence_observation` (merged in #95; distinct from the target-read `capture_observation`), and a lot's file-level evidence links are derived from them, so the file-level Map keeps working after it lands. Per its design D11 (merged), BI-006 supplies data and contracts, and builds any UI it needs on whichever components are on `interactive-app`. This change's `ProcessingSource` adapter takes its sessions and observations once those contracts exist.
 - **Adjustment (PR-C).** BI-006's first PR (#97) already retains native agent sessions: jobs carry `session_state`, and `GET /api/v1/agent-sessions` lists sessions across batches with state, latest status line and lane use. The retained-jobs adapter therefore reports those sessions where a session profile exists, and nothing where one does not, so nothing is fabricated. The agent-session list also says whether the configured profile supports sessions, so the Agents page can say "not available for this setup" rather than show an empty list. The profile is server configuration, not an Agent settings choice, so the page names the profile rather than linking to Agent settings. Task 14 keeps observations, region-level Map links, Tell Examine, Ask and catalogue proposals.
 - **Rejected.** Blocking this change on `bi-006-simplify-intake-entry`.
@@ -279,24 +273,23 @@ browser ──CaptureEdit{record}──▶ capture repository (CAS on batch revi
 
 ## Verification strategy
 
-| Area           | How it is checked                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tokens         | A contract test that the copied `tokens.json` matches the generated CSS. A contrast script fails the build on any text token below its threshold in either theme. The literal-colour lint runs in CI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Theme          | Component tests for switching and persistence, including storage throwing. A browser check that no wrong-theme flash occurs on reload in dark mode.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Routes         | Unit tests for every legacy route redirect, including a dirty-draft block and pinned preparation and run IDs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Record edits   | Server integration tests on the owned database for every operation: CAS 412, fan-out to multiple Parts in one transaction, `lotReviewState` returning `changed_after_review` for reviewed lots of an edited Part, `set_category` refusal for unmapped parameters, and re-validation failures, role-mismatched company maps, `map_template` refusal for Parts without a category mapping, and clearing a description. Part description: an existing frozen-plan fixture without a description decodes with unchanged digests, and a description reaches the owned fake and is confirmed. The tree route reads a stored preparation of each plan version, and leaves replayed preparation results byte-identical. |
-| Contracts      | Schema and OpenAPI tests for `record`, records, attention and the preparation tree.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Tree           | Keyboard tests following the WAI-ARIA tree pattern, and a property test that the tree and By type views have equal node counts per state.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Screens        | Component tests for each new screen with fixture data. Headless-browser screenshots of each canvas screen in both themes at 1440 px, 860 px and 390 px, plus 200% zoom, against the owned fake. Results go in each PR's description, and departures from the plan in the [notes](notes.md).                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Masthead       | A browser check that, in both themes, no part pixel overlaps the text boxes (sampled frames) and the reduced-motion still frame shows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Styling uplift | Generator contract tests for every token family. The extended literal-value lint, against its shrinking baseline and finally strict. The screenshot diff, which must show no change for a token-swap commit. Before-and-after screenshots of every changed screen in both themes at 1440 and 390 px, plus 860 px and 200% zoom where layouts change.                                                                                                                                                                                                                                                                                                                                                            |
-| Excluded       | Live provider sessions and real InvenTree. These are synthetic or fixture only, and the PR descriptions and [notes](notes.md) say so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Area | How it is checked |
+| --- | --- |
+| Tokens | A contract test that the copied `tokens.json` matches the generated CSS. A contrast script fails the build on any text token below its threshold in either theme. The literal-colour lint runs in CI. |
+| Theme | Component tests for switching and persistence, including storage throwing. A browser check that no wrong-theme flash occurs on reload in dark mode. |
+| Routes | Unit tests for every legacy route redirect, including a dirty-draft block and pinned preparation and run IDs. |
+| Record edits | Server integration tests on the owned database for every operation: CAS 412, fan-out to multiple Parts in one transaction, `lotReviewState` returning `changed_after_review` for reviewed lots of an edited Part, `set_category` refusal for unmapped parameters, and re-validation failures, role-mismatched company maps, `map_template` refusal for Parts without a category mapping, and clearing a description. Part description: an existing frozen-plan fixture without a description decodes with unchanged digests, and a description reaches the owned fake and is confirmed. The tree route reads a stored preparation of each plan version, and leaves replayed preparation results byte-identical. |
+| Contracts | Schema and OpenAPI tests for `record`, records, attention and the preparation tree. |
+| Tree | Keyboard tests following the WAI-ARIA tree pattern, and a property test that the tree and By type views have equal node counts per state. |
+| Screens | Component tests for each new screen with fixture data. Headless-browser screenshots of each canvas screen in both themes at 1440 px, 860 px and 390 px, plus 200% zoom, against the owned fake. Results go in each PR's description, and departures from the plan in the [notes](notes.md). |
+| Masthead | A browser check that, in both themes, no part pixel overlaps the text boxes (sampled frames) and the reduced-motion still frame shows. |
+| Styling uplift | Generator contract tests for every token family. The extended literal-value lint, against its shrinking baseline and finally strict. The screenshot diff, which must show no change for a token-swap commit. Before-and-after screenshots of every changed screen in both themes at 1440 and 390 px, plus 860 px and 200% zoom where layouts change. |
+| Excluded | Live provider sessions and real InvenTree. These are synthetic or fixture only, and the PR descriptions and [notes](notes.md) say so. |
 
 ## Migration, rollout and recovery
 
 - **No data migration.** Record edits write new `choice` selection versions, and `changed_after_review` is already computed when a review is read.
 - **Rollout.** Ship in bundles on `interactive-app`, each releasable:
-
   1. tokens, theme and primitives;
   2. masthead and navigation with redirects;
   3. Capture and Batches;
@@ -305,7 +298,7 @@ browser ──CaptureEdit{record}──▶ capture repository (CAS on batch revi
   6. records backend and Records UI;
   7. Changes;
   8. the Agents page.
-
+  
   Until a screen is redesigned, it uses the new primitives through the token map.
 - **Rollback.** Revert the bundle. Old routes are still handled by the redirects, and no retained effect depends on the UI.
 

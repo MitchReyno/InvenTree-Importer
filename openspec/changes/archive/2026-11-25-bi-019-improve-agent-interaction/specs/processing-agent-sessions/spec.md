@@ -211,6 +211,7 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 - **WHEN** file mode stages it
 - **THEN** the returned metadata and path fit the existing transport limit without losing the delivered bytes or citation metadata, including across repeated fetches.
 
+
 #### Scenario: Staging cannot establish a new citation after a failed delivery
 
 - **GIVEN** a tool-capable VM worker fetching a version outside the manifest for the first time, in either delivery mode

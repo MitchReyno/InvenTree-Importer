@@ -20,14 +20,14 @@ Complexity: moderate. The geometry is small and pure. The risk is in the surface
 
 `media/photo-frame.ts` holds the pure rules:
 
-| Function                                              | Rule                                                                                                                                                                           |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pageShape(width, height)`                            | `document` below 0.6, `portrait` below 0.9, `landscape` up to 2, `strip` above 2                                                                                               |
-| `clampRatio(ratio, min, max)`, `stripTile(page, min)` | Capture clamps to 0.75–2.4, figure thumbnails to 0.6–2.4; `stripTile` also says which end was clamped (`tall`, `wide` or none)                                                 |
-| `tileFit(region, tile)`                               | Fill when the region's ratio is within half to twice the tile's ratio; otherwise fit                                                                                           |
-| `chipFrame(region, height)`                           | `height × ratio`, kept between 0.75 and 3 times the height; reports whether the region fits whole                                                                              |
-| `fitBox(box, image)`                                  | The largest size of `image` inside `box`, keeping its ratio                                                                                                                    |
-| `viewerFit(stage, page)`                              | `stage` is the fillable area D5 measures. `fitBox` for portrait and landscape; full width for a document (scrolling) and for a strip, with the shortened stage height it needs |
+| Function                      | Rule                                                                                                                        |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pageShape(width, height)`    | `document` below 0.6, `portrait` below 0.9, `landscape` up to 2, `strip` above 2                                            |
+| `clampRatio(ratio, min, max)`, `stripTile(page, min)` | Capture clamps to 0.75–2.4, figure thumbnails to 0.6–2.4; `stripTile` also says which end was clamped (`tall`, `wide` or none) |
+| `tileFit(region, tile)`      | Fill when the region's ratio is within half to twice the tile's ratio; otherwise fit                                        |
+| `chipFrame(region, height)`   | `height × ratio`, kept between 0.75 and 3 times the height; reports whether the region fits whole                           |
+| `fitBox(box, image)`          | The largest size of `image` inside `box`, keeping its ratio                                                                 |
+| `viewerFit(stage, page)` | `stage` is the fillable area D5 measures. `fitBox` for portrait and landscape; full width for a document (scrolling) and for a strip, with the shortened stage height it needs |
 
 Thresholds are named constants with their reasons. Alternative rejected: computing these inside each component, which is what produced fifteen different behaviours today.
 
@@ -99,10 +99,10 @@ The lot queue, Changes rows and the Capture glance render their first crop throu
 
 No persisted or server state is added or changed; no command, revision or authority path is touched. Local UI state:
 
-| State                                | Owner                       | Set by           | Cleared by                                  | Read by                     | Invariant                                                 |
-| ------------------------------------ | --------------------------- | ---------------- | ------------------------------------------- | --------------------------- | --------------------------------------------------------- |
-| Viewer zoom                          | `EvidenceViewer` (existing) | Zoom buttons     | Fit; remount on lot change (existing `key`) | `viewerFit` × zoom          | Zoom 1 always shows the fitted size                       |
-| Measured fillable area and root size | `EvidenceViewer`            | `ResizeObserver` | Unmount                                     | `viewerFit`, rail placement | Null until first measure; the image waits for it as today |
+| State                          | Owner                       | Set by           | Cleared by                                  | Read by                     | Invariant                                                 |
+| ------------------------------ | --------------------------- | ---------------- | ------------------------------------------- | --------------------------- | --------------------------------------------------------- |
+| Viewer zoom                    | `EvidenceViewer` (existing) | Zoom buttons     | Fit; remount on lot change (existing `key`) | `viewerFit` × zoom          | Zoom 1 always shows the fitted size                       |
+| Measured fillable area and root size | `EvidenceViewer`      | `ResizeObserver` | Unmount                                     | `viewerFit`, rail placement | Null until first measure; the image waits for it as today |
 
 Failure behaviour stays per surface: a failed preview keeps its frame (D2) and shows the existing name or "couldn't be loaded" text on the stage; the blurred copy is hidden when its image fails, so no broken-image icon appears behind the text.
 

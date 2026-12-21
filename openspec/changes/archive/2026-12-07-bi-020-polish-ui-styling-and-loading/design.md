@@ -4,14 +4,14 @@
 
 The change is mostly frontend, and large: visual fixes, one shared loading and freshness pattern adopted across about 15 screens, Settings › Agents rework, and a dropdown sweep. Two tasks add server and contract work: task 11 (agent settings save receipts, with an intake migration) and task 12 (the read-only provider status, with VM guest work).
 
-| Area                | Today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Evidence                                                                                                                                                     |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Selected row border | `RecordButton`'s `&:first-of-type { border-top-color: transparent }` ties in specificity with `choice`'s `&[aria-current='true'] { border-color }`, and wins by order                                                                                                                                                                                                                                                                                                                                                                                      | `components/review/records/RecordsStage.tsx`                                                                                                                 |
-| Page spacing        | Top-level blocks are fragment siblings with their own `margin-bottom`; some have none                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `components/review/ReviewWorkspace.tsx` (`ScopeBar`, `ContextFold`, `Toolbar`; `Banner` and `ReviewFilters` without margins)                                 |
-| Profile notice      | An info banner keyed on `snapshot.runner_status`, plus a job card tag                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `ProcessingWorkspace.tsx`, `ProcessingJobCard.tsx`                                                                                                           |
-| Reads               | TanStack Query 5.105.1, memory cache. The shared client uses `staleTime: 0` and `refetchOnMount: 'always'`; only bootstrap uses `staleTime: Infinity`                                                                                                                                                                                                                                                                                                                                                                                                      | `queries/client.ts:9–17`, `App.tsx:51–55`                                                                                                                    |
-| Command gating      | Processing commands use `waitingForRead`, from a successful-read latch set inside its own `queryFn` (`successfulRead`), but Pause and Resume are built from `liveRead(snapshotQuery)` without it and send no revision (`AgentPauseUpdate`); Review's manual workflow uses `waitingForFirstRead` (`isFetchedAfterMount`); acceptance, computed in `ManualWorkspace`, uses `processingCurrent` (fetched this mount, success, no refetch error, not fetching, capture revision matches). Processing, Manual Review and Records share the Processing query key | `ProcessingWorkspace.tsx:169–243`, `review/ManualWorkspace.tsx:89–102,325–337`, `review/records/RecordsStage.tsx:127–132`, `contracts/src/agents.ts:120–122` |
-| Loading lines       | 22 bespoke "Reading…/Loading…" lines; `Skeleton` and `Spinner` exist and are used by a few components (`ProposedLotsGlance`, `StepPage`, `Tabs`, upload tiles) but by no page-level loading state                                                                                                                                                                                                                                                                                                                                                          | `components/**`, `components/ui/Loading.tsx`                                                                                                                 |
+| Area | Today | Evidence |
+| --- | --- | --- |
+| Selected row border | `RecordButton`'s `&:first-of-type { border-top-color: transparent }` ties in specificity with `choice`'s `&[aria-current='true'] { border-color }`, and wins by order | `components/review/records/RecordsStage.tsx` |
+| Page spacing | Top-level blocks are fragment siblings with their own `margin-bottom`; some have none | `components/review/ReviewWorkspace.tsx` (`ScopeBar`, `ContextFold`, `Toolbar`; `Banner` and `ReviewFilters` without margins) |
+| Profile notice | An info banner keyed on `snapshot.runner_status`, plus a job card tag | `ProcessingWorkspace.tsx`, `ProcessingJobCard.tsx` |
+| Reads | TanStack Query 5.105.1, memory cache. The shared client uses `staleTime: 0` and `refetchOnMount: 'always'`; only bootstrap uses `staleTime: Infinity` | `queries/client.ts:9–17`, `App.tsx:51–55` |
+| Command gating | Processing commands use `waitingForRead`, from a successful-read latch set inside its own `queryFn` (`successfulRead`), but Pause and Resume are built from `liveRead(snapshotQuery)` without it and send no revision (`AgentPauseUpdate`); Review's manual workflow uses `waitingForFirstRead` (`isFetchedAfterMount`); acceptance, computed in `ManualWorkspace`, uses `processingCurrent` (fetched this mount, success, no refetch error, not fetching, capture revision matches). Processing, Manual Review and Records share the Processing query key | `ProcessingWorkspace.tsx:169–243`, `review/ManualWorkspace.tsx:89–102,325–337`, `review/records/RecordsStage.tsx:127–132`, `contracts/src/agents.ts:120–122` |
+| Loading lines | 22 bespoke "Reading…/Loading…" lines; `Skeleton` and `Spinner` exist and are used by a few components (`ProposedLotsGlance`, `StepPage`, `Tabs`, upload tiles) but by no page-level loading state | `components/**`, `components/ui/Loading.tsx` |
 
 ## Goals and constraints
 
@@ -104,7 +104,6 @@ useFreshRead(query, { current?: (data) => boolean, restored?: Snapshot }) →
   - a display projection, a typed `…Snapshot` DTO validated with the contracts on write and on read;
   - the app build, the actor, target and target context, and the time it was written.
 - **The first allowlist:** Processing, the Review workspace, the batch header and Records, each with an explicit projection that keeps only what its page renders. Never stored:
-
   - bootstrap and its CSRF token, credentials and sign-in payloads;
   - the Agents list and session identifiers;
   - media bytes, previews, and URLs or keys that carry credentials;
@@ -372,18 +371,18 @@ The design is the canvas board FixSettingsNavBacking (R2), with its contrast tab
 
 ## State, authority and failure behavior
 
-| Case                                  | Outcome                                                                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Return to a tab, refresh under 400 ms | Cached page, no visible indicator; commands disabled until a verified read                                                |
-| Refresh 400 ms–3 s                    | Progress line only                                                                                                        |
-| Refresh over 3 s                      | Progress line, plus "Updating…" in the page header                                                                        |
-| Refresh fails                         | Existing "Status unavailable…" banner (unchanged requirement)                                                             |
-| Reload                                | Persisted data as `cached`, refreshed; commands gated                                                                     |
-| Scope or build change                 | Persisted cache dropped; skeleton                                                                                         |
-| Typed input during refresh            | Kept; the command explains why it is disabled                                                                             |
-| A live update cancels an awaited read | Nothing shows; the caller waits up to 10 s for the replacing read (task 15)                                               |
-| Saved values can't be read            | Amber notice with the time of the values shown and Try now; Discard only with real unsaved changes, naming them (task 15) |
-| Scrolling Settings › Agents by hand   | The sub-nav marks the subsection at the reading line; the address is replaced, never pushed (task 16)                     |
+| Case | Outcome |
+| --- | --- |
+| Return to a tab, refresh under 400 ms | Cached page, no visible indicator; commands disabled until a verified read |
+| Refresh 400 ms–3 s | Progress line only |
+| Refresh over 3 s | Progress line, plus "Updating…" in the page header |
+| Refresh fails | Existing "Status unavailable…" banner (unchanged requirement) |
+| Reload | Persisted data as `cached`, refreshed; commands gated |
+| Scope or build change | Persisted cache dropped; skeleton |
+| Typed input during refresh | Kept; the command explains why it is disabled |
+| A live update cancels an awaited read | Nothing shows; the caller waits up to 10 s for the replacing read (task 15) |
+| Saved values can't be read | Amber notice with the time of the values shown and Try now; Discard only with real unsaved changes, naming them (task 15) |
+| Scrolling Settings › Agents by hand | The sub-nav marks the subsection at the reading line; the address is replaced, never pushed (task 16) |
 
 Authority is unchanged: no command is enabled by cached, restored or cache-written data, and every command keeps its own revision checks.
 

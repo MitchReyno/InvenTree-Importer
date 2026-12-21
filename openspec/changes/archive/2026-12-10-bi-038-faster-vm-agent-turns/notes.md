@@ -79,7 +79,7 @@ None yet.
     - Claude tools, 2 runs: 4.4–4.9 s, 7.4–8.4 s.
     - Codex tools, 2 runs: 3.8–4.4 s, 6.5–7.5 s.
     - Probe, 5 runs: contracts load 249–327 ms, first validation 483–550 ms.
-      The PR body carries the full table with the after numbers.
+    The PR body carries the full table with the after numbers.
 - **2026-12-10T14:20+11:00, PR-1 review round 5 (GPT-6.2 Sol, 94eb95c0).** The reviewer confirmed Docker's start events are the right witness. Four findings, all fixed:
   - **Blocking: a partial witness passed.** If the event stream dropped partway, later unrecorded guests were never seen. *Rule: a witness proves absence only over an interval it is shown to cover.* Both harnesses now stop and wait for their relays, check that the collector is still alive, and start a throwaway `--rm` container named `bench-witness-end-<id>` from the runner image. They wait up to 30 s for that name to reach the log, then stop the collector. `check-launches.cjs` now takes the marker and fails without it. Regression: a capture that stopped after one run's events.
   - **Blocking: the checker trusted the record's role.** A supervisor container recorded as egress with the egress command passed. *Rule: the identity comes from the witness, not the record.* The run and role now come from the exact container name Docker reported (`bench-turn-<run>` plain supervisor, `bench-tool-<run>` worker, `-peer` supervisor, `-egress` egress). The record must have that run and role, name that container with `--name`, and run that role's exact command. Regressions: a role mismatch, another run, and a record starting a different name.
@@ -101,22 +101,18 @@ None yet.
   - **Recorded, not fixed: three harness interruption races.** These are a start/stop race on the collector's PID file, the README's hand-run L1 steps leaving the collector after an early exit, and an interrupted end-marker launch leaving a `Created` container. Rounds 2–6 kept finding cases in the harness's launch evidence and cleanup, so this class wasn't converging. Mitch agreed to hold these interruption-only cases to the test-tooling bar (AGENTS.md "Known issues"). They are filed as [#546](https://github.com/MitchReyno/InvenTree-Importer/issues/546), with the design-level direction: collectors under `timeout`, and cleanup by run ID. They need an interruption or a failed hand-run row, and the real-VM rows on 1102036b left nothing behind.
 - **2026-12-10T16:20+11:00, qualification and timings (tasks 1.4 and 1.6).** Run on 1102036b's harnesses, with checks after every row that no container, relay or collector was left on the host or in the VM. The first image, built by `pnpm vm:setup`, passed. `pnpm dev` then rebuilt `personal-dev` (c97eda45) from 7dad3748; the guest code is the same since.
   - **O1, O2, O3** (capacity, admission, gate-cancel, greeting-cancel) **and L1** (three runs per provider): all passed, launch checks included.
-
   - **L2** (both providers, web on and off): all passed. The first web-off Claude case failed once: the turn launched, greeted and was admitted normally, but in 19 s the agent's answers matched none of the expected outcomes, with no provider error. The rerun and every other case passed.
-
   - **L3** (on 7dad3748, the same launch code): passed, as recorded above.
-
   - **Timings** (go→greeted; acquiring→admitted). The before figures are the baseline entry above.
 
-    | Route        | go→greeted before | after       | acquiring→admitted before | after     |
-    | ------------ | ----------------- | ----------- | ------------------------- | --------- |
-    | Claude plain | 2.3–3.7 s         | 0.77–0.88 s | 4.7–6.2 s                 | 3.1–3.5 s |
-    | Codex plain  | 2.7–3.0 s         | 0.76–0.82 s | 5.2–6.8 s                 | 2.8–3.2 s |
-    | Claude tools | 4.4–4.9 s         | 1.8–2.0 s   | 7.4–8.4 s                 | 4.8–5.2 s |
-    | Codex tools  | 3.8–4.4 s         | 1.6–2.1 s   | 6.5–7.5 s                 | 4.2–4.8 s |
+    | Route | go→greeted before | after | acquiring→admitted before | after |
+    | --- | --- | --- | --- | --- |
+    | Claude plain | 2.3–3.7 s | 0.77–0.88 s | 4.7–6.2 s | 3.1–3.5 s |
+    | Codex plain | 2.7–3.0 s | 0.76–0.82 s | 5.2–6.8 s | 2.8–3.2 s |
+    | Claude tools | 4.4–4.9 s | 1.8–2.0 s | 7.4–8.4 s | 4.8–5.2 s |
+    | Codex tools | 3.8–4.4 s | 1.6–2.1 s | 6.5–7.5 s | 4.2–4.8 s |
 
   - **Cold-validation probe**, five fresh processes on each path in the VM: contracts load 249–327 ms on the tsx path, 16–18 ms on the bundle path. The first `ProcessingInputV6` validation is 483–550 ms before and 487–520 ms after, unchanged as expected.
-
   - **Departure:** as at the baseline, the timings come from the L1 and L2 harnesses rather than two `pnpm dev` configurations. The after runs taken while sessions were exhausted (7dad3748) are left out: Lima's fallback connections added set-up time to each launch.
 - **2026-12-10T19:05+11:00, PR-1 review round 7 (GPT-6.2 Sol, 59ad3f6d).** Two blocking and two low findings, all fixed:
   - **The checker passed a container that replaced its entrypoint** while keeping the right arguments after the image. No launcher uses `--entrypoint`, so a record that sets one now fails. Regressions cover both spellings.
@@ -178,7 +174,6 @@ None yet.
 Scope and bar for plan review: the plan must deliver option 1 before option 2, keep turn isolation and the guest's authority unchanged, and say how each PR is verified. A finding is blocking if following the plan would ship a defect a real VM turn can reach, break an existing spec requirement, or leave a task unverifiable.
 
 - **2026-12-08T14:40+11:00, round 1 (GPT-6.2 Sol): 8 blocking findings, all fixed in the plan.**
-
   1. **Build inputs.** The build script was outside the runner build context, and the image has no `.node-version`. Fix: a dockerignore exception, and the target taken from the build's own Node.
   2. **TypeScript at run time.** Workspace packages export `.ts`, so leaving them external still loads TypeScript. Fix: bundle `@invimport/*`, and add a smoke check under `--no-experimental-strip-types`.
   3. **Spec coverage.** "Relays carry concurrent turns" also forbids idle guests, and replenishment ignored capacity. Fix: modify both requirements and add the last-free-lane scenario. Its sync order with `bi-034-catch-version-skew-early` is recorded.
@@ -189,12 +184,10 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   8. **Checks that miss the bundles.** Fix: a smoke script that runs every entry point and real guest path, and timing from `go`.
 
   Two minor findings (index wording, `.cjs` script) were also fixed.
-
 - **Impact check before round 2.**
   - **Lock, marker and sweep.** Read every launcher path that the lock, the `started` marker and the sweep touch: `tool-turn.sh` cleanup, and the reap receipt in `$turn/reap/turn`. The plain route has no turn directory, so prepared guests are now limited to tool-capable relays; the spec and design say so.
   - **Search.** `grep plain` over the change found one other mention (task 3's launcher list), now fixed.
   - **Unaffected readers.** The coordinator's readers of the always-on allowance are `turn-capacity.ts` and its tests only.
-
 - **2026-12-08T15:20+11:00, round 2 (GPT-6.2 Sol): 7 blocking findings; the loop was not converging, so the design changed.**
   - **Same class as round 1.** Five findings repeated round 1's class: teardown before confirmed removal, the sweep mistaking claimed turns, an unpinned image and profile, a fallback outliving the coordinator's wait, and memory not covering real configurations. The shared rule is now stated once in the design ("One rule") and checked as an invariant by the sequence test.
   - **Design changes that remove cases instead of patching them:**
@@ -207,7 +200,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Bundling.** Inlined contracts code resolves its packages from `intake-server`, so those become direct dependencies, the build checks that every external resolves, and the lifecycle fixture is bundled.
   - **Evidence.** The latency evidence gained `guest_go`, `guest_claimed` and `vm_turn_admitted`, and the real-VM harness is named apart from the fake-Lima tests.
   - **Minor.** The tool-capable qualifier is now used throughout.
-
 - **Impact check before round 3.**
   - **Age limit.** A search for age-limit wording (`age limit`, `expire`, `backstop`, `10 minutes`) found two stale mentions of the old state names; both are fixed.
   - **Launcher exit code.** The relay reads no launcher exit code today (`relay.mjs` has no `code` checks), so exit code 3 is new and only PR-3's code reads it. The cold path's ignored removal failure is pre-existing; task 4 records it in the register unless it is fixed alongside.
@@ -216,7 +208,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 - **2026-12-08T15:55+11:00, round 3 (GPT-6.2 Sol): 6 blocking findings; plan review paused for a design decision.**
   - **Option 1 finding, fixed.** The lifecycle fixture can't be bundled from `tests/fixtures`. It now gets its own build stage beside `frames.ts`, and the cancellation qualification checks it. The index wording minor is also fixed.
   - **Option 2 findings, the same class for a third round:**
-
     - a superseded guest holds the only lane at capacity 1;
     - the relay can't know the coordinator's real remaining wait, which starts before `go`, and a refusal before greeting can read as `agent_vm_unavailable`;
     - a lost removal acknowledgement leaves a lane held forever;
@@ -226,14 +217,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     The cause is the one the reviewer named: the socket, the launcher and the sweep each hold part of one run's state. The rule in the design doesn't converge while the relay owns that state. The design must change so the class can't occur, and that choice changes what an idle guest holds, so it goes to Mitch (design "Risks and open decisions").
 
 - **2026-12-08T16:30+11:00, decision (Mitch): option A.** The coordinator owns prepared guests as idle connections. The relay-owned design, its start line, VM sweep and launcher changes are dropped; design, spec, proposal and tasks 3–4 were rewritten for option A.
-
 - **Impact check before round 4.**
   - **Coordinator readers.** Every reader of the coordinator's idle and admitted connections: `idlePeer` (a prepared connection is taken like any idle one), `busyConnection` and `routeConnected` (both count it as admitted, which only shows the relay is running), `probeTerminal` (a probe that takes it destroys it after; the route is prepared again), `closeIfUnclaimed` (exempted), and `MAX_TURN_PEERS` (unchanged: prepared guests use relay lanes).
   - **`LaneOffers`.** In `next()`, a prepared start counts as starting. In `wait()`'s release, it is excluded from the starts a leaving waiter stops. `holdUntil` is respected by `prepare()`.
   - **Search.** `grep -n "carryTurn\|startLane\|sweep\|start line"` over the change found one stale relay-design line, now fixed.
 
 - **2026-12-08T17:10+11:00, round 4 (GPT-6.2 Sol): 6 blocking findings, all fixed in the plan; 2 minors fixed.** This was the first round on option A.
-
   1. **Memory released before Docker releases it.** Fix:
      - a 90 s draining wait (the relay's own teardown bound) before a route is prepared again;
      - probes no longer take prepared connections;
@@ -246,23 +235,19 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   6. **Latency measure.** Fix: one coordinator clock, from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, for cold and prepared turns alike. Probes are excluded, and `go` to greeting is reported separately.
 
   Minors:
-
   - the credential test is now characterization;
   - the delivery map names the coordinator;
   - PR-1's coordinator log lines are in its overlap check.
-
 - **Impact check before round 5.**
   - **Readers of the new draining state.** `prepareRoutes()`, and `noConnection`'s classification, which now requeues a draining route's turn. The startup reap check uses `probeTerminal`, which skips prepared connections, so it starts its own guest as today.
   - **`idlePeer` callers** (search `idlePeer(`): `turnConnection`, which may take a prepared connection after the stamp check, and `probeTerminal` via `available(true)`, which skips it.
   - **`ALWAYS_ON_MIB` readers** (search `ALWAYS_ON_MIB`): `turn-capacity.ts` and its test only. The reserve is now conditional on the setting, so the capacity tests cover both values.
   - **Launch commands** (search `import tsx` in `tooling/deployment`): `tool-turn.sh`, `relay.mjs`, `personal-claude.sh` and `personal-codex.sh`. All four get the label check; smoke scripts that run tests through `tsx` are unchanged.
-
 - **2026-12-08T17:45+11:00, round 5 (GPT-6.2 Sol): 6 blocking findings.**
   - **Option 1, fixed in the plan:**
     - each launcher resolves the image ID and the bundle label in one inspect and launches the whole set by that ID;
     - the `go`-to-greeting time moves to the coordinator's clock (`vm_guest_go`, `vm_guest_greeted`), because the relay sees only TLS. Gate releases by failure are not samples.
   - **Option 2, open:**
-
     1. at relay capacity 1, a recovery probe can't get a lane while the prepared guest holds it;
     2. the generation stamp races with the refresh and with dispatch, and the pairing certificate's expiry isn't capped;
     3. a worker or egress container that dies while the supervisor waits leaves a broken prepared set;
@@ -273,17 +258,14 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 - **2026-12-08T18:05+11:00, decision (Mitch): option 2 moves out.** This change delivers option 1 only. The option 2 design, spec draft, round 5 findings and tasks 3–4 moved unchanged to `bi-036-prepared-vm-guests` (BI-036), which is not reviewed again until it is picked up. With no spec delta left, the `bi-034-catch-version-skew-early` overlap moves with it. BI-038 is now size S.
 
 - **2026-12-08T18:40+11:00, round 6 (GPT-6.2 Sol), option 1 only: 3 blocking findings, all fixed in the plan; 2 minors fixed.** `skip_specs` was confirmed as justified.
-
   1. **Timing samples.** Each `runTurn` invocation now gets its own sample ID. `vm_turn_admitted` is logged once from the first validated provider-session frame, with the route and peer. Go and greeting events say whether a turn or a probe asked for the guest. A regression covers retry and probe interleaving.
   2. **Smoke proof.** Each case asserts the command its containers actually ran. The real paired process tests run with their settings and fail on a skip.
   3. **Lifecycle target.** It keeps the source-path fixture beside the bundled one, so an old launcher still runs the fixture. The smoke script runs both launches there.
 
   Minors:
-
   - the README and PR-1 row are corrected;
   - task 3 repoints BI-036's links and checks overlap before archive;
   - the Codex lock source is now `child.ts`.
-
 - **Impact check before round 7.**
   - **Sample ID.** Search `context.identity.turn`: the sample ID is new and only the log lines read it, so requeue and retry behaviour is unchanged.
   - **Lifecycle target.** It now carries the fixture at both paths. Only `controlled-lifecycle` builds it; the personal target is unaffected.
@@ -310,7 +292,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     - live plain cases get one paired plain subscription relay each, with built-in tools unset (L1).
 
 - **2026-12-08T21:10+11:00, round 10 (GPT-6.2 Sol), option 1 only: 5 blocking findings; review paused for a decision.**
-
   1. The matrix expects `--no-experimental-strip-types`, which the launch commands don't pass, and the containers are removed before they can be inspected.
   2. Row O6 would call the real `claude` and `codex` CLIs, because `controlled-provider` doesn't shim the catalogue and credential paths.
   3. Restricting the plain dispatch smoke drops the synthetic ask/resume case, which PR-2 needs, because `synthetic-turn.ts` reaches `db/authority.ts`.
@@ -327,7 +308,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     1. every launch now passes `--no-experimental-strip-types`, and each launcher logs a `guest_launch` line with its arguments before it starts a container, so nothing depends on inspecting removed containers;
     2. the credential and catalogue entry points are proven live (L3, the Settings page with linked accounts), with `test_operator_key.py` for their arguments, instead of an offline row that would hit the real CLIs;
     3. O1 reuses `tests/dispatch/smoke.sh` unchanged, synthetic case and four-journal check included, and task 2 names both database edges.
-
 - **Impact check before round 11.** A search for label, fallback, either-order, O3–O6 and `guest-bundle-smoke` wording over the change: every match was removed or rewritten. The `tsx` follow-up line in task 3.2 is gone, since there is no fallback.
 
 - **2026-12-08T22:15+11:00, round 11 (GPT-6.2 Sol), option 1 only: 3 blocking findings and 2 minors, all fixed.** None asked for mixed-version support back.
@@ -343,7 +323,6 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
      - Catalogue: Claude is recorded `not_listed` by the host after a refresh request. Codex has a fresh `source=cli`, `read_in=vm` list.
      - Launch lines come from a reprovision, not a container restart.
   - **Minor.** PR-2 measures both end-to-end intervals; the events carry a monotonic `at_ms` field.
-
 - **Impact check before round 13.** A search for `decodeMediaInputs` callers and for the importers of `media/inputs.ts` shows that the move must keep the transaction code's import path working; task 2's pure-move commit covers both sides.
 
 - **2026-12-08T23:15+11:00, round 13 (GPT-6.2 Sol), option 1 only: 3 blocking findings and 2 minors, all fixed.** All were about how the evidence is gathered; none about guest behaviour.
@@ -389,12 +368,10 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor.** The dispatch command assertions are marked new, and a `relay-turns.test.cjs` case covers the plain relay's arguments.
 
 - **2026-12-09T03:30+11:00, round 21 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor; review paused for a decision.**
-
   1. L3's reprovisioned provider services are long-lived (`--restart=unless-stopped`). With the row label they can never pass an empty-label check, and without it they're invisible to cleanup.
   2. The row label doesn't cross the relay's `limactl shell` / `sudo sh -c` hop to `tool-turn.sh`, so tool containers would be unlabelled.
 
   Rounds 17, 19, 20 and 21 found the same class: automatic proof that a failed or timed-out row left nothing behind. Each fix added plumbing (labels, an environment variable in production launchers) that opened a new gap. The proposal to Mitch is to drop automatic cleanup confirmation in favour of a manual stop-and-inspect rule.
-
   - **Minor, fixed.** BI-038 no longer says every turn starts from cold.
 
 - **2026-12-09T09:00+11:00, decision (Mitch): manual cleanup check; automatic cleanup deferred to BI-037.** A failed or timed-out row stops qualification on that VM until the operator checks it by hand. The row-label scheme, the `INTAKE_QUALIFICATION_ROW` setting and the dropped-log regression moved unbuilt to `bi-037-automatic-qualification-cleanup` (BI-037), together with round 21's two open findings. The production launchers change only their launch command.
@@ -409,7 +386,7 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** repository rollback reverts PR-2 before PR-1, or restores the last matched release.
 
 - **2026-12-09T11:49+11:00, plan review round 24 (GPT-6.2 Sol, on 24eef62f): 1 blocker, 2 minor, all fixed.**
-  - **Blocker (source accuracy):** the proposal named `NativeAgentResult` and `SessionFailure` as guest validations; on the VM session paths the guest validates only the `ProcessingInputV6` manifest. Corrected, and the \~0.75 s is described as the first manifest validation including the contracts import. Impact check: `grep -n "NativeAgentResult\|SessionFailure\|Validator compile" *.md` found no other claim.
+  - **Blocker (source accuracy):** the proposal named `NativeAgentResult` and `SessionFailure` as guest validations; on the VM session paths the guest validates only the `ProcessingInputV6` manifest. Corrected, and the ~0.75 s is described as the first manifest validation including the contracts import. Impact check: `grep -n "NativeAgentResult\|SessionFailure\|Validator compile" *.md` found no other claim.
   - **Minor:** L3's Codex poll now waits for `signed_in` with a newer `checked_at` and `refreshing` false (`intake-server/src/agents/provider-status.ts`), so a running service's previous result can't pass.
   - **Minor:** the coordinator change is four timing events plus connection-scoped start attribution, dropped on close and never used for lane or gate decisions. Impact check: `grep -n "log lines" *.md` matched design (two places), the proposal (two) and the PR table in tasks; all updated.
 

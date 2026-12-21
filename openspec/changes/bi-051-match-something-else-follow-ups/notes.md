@@ -8,12 +8,12 @@ Planned; no delivery PR has started.
 
 Mitch decided on 2026-12-11 to split "Match with Examine" into four changes, so each is planned and reviewed on its own. This change holds the Something else follow-ups part. See [`bi-048-match-with-examine`'s notes](../bi-048-match-with-examine/notes.md#changes-to-the-plan) for the whole split.
 
-| Task here                             | Task in `bi-048-match-with-examine` before the split |
-| ------------------------------------- | ---------------------------------------------------- |
-| 1. Something else to the Examine lead | 6                                                    |
-| 2. Sequence test: follow-ups          | 7b                                                   |
-| 3. Live VM check of a follow-up       | The follow-up part of 10                             |
-| 4. Sync specs and archive             | 11 (this change's share)                             |
+| Task here | Task in `bi-048-match-with-examine` before the split |
+| --- | --- |
+| 1. Something else to the Examine lead | 6 |
+| 2. Sequence test: follow-ups | 7b |
+| 3. Live VM check of a follow-up | The follow-up part of 10 |
+| 4. Sync specs and archive | 11 (this change's share) |
 
 - Old PR-D became PR-A, and the follow-up part of old PR-E became PR-E.
 - PM-1 and PM-5 moved here with their recommendations and alternatives unchanged.

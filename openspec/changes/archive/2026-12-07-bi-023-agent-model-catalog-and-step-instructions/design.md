@@ -4,12 +4,12 @@
 
 The change touches four boundaries, each with an existing pattern to follow:
 
-| Boundary             | Today (checked at `67eed1d7`)                                                                                                                                                                                                                                                                                    | Pattern followed                                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Agent settings       | `agent_settings` (with `stage_selections` jsonb and the text settings) and `agent_provider_settings` (`enabled`, `authentication`, `default_model`) in `agents/schema.ts`; `saveAgentSettings` with the revision check and save receipts (`agents/settings.ts`); `checkAgentSettings` applies the model ID check | Add fields beside the existing ones, validated in `checkAgentSettings`, saved through the same receipts                 |
-| Sealed session input | `prepareSessionAttempt` resolves the selection and seals `agent`, `settings_revision`, `web` and `part_description_style` into `bench-intake-input/6` (`processing/session-input.ts`); `openingText` renders the style as operator guidance outside the profile digest                                           | The Part description style's precedent, for step instructions and effort                                                |
-| Provider sessions    | `runClaudeSession` and `runCodexSession` (`agents/session/session-adapters.ts`) take the sealed `selection`; the guest runs the same driver (`agents/shared-vm/native-turn.ts`) after validating the manifest (`guest-turn.ts`)                                                                                  | Pass the sealed effort to the same adapters                                                                             |
-| Guest reads          | Provider status: a status-only endpoint in each guest credential process, a status connection per provider through the relay, the coordinator's read with deadlines, and an API ↔ worker request over `NOTIFY` (`agents/provider-status*.ts`, `agents/shared-vm/credential-status.ts`, `coordinator.ts`)         | The same pairing, relay and deadline rules, on a connection of its own, with a table instead of `NOTIFY` for the result |
+| Boundary | Today (checked at `67eed1d7`) | Pattern followed |
+| --- | --- | --- |
+| Agent settings | `agent_settings` (with `stage_selections` jsonb and the text settings) and `agent_provider_settings` (`enabled`, `authentication`, `default_model`) in `agents/schema.ts`; `saveAgentSettings` with the revision check and save receipts (`agents/settings.ts`); `checkAgentSettings` applies the model ID check | Add fields beside the existing ones, validated in `checkAgentSettings`, saved through the same receipts |
+| Sealed session input | `prepareSessionAttempt` resolves the selection and seals `agent`, `settings_revision`, `web` and `part_description_style` into `bench-intake-input/6` (`processing/session-input.ts`); `openingText` renders the style as operator guidance outside the profile digest | The Part description style's precedent, for step instructions and effort |
+| Provider sessions | `runClaudeSession` and `runCodexSession` (`agents/session/session-adapters.ts`) take the sealed `selection`; the guest runs the same driver (`agents/shared-vm/native-turn.ts`) after validating the manifest (`guest-turn.ts`) | Pass the sealed effort to the same adapters |
+| Guest reads | Provider status: a status-only endpoint in each guest credential process, a status connection per provider through the relay, the coordinator's read with deadlines, and an API ↔ worker request over `NOTIFY` (`agents/provider-status*.ts`, `agents/shared-vm/credential-status.ts`, `coordinator.ts`) | The same pairing, relay and deadline rules, on a connection of its own, with a table instead of `NOTIFY` for the result |
 
 `bi-022-agent-stage-inputs-outputs` (BI-022) is being implemented at the same time. Its PR-A (#275) adds `bench-intake-input/7` and a sealed brief with `batch`, `human`, `asked`, `evidence` and `match` sections (`contracts/src/brief.ts` in that PR); operator-sourced entries carry `source: 'human'`. Its stage instruction packs go in an immutable `processing_stage_instructions` table, whose digest the input seals and the claim checks. Nothing in this change edits BI-022's files.
 
@@ -72,13 +72,13 @@ How they appear:
 
 **Who reads, and where.** The session worker owns the catalogue, as it owns the guest connection:
 
-| Profile and sign-in              | Read                                                                                                                                    | Where                                                                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared VM, Claude subscription   | Pinned Claude CLI, `control_request {subtype: "initialize"}` only, then stdin closed; `models[]`                                        | In the guest, with the credential injection and Anthropic-only egress a turn uses (`environment.ts`), started by the Claude management process |
-| Shared VM, Codex ChatGPT         | App-server `initialize`, then `model/list` (all pages), under the shared account lock turns take                                        | In the guest's Codex management process, beside `CodexAccount`'s `account/read`                                                                |
-| Claude API key                   | `GET https://api.anthropic.com/v1/models` with the key (paged)                                                                          | Where that profile's API-key turns get their key: the host worker for host profiles; the guest's turn environment for shared VM                |
-| Codex API key                    | App-server `model/list` (the version's built-in catalogue), then `GET https://api.openai.com/v1/models` with the key to mark usable IDs | As above                                                                                                                                       |
-| Host profiles (`native-agent/2`) | The same requests, with the host CLI                                                                                                    | The session worker on the host                                                                                                                 |
+| Profile and sign-in | Read | Where |
+| --- | --- | --- |
+| Shared VM, Claude subscription | Pinned Claude CLI, `control_request {subtype: "initialize"}` only, then stdin closed; `models[]` | In the guest, with the credential injection and Anthropic-only egress a turn uses (`environment.ts`), started by the Claude management process |
+| Shared VM, Codex ChatGPT | App-server `initialize`, then `model/list` (all pages), under the shared account lock turns take | In the guest's Codex management process, beside `CodexAccount`'s `account/read` |
+| Claude API key | `GET https://api.anthropic.com/v1/models` with the key (paged) | Where that profile's API-key turns get their key: the host worker for host profiles; the guest's turn environment for shared VM |
+| Codex API key | App-server `model/list` (the version's built-in catalogue), then `GET https://api.openai.com/v1/models` with the key to mark usable IDs | As above |
+| Host profiles (`native-agent/2`) | The same requests, with the host CLI | The session worker on the host |
 
 Task 3.1 confirms, before code, that the pinned 2.1.319 and 0.166.0 return these fields, whether Claude's `initialize` needs the network, and where each API-key route holds its key in the shared VM. A provider mode with no route to its key in the shared VM keeps the built-in list.
 
@@ -97,17 +97,11 @@ A failed read updates only the attempt fields, so the last good list and its `re
 **Sign-in changes.** A list belongs to the sign-in it was read under, not only the mode:
 
 - **Generation:** each guest management process owns a persisted, non-secret `sign_in_generation` that changes whenever its sign-in does: Claude's credential store revision (already kept with `credential_meta`), and a Codex counter the management container advances when it promotes a sign-in or logs out (the pinned `account/read` has no account ID to hash). API keys the worker holds use an HMAC of the key under a worker-held key, never the key. Host subscriptions, whose sign-in the host CLI keeps for itself (`environment.ts`), have no generation the worker can read: their lists get no sign-in fence and are refreshed by the schedule and Check again, a stated limit. Each answer carries the generation it was read under: a Codex read runs under the shared account lock turns take, and a Claude read is discarded in the guest when the generation changed during it.
-
 - **The row's latest generation:** the row keeps `latest_generation`, the newest generation the worker has observed, `stale_sign_in` and `invalidation_seq`. The API changes the row only through one function, `request_model_catalog_refresh(scope, provider, invalidate)`, owned by the worker's role and the only thing the API role may execute on the table: it sets `refresh_requested_at`, and with `invalidate` sets `stale_sign_in` and increments `invalidation_seq` in the same statement. The sign-in dialogs call it with `invalidate` once the guest confirms a token saved or removed, or a ChatGPT sign-in completed or disconnected.
-
 - **Outside the app's dialogs:** a sign-in change made through the guest's management service without the app's dialog (its CLI, or another client of the management listener) advances the generation all the same, and the worker's generation poll every 60 s (`CATALOG_GENERATION_POLL_MS`), a generation-only answer that starts no CLI, observes it; 60 s is the stated detection window. Changes that bypass the management service, such as editing the guest's files by hand, are outside what the generation can see.
-
 - **Conditional publish:** before storing a list, the worker takes the current generation from the list's source (for a guest read, a generation-only answer from the guest; for a host API-key read, the HMAC of the key the worker holds now; a host subscription read has none and skips this check) and stores the list, in one transaction, only while the reply's generation equals both that answer and the row's `latest_generation`, and `invalidation_seq` is the value read when the read started; otherwise it discards the reply and reads again. A change committed in the guest before that check therefore never lets an old reply become current, and one committing just after it is followed by the dialog's invalidation (which comes after the guest's commit) or, outside the dialogs, by the next poll.
-
 - **Stale state:** while `stale_sign_in` is set, including after a failed reread, the API answers `stale_sign_in` with the earlier list and its time, and Settings and Processing show no "Not offered" or "Not accepted" warning from it. Only a list published under the current generation clears it.
-
 - **Clients:** the catalogue query, shared by Settings and Processing, refetches every 1 s while any provider is `reading` or `stale_sign_in` for up to 30 s, then every 30 s while either lasts, and otherwise every 60 s while mounted and on window focus, so an open view learns of a change and of the recovery without a reload. The app's query client turns focus refetching off (`queries/client.ts`), so this query sets `refetchOnWindowFocus` itself. A sign-in dialog reports its sign-in confirmed only after the API has acknowledged the `invalidate` refresh and it has marked that provider's cached list `stale_sign_in` in its own client (`setQueryData`), before the refetch it then starts, so the view that made the change never shows the old list as current even while that refetch is pending. If the API refuses the `invalidate` request, the dialog isn't held: it says the list may be out of date for up to a minute and the request isn't resent, since the guest's sign-in generation poll (60 s, the window for changes made outside the app) marks the list all the same once that sign-in method is in use; the worker polls only the saved method's list (Mitch's decision in PR-C). Other views converge at their next refresh: the idle refetch runs only while the tab is visible (`refetchIntervalInBackground` stays off), and a hidden tab refetches when it is focused again.
-
 - **Rejected:** keying rows by account. It would keep lists for accounts no longer signed in, and the generation already tells the worker when a list stopped applying. The worker validates each answer against the contract before writing: at most 200 models, names up to 80 characters, at most 12 effort levels each, and the whole row within 64 KiB.
 
 - **Rejected:** returning the list over `NOTIFY`. Its payload is limited to about 8,000 bytes.
@@ -151,19 +145,19 @@ The API writes `refresh_requested_at` and sends `NOTIFY bench_model_catalog` wit
 
 ## State, authority and failure behavior
 
-| Case                                                   | Outcome                                                                                                   |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| No list ever read, read running                        | "Reading…"; saved choice shown by ID; typed exact ID still accepted                                       |
-| No list ever read, read failed                         | Built-in list, marked; Effort only Default                                                                |
-| Read failed after a good read                          | Last good list with its time, amber notice and Try again; no page banner                                  |
-| Sign-in changed, new read not in or failed             | `stale_sign_in`: the earlier list, marked, with no not-offered warnings; an earlier read can't publish    |
-| Guest image older than this change                     | `guest_outdated`; last stored or built-in list                                                            |
+| Case | Outcome |
+| --- | --- |
+| No list ever read, read running | "Reading…"; saved choice shown by ID; typed exact ID still accepted |
+| No list ever read, read failed | Built-in list, marked; Effort only Default |
+| Read failed after a good read | Last good list with its time, amber notice and Try again; no page banner |
+| Sign-in changed, new read not in or failed | `stale_sign_in`: the earlier list, marked, with no not-offered warnings; an earlier read can't publish |
+| Guest image older than this change | `guest_outdated`; last stored or built-in list |
 | Guest Claude read answers only aliases (a setup token) | `not_listed`: the built-in list, marked with the reason; read again on the 12-hour schedule or on request |
-| Saved model not in the read list                       | Stays selected; "Saved, not offered" group and warning; sessions still try it; Processing pill            |
-| Saved effort the model doesn't accept                  | Stays saved with a warning; sessions send it as saved                                                     |
-| Effort Default                                         | Nothing sent; the CLI's default applies                                                                   |
-| Step instructions edited                               | Work queued after the save gets the new text; work queued before keeps its own                            |
-| Provider turned off                                    | Unchanged: steps fall back to Default and say so; the default provider's model and effort apply           |
+| Saved model not in the read list | Stays selected; "Saved, not offered" group and warning; sessions still try it; Processing pill |
+| Saved effort the model doesn't accept | Stays saved with a warning; sessions send it as saved |
+| Effort Default | Nothing sent; the CLI's default applies |
+| Step instructions edited | Work queued after the save gets the new text; work queued before keeps its own |
+| Provider turned off | Unchanged: steps fall back to Default and say so; the default provider's model and effort apply |
 
 **Authority:** the catalogue is display data. It never changes a saved setting or decides what a session may run; the provider's own answer does. The catalogue route is read-only for the browser apart from requesting a refresh, which reads nothing secret. Step instructions are operator data inside the sealed input, under the existing untrusted-data rules.
 

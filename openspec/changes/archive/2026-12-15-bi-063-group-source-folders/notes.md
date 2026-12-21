@@ -2,9 +2,9 @@
 
 ## Open items
 
-- \#777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load. Seen again during PR-C on its base; not caused by a move.
-- \#915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser. It sat beside `codex-login.ts` before PR-B and still does.
-- \#910 and #911 (Low, Testing): two CI flakes seen once on PR-A's first run, in the end-to-end fixture's shutdown and the request-targets check's dev-server pass. Neither touched moved code; a rerun passed.
+- #777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load. Seen again during PR-C on its base; not caused by a move.
+- #915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser. It sat beside `codex-login.ts` before PR-B and still does.
+- #910 and #911 (Low, Testing): two CI flakes seen once on PR-A's first run, in the end-to-end fixture's shutdown and the request-targets check's dev-server pass. Neither touched moved code; a rerun passed.
 - The BI-052 session answered on 2026-12-15: it leaves the `agents`, `media` and `processing` folders to task 3, to start after its archive PR merges, and it does not touch `agents/shared-vm`.
 - The `bi-055-inject-the-clock` session answered on 2026-12-15: its open #903 edits the shared-vm entry points, and its later PR-E converts the shared-vm files. Task 2 runs after #903 merges and before PR-E starts; that session was told.
 - Open for Mitch, not blocking: whether `clock-rule.json`'s `entryPoints` should match a pattern such as `*-main.ts`. The clock session advises against a pattern for `legacy`, which its PR-F deletes.
@@ -181,7 +181,7 @@ That test loads the `vm-hops` and `vm-pairing` support modules, which round 1's 
 
 ### PR-B merged
 
-\#914 merged as `eac5b4782` on 2026-12-15. Its final commit `2b3557475` (round 3's two notes) was not re-reviewed. Evidence for tasks 2.2 and 2.4, which could only be shown once CI had run: `pnpm tier:reports` fetched nine shard reports for base `eca4ab329` and nine for head `2b3557475`, each manifest on its commit. Combined by tier and with moved paths mapped, both sides hold 2,243 cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file, suite, name and outcome. Every CI check on the head passed.
+#914 merged as `eac5b4782` on 2026-12-15. Its final commit `2b3557475` (round 3's two notes) was not re-reviewed. Evidence for tasks 2.2 and 2.4, which could only be shown once CI had run: `pnpm tier:reports` fetched nine shard reports for base `eca4ab329` and nine for head `2b3557475`, each manifest on its commit. Combined by tier and with moved paths mapped, both sides hold 2,243 cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file, suite, name and outcome. Every CI check on the head passed.
 
 Local evidence for task 2.4, run after the merge: `pnpm test:intake:unit` and `pnpm test:intake:policy` on the base `eca4ab329` and on `eac5b4782`. Unit: 2,347 tests pass on both. Policy: 62 pass on both. The reported lines (suites and cases, with nesting depth, name and outcome) are equal as a multiset: 2,487 for unit and 69 for policy. The two integration files that exercise the moved evidence modules, `handlers.service.evidence-citations.integration.test.ts` and `tests/agents/question-figures.integration.test.ts`, pass on `eac5b4782` (38 tests).
 
@@ -214,20 +214,20 @@ Other readers found: `clock-rule.json` lists five of the `agents` files to move;
 
 Base `42f72d969` (after #919, which the `bi-055-inject-the-clock` session asked this PR to wait for). 62 files moved (57 source files and 5 tests), one commit for each module and one for the tests round 1 moved back:
 
-| Module       | Group              | Source files | Tests |
-| ------------ | ------------------ | ------------ | ----- |
-| `agents`     | `credentials`      | 3            | 1     |
-| `agents`     | `failures`         | 4            | 0     |
-| `agents`     | `providers`        | 4            | 1     |
-| `media`      | `blobs`            | 7            | 2     |
-| `media`      | `image-selections` | 4            | 0     |
-| `media`      | `removal`          | 4            | 0     |
-| `media`      | `figure-renders`   | 3            | 0     |
-| `processing` | `questions`        | 8            | 1     |
-| `processing` | `attempts`         | 5            | 0     |
-| `processing` | `brief`            | 4            | 0     |
-| `processing` | `jobs`             | 5            | 0     |
-| `processing` | `sessions`         | 6            | 0     |
+| Module | Group | Source files | Tests |
+| --- | --- | --- | --- |
+| `agents` | `credentials` | 3 | 1 |
+| `agents` | `failures` | 4 | 0 |
+| `agents` | `providers` | 4 | 1 |
+| `media` | `blobs` | 7 | 2 |
+| `media` | `image-selections` | 4 | 0 |
+| `media` | `removal` | 4 | 0 |
+| `media` | `figure-renders` | 3 | 0 |
+| `processing` | `questions` | 8 | 1 |
+| `processing` | `attempts` | 5 | 0 |
+| `processing` | `brief` | 4 | 0 |
+| `processing` | `jobs` | 5 | 0 |
+| `processing` | `sessions` | 6 | 0 |
 
 Departures and decisions:
 
@@ -277,7 +277,7 @@ The document fix was confirmed and no finding was made about the change itself. 
 
 ### PR-C merged
 
-\#927 merged as `3daea953a` on 2026-12-15, after round 4 found nothing blocking in the merge of `main`. Every CI check passed on its head `0069b95f2`. Evidence for task 3.4: `pnpm tier:reports` fetched nine shard reports for `main` at `14a6196c6` (the commit merged into the branch) and nine for the head, each manifest on its commit. Both sides hold 2,243 integration and functional cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file (with moved paths mapped), suite, name and outcome. This comparison finished after the merge; Mitch asked for the merge once CI was green.
+#927 merged as `3daea953a` on 2026-12-15, after round 4 found nothing blocking in the merge of `main`. Every CI check passed on its head `0069b95f2`. Evidence for task 3.4: `pnpm tier:reports` fetched nine shard reports for `main` at `14a6196c6` (the commit merged into the branch) and nine for the head, each manifest on its commit. Both sides hold 2,243 integration and functional cases, 2,224 passed and 19 skipped, equal as a multiset of tier, file (with moved paths mapped), suite, name and outcome. This comparison finished after the merge; Mitch asked for the merge once CI was green.
 
 ## Evidence gaps closed at the archive (2026-12-15)
 
@@ -294,10 +294,10 @@ All three moves are merged: #907 (frontend processing, 82 files), #912 (three fr
 
 Known issues, all open, none caused by a move:
 
-- \#777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load.
-- \#910 and #911 (Low, Testing): two CI flakes seen once on #907's first run.
-- \#913 (Medium, Bug): a push and a ready-for-review event a second apart can leave a mergeable PR whose test jobs skipped.
-- \#915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser.
+- #777 (Low, Testing): `agents/raw-output.test.ts` cases fail in a full local unit run under load.
+- #910 and #911 (Low, Testing): two CI flakes seen once on #907's first run.
+- #913 (Medium, Bug): a push and a ready-for-review event a second apart can leave a mergeable PR whose test jobs skipped.
+- #915 (Low, Testing): `codex-login.catalog-read.test.ts` also asserts on the model-catalogue normaliser.
 
 Unbuilt, with no owner yet:
 

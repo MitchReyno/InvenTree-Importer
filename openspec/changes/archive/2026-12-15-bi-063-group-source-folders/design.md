@@ -4,16 +4,16 @@
 
 The proposal's table shows where files pile up. For the first folder, a script classified each file of `frontend/src/components/processing` by its name prefix and counted the imports that would cross between groups (run on `fcdd32ef2`):
 
-| Group       | Source files | Members                                                                                                          |
-| ----------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `brief`     | 13           | `Brief*`, `brief-styles`                                                                                         |
-| `match`     | 9            | `Match*`, `MatchedBy`, `ProcessingMatch`                                                                         |
-| `session`   | 18           | `Session*`, `ChatBubble`, `AnswerBubble`, `ConversationRow`, `DrawerAnswers`, `AttemptDivider`                   |
-| `questions` | 9            | `Question*` except figures, `AnsweredQuestion*`, `ClosedQuestion`, the answer forms, `StepInput`, `NeedsYouCard` |
-| `figures`   | 10           | `Figure*`, `Crop*`, `QuestionFigure*`, `useRetriedImage`                                                         |
-| `images`    | 7            | `Images*`, `ProcessingImage*`                                                                                    |
-| `history`   | 7            | `History*`, the two history style files                                                                          |
-| top level   | 24           | `Processing*` pages, the lot table and details, `StepPage` and the rest                                          |
+| Group | Source files | Members |
+| --- | --- | --- |
+| `brief` | 13 | `Brief*`, `brief-styles` |
+| `match` | 9 | `Match*`, `MatchedBy`, `ProcessingMatch` |
+| `session` | 18 | `Session*`, `ChatBubble`, `AnswerBubble`, `ConversationRow`, `DrawerAnswers`, `AttemptDivider` |
+| `questions` | 9 | `Question*` except figures, `AnsweredQuestion*`, `ClosedQuestion`, the answer forms, `StepInput`, `NeedsYouCard` |
+| `figures` | 10 | `Figure*`, `Crop*`, `QuestionFigure*`, `useRetriedImage` |
+| `images` | 7 | `Images*`, `ProcessingImage*` |
+| `history` | 7 | `History*`, the two history style files |
+| top level | 24 | `Processing*` pages, the lot table and details, `StepPage` and the rest |
 
 About 60 imports cross a group boundary, most of them between the top level and `session` or `history`. None forms a new cycle, because the imports themselves do not change.
 
@@ -88,13 +88,13 @@ Nothing persisted changes. No stored value holds a source path.
 
 ## Verification strategy
 
-| Claim                        | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The move is a rename         | `git diff -M --stat` shows only renames; a script confirms every changed line in a renamed file is an import or export specifier or a listed path literal                                                                                                                                                                                                                                                                                                             |
-| Frontend tests are preserved | The list of test names from Vitest before and after, compared with file paths mapped: equal, with the same outcomes                                                                                                                                                                                                                                                                                                                                                   |
-| Intake tests are preserved   | `pnpm tier:reports` for base and head, each shard manifest's commit checked, the shards of a tier combined (a rename can move a file to another shard), then the mapped file paths, full case names and outcomes compared as multisets, skips included. The unit and policy suites are compared locally, and the PostgreSQL and process files that test a moved subject are run locally with `pnpm db:intake test:files` first. The PR's own CI stays a separate gate |
-| Nothing else broke           | Typecheck, lint, `lint:tests`, `lint:unused`, format check, the frontend build, and for `shared-vm` the guest build tests                                                                                                                                                                                                                                                                                                                                             |
-| No stale path                | The search above, recorded in the PR body                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Claim | Evidence |
+| --- | --- |
+| The move is a rename | `git diff -M --stat` shows only renames; a script confirms every changed line in a renamed file is an import or export specifier or a listed path literal |
+| Frontend tests are preserved | The list of test names from Vitest before and after, compared with file paths mapped: equal, with the same outcomes |
+| Intake tests are preserved | `pnpm tier:reports` for base and head, each shard manifest's commit checked, the shards of a tier combined (a rename can move a file to another shard), then the mapped file paths, full case names and outcomes compared as multisets, skips included. The unit and policy suites are compared locally, and the PostgreSQL and process files that test a moved subject are run locally with `pnpm db:intake test:files` first. The PR's own CI stays a separate gate |
+| Nothing else broke | Typecheck, lint, `lint:tests`, `lint:unused`, format check, the frontend build, and for `shared-vm` the guest build tests |
+| No stale path | The search above, recorded in the PR body |
 
 ## Migration, rollout and recovery
 

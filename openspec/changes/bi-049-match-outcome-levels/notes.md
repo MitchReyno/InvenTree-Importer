@@ -9,11 +9,11 @@ Planned; no delivery PR has started.
 Mitch decided on 2026-12-11 to split "Match with Examine" into four changes, so each is planned and reviewed on its own. This change holds the outcome levels part. See [`bi-048-match-with-examine`'s notes](../bi-048-match-with-examine/notes.md#changes-to-the-plan) for the whole split.
 
 | Task now                                               | Task in `bi-048-match-with-examine` before the split | Task here at the split                                    |
-| ------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------- |
-| 1. Level reads on the outcome and stock without a code | 8                                                    | 1                                                         |
-| 2. Validation and display for levels                   | 9 (validation and apply)                             | 2. Validation and apply for levels under an existing Part |
-| 3. Plan the level effects after BI-043 merges          | None: added after round 2                            | None (round 1 added a cutover task 3, removed in round 2) |
-| 4. Sync specs and archive                              | 11 (this change's share)                             | 3                                                         |
+| ------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------- |
+| 1. Level reads on the outcome and stock without a code | 8                                             | 1                                                         |
+| 2. Validation and display for levels                   | 9 (validation and apply)                      | 2. Validation and apply for levels under an existing Part |
+| 3. Plan the level effects after BI-043 merges          | None: added after round 2                     | None (round 1 added a cutover task 3, removed in round 2) |
+| 4. Sync specs and archive                              | 11 (this change's share)                      | 3                                                         |
 
 The table below, "Level effects become a planning task", records the numbering between the split and now as history.
 

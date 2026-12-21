@@ -16,25 +16,25 @@ This change moves those four packages to Vitest. Assertions stay on `node:assert
 
 Test files on `main` at `8270c6df7`:
 
-| Package         | Test files | Runner                                        |
-| --------------- | ---------- | --------------------------------------------- |
-| `frontend`      | 300        | Vitest 5.0.5                                  |
-| `intake-server` | 381        | `node:test` through `tsx`                     |
-| `contracts`     | 50         | `node:test`                                   |
-| `media-decoder` | 8          | `node:test`                                   |
-| `test-kit`      | 7          | `node:test`                                   |
-| `tooling`       | 52         | `node:test` (`.cjs`, `.mjs`)                  |
-| `e2e`           | 7          | Playwright, plus one `node:test` fixture test |
+| Package | Test files | Runner |
+| --- | --- | --- |
+| `frontend` | 300 | Vitest 5.0.5 |
+| `intake-server` | 381 | `node:test` through `tsx` |
+| `contracts` | 50 | `node:test` |
+| `media-decoder` | 8 | `node:test` |
+| `test-kit` | 7 | `node:test` |
+| `tooling` | 52 | `node:test` (`.cjs`, `.mjs`) |
+| `e2e` | 7 | Playwright, plus one `node:test` fixture test |
 
 A trial on branch `spike/vitest-for-node-packages` (commit `5671b4515`, 2026-12-15) converted 153 files with a throwaway codemod and ran them under Vitest 5.0.5 with `pool: 'forks'`. Times are wall-clock on a laptop under heavy load from other work (load average about 20), each runner run alternately:
 
-| Files                                                        | Tests                                                | Built-in runner | Vitest      |
-| ------------------------------------------------------------ | ---------------------------------------------------- | --------------- | ----------- |
-| `test-kit`, all 7                                            | 39 and 36 (three subtests folded into their parents) | 1.0–1.6 s       | 1.3–2.3 s   |
-| `media-decoder`, all 8                                       | 114                                                  | 19.5–21.8 s     | 17.7–21.6 s |
-| `intake-server` unit, 132 of 135                             | 1,024                                                | 48–65 s         | 31–39 s     |
-| Three intake integration files on the test PostgreSQL server | 8                                                    | 7.9–12.5 s      | 5.8–9.2 s   |
-| One intake functional file that starts a child process       | 1                                                    | 16–30 s         | 14–18 s     |
+| Files | Tests | Built-in runner | Vitest |
+| --- | --- | --- | --- |
+| `test-kit`, all 7 | 39 and 36 (three subtests folded into their parents) | 1.0–1.6 s | 1.3–2.3 s |
+| `media-decoder`, all 8 | 114 | 19.5–21.8 s | 17.7–21.6 s |
+| `intake-server` unit, 132 of 135 | 1,024 | 48–65 s | 31–39 s |
+| Three intake integration files on the test PostgreSQL server | 8 | 7.9–12.5 s | 5.8–9.2 s |
+| One intake functional file that starts a child process | 1 | 16–30 s | 14–18 s |
 
 Every converted test passed. In one of three unit runs each runner failed a few timing-sensitive tests under that load. What the trial found beyond the mechanical import change:
 

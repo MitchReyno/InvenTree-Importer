@@ -42,16 +42,16 @@ Repository facts the design relies on:
 
 A test's **kind** says how much of the system it makes real. Its **environment** says what it needs to run. The two are separate, because today's directories conflate them.
 
-| Kind                                     | What is real                                                                                 | What may be faked                                     | Typical size            | Example before the move                                                  |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------ |
-| Unit                                     | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O                     | Milliseconds            | `tests/projection-gate.test.ts` (a fake pool)                            |
-| Component (frontend)                     | One component or a small tree, rendered in jsdom                                             | API clients, through injection                        | Tens of ms              | `components/ui/Dialog.test.tsx`                                          |
-| Integration                              | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker        | The other side of the seam, if it is external         | Up to seconds           | `pg/` repository tests; `agent-child.test.ts`                            |
-| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers    | Only external edges: inventory, providers, VM         | Seconds                 | `pg/` route tests through `manualFixture().http`; `App.feature.test.tsx` |
-| System                                   | Several real processes: workers, supervisors, DBOS recovery, VM smoke                        | Only what qualification forbids                       | Seconds to minutes      | `process/`                                                               |
-| End-to-end                               | Built UI in a real browser against a running intake server and PostgreSQL                    | Inventory (owned fake); agent work is seeded, not run | Seconds per journey     | None yet                                                                 |
-| Policy                                   | Source, configuration or generated artifacts read as data                                    | –                                                     | Milliseconds            | `event-kinds.test.ts`, `theme/theme.policy.test.ts`                      |
-| Contract                                 | A contract schema, its generated artifacts and its validators                                | –                                                     | Milliseconds to seconds | `contracts/tests`                                                        |
+| Kind | What is real | What may be faked | Typical size | Example before the move |
+| --- | --- | --- | --- | --- |
+| Unit | One module or function, in memory; may read fixture files and the package's own shipped data | Everything it calls that does I/O | Milliseconds | `tests/projection-gate.test.ts` (a fake pool) |
+| Component (frontend) | One component or a small tree, rendered in jsdom | API clients, through injection | Tens of ms | `components/ui/Dialog.test.tsx` |
+| Integration | One real seam: PostgreSQL, the filesystem, a loopback socket, a child process, Docker | The other side of the seam, if it is external | Up to seconds | `pg/` repository tests; `agent-child.test.ts` |
+| Functional (server) / feature (frontend) | A public entry point: the HTTP app, a worker's `main`, a rendered page with its providers | Only external edges: inventory, providers, VM | Seconds | `pg/` route tests through `manualFixture().http`; `App.feature.test.tsx` |
+| System | Several real processes: workers, supervisors, DBOS recovery, VM smoke | Only what qualification forbids | Seconds to minutes | `process/` |
+| End-to-end | Built UI in a real browser against a running intake server and PostgreSQL | Inventory (owned fake); agent work is seeded, not run | Seconds per journey | None yet |
+| Policy | Source, configuration or generated artifacts read as data | – | Milliseconds | `event-kinds.test.ts`, `theme/theme.policy.test.ts` |
+| Contract | A contract schema, its generated artifacts and its validators | – | Milliseconds to seconds | `contracts/tests` |
 
 The rule for choosing a kind is: **test a rule at the lowest kind that can observe it.** Then add one test at the boundary where the rule's wiring could break. For example, the continuation decision is a unit test; one functional test shows a stopped session's page gets it. Every seam that production crosses (a socket, a process boundary, a SQL statement) has at least one integration test with the real seam. Many of the missing real-boundary issues (#468, #509, #524, #537) are gaps in that rule.
 
@@ -85,12 +85,12 @@ intake-server/tests/
 
 **The move keeps every file in its current tier.** The tier segment is copied from the file's current directory:
 
-| Current directory       | Tier      |
-| ----------------------- | --------- |
-| `tests/`                | `local`   |
-| `tests/pg/`             | `pg`      |
-| `tests/process/`        | `process` |
-| `tests/process/serial/` | `serial`  |
+| Current directory | Tier |
+| --- | --- |
+| `tests/` | `local` |
+| `tests/pg/` | `pg` |
+| `tests/process/` | `process` |
+| `tests/process/serial/` | `serial` |
 
 Only the kind is decided anew. For example:
 
@@ -103,19 +103,17 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
 - **Areas** are the top-level `src` directories: `agents`, `capture`, `processing`, `media`, `live`, `inventory`, `review`, `operations`, `db`, `http` and so on.
   - A unit test is named after the module it covers. `src/agents/session/continuation.ts` is covered by `tests/unit/local/agents/session-continuation.test.ts`, so its tests can be found from the source path.
   - Integration, functional and system tests are named after the seam or feature, under the owning area.
-
 - **Scripts.** Node 24's test runner expands the globs itself. The globs are quoted, so the shell does not expand them, and end in `*.test.ts`: a pattern ending in `/**` also matches directories on Node 24.22.2. A tooling test runs each script's exact arguments against a fixture tier holding a directly nested test, a deeper test and a non-test file, and asserts the collected file list. Each script keeps today's runner arguments unchanged: the fast tier's 60 s timeout; `test:pg`'s global setup, concurrency, shard and JUnit arguments; the same for `test:process:parallel`; and `test:process:serial` unsharded, at concurrency 1, without global setup, and only after the parallel files pass.
 
-  | Script                  | Files                                                         |
-  | ----------------------- | ------------------------------------------------------------- |
-  | `test:unit`             | `'tests/unit/**/*.test.ts'` and `'tests/policy/**/*.test.ts'` |
-  | `test`                  | `'tests/*/local/**/*.test.ts'` (same membership as today)     |
-  | `test:pg`               | `'tests/*/pg/**/*.test.ts'`                                   |
-  | `test:process:parallel` | `'tests/*/process/**/*.test.ts'`                              |
-  | `test:process:serial`   | `'tests/*/serial/**/*.test.ts'`                               |
+  | Script | Files |
+  | --- | --- |
+  | `test:unit` | `'tests/unit/**/*.test.ts'` and `'tests/policy/**/*.test.ts'` |
+  | `test` | `'tests/*/local/**/*.test.ts'` (same membership as today) |
+  | `test:pg` | `'tests/*/pg/**/*.test.ts'` |
+  | `test:process:parallel` | `'tests/*/process/**/*.test.ts'` |
+  | `test:process:serial` | `'tests/*/serial/**/*.test.ts'` |
 
 - **CI** keeps calling the same script names with the same shard arguments. The verification compares aggregate results per tier, summed across shards, because a file's shard can change when paths change.
-
 - **Baselines for the database tiers.** A docs-only commit on `main` runs no database shards, and shard reports expire after 14 days. So PR-A adds `tier-baseline.yml`:
   - It is a `workflow_dispatch` workflow with a `sha` input.
   - It calls the existing `intake-database.yml` with the same shard matrix.
@@ -124,11 +122,9 @@ A file whose tier itself looks wrong is recorded in the classification's notes a
   - It also has a `pull_request` trigger filtered to its own file and `intake-database.yml`, so PR-A proves it before merge: a dispatch-only workflow cannot run until it is on `main`. The first manual dispatch is made after PR-A merges and before PR-B starts.
   - On PR-A, that trigger passes `github.event.pull_request.base.sha` as the `ref`, so its seven reports are PR-A's exact-base baseline, and each must name that SHA. PR-A's own head is measured by its ordinary PR CI.
   - PR-B dispatches it for its exact base and compares only when all seven reports exist and each names that SHA. The full tiers stay off local machines.
-
 - **`run-media-pg.cjs`:** its named files point at the new paths. Its `all-pg` and `all-process` commands discover files recursively under `*/pg/` and `*/process/`, and keep running serial files last.
 
 The same rule applies to `contracts` and `media-decoder`. Each has only the `local` tier and no area folders.
-
 - **contracts:** `tests/contract/local/`, `tests/unit/local/`, `tests/policy/local/` and `tests/integration/local/`. The last holds the client tests that bind real loopback HTTP listeners: `client.test.ts`, `client-effects.test.ts`, `client-media.test.ts` and `client-processing.test.ts`. They stay in the normal contracts command, keeping their real wire coverage. `test:unit` leaves them out.
 - **media-decoder:** `tests/unit/local/`, `tests/integration/local/` and `tests/functional/local/`, the last for the test of its own entry point.
 
@@ -142,14 +138,14 @@ Rejected:
 
 Tests stay colocated, because the frontend guidelines and existing structure put a component's tests next to it. The kind comes from the file name, and each file belongs to exactly one project. The projects are inline entries with `extends: true`, so they keep the Vite aliases, plugins and transforms in `vite.config.ts`.
 
-| Project     | Include                     | Exclude                             | Environment | Setup                                               |
-| ----------- | --------------------------- | ----------------------------------- | ----------- | --------------------------------------------------- |
-| `unit`      | `src/**/*.test.ts`          | `*.dom.test.ts`, `*.policy.test.ts` | `node`      | the placement guard                                 |
-| `unit-dom`  | `src/**/*.dom.test.ts`      | –                                   | `jsdom`     | `src/test-setup.ts` and the placement guard         |
-| `component` | `src/**/*.test.tsx`         | `*.feature.test.tsx`                | `jsdom`     | `src/test-setup.ts`                                 |
-| `feature`   | `src/**/*.feature.test.tsx` | –                                   | `jsdom`     | `src/test-setup.ts`                                 |
-| `policy`    | `src/**/*.policy.test.ts`   | –                                   | `node`      | the placement guard                                 |
-| `scripts`   | `scripts/**/*.test.mjs`     | –                                   | `node`      | none; before PR-A these ran under jsdom by accident |
+| Project | Include | Exclude | Environment | Setup |
+| --- | --- | --- | --- | --- |
+| `unit` | `src/**/*.test.ts` | `*.dom.test.ts`, `*.policy.test.ts` | `node` | the placement guard |
+| `unit-dom` | `src/**/*.dom.test.ts` | – | `jsdom` | `src/test-setup.ts` and the placement guard |
+| `component` | `src/**/*.test.tsx` | `*.feature.test.tsx` | `jsdom` | `src/test-setup.ts` |
+| `feature` | `src/**/*.feature.test.tsx` | – | `jsdom` | `src/test-setup.ts` |
+| `policy` | `src/**/*.policy.test.ts` | – | `node` | the placement guard |
+| `scripts` | `scripts/**/*.test.mjs` | – | `node` | none; before PR-A these ran under jsdom by accident |
 
 - **The kind follows behaviour, not the file extension.**
   - A unit test of a hook or a DOM helper that needs a document but renders no component is `*.dom.test.ts`: still a unit test, run in jsdom.
@@ -173,13 +169,11 @@ Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer
 
 - **Activation.** It activates only when the running test file is under `tests/unit/` or `tests/policy/`, or is a frontend `*.test.ts`, `*.dom.test.ts` or `*.policy.test.ts` file. So one package script can run unit and integration files together.
 - **Wiring.** The preload is on every Node entry point that can collect a guarded file, not only `test:unit`:
-
   - the mixed `test` scripts of intake-server, contracts and media-decoder, which the required CI jobs call;
   - their `test:unit` and `test:policy` scripts;
   - every Vitest project config that includes unit, DOM-unit or policy files.
 
   Qualification is split by what exists in each PR:
-
   - **PR-A,** before the moves, has no guarded path that a real command collects. Its tooling test therefore builds a disposable package fixture with the new layout (`tests/unit/`, `tests/integration/local/`). It runs that fixture with the same runner arguments and preload as the real scripts.
   - **PR-B and PR-C** run the same controls through the actual package commands, once guarded paths exist.
   - Each negative control must be collected and fail with the guard's diagnostic; the permitted integration control must pass.
@@ -201,13 +195,13 @@ Three review rounds (1, 7 and 8) found tests reaching I/O through one more layer
 
 **2. A static check, for tiers and fast feedback.** `tooling/test-placement/check.cjs` keeps a capability map of support code: `tests/support/` and `tests/fixtures/` in each package, `frontend/src/test/`, and the `test-kit` workspace through its separate exports. It ignores type-only imports. It enforces what the guard does not:
 
-| Location              | Rule                                                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| any test              | sits in an approved location and name for its package                                                                                                |
-| `*/local/`            | reaches no `db` support (`isolatedDatabase` and the modules that call it)                                                                            |
-| `*/pg/`               | reaches `db` support                                                                                                                                 |
+| Location | Rule |
+| --- | --- |
+| any test | sits in an approved location and name for its package |
+| `*/local/` | reaches no `db` support (`isolatedDatabase` and the modules that call it) |
+| `*/pg/` | reaches `db` support |
 | unit and policy files | import no support module tagged `db`, `process`, `network` or `fs-write`. This catches a misplaced file before its first run, but the guard decides. |
-| frontend `*.test.ts`  | contains no JSX                                                                                                                                      |
+| frontend `*.test.ts` | contains no JSX |
 
 `support/lot-pipeline.ts` is tagged `db` because `formedBatch()` reaches PostgreSQL through `database.ts`. `support/capture-process.ts` is tagged `db` and `process`. The check runs in `pnpm lint` and the CI lint job.
 
@@ -256,11 +250,11 @@ Rejected:
 
 **Run profiles.** Sequence and property tests read counts from the kit, keyed by test and profile:
 
-| Profile | When                                                             | Counts                                                                       |
-| ------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `quick` | Local default                                                    | About a tenth of `ci`, at least a handful of seeds                           |
-| `ci`    | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml` | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
-| `deep`  | `deep.yml`, nightly and on demand                                | Ten times `ci`, with an explicit time budget per job                         |
+| Profile | When | Counts |
+| --- | --- | --- |
+| `quick` | Local default | About a tenth of `ci`, at least a handful of seeds |
+| `ci` | `test.yml`'s Frontend and Intake jobs, and `intake-database.yml` | Exactly today's counts, per test and per loop: seeds, steps, cases and modes |
+| `deep` | `deep.yml`, nightly and on demand | Ten times `ci`, with an explicit time budget per job |
 
 - **Selection.**
   - `TEST_PROFILE` selects the profile.
@@ -295,18 +289,17 @@ Rejected:
 New private workspace package `test-kit/` (`@invimport/test-kit`). It is a dev dependency of intake-server, media-decoder and frontend. contracts uses none of its helpers, so it has no dependency on it; its exports are plain ESM usable by both runners. Pure helpers and I/O helpers are separate exports, so importing a hash never gives a unit test the capabilities of a socket or a polling loop. The capability map follows each export separately.
 
 **Image builds.** The deployment images install filtered workspaces from copied manifests, and the UI stage typechecks all of `frontend/src`, tests included (`tooling/deployment/images/app.Dockerfile:4–16`, its `.dockerignore`, `frontend/tsconfig.json`).
-
 - The PR that adds a workspace package a built package depends on also adds that package's manifest and sources to every affected Dockerfile stage and `.dockerignore`. That is `test-kit` in task 4, and `e2e` in task 8 if anything built depends on it.
 - The same PR builds the UI and decoder images as qualification.
 
-| Module                                           | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Replaces                                                                       |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `profile`                                        | `TEST_PROFILE` resolution and per-profile counts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Per-file seed knobs                                                            |
-| `sequence`                                       | `check`: a fast-check property run at the profile's count, which prints the executed line and, on failure, the shrunk counterexample and a `SEQUENCE_REPLAY` that reruns that one case. It re-exports `fc`, so a test builds events between a turn's calls with `fc.commands` and `fc.scheduler` directly. Wrappers over those two are deferred to task 6, the first harness to port a turn onto fast-check, which writes them if that port needs them                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 7 mulberry32 copies and their loops                                            |
-| `helpers` (main export, pure)                    | `sha256Hex`, `deferred`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 8 `sha` copies                                                                 |
-| `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 4 `freePort`, 5 `until` copies                                                 |
-| `owned`                                          | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged, plus `ownedTask`, which owns a task such as a session turn from its start: its release aborts the task and joins it within a deadline. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
-| `fake-pool`                                      | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 8 hand-rolled `as unknown as Pool` fakes                                       |
+| Module | Contents | Replaces |
+| --- | --- | --- |
+| `profile` | `TEST_PROFILE` resolution and per-profile counts | Per-file seed knobs |
+| `sequence` | `check`: a fast-check property run at the profile's count, which prints the executed line and, on failure, the shrunk counterexample and a `SEQUENCE_REPLAY` that reruns that one case. It re-exports `fc`, so a test builds events between a turn's calls with `fc.commands` and `fc.scheduler` directly. Wrappers over those two are deferred to task 6, the first harness to port a turn onto fast-check, which writes them if that port needs them | 7 mulberry32 copies and their loops |
+| `helpers` (main export, pure) | `sha256Hex`, `deferred` | 8 `sha` copies |
+| `io` (`@invimport/test-kit/io`, separate export) | `freePort`, `until` (bounded polling with a named deadline) | 4 `freePort`, 5 `until` copies |
+| `owned` | The existing `ownedResources` helper (`intake-server/tests/support/owned-resources.ts`), moved into the kit unchanged, plus `ownedTask`, which owns a task such as a session turn from its start: its release aborts the task and joins it within a deadline. It runs disposers in reverse order from one `t.after`. By default, a failed release keeps everything acquired before it, such as the database a worker might still use. `continuePastFailure` is the opt-in for independent resources. Its regression file, `tests/integration/local/support/owned-resources.test.ts`, stays in the intake-server fast tier as `integration/local`, with its import redirected to the kit, because it starts real children. So every original case still runs once in `Test / Intake contracts and HTTP`. The kit's own unit tests run in that job as a new step, `pnpm --filter @invimport/test-kit test`. | #425's call sites, which still register their own `t.after` hooks out of order |
+| `fake-pool` | A typed fake `pg` `Pool` and `PoolClient` that records queries and fails unknown SQL | 8 hand-rolled `as unknown as Pool` fakes |
 
 Contract-shaped data lives with the contracts, not in the kit:
 
@@ -355,7 +348,6 @@ A one-off script, `tooling/test-placement/move.cjs`, is committed with the move 
    - A scan that reads an empty directory after a move would otherwise pass vacuously.
    - The relocated `test:policy` runs from the package root before the static-only CI step switches to it.
 6. It rewrites every reference to a moved path in any non-archived file, code and docs alike. The references are found by a search for the old paths (`tests/pg/`, `tests/process/` and `tests/<name>.test.ts`) outside `node_modules` and archives, and the move PR lists every match. Known today:
-
    - **Code and configuration:** `support/processing-process.ts`, `qualification/host-decoder-contention.ts`, `run-media-pg.cjs`, `lint.yml`, `.github/scripts/test_ci_paths.py`, `ci_paths.py`, `knip.json` and the package scripts.
    - **Comments:** `event-kinds.test.ts`.
    - **Docs:** the twelve active OpenSpec changes, `intake-server/TESTING.md`, `src/agents/ARCHITECTURE.md` and `docs/tech-debt.md`.
@@ -441,13 +433,13 @@ The proof of fit comes first: journey 1 alone, in CI. If the server cannot start
 
 ### Testing documentation: one root file and one per package
 
-| File                                   | Owns                                                                                                                                                                                                                |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Root `TESTING.md`                      | The taxonomy, "where does my test go", the run profiles, the budgets, the kit's purpose and the cross-package commands. It is linked from `AGENTS.md` (Testing), the project map and the root `CODE_GUIDELINES.md`. |
-| `intake-server/TESTING.md` (rewritten) | Its layout, scripts and tiers, the test server, the decoder choice and its discriminating-case rules. The material from today's file that applies to every package moves to the root.                               |
-| `frontend/TESTING.md` (new)            | Its Vitest projects, render helpers, the fake transport and builders, and its timer and restoration rules. These move out of `frontend/CODE_GUIDELINES.md` "Tooling and tests", which links to it.                  |
-| `contracts/TESTING.md` (new)           | Contract, unit and deep tests, the builders it exports and how they validate.                                                                                                                                       |
-| `media-decoder/TESTING.md` (new)       | Unit and local integration tests and the decoder fixtures.                                                                                                                                                          |
+| File | Owns |
+| --- | --- |
+| Root `TESTING.md` | The taxonomy, "where does my test go", the run profiles, the budgets, the kit's purpose and the cross-package commands. It is linked from `AGENTS.md` (Testing), the project map and the root `CODE_GUIDELINES.md`. |
+| `intake-server/TESTING.md` (rewritten) | Its layout, scripts and tiers, the test server, the decoder choice and its discriminating-case rules. The material from today's file that applies to every package moves to the root. |
+| `frontend/TESTING.md` (new) | Its Vitest projects, render helpers, the fake transport and builders, and its timer and restoration rules. These move out of `frontend/CODE_GUIDELINES.md` "Tooling and tests", which links to it. |
+| `contracts/TESTING.md` (new) | Contract, unit and deep tests, the builders it exports and how they validate. |
+| `media-decoder/TESTING.md` (new) | Unit and local integration tests and the decoder fixtures. |
 
 - **Each package file links to the root** and does not restate it. Rules that apply everywhere live only in the root.
 - **`AGENTS.md`'s "read the code guidelines first" list** gains the testing files: the root file, plus the file of each package the work touches. Guidelines files keep coding rules and link to testing files for test rules.
@@ -484,7 +476,6 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 
 - **Authority:** the end-to-end layer and fakes use owned fakes, the host test decoder and seeded data only. Nothing contacts a real inventory or provider (`intake-server/TESTING.md`).
 - **Failure behavior that matters:**
-
   - A move must not drop or skip a test.
   - A placement rule must not let an expensive test into the unit run.
   - Profiles must not lower CI seed counts.
@@ -493,18 +484,18 @@ None of this applies: the change adds no persisted state, checkpoint, `memory` f
 
 ## Verification strategy
 
-| Claim                                 | Check                                                                                                                                                                                                                                                                                                      | Boundary it establishes                                                                      |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| A move keeps every test in its tier   | Before and after each move PR, collect test names and pass/skip/todo counts per tier from the JUnit and Vitest JSON reports, summing PG and process shards, then diff them. The multisets must be identical per tier, and each project's collected files must equal its baseline with no file twice.       | Fast tiers locally; PG and process tiers through CI's JUnit artifacts on the base and the PR |
-| Placement rules catch what they claim | `tooling/tests/test-placement.test.mjs` runs the guard and the check against cases cut from real files, including effects reached through `src` wrappers and returned methods, plus valid controls                                                                                                         | The guard covers effects through any call path; the static check covers tier rules           |
-| The classification is right           | The check passes on the moved tree; a reviewer reads `classification.json`                                                                                                                                                                                                                                 | Grep-based and reviewed, so not proof that every file's kind is ideal                        |
-| Budgets and profiles                  | Unit tests of `report.cjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table.                                                                                                                                                                 | CI measurement on one runner image                                                           |
-| Kit helpers                           | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL.                                                                                                                                                                                  | In-memory behaviour                                                                          |
-| Builders produce real states          | Each builder's output validates. A PostgreSQL integration parity test checks the builders against the server: the default Capture read against a new batch's, an ordinary Capture edit, a transaction raising several revisions with one event, a Part edit, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam                                     |
-| Parity vectors                        | The server unit test over the vectors fails when one expected value is changed (mutation)                                                                                                                                                                                                                  | Server rule against the shared table                                                         |
-| fast-check fit                        | The ported harness finds the reintroduced historical defect in the `ci` profile and replays it from the printed `{ seed, path }`                                                                                                                                                                           | One harness; others are proven as each is ported                                             |
-| Splits keep coverage                  | Name multisets as for moves, plus the added unit cases; spot mutations of one rule per split file still fail a test                                                                                                                                                                                        | Per split file                                                                               |
-| End-to-end                            | Each journey passes in CI, and journey 1 fails when its API route is broken on purpose                                                                                                                                                                                                                     | Real browser, server and database; inventory and agents are owned fakes                      |
+| Claim | Check | Boundary it establishes |
+| --- | --- | --- |
+| A move keeps every test in its tier | Before and after each move PR, collect test names and pass/skip/todo counts per tier from the JUnit and Vitest JSON reports, summing PG and process shards, then diff them. The multisets must be identical per tier, and each project's collected files must equal its baseline with no file twice. | Fast tiers locally; PG and process tiers through CI's JUnit artifacts on the base and the PR |
+| Placement rules catch what they claim | `tooling/tests/test-placement.test.mjs` runs the guard and the check against cases cut from real files, including effects reached through `src` wrappers and returned methods, plus valid controls | The guard covers effects through any call path; the static check covers tier rules |
+| The classification is right | The check passes on the moved tree; a reviewer reads `classification.json` | Grep-based and reviewed, so not proof that every file's kind is ideal |
+| Budgets and profiles | Unit tests of `report.cjs` and `profile` over recorded reports. Every harness's logged counts from a CI run equal task 1's baseline table. | CI measurement on one runner image |
+| Kit helpers | Their own unit tests. `owned` is tested with disposers that fail and that wait. The fake pool is tested with unknown SQL. | In-memory behaviour |
+| Builders produce real states | Each builder's output validates. A PostgreSQL integration parity test checks the builders against the server: the default Capture read against a new batch's, an ordinary Capture edit, a transaction raising several revisions with one event, a Part edit, and an event with no Capture revision change. | Server behaviour cited and checked once at the real seam |
+| Parity vectors | The server unit test over the vectors fails when one expected value is changed (mutation) | Server rule against the shared table |
+| fast-check fit | The ported harness finds the reintroduced historical defect in the `ci` profile and replays it from the printed `{ seed, path }` | One harness; others are proven as each is ported |
+| Splits keep coverage | Name multisets as for moves, plus the added unit cases; spot mutations of one rule per split file still fail a test | Per split file |
+| End-to-end | Each journey passes in CI, and journey 1 fails when its API route is broken on purpose | Real browser, server and database; inventory and agents are owned fakes |
 
 Commands per PR:
 
@@ -540,7 +531,6 @@ No runtime effects. Each PR can be reverted on its own until its dependants merg
   - the creation note the repository writes for every batch, even with empty text (`capture/repository.ts`), which `captureSnapshot({ notes: [] })` can still omit.
 
 Task 7 owns this limit. Its migrations meet these reads first. Where a migrated fixture needs one of these rules, task 7 either adds it to the builders, with a citation and a parity or unit test, or sets the field by hand with a citation.
-
 - **Classification errors.** Some files will land in the wrong kind. The runtime guard catches every process, socket or file write in a unit or policy file, the budgets catch real waits, and the static check catches a database in a local file. Cheaper mistakes are fixed when found. A tier that looks wrong is recorded, not changed, during the move.
 - **Budget flakiness.** CI machines vary, which could make budgets flaky. The mitigations are twice the 95th percentile, enforcement only for unit and component files, and an allow list with issue references.
 - **fast-check fit is unproven.** The custom harness is the fallback, decided in task 4.

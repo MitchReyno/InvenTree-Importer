@@ -26,12 +26,12 @@ Linked BI items: none. The change records existing behavior and does not deliver
 
 ## Current behavior and evidence
 
-| Source (now under `sources/`)                           | Lines   | What it is                                                                                         |
-| ------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `bench-intake/` (README, chapters 01–09, `assets/`)     | \~1,400 | Whole-application TypeScript design (2026-11-01), the T00–T13 task plan, and the package shortlist |
-| `typescript-data-model/` (README, 01–06)                | \~710   | Logical schema proposal; Drizzle migrations now own the schema                                     |
-| `intake/design.md`, `intake/plan.md`                    | \~170   | Post-spike architecture and delivery plan, superseded by the TypeScript design                     |
-| `import-execution/design.md`, `contracts.md`, `plan.md` | \~870   | Python durable-import design, contracts and Stages 0–7 (complete)                                  |
+| Source (now under `sources/`) | Lines | What it is |
+| --- | --- | --- |
+| `bench-intake/` (README, chapters 01–09, `assets/`) | ~1,400 | Whole-application TypeScript design (2026-11-01), the T00–T13 task plan, and the package shortlist |
+| `typescript-data-model/` (README, 01–06) | ~710 | Logical schema proposal; Drizzle migrations now own the schema |
+| `intake/design.md`, `intake/plan.md` | ~170 | Post-spike architecture and delivery plan, superseded by the TypeScript design |
+| `import-execution/design.md`, `contracts.md`, `plan.md` | ~870 | Python durable-import design, contracts and Stages 0–7 (complete) |
 
 The Stage 1 spikes (`combined-seams`, `durable-coordination`, `importer-adapter`, `subscription-runtime`, and the `shared` fixtures and contract) and their backend tests were investigation code for the intake design. They move to `spikes/` in this change. `spikes/mcp-session-tools` stayed out of this move because it belonged to `bi-006-simplify-intake-entry`; it now lives in that change's archive.
 
@@ -75,23 +75,23 @@ The overlap check reruns this list from the tree immediately before syncing.
 
 ### New capabilities
 
-| Capability                    | Behavior it owns                                                                                                                                                                                                     |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inventory-target-protection` | Protected targets stay read-only. Writes go only to owned fakes or designated test targets. Target profiles and the development API-key mode.                                                                        |
-| `access-identity`             | The current development identity and access mode, and what it refuses. The final InvenTree identity gate is unbuilt intent and goes in the design.                                                                   |
-| `capture-records`             | Batches, physical lots and shared Part proposals. Immutable human notes, exact strings and quantities, revisions and conflicts, archive and resume, defaults versus overrides. Server-side split, merge and lineage. |
-| `capture-media`               | Retained originals, immutable deterministic crops, decoder bounds and selected attachments.                                                                                                                          |
-| `approval-preparation`        | Frozen preparation, exact selected approval, unselected lots unaffected, and later approval rounds.                                                                                                                  |
-| `apply-execution`             | A single supervised apply owner, the journal, one actual request per effect, no generic retry, lost-acknowledgement uncertainty, recovery-required states and truthful results.                                      |
-| `processing-coordination`     | `/1` jobs, attempts, questions and actor lanes, logical cancellation and reap-before-release, only where `bi-006-simplify-intake-entry` does not supersede them.                                                     |
-| `provider-runtime`            | Provider-usage gates, the supervised native runner, and the rule that web startup never launches inference.                                                                                                          |
-| `research-broker`             | Evidence access, source-fetch controls, the read-only inventory broker and its receipts.                                                                                                                             |
-| `live-updates`                | Event projection, the update stream, cursors and reconnect.                                                                                                                                                          |
-| `operations-backup-restore`   | Schema compatibility and readiness, private archives and quarantined restore.                                                                                                                                        |
-| `durable-import-execution`    | The `import-run` CLI and library, the SQLite journal, the canonical registry and ownership, and the recovery commands.                                                                                               |
-| `import-request-observation`  | Announce-before-dispatch, correlated outcomes, the error taxonomy and complete reads.                                                                                                                                |
-| `digikey-durable-import`      | The bounded DigiKey opt-in to the durable workflow.                                                                                                                                                                  |
-| `import-demo`                 | The loopback stub demonstration.                                                                                                                                                                                     |
+| Capability | Behavior it owns |
+| --- | --- |
+| `inventory-target-protection` | Protected targets stay read-only. Writes go only to owned fakes or designated test targets. Target profiles and the development API-key mode. |
+| `access-identity` | The current development identity and access mode, and what it refuses. The final InvenTree identity gate is unbuilt intent and goes in the design. |
+| `capture-records` | Batches, physical lots and shared Part proposals. Immutable human notes, exact strings and quantities, revisions and conflicts, archive and resume, defaults versus overrides. Server-side split, merge and lineage. |
+| `capture-media` | Retained originals, immutable deterministic crops, decoder bounds and selected attachments. |
+| `approval-preparation` | Frozen preparation, exact selected approval, unselected lots unaffected, and later approval rounds. |
+| `apply-execution` | A single supervised apply owner, the journal, one actual request per effect, no generic retry, lost-acknowledgement uncertainty, recovery-required states and truthful results. |
+| `processing-coordination` | `/1` jobs, attempts, questions and actor lanes, logical cancellation and reap-before-release, only where `bi-006-simplify-intake-entry` does not supersede them. |
+| `provider-runtime` | Provider-usage gates, the supervised native runner, and the rule that web startup never launches inference. |
+| `research-broker` | Evidence access, source-fetch controls, the read-only inventory broker and its receipts. |
+| `live-updates` | Event projection, the update stream, cursors and reconnect. |
+| `operations-backup-restore` | Schema compatibility and readiness, private archives and quarantined restore. |
+| `durable-import-execution` | The `import-run` CLI and library, the SQLite journal, the canonical registry and ownership, and the recovery commands. |
+| `import-request-observation` | Announce-before-dispatch, correlated outcomes, the error taxonomy and complete reads. |
+| `digikey-durable-import` | The bounded DigiKey opt-in to the durable workflow. |
+| `import-demo` | The loopback stub demonstration. |
 
 The list is final only after the specs are checked against the code. A capability with no verifiable current behavior is dropped, and its content is recorded in the design.
 

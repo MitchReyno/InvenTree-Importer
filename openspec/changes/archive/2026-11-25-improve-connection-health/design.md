@@ -46,14 +46,14 @@ Use one slot by default; qualify two per host profile. Retain per-job CPU, memor
 
 ## State, authority and failure behavior
 
-| Observation                                                  | Primary status                      | Target detail                                |
-| ------------------------------------------------------------ | ----------------------------------- | -------------------------------------------- |
-| Startup or resumed with expired evidence                     | Checking Intake                     | Waiting for Intake                           |
-| Both local paths silent after confirmation                   | No connection to Intake             | Current target status unavailable            |
-| Local liveness succeeds, scoped read fails                   | Intake responding, service degraded | Unknown                                      |
-| Local HTTP succeeds, socket closed                           | Intake connected                    | Show verified target; polling in diagnostics |
-| Intake connected and target replies 401/403                  | InvenTree refused the token         | Show last check and credential source        |
-| Intake connected and target times out with no valid response | InvenTree unreachable               | Show last check and reason                   |
+| Observation | Primary status | Target detail |
+| --- | --- | --- |
+| Startup or resumed with expired evidence | Checking Intake | Waiting for Intake |
+| Both local paths silent after confirmation | No connection to Intake | Current target status unavailable |
+| Local liveness succeeds, scoped read fails | Intake responding, service degraded | Unknown |
+| Local HTTP succeeds, socket closed | Intake connected | Show verified target; polling in diagnostics |
+| Intake connected and target replies 401/403 | InvenTree refused the token | Show last check and credential source |
+| Intake connected and target times out with no valid response | InvenTree unreachable | Show last check and reason |
 
 Healthy, stale, unconfigured and owned-test target identities continue to use the existing safe navigation and freshness rules. Distinguish the primary fault in accessible text and announce transitions once. Health observations cannot authorize commands, acknowledge uploads, overwrite drafts or grant inventory writes.
 
