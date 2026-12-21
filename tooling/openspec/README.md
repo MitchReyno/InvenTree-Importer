@@ -13,7 +13,7 @@ Compare `moves` with the complete backlog including archives. Check the structur
 The `review` list includes matching tracked lines in archives. Inspect each match in context. Historical citations and ordinary product words can share a name with a change.
 Regenerate from a fresh main tree if inputs change. A failed rehearsal leaves no partial output in the repository.
 
-Numbered creation stays disabled. `pnpm openspec:new example --no-bi` delegates to native OpenSpec. Do not dispatch the allocator for rehearsal.
+Numbered creation stays disabled. Publication needs Python 3 and an exclusive directory rename on the host filesystem. An unsupported host fails without replacing a destination. `pnpm openspec:new example --no-bi` delegates to native OpenSpec. Do not dispatch the allocator for rehearsal.
 When qualifying creation after installation, keep the request UUID and run ID. Find a lost response by the exact run title `BI <uuid> <slug>`.
 Resume with `--request <uuid> --run-id <id>` and the original slug and options. A new dispatch consumes another number.
 After a killed process, inspect any claim or staging directory and establish ownership and process exit before moving it aside. Preserve any published change and reconcile its receipt.

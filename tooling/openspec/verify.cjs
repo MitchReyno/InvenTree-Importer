@@ -103,6 +103,26 @@ function transition(base, candidate, read, expected) {
   ) {
     throw Error('Invalid sequence')
   }
+  // References may change inside artifacts. Require every source file and
+  // its Git mode even when the contents must be reviewed separately.
+  for (const move of moves) {
+    if (move.from === register) {
+      continue
+    }
+    for (const [path, file] of base) {
+      if (!path.startsWith(move.from + '/')) {
+        continue
+      }
+      const suffix = path.slice(move.from.length)
+      if (suffix === '/planning.json' || suffix === '/.openspec.yaml') {
+        continue
+      }
+      const target = candidate.get(move.to + suffix)
+      if (!target || target.mode !== file.mode || target.type !== file.type) {
+        throw Error('Missing or changed artifact type ' + path)
+      }
+    }
+  }
   const pending = new Set()
   for (const name of candidate.keys()) {
     if (name === register || name === marker || name.endsWith('/planning.json')) {

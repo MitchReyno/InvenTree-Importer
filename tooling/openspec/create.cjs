@@ -126,13 +126,7 @@ async function create(root, slug, values, config = sequence, services = {}) {
       throw Error('Claim conflict')
     }
     const destination = join(root, 'openspec/changes', name)
-    fs.mkdirSync(destination)
-    try {
-      fs.renameSync(path, destination)
-    } catch (error) {
-      fs.rmdirSync(destination)
-      throw error
-    }
+    execFileSync('python3', ['-I', join(__dirname, 'publish.py'), path, destination])
     return name
   } finally {
     if (folder) {

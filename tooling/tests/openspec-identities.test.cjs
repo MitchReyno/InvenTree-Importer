@@ -354,6 +354,13 @@ test('only an intact main invocation may verify a fresh merge', () => {
       () => moves,
     )
   assert.equal(verify(), 'Verified transition')
+  const record = moves.find((move) => move.from.includes('/archive/'))
+  base.set(record.from + '/notes.md', original)
+  assert.throws(verify, /artifact/)
+  candidate.set(record.to + '/notes.md', { mode: '120000' })
+  assert.throws(verify, /artifact/)
+  candidate.set(record.to + '/notes.md', original)
+  assert.equal(verify(), 'Verified transition')
   const first = moves[0]
   candidate.set(first.to + '/.openspec.yaml', 'edited')
   assert.throws(verify, /Unreconciled/)
@@ -425,4 +432,31 @@ test('failed staging releases its claim and a known run can be resumed', async (
   )
   assert.equal(result, 'bi-077-sample')
   assert.equal(service.state.calls, 1)
+})
+test('publication never exposes an empty directory or replaces a competing claim', (t) => {
+  const { spawnSync } = require('node:child_process')
+  const root = project(t)
+  const source = join(root, 'staged')
+  const destination = join(root, 'published')
+  fs.mkdirSync(source)
+  fs.writeFileSync(join(source, '.openspec.yaml'), 'schema: spec-driven')
+  const helper = join(__dirname, '../openspec/publish.py')
+  const publish = () =>
+    execFileSync('python3', ['-I', helper, source, destination], { stdio: 'pipe' })
+  fs.mkdirSync(destination)
+  assert.throws(publish)
+  fs.rmdirSync(destination)
+  const result = spawnSync(process.execPath, [
+    '-e',
+    `
+ const fs=require('node:fs')
+ const run=require('node:child_process').execFileSync
+ run('python3',['-I',...process.argv.slice(1)])
+ process.kill(process.pid,'SIGKILL')`,
+    helper,
+    source,
+    destination,
+  ])
+  assert.equal(result.signal, 'SIGKILL')
+  assert.equal(fs.readFileSync(join(destination, '.openspec.yaml'), 'utf8'), 'schema: spec-driven')
 })

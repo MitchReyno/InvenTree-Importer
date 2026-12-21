@@ -118,7 +118,9 @@ function render(source, next, estimate) {
   }
   const original = doc.toJS()
   const output = String(doc)
-  if (!isDeepStrictEqual(document(output).toJS(), original)) throw Error('Lossy document edit')
+  if (!isDeepStrictEqual(document(output).toJS(), original)) {
+    throw Error('Lossy document edit')
+  }
   if (!isDeepStrictEqual(parse(output), next)) {
     throw Error('Lossy metadata edit')
   }
