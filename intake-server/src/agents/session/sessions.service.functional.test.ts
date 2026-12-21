@@ -23,6 +23,7 @@ import { runClaudeSession } from '#/agents/session/session-adapters.ts'
 import { TurnEnding } from './turn/turn-error.ts'
 import { agentEnvironment } from '#/agents/environment.ts'
 import { holdItemWrite, loggedBlocking } from '#test/support/held-write.ts'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 
 useSystemClock()
 
@@ -900,6 +901,37 @@ describe('sessions', () => {
       }
     })
   }
+
+  test(
+    'claude: a chat the CLI runs as its own turn after the result finishes the turn and is acknowledged',
+    { timeout: 60000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const h = await sessionHarness('claude')
+      own(() => h.dispose())
+      const running = ownedTask(own, (signal) =>
+        runSessionTurn(
+          h.deps('later-turn', undefined, { deliver: true }),
+          h.session.attempt,
+          signal,
+        ),
+      )
+      const deadline = Date.now() + 20000
+      while ((await h.state()).session_state !== 'running' && Date.now() < deadline) {
+        await delay(50)
+      }
+      const receipt = await h.chat('chat-1', 'The reel is 1k ohm.')
+      assert.strictEqual(await running, 'finished', JSON.stringify(await h.events()))
+      const answered = (await h.events()).find((event) => event.event === 'later-turn')
+      assert.match(String(answered?.item), new RegExp(receipt.item_id))
+      // The later turn read no inbox, so the turn's own success acknowledged the item.
+      const cursor = await h.fixture.db.pool.query<{ acked_seq: string }>(
+        'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
+        [h.session.job],
+      )
+      assert.strictEqual(cursor.rows[0].acked_seq, receipt.seq)
+    },
+  )
 
   test('claude: deferred tool calls are refused', { timeout: 60000 }, async () => {
     const h = await sessionHarness('claude')
