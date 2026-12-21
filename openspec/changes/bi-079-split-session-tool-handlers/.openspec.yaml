@@ -1,0 +1,30 @@
+schema: bench-intake
+created: 2026-12-22
+skip_specs: true
+x-planning:
+  id: BI-079
+  allocation:
+    request: 6948f0be-28ee-4404-8ee2-680690827c93
+    runId: "50809160918"
+  type: Maintenance
+  # Proposed Medium. Three planned features edit this file, which argues for doing it, but none needs it.
+  priority: Medium
+  # A 3,532-line file split into five modules plus a Processing service with its PG test, in three PRs.
+  size: L
+  decision: Proposed
+  prerequisites:
+    - bi-077-move-agent-profiles-to-stage-inputs
+  conditions: PR-A after BI-077 merges. PR-B after BI-011
+    (`bi-011-remove-unused-legacy-code`) removes the `/6` branches and after
+    `bi-071-decide-fields-from-confidence` PR-B and
+    `revalidate-stale-lots-in-session` PR-C merge. PR-C after
+    `bi-072-notify-sessions-of-overrides` PR-E and
+    `revalidate-stale-lots-in-session` PR-D merge. BI-034 task 7 touches the
+    write tools; whichever lands second rebases. BI-053
+    (`bi-053-module-public-surfaces`) owns the rest of the agents and processing
+    import cycle and follows this change.
+  intent: Split the session tool handlers (`agents/tools/handlers.service.ts`,
+    3,532 lines) by responsibility into session envelope, evidence delivery,
+    image tools, questions, publication and a tool registry, and move the
+    reliance and provenance checks Processing owns into a Processing service,
+    without changing behaviour.
