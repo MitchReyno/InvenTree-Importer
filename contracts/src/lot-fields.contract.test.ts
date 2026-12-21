@@ -201,9 +201,42 @@ const match = (shape: MatchShape = {}) =>
     questions: [],
   }) as unknown as BatchMatchDto
 
+/**
+ * Publishing a lot's current facts record its quantity on an agent lot as the estimate, unless the
+ * operator has edited the lot (`agents/tools/handlers.service.ts` → `recordLotEstimate`). A lot
+ * the test gives an estimate keeps it.
+ */
+function recordEstimate(
+  snapshot: CaptureSnapshotDto,
+  processing: ProcessingSnapshotDto | undefined,
+  lotId: string,
+) {
+  const formed = snapshot.lots.find((item) => item.id === lotId)
+  if (!formed || formed.origin !== 'agent' || 'estimated_quantity' in formed) {
+    return snapshot
+  }
+  const facts = (processing?.jobs ?? [])
+    .flatMap((item) => item.proposals)
+    .find(
+      (item) =>
+        item.currentness?.state === 'current' &&
+        item.value.schema_version === 'examine-facts/1' &&
+        item.value.subject_id === lotId,
+    )?.value as { quantity?: { value?: string } } | undefined
+  const value = facts?.quantity?.value
+  if (value === undefined) {
+    return snapshot
+  }
+  const recorded = structuredClone(snapshot)
+  const target = recorded.lots.find((item) => item.id === lotId)
+  Object.assign(target ?? {}, { estimated_quantity: value })
+  return recorded
+}
+
 function fields(input: Partial<LotFieldsInput>, lotId = lot) {
+  const snapshot = recordEstimate(input.capture ?? capture(), input.processing, lotId)
   return lotFields(
-    { capture: capture(), processing: undefined, mediaKinds: new Map(), ...input },
+    { processing: undefined, mediaKinds: new Map(), ...input, capture: snapshot },
     lotId,
   )
 }
@@ -898,6 +931,18 @@ describe('facts', () => {
     })
   })
 
+  test('a quantity Review withdrew is shown only, never placed, asked or held', () => {
+    // The operator edited the lot, so the newer facts' 50 was never recorded over the estimate 10.
+    const all = fields({
+      processing: jobs,
+      capture: capture({ lot: { estimated_quantity: '10' } }),
+    })
+    assert.isFalse(all.some((field) => field.key === 'quantity'))
+    const quantity = all.find((field) => field.origin === `${id(640)}#/quantity`)
+    assert.strictEqual(quantity?.field, 'other')
+    assert.strictEqual(valueOutcome(quantity!, HOLDING).used, 'shown')
+  })
+
   test.each([
     { maker: 'an agent', origin: 'agent', fallback: 'set', given: false },
     { maker: 'the operator', origin: undefined, fallback: 'set', given: true },
@@ -908,7 +953,13 @@ describe('facts', () => {
       const snapshot = capture({ lot: { origin } })
       snapshot.defaults.quantity =
         fallback === 'set' ? { mode: 'set', value: '25' } : { mode: 'unset' }
-      const quantity = byKey(fields({ processing: jobs, capture: snapshot }), 'quantity')
+      const all = fields({ processing: jobs, capture: snapshot })
+      if (origin === undefined && !given) {
+        // Review never takes Examine's estimate for an operator lot, so there is no value to place.
+        assert.isFalse(all.some((field) => field.key === 'quantity'))
+        return
+      }
+      const quantity = byKey(all, 'quantity')
       assert.strictEqual(quantity.operator, given)
       assert.strictEqual(valueOutcome(quantity, HOLDING).used, given ? 'accepted' : 'held')
       assert.strictEqual(valueOutcome(quantity, HOLDING).asked, !given)

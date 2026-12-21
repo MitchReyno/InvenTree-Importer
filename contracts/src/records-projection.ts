@@ -23,6 +23,7 @@ import {
   existingTargets,
   existingPartUnsupported,
   type FillConfirmation,
+  inheritsEstimate,
   lotEstimate,
   lotProposedValues,
   partProposedValues,
@@ -1489,16 +1490,12 @@ export function projectRecords({
 
   const partIds = new Set(parts.map((part) => part.id))
   for (const lot of activeLots) {
-    // An AI lot's count is only an estimate until the operator accepts or replaces it on the lot,
-    // so it never takes the batch default, as approval reads it.
-    const inheritsEstimate = lot.origin === 'agent' && lot.quantity.mode === 'inherit'
+    const estimates = inheritsEstimate(lot)
     // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
-    const typedEstimate = inheritsEstimate
-      ? lotEstimate(lot, proposals)
-      : { kind: 'untyped' as const }
+    const typedEstimate = estimates ? lotEstimate(lot, proposals) : { kind: 'untyped' as const }
     const estimated =
-      inheritsEstimate && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
-    const quantity = inheritsEstimate
+      estimates && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
+    const quantity = estimates
       ? estimated
         ? (lot.estimated_quantity ?? null)
         : null

@@ -834,6 +834,14 @@ function factsOf(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
 }
 
 /**
+ * Whether a lot takes Examine's estimate as its quantity: an agent lot inheriting it. Its count is
+ * only an estimate until the operator accepts or replaces it on the lot, so it never takes the
+ * batch default, as approval reads it.
+ */
+export const inheritsEstimate = (lot: Pick<Lot, 'origin' | 'quantity'>) =>
+  lot.origin === 'agent' && lot.quantity.mode === 'inherit'
+
+/**
  * Under `/7` an estimate is the lot's facts record's, so it stands only while the current record
  * gives the same value. When the current record says the quantity could not be determined, the
  * withdrawn estimate carries why.

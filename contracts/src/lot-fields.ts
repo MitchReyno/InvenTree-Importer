@@ -18,6 +18,8 @@ import {
   examinePick,
   existingPartFills,
   existingTarget,
+  inheritsEstimate,
+  lotEstimate,
   mergedOf,
   mergedValue,
   proposalsBySubject,
@@ -724,6 +726,15 @@ function quantityGiven(context: LotContext) {
   return lot.origin !== 'agent' && fallback !== 'unset' && fallback !== 'inherit'
 }
 
+/** Whether Review shows Examine's quantity for the lot, as `lotEstimate` selects it. */
+function estimateShown(context: LotContext, undetermined: boolean) {
+  if (!inheritsEstimate(context.lot)) {
+    return false
+  }
+  const estimate = lotEstimate(context.lot, context.part.proposals)
+  return undetermined ? estimate.kind === 'withdrawn' : estimate.kind === 'current'
+}
+
 function factFields(context: LotContext): LotField[] {
   const facts = lotOutput<ExamineFactsV1Dto>(context, 'examine-facts/1')
   if (!facts) {
@@ -748,6 +759,11 @@ function factFields(context: LotContext): LotField[] {
       asks: true,
       operator,
       ...(fact.question ? { question: fact.question } : {}),
+    }
+    // Review shows a quantity the operator hasn't given only as the lot's estimate: an agent lot
+    // taking it, while the current facts record still gives the estimate recorded on the lot.
+    if (field === 'quantity' && !operator && !estimateShown(context, 'determined' in fact)) {
+      continue
     }
     if ('determined' in fact) {
       fields.push({

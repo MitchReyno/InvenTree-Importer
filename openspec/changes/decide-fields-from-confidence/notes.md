@@ -592,6 +592,16 @@ Codex refused through three resumes in the scratch copy; Mitch chose a fresh rea
 - **Non-blocking, fixed: stale references.** Design D1 and D2 now name `stockFactConfirm`, `examinePick` and `confirmedSearched` in `identifiers.ts`.
 - **Out of scope, added to its owner.** On a shared Part, a lot with no merged identity of its own takes a sibling's Examine pick but its own question material. This is the design's deferred "A Part shared by several lots" risk, owned by PR-B task 3.7, which now names the case.
 
+### PR-A review round 9 (fresh Claude subagent on `afe6024d2`)
+
+One blocking finding, the same class as rounds 5 to 8 (the model re-deriving a selection Review owns), fixed:
+
+- **The quantity Review shows.** The model placed the current facts record's quantity, but Review shows the lot's recorded estimate, and only for an agent lot inheriting it while `lotEstimate` finds it current. An operator edit stops `recordLotEstimate`, so newer facts leave the estimate withdrawn and Review shows none, while the model placed (and at High accepted) the new value. The model now places a quantity the operator has not given only when Review would show it: `inheritsEstimate` (now shared with the records projection) and `lotEstimate` current, or withdrawn for an undetermined one. Anything else falls to the sweep as `other`.
+- **The fixture.** Its agent lot had no `estimated_quantity`, a state Review reads as untyped. The test helper now records the current facts quantity on an agent lot as publishing does (`handlers.service.ts` → `recordLotEstimate`), and a test that gives its own estimate keeps it. The regression (an edited lot whose recorded estimate differs) and the operator-lot case fail on `afe6024d2`.
+- Design D2's Facts bullet now says how each fact is selected, and one more stale `examineValue` became `examinePick`.
+
+Helper search extended: `grep -n "lotEstimate\|inheritsEstimate" contracts/src/lot-fields.ts contracts/src/records-projection.ts` — the model and the projection both call them.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
