@@ -69,7 +69,7 @@ Isolate the cost of reserving a database connection from the cost of adding a de
 
 Ship compatible server observations before switching UI consumers; test old/new client pairs and use the established update-required path if a contract change is incompatible. Treat startup and rolling changes as unknown until fresh. Roll out worker admission at one slot first, then opt qualified profiles into two. Stop new admissions and drain running work before reducing capacity or reverting dispatcher versions. Preserve durable claims and media. No inventory migration is required.
 
-The active agent-stage-inputs-outputs delta also touches capture-media, specifically immutable derived crops. These requirements are disjoint. Either archive order is compatible with the current deltas; repeat the overlap check before syncing.
+The active bi-022-agent-stage-inputs-outputs delta also touches capture-media, specifically immutable derived crops. These requirements are disjoint. Either archive order is compatible with the current deltas; repeat the overlap check before syncing.
 
 ## Risks and open decisions
 

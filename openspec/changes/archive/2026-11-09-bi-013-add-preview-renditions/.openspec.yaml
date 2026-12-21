@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-07
+x-planning:
+  id: BI-013
+  previousName: add-preview-renditions

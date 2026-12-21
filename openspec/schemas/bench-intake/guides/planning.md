@@ -30,7 +30,8 @@ Every delivering Git branch and every conventional commit and PR subject retains
 - Commit and PR subjects use `type(change-name): description`, for example `feat(add-bulk-lot-editing): validate bulk edits`.
 - Additional BI references may appear in bodies when useful.
 
-Search [active and archived changes](../../../../docs/openspec.md#capture-and-change-identity) before creating a brief. Link related changes directly. Keep optional assessments in the owning change’s `planning.json`.
+Search [active and archived changes](../../../../docs/openspec.md#capture-and-change-identity) before creating a brief. Link related changes directly. Keep optional assessments in the owning change’s `.openspec.yaml` under `x-planning`. Use YAML comments for human-only rationale.
+Use `pnpm openspec:new <slug>` for a numbered change and keep the returned lowercase prefix. Use native creation for unnumbered work.
 
 ## Proposal and reuse research
 

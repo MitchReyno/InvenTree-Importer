@@ -22,7 +22,7 @@ The change is small in code and adds no architecture: one runner script, script 
 
 ### Coverage runs apart from the test jobs
 
-**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
+**Superseded, 2026-12-17.** [bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
 
 Coverage is measured by its own runs: locally by `pnpm coverage`, and in CI by jobs in a new `coverage.yml`. The existing jobs, scripts' default behavior, gates and budgets are untouched.
 
@@ -32,7 +32,7 @@ Accepted cost: each covered suite runs twice in CI. The repository is public, so
 
 ### A coverage run tolerates failing tests in CI
 
-**Superseded, 2026-12-17.** CI no longer runs `pnpm coverage`, and the `--tolerate-test-failures` option is gone: the test job's own result says whether the tests passed, and the `Coverage` job marks a failed job's levels and uploads nothing for them ([test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs)). The text below is the first design.
+**Superseded, 2026-12-17.** CI no longer runs `pnpm coverage`, and the `--tolerate-test-failures` option is gone: the test job's own result says whether the tests passed, and the `Coverage` job marks a failed job's levels and uploads nothing for them ([bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs)). The text below is the first design.
 
 `pnpm coverage` runs every selected suite even when one fails, writes whatever reports were produced, and exits non-zero if any suite failed. With `--tolerate-test-failures` it exits zero when every suite wrote a report, and names the failed suites in its output and summary. A suite that wrote no report, or an empty one, fails the command with or without the flag. CI passes that flag.
 
@@ -72,7 +72,7 @@ The pure parts (argument parsing, the lcov totals, the table) are separate funct
 
 ### Coveralls gets one upload per suite and one closing call
 
-**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
+**Superseded, 2026-12-17.** [bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 reversed this decision at the owner's request: the test jobs measure as they run, `coverage.yml` and `coverage-main.yml` are deleted, and one `Coverage` job in `ci.yml` gathers the reports. [TESTING.md](../../../TESTING.md#coverage) describes the workflow as it is. The text below is the first design, kept for its reasoning.
 
 `coverage.yml` is a reusable workflow with the `frontend`, `intake` and `draft` inputs the other workflows take. `ci.yml` calls it for pull requests, with the groups the changed paths select. `coverage-main.yml` calls it for every push to `main` with both groups selected, with no concurrency group, so each push has its own run and none is cancelled. `ci.yml` cannot give `main` its builds: a later push cancels its run, and a push's changed paths can select no group. Coveralls needs a build on `main` to compare a pull request with.
 
@@ -96,7 +96,7 @@ A test in `tooling/tests/coverage.test.cjs` reads `coverage.yml` and checks that
 
 These tiers hold most of the intake server's route and database coverage, and they are the costliest and most load-sensitive runs. They are delivered after the first step, so its real run can settle the Coveralls unknowns cheaply.
 
-**Superseded, 2026-12-17.** [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, so the second step adds no clause and no coverage shards: the existing shards set `TEST_COVERAGE_DIR` and the one `Coverage` job gathers their reports ([task 4](tasks.md)). The text below is the first plan, kept for its reasoning.
+**Superseded, 2026-12-17.** [bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, so the second step adds no clause and no coverage shards: the existing shards set `TEST_COVERAGE_DIR` and the one `Coverage` job gathers their reports ([task 4](tasks.md)). The text below is the first plan, kept for its reasoning.
 
 The second step adds the same `COVERAGE_DIR` clause to `test:pg`, `test:functional:parallel` and `test:functional:serial`, with a report name per script and shard, and coverage shards that upload one flag each. Two layouts are open:
 

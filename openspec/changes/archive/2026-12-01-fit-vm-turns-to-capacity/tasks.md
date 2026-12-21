@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added. Change name `fit-vm-turns-to-capacity`; linked item [BI-027](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity), following BI-026.
+Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added. Change name `fit-vm-turns-to-capacity`; linked item [BI-027](../../bi-027-qualify-vm-turn-capacity/), following BI-026.
 
 ## Completion and commit ordering
 

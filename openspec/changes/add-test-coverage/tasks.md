@@ -15,7 +15,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 | 1. Local coverage command                          | Tooling          | None                                                                                    |
 | 2. CI coverage jobs and Coveralls upload           | CI configuration | Task 1                                                                                  |
 | 3. Documentation                                   | Documentation    | Tasks 1 and 2                                                                           |
-| 4. Integration and functional tier coverage        | CI configuration | Coverage measured in the test jobs, which `test-coverage-obligations` task 11 delivered |
+| 4. Integration and functional tier coverage        | CI configuration | Coverage measured in the test jobs, which `bi-066-test-coverage-obligations` task 11 delivered |
 | 5. Sync specs and archive                          | Lifecycle        | Every other task merged                                                                 |
 | 6. Coverage builds on `main` and review follow-ups | CI configuration | PR-A merged                                                                             |
 
@@ -114,7 +114,7 @@ Complete and verify a checkbox action, then check it before committing the work 
 
 - Outcome: the intake integration and functional tiers can report coverage, measured by the existing shards as they run, and the repository variable `TEST_COVERAGE_KINDS` says which kinds of test measure: unit, other, integration and functional. Unset, the unit, other and integration kinds measure.
 
-- Scope and approach: reworded on 2026-12-17, after [test-coverage-obligations](../test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, and again on 2026-12-18, when the owner asked for a switch that needs no pull request. `tooling/test-coverage/kinds.cjs` reads the variable in the `Changed paths` job. The test jobs set `TEST_COVERAGE_DIR` only for a kind that is on: the existing runs, and each integration and functional shard for its own part of a new level in `tooling/test-coverage/runs.cjs`. The one `Coverage` job merges the parts, names what is off, and uploads the new flags; the `carryforward` list and its test; `TESTING.md`. Design: "A repository variable switches each kind on or off".
+- Scope and approach: reworded on 2026-12-17, after [bi-066-test-coverage-obligations](../bi-066-test-coverage-obligations/design.md#coverage-in-the-test-jobs) task 11 moved coverage into the test jobs, and again on 2026-12-18, when the owner asked for a switch that needs no pull request. `tooling/test-coverage/kinds.cjs` reads the variable in the `Changed paths` job. The test jobs set `TEST_COVERAGE_DIR` only for a kind that is on: the existing runs, and each integration and functional shard for its own part of a new level in `tooling/test-coverage/runs.cjs`. The one `Coverage` job merges the parts, names what is off, and uploads the new flags; the `carryforward` list and its test; `TESTING.md`. Design: "A repository variable switches each kind on or off".
 
 - Prerequisites: coverage measured in the test jobs. The Coveralls prerequisite is gone: the tiers' figures are on the `Coverage` job's summary whether or not Coveralls reports, and reading Coveralls is now 6.5.
 

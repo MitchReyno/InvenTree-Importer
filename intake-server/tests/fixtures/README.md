@@ -17,7 +17,7 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours
 `tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `tests/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into three groups:
 
 - **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer.
-  Attachment downloads are the exception: the local stack serves no `/media/`, so the fake serves the uploaded bytes as a media proxy would until task 7 of `write-to-real-inventree` records a real download.
+  Attachment downloads are the exception: the local stack serves no `/media/`, so the fake serves the uploaded bytes as a media proxy would until task 7 of `bi-042-write-to-real-inventree` records a real download.
 - **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs.
   A Part create stores its tags as recorded.
 - **Every other route** gets 501 `fake_unmodelled`.

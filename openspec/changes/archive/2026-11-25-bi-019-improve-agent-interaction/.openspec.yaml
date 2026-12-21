@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-23
+x-planning:
+  id: BI-019
+  previousName: improve-agent-interaction

@@ -52,7 +52,7 @@ None.
 
 Intake server session worker and the shared-VM coordinator. No migration, no contract change and no guest image change. A slot released this way uses the existing interruption, which keeps `agent_reap_pending` when that turn already recorded it. An attempt that Processing has already cancelled settles as cancelled rather than being revived.
 
-Depends on the held-capacity check already in the tree (`recover-stale-agent-slots`). This change does not repeat that startup refusal.
+Depends on the held-capacity check already in the tree (`bi-024-recover-stale-agent-slots`). This change does not repeat that startup refusal.
 
 ## Open decisions and assumptions
 

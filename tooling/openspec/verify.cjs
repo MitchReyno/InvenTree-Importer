@@ -1,8 +1,11 @@
 'use strict'
 const { execFileSync } = require('node:child_process')
 const { api, repo, workflow } = require('./allocation.cjs')
-const { plan } = require('./migration.cjs')
-const { marker, register } = require('./retirement.cjs')
+const { isDeepStrictEqual } = require('node:util')
+const { parse, owners } = require('./planning.cjs')
+const { verifyRun } = require('./allocation.cjs')
+const marker = 'openspec/register-retired.txt'
+const register = 'docs/PLANNED_FUNCTIONALITY.md'
 const entry = '.github/workflows/verify-bi.yml'
 const policy = 'tooling/openspec/sequence.json'
 function git(args) {
@@ -70,92 +73,309 @@ function blob(files, name) {
     maxBuffer: 128 * 1024,
   })
 }
-function protect(base, candidate) {
-  // The reviewed transition replaces the one-time verifier with the history
-  // verifier, keeping the same workflow and command. Only the parent executes.
-  const script = 'tooling/openspec/verify.cjs'
-  if (candidate.get(script)?.mode !== '100644') {
-    throw Error('Missing verifier')
-  }
-  const protectedPaths = [entry, workflow]
-  if (!candidate.has(policy)) {
-    protectedPaths.push(script)
-  } else if (candidate.get(script).oid === base.get(script).oid) {
-    throw Error('Missing ongoing verifier')
-  }
-  for (const name of protectedPaths) {
-    const original = base.get(name)
+function inventoryAt(files, read = blob) {
+  const paths = new Set()
+  for (const path of files.keys()) {
     if (
-      !original ||
-      original.mode !== '100644' ||
-      candidate.get(name)?.mode !== original.mode ||
-      candidate.get(name)?.oid !== original.oid
+      path === marker ||
+      path === register ||
+      (path.startsWith('openspec/changes/') && path.endsWith('/planning.json'))
     ) {
-      throw Error('Protected invocation changed: ' + name)
+      throw Error('Obsolete ' + path)
+    }
+    if (!path.startsWith('openspec/changes/')) {
+      continue
+    }
+    const match = path.match(/^openspec\/changes\/((?:archive\/)?[^/]+)\//)
+    if (!match || match[1] === 'archive') {
+      throw Error('Unexpected change path ' + path)
+    }
+    paths.add(match[1])
+  }
+  return owners(
+    [...paths].map((dir) => {
+      const path = 'openspec/changes/' + dir
+      const name = dir.replace(/^archive\/\d{4}-\d\d-\d\d-/, '')
+      const data = parse(read(files, path + '/.openspec.yaml'))
+      return {
+        ...data,
+        name,
+        path,
+        historical: dir.startsWith('archive/'),
+        legacyIds: data.id ? [data.id] : [],
+      }
+    }),
+  )
+}
+function compare(previous, rows, prove) {
+  const current = new Map(rows.map((row) => [row.name, row]))
+  for (const old of previous) {
+    const next = current.get(old.name)
+    if (!next) {
+      if (old.historical || old.id || old.decision || old.priorChange || old.successor) {
+        throw Error('Missing owner ' + old.name)
+      }
+      continue
+    }
+    for (const field of ['id', 'allocation', 'previousName', 'priorChange', 'successor']) {
+      if (field === 'successor' && !old.historical) {
+        continue
+      }
+      if (!isDeepStrictEqual(old[field], next[field])) {
+        throw Error('Changed ' + field + ' on ' + old.name)
+      }
+    }
+    if (old.historical && (!next.historical || next.path !== old.path)) {
+      throw Error('Archive moved ' + old.name)
+    }
+    if (
+      !old.historical &&
+      next.historical &&
+      !next.successor &&
+      !['Done', 'Cancelled'].includes(next.decision) &&
+      (old.id || old.decision || old.priorChange)
+    ) {
+      throw Error('Unfinished work needs a successor')
+    }
+  }
+  const existing = new Set(previous.map((row) => row.name))
+  for (const row of rows) {
+    if (existing.has(row.name)) {
+      continue
+    }
+    if (
+      row.id &&
+      (!row.allocation || row.previousName || row.historical || prove(row) !== row.id)
+    ) {
+      throw Error('Unverified new identity ' + row.name)
     }
   }
 }
-function transition(base, candidate, read, expected) {
-  protect(base, candidate)
-  if (base.has(policy)) {
-    throw Error('Cutover requires ongoing ownership checks')
-  }
-  if (!candidate.has(policy)) {
-    if (!candidate.has(register) || !candidate.has(marker)) {
-      throw Error('Missing cutover policy')
-    }
-    return 'Dormant'
-  }
-  const config = JSON.parse(read(candidate, policy))
-  const moves = expected(config.date)
-  const offset = Math.max(...moves.map((m) => Number(m.fields.id?.slice(3) ?? 0)))
-  if (
-    config.offset !== offset ||
-    config.definition !== base.get(workflow).oid ||
-    !Number.isSafeInteger(config.workflowId) ||
-    config.workflowId < 1
-  ) {
-    throw Error('Invalid sequence')
-  }
-  // References may change inside artifacts. Require every source file and
-  // its Git mode even when the contents must be reviewed separately.
-  for (const move of moves) {
-    if (move.from === register) {
+const protectedPaths = [
+  workflow,
+  entry,
+  policy,
+  'tooling/openspec/verify.cjs',
+  'tooling/openspec/allocation.cjs',
+  'tooling/openspec/model.cjs',
+  'tooling/openspec/planning.cjs',
+]
+
+// Bind the original import to the exact metadata blobs and complete artifact
+// inventory checked by the pre-cutover verifier. Later prose edits stay free.
+function checkImport(files, expected) {
+  const records = []
+  for (const [path, file] of files) {
+    if (!path.startsWith('openspec/changes/')) {
       continue
     }
-    for (const [path, file] of base) {
-      if (!path.startsWith(move.from + '/')) {
-        continue
+    const description = path.endsWith('/.openspec.yaml')
+      ? [file.mode, file.type, file.oid].join(' ')
+      : file.mode
+    records.push(description + '\t' + path)
+  }
+  const fingerprint = execFileSync('git', ['hash-object', '--stdin'], {
+    input: records.join('\0'),
+    encoding: 'utf8',
+  }).trim()
+  if (fingerprint !== expected) {
+    throw Error('Unverified import inventory')
+  }
+}
+function preserved(anchor, files) {
+  for (const path of protectedPaths) {
+    if (!anchor.has(path) || !isDeepStrictEqual(anchor.get(path), files.get(path))) {
+      throw Error('Restore protected file ' + path)
+    }
+  }
+}
+class MissingEvidence extends Error {}
+function allocationProof(config, get) {
+  const verified = new Map()
+  function evidence(path) {
+    try {
+      return get(path)
+    } catch (error) {
+      throw new MissingEvidence('Missing evidence for ' + path, { cause: error })
+    }
+  }
+  return (row) => {
+    const proof = row.allocation
+    const key = JSON.stringify([row.id, row.name, proof.request, proof.runId])
+    if (!verified.has(key)) {
+      const run = evidence('actions/runs/' + proof.runId)
+      const slug = row.name.slice(row.id.length + 1)
+      const id = verifyRun(run, slug, proof, config, evidence)
+      if (id === row.id) verified.set(key, id)
+      return id
+    }
+    return verified.get(key)
+  }
+}
+const checkpoint = 'tooling/openspec/checkpoint.json'
+function checkAdvance(base, revisionToCheck, files) {
+  const changes = git(['diff', '--no-renames', '--name-only', '-z', base, revisionToCheck, '--'])
+  if (changes !== checkpoint + '\0' || !files.has(checkpoint))
+    throw Error('Expected standalone checkpoint advancement')
+  const expected = { revision: base, inventory: revision(base + ':openspec/changes') }
+  if (!isDeepStrictEqual(JSON.parse(blob(files, checkpoint)), expected))
+    throw Error('Stale checkpoint or incorrect inventory')
+}
+// A successful PR check alone does not identify what actually landed. Pin the
+// installed workflow and require its verification step on the integrated SHA.
+function verifiedPush(sha, get) {
+  const { workflow_runs: runs } = get(
+    'actions/workflows/verify-bi.yml/runs?event=push&head_sha=' + sha,
+  )
+  return runs.some((run) => {
+    if (
+      !Number.isSafeInteger(run.id) ||
+      run.workflow_id !== 462010652 ||
+      run.path !== entry ||
+      run.repository?.full_name !== repo ||
+      run.head_repository?.full_name !== repo ||
+      run.event !== 'push' ||
+      run.head_branch !== 'main' ||
+      run.head_sha !== sha ||
+      run.status !== 'completed' ||
+      run.conclusion !== 'success'
+    )
+      return false
+    const { jobs } = get('actions/runs/' + run.id + '/jobs')
+    return jobs.some(
+      (job) =>
+        job.name === 'verify' &&
+        job.run_id === run.id &&
+        job.head_sha === sha &&
+        job.conclusion === 'success' &&
+        job.steps?.some(
+          (step) =>
+            step.name === 'Check merge objects with trusted main' && step.conclusion === 'success',
+        ),
+    )
+  })
+}
+// Only a standalone checkpoint already merged via a reviewed main PR is a
+// trust boundary. A direct push or the proposed tree cannot start the replay.
+function replayStart(first, base, anchor, get) {
+  if (anchor.has(checkpoint)) throw Error('Unexpected import checkpoint')
+  const advances = git([
+    'log',
+    '--first-parent',
+    '--format=%H',
+    first + '..' + base,
+    '--',
+    checkpoint,
+  ])
+  for (const commit of advances.trim().split('\n').filter(Boolean)) {
+    const files = filesAt(commit)
+    // An invalid push cannot move the boundary or prevent exact restoration.
+    try {
+      checkAdvance(revision(commit + '^1'), commit, files)
+      preserved(anchor, files)
+    } catch (error) {
+      console.warn('Ignoring invalid checkpoint at ' + commit + ': ' + error.message)
+      continue
+    }
+    const prs = get('commits/' + commit + '/pulls')
+    if (
+      !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
+    )
+      continue
+    if (verifiedPush(commit, get)) return commit
+  }
+  if (!verifiedPush(first, get)) throw Error('Missing verified import push')
+  return first
+}
+function verifyHistory(base, merge, get = api) {
+  // Walk first-parent metadata changes, retaining the last intact owner set
+  // through a damaged tip. A lost name must be restored before it can move.
+  const history = git(['log', '--first-parent', '--reverse', '--format=%H', base, '--', policy])
+    .trim()
+    .split('\n')
+  const first = history[0]
+  if (!first) {
+    throw Error('Missing verified transition')
+  }
+  const anchor = filesAt(first)
+  const config = JSON.parse(blob(anchor, policy))
+  checkImport(anchor, config.importInventory)
+  // The push uses the workflow in the integrated tree. Its invocation must
+  // still load the trusted verifier from before the cutover.
+  const parent = filesAt(revision(first + '^1'))
+  if (
+    parent.get(entry)?.mode !== '100644' ||
+    !isDeepStrictEqual(parent.get(entry), anchor.get(entry))
+  ) {
+    throw Error('Changed import invocation')
+  }
+  const prove = allocationProof(config, get)
+  const cache = new Map()
+  function metadata(files, path) {
+    const oid = files.get(path)?.oid
+    if (!oid || files.get(path).mode !== '100644') {
+      throw Error('Missing metadata ' + path)
+    }
+    if (!cache.has(oid)) {
+      cache.set(oid, blob(files, path))
+    }
+    return cache.get(oid)
+  }
+  const rows = (files) => inventoryAt(files, metadata)
+  const start = replayStart(first, base, anchor, get)
+  const trusted = start === first ? anchor : filesAt(start)
+  const lastCheckpoint = trusted.get(checkpoint)
+  const restoring = !isDeepStrictEqual(filesAt(base).get(checkpoint), lastCheckpoint)
+  if (restoring && !isDeepStrictEqual(filesAt(merge).get(checkpoint), lastCheckpoint)) {
+    throw Error('Restore last verified checkpoint')
+  }
+  let previous = rows(trusted)
+  const known = new Map(previous.filter((r) => r.id).map((r) => [r.id, r.name]))
+  const commits = git([
+    'log',
+    '--first-parent',
+    '--reverse',
+    '--format=%H',
+    start + '..' + base,
+    '--',
+    'openspec/changes',
+    ...protectedPaths,
+    register,
+    marker,
+  ])
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+  for (const commit of commits) {
+    const files = filesAt(commit)
+    try {
+      preserved(anchor, files)
+      const current = rows(files)
+      compare(previous, current, prove)
+      for (const row of current) {
+        if (row.id) {
+          known.set(row.id, row.name)
+        }
       }
-      const suffix = path.slice(move.from.length)
-      if (suffix === '/planning.json' || suffix === '/.openspec.yaml') {
-        continue
-      }
-      const target = candidate.get(move.to + suffix)
-      if (!target || target.mode !== file.mode || target.type !== file.type) {
-        throw Error('Missing or changed artifact type ' + path)
-      }
+      previous = current
+    } catch (error) {
+      if (error instanceof MissingEvidence) throw error
+      console.warn('Checking repair after ' + commit + ': ' + error.message)
     }
   }
-  const pending = new Set()
-  for (const name of candidate.keys()) {
-    if (name === register || name === marker || name.endsWith('/planning.json')) {
-      throw Error('Obsolete planning data')
-    }
-    const owner = name.match(/^openspec\/changes\/((?:archive\/)?[^/]+)\//)
-    if (owner) {
-      pending.add('openspec/changes/' + owner[1])
+  const candidate = filesAt(merge)
+  preserved(anchor, candidate)
+  const current = rows(candidate)
+  for (const [id, name] of known) {
+    if (!current.some((r) => r.id === id && r.name === name)) {
+      throw Error('Restore ' + id + ' to ' + name)
     }
   }
-  for (const move of moves) {
-    if (!pending.delete(move.to) || read(candidate, move.to + '/.openspec.yaml') !== move.yaml) {
-      throw Error('Unreconciled import ' + move.to)
-    }
+  compare(previous, current, prove)
+  if (!isDeepStrictEqual(lastCheckpoint, candidate.get(checkpoint))) {
+    checkAdvance(base, merge, candidate)
   }
-  if (pending.size) {
-    throw Error('Unexpected owners: ' + [...pending].join(', '))
-  }
-  return 'Verified transition'
+  return 'Verified ownership'
 }
 function verify(number) {
   const push = process.env.GITHUB_EVENT_NAME === 'push'
@@ -185,16 +405,7 @@ function verify(number) {
   if (!push) {
     confirm()
   }
-  const parent = filesAt(base)
-  const candidate = filesAt(merge)
-  const result = transition(parent, candidate, blob, (date) => plan(process.cwd(), date))
-  if (candidate.has(policy)) {
-    const config = JSON.parse(blob(candidate, policy))
-    const remote = api('actions/workflows/allocate-bi.yml')
-    if (remote.id !== config.workflowId || remote.path !== workflow || remote.state !== 'active') {
-      throw Error('Wrong allocation workflow')
-    }
-  }
+  const result = verifyHistory(base, merge)
   if (!push) {
     confirm()
   }
@@ -205,4 +416,4 @@ function verify(number) {
 if (require.main === module) {
   verify(process.env.PR_NUMBER)
 }
-module.exports = { checkTarget, confirmTarget, transition, entry, policy }
+module.exports = { checkTarget, confirmTarget, compare, inventoryAt, entry, verifyHistory, verify }

@@ -22,17 +22,23 @@ Search active changes and archives by meaning with the `planned-functionality` s
 Once a proposal takes over, leave a short pointer in the brief. Use the exact change name in branches and conventional commit and PR scopes.
 
 - `pnpm openspec:backlog` lists active work by priority and name. Use `--history` to include archived and cancelled records. Add `--json` for structured output.
-- Supply one change name or old ID for lookup, such as `pnpm openspec:backlog BI-012`. Follow the replacement when one exists. Never allocate BI numbers.
-- The [historical register](PLANNED_FUNCTIONALITY.md) and retirement marker are frozen. For outstanding branches, refresh against current main, move any valid edits to their owners and restore the original pair before merging. Run fresh CI after each target update.
+- Use `--priority High` to filter the list. Look up a full name, former name or ID with `pnpm openspec:backlog BI-012`. Follow any successor or replacement. Use the full current name in native commands.
+- Show the proposed slug and numbering choice before creation. For numbered work run `pnpm openspec:new some-example-change` from the repository root with GitHub CLI Actions write and read access.
+  Use the returned name (for example `bi-099-some-example-change`) and keep its uppercase `id` and `allocation` receipt unchanged. Never choose numbers locally. Numbers have at least three digits. Gaps are expected.
+- For unnumbered work use `pnpm openspec:new some-example-change --no-bi` or native creation. This works offline. Use native creation for other stores. Updates, lookup and archive never request numbers.
+- After a timeout find the exact `BI <uuid> <slug>` title and resume with the original arguments plus `--request <uuid> --run-id <id>`. A fresh dispatch consumes another number. Never silently change modes or repeat an uncertain request.
+  See [verification and recovery](../tooling/openspec/README.md) before merging or reconciling branches.
 
-Keep assessed facts in optional `planning.json` beside the brief. Omit unknown fields. Leave CLI metadata in `.openspec.yaml`.
+Keep optional planning fields under `x-planning` in the change’s `.openspec.yaml`. Omit unknowns. Preserve CLI fields, extensions and comments with a YAML document editor.
+The OpenSpec 1.16.0 typed writer drops extensions. Keep sizing rationale and human-only notes as YAML comments near their fields. Text and JSON output omit those comments and the former estimate field.
+Keep scope, constraints, decisions and acceptance evidence structured. The output derives `legacyIds` from the optional ID.
 
-- Use `type` (Feature, Fix, Improvement or Maintenance), `priority` (Critical, High, Medium, Low or Unassessed), `size` (XS, S, M, L, XL or Unknown) and optional `estimate` for sizing rationale.
+- Use `type` (Feature, Fix, Improvement or Maintenance), `priority` (Critical, High, Medium, Low or Unassessed), `size` (XS, S, M, L, XL or Unknown).
 - List canonical names in `prerequisites`. An empty array means assessed and independent. Record external conditions, partial ordering and unresolved dependencies in `conditions`.
 - Record an explicit `decision` when known (Idea, Proposed, Planned, In progress, Blocked, In review, Done or Cancelled). Only Blocked requires a `blocker`. Clear it when work resumes.
 - For Done only, set `delivery.mergedImplementation` to the implementing PR (such as `#123`) or commit SHA and describe verified acceptance in `delivery.acceptance`.
   Check both against the actual delivery. Keep other evidence in `evidence`. Task counts, approval of a plan and archival alone cannot establish delivery.
-- For cancellation preserve the decision and any `replacement` change name. Reconcile dependents. Keep migrated `legacyIds` stable. Use `priorChange` only to identify the archived implementation behind unfinished work. Preserve unique intent with its owner.
+- For cancellation preserve the decision and any `replacement` change name. Reconcile dependents. Preserve migration aliases in `previousName`. Use `priorChange` only to identify the archived implementation behind unfinished work. Preserve unique intent with its owner. A transferred prerequisite requires verified delivery at the end of the chain. Cancellation never satisfies it.
 
 ## Agent and CLI entry points
 

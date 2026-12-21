@@ -21,9 +21,9 @@ class ChangesCodeTests(unittest.TestCase):
 
     def test_docs_and_plans_are_not_code(self):
         plan = [
-            "docs/PLANNED_FUNCTIONALITY.md",
-            "openspec/changes/test-kinds-and-test-kit/.openspec.yaml",
-            "openspec/changes/test-kinds-and-test-kit/design.md",
+            "docs/openspec.md",
+            "openspec/changes/bi-041-test-kinds-and-test-kit/.openspec.yaml",
+            "openspec/changes/bi-041-test-kinds-and-test-kit/design.md",
         ]
         self.assertFalse(self.counts_as_code(plan))
         self.assertFalse(self.counts_as_code([".github/PULL_REQUEST_TEMPLATE.md"]))

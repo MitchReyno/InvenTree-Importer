@@ -179,7 +179,7 @@ const withOverrides = (config) => {
   return config
 }
 // Codex 0.166.0 keeps each thread's rollout under `CODEX_HOME/sessions` (confirmed by running it;
-// the change save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
+// the change bi-040-save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
 // keeps its threads beside the working directory, as before.
 const sessionsDir = process.env.CODEX_HOME
   ? path.join(process.env.CODEX_HOME, 'sessions')
@@ -1012,7 +1012,7 @@ if (args[0] === 'app-server') {
       session_id: sessionId,
       model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
       // Real init frames: `ANTHROPIC_API_KEY` on the VM API-key turn under `--bare`, `none` on a VM
-      // subscription turn (save-agent-settings-together notes, 2026-12-19). Unobserved without
+      // subscription turn (bi-040-save-agent-settings-together notes, 2026-12-19). Unobserved without
       // `--bare`; the first VM API-key turn after this change is its check.
       apiKeySource:
         settings.apiKeySource ?? (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'),
