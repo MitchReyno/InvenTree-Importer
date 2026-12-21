@@ -28,6 +28,7 @@ import {
   type PartInput,
 } from './records-proposed.ts'
 import { decidedStockFact, stockFactConfirm, type StockFact } from './records-stock.ts'
+import { targetAgrees } from './match-target.ts'
 import type { MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
 import type { ConfidenceDto } from './value-evidence.ts'
@@ -192,8 +193,24 @@ function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
     searched: settled && matchLot ? matchLot.keys : [],
     spec: choice?.mode === 'create' ? choice.spec : undefined,
     sharedDraft: choice?.mode === 'create' && partLots.length > 1,
-    existing: matchLot ? existingTarget([matchLot]) : undefined,
+    existing: mappedExisting(matchLot, found),
   }
+}
+
+/**
+ * The lot's add-stock or fill decision on an existing Part, only while Capture maps its Part to
+ * that Part, as Review's records read it: a Match read taken apart from Capture's can't put
+ * another Part's decision on the lot.
+ */
+function mappedExisting(matchLot: MatchLotDto | undefined, part: Part | undefined) {
+  const decided = matchLot ? existingTarget([matchLot]) : undefined
+  if (!decided || part?.choice.mode !== 'set') {
+    return undefined
+  }
+  const mapped = { kind: 'existing' as const, pk: part.choice.value.pk }
+  return targetAgrees({ kind: 'existing', pk: decided.target.part_pk }, mapped)
+    ? decided
+    : undefined
 }
 
 const lotOutput = <T>(context: LotContext, schema: string) =>
@@ -860,6 +877,8 @@ interface ResearchValue {
   path: string
   /** Its JSON pointer in Research's output. */
   pointer: string
+  /** For a parameter, whether it is the first reading of its template, which Review's fill takes. */
+  fills?: boolean
   text: string
   value: unknown
   confidence: ConfidenceDto
@@ -944,6 +963,9 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       key: once ? `parameter:template:${template}` : `parameter:index:${index}`,
       path: 'research/1:parameters[]',
       pointer: `/parameters/${index}`,
+      fills:
+        template !== undefined &&
+        parameters.findIndex((other) => other.template?.pk === template) === index,
       text: parameter.value,
       value: parameter.value,
       confidence: parameter.confidence,
@@ -1040,8 +1062,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
 
 function researchShownOnly(context: LotContext, given: ResearchValue): ShownOnlyReason | undefined {
   if (context.existing) {
-    const state =
-      given.field === 'parameter' ? parameterFillState(context, given.template_pk) : undefined
+    const state = given.fills ? parameterFillState(context, given.template_pk) : undefined
     return state === 'needs_confirmation' || state === 'ready'
       ? 'gap_fill_unconfirmed'
       : 'existing_part'

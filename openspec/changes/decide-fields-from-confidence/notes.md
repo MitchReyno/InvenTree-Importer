@@ -575,6 +575,15 @@ Two blocking findings, both fixed with regressions that fail on `c45e5aa42`:
 - **An operator lot's inherited quantity.** An operator-made lot inheriting a set batch default has the operator's quantity (capture's `effectiveLotQuantity`; Review's records projection), but the model counted only the lot's own selection, so a Low Examine estimate was asked and held. `quantityGiven` now follows capture: the lot's own selection, or for a lot the operator made a default that is not unset; an agent lot never takes the default. Stock facts already followed `effectiveLotStock`, which takes defaults for every lot.
 - **A gap fill on an add-stock lot.** The gap-fill rule ignored the lot's decision. Rounds 5 and 6 both found the model's gap-fill rule drifting from Review's, so the model no longer works it out: `parameterFillState` reads the lot's parameter fill from Review's own `existingPartFills`, which keeps `fill_gaps` lots, parameters Match still finds missing, and `needs_recheck` for a kept confirmation. A fill being confirmed or ready is a gap fill; a ready one is the operator's value.
 
+### PR-A review round 7 (GPT-6.2 Sol on `9629dafcc`, scratch `workspace-write`)
+
+Two blocking findings, both the round 5 and 6 class (the model re-deriving what Review owns), fixed with regressions that fail on `9629dafcc`:
+
+- **A repeated template's fill.** A confirmed fill made every reading of a template Research gave twice the operator's. Review's fill takes the template's first reading (#1136), so only that reading (`ResearchValue.fills`) takes the fill state; the others are shown only.
+- **An existing Part Capture does not map.** The model used the lot's Match decision whatever Capture's Part choice, where Review counts a decision only when Capture maps the Part to that Part (`targetAgrees`). `mappedExisting` now applies the same check, so both the gap fill and the identity's `existing_part` follow it. The gap-fill fixture now maps the Part, as Review needs.
+
+Search for other rules the model re-derives (`grep -n "existingTarget\|targetAgrees\|decidedStockFact\|effectiveLotStock\|existingPartFills\|candidatesOf\|examinePick\|stockFactConfirm\|confirmedSearched" contracts/src/lot-fields.ts`): each existing-Part, stock-fact, identity-pick, mapping and search rule now calls Review's, Capture's or Match's helper; the quantity rule mirrors capture's `effectiveLotQuantity`, which lives in the server and has no `contracts` copy.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

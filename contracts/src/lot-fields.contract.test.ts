@@ -44,6 +44,8 @@ const observations = [
     manufacturer: true,
     supplier: false,
   }),
+  observation(911, 'part', '77', 'LM337T'),
+  observation(912, 'part', '88', 'LM317T'),
 ]
 const ref = (n: number) => {
   const found = observations.find((item) => item.id === id(n))!
@@ -1045,7 +1047,9 @@ describe('Research', () => {
         },
       ],
     })
-    const all = fields({ processing: jobs, match: decided })
+    // Capture maps the lot's Part to the Part Match decided, as Review needs to show it.
+    const mapped = capture({ choice: { mode: 'set', value: ref(911) } })
+    const all = fields({ processing: jobs, match: decided, capture: mapped })
     assert.strictEqual(byKey(all, 'parameter:template:201').shownOnly, 'gap_fill_unconfirmed')
     assert.strictEqual(byKey(all, 'name').shownOnly, 'existing_part')
     const confirmedFill = [
@@ -1057,7 +1061,12 @@ describe('Research', () => {
         source: { kind: 'research', proposal_id: id(720) } as never,
       },
     ]
-    const confirmed = fields({ processing: jobs, match: decided, fillConfirmations: confirmedFill })
+    const confirmed = fields({
+      processing: jobs,
+      match: decided,
+      capture: mapped,
+      fillConfirmations: confirmedFill,
+    })
     const fill = byKey(confirmed, 'parameter:template:201')
     assert.isTrue(fill.operator)
     assert.strictEqual(valueOutcome(fill, PROVISIONAL).used, 'accepted')
@@ -1065,7 +1074,12 @@ describe('Research', () => {
     const rechecked = structuredClone(decided)
     rechecked.lots[0].candidates[0] = { ...rechecked.lots[0].candidates[0], missing: [] } as never
     const stale = byKey(
-      fields({ processing: jobs, match: rechecked, fillConfirmations: confirmedFill }),
+      fields({
+        processing: jobs,
+        match: rechecked,
+        capture: mapped,
+        fillConfirmations: confirmedFill,
+      }),
       'parameter:template:201',
     )
     assert.isFalse(stale.operator)
@@ -1076,11 +1090,48 @@ describe('Research', () => {
     const outcome = adding.lots[0].outcome as unknown as { basis: { decision: string } }
     outcome.basis.decision = 'add_stock'
     const added = byKey(
-      fields({ processing: jobs, match: adding, fillConfirmations: confirmedFill }),
+      fields({
+        processing: jobs,
+        match: adding,
+        capture: mapped,
+        fillConfirmations: confirmedFill,
+      }),
       'parameter:template:201',
     )
     assert.isFalse(added.operator)
     assert.strictEqual(added.shownOnly, 'existing_part')
+    // While Capture maps the Part elsewhere, the decision is not the lot's, so there is no fill.
+    const elsewhere = byKey(
+      fields({
+        processing: jobs,
+        match: decided,
+        capture: capture({ choice: { mode: 'set', value: ref(912) } }),
+        fillConfirmations: confirmedFill,
+      }),
+      'parameter:template:201',
+    )
+    assert.notStrictEqual(elsewhere.shownOnly, 'gap_fill_unconfirmed')
+    assert.isFalse(elsewhere.operator)
+    // A template Research gives twice: the fill takes its first reading, as Review's fill does.
+    const repeated = research({
+      parameters: [0, 1].map((index) => ({
+        name: 'Output voltage',
+        value: index === 0 ? '-1.2 V' : '-1.25 V',
+        template: ref(903),
+        category_mapping: ref(905),
+        sources: [datasheet],
+        confidence: 'high',
+      })),
+    })
+    const twice = fields({
+      processing: processing([researchJob(proposal(721, repeated))]),
+      match: decided,
+      capture: mapped,
+      fillConfirmations: confirmedFill,
+    })
+    assert.isTrue(byKey(twice, 'parameter:index:0').operator)
+    assert.isFalse(byKey(twice, 'parameter:index:1').operator)
+    assert.strictEqual(byKey(twice, 'parameter:index:1').shownOnly, 'existing_part')
   })
 
   test.each([
