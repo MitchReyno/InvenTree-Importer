@@ -358,7 +358,7 @@ describe('examine-facts', () => {
     assert.strictEqual(await lotFacts(batch, led.lot.id), published.id)
   })
 
-  test('an operator’s quantity, or a quantity question, stales the facts and leaves the identity', async (t) => {
+  test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
@@ -367,13 +367,13 @@ describe('examine-facts', () => {
     const identity = await lotIdentity(batch, led.lot.id)
     const generation = await matchGeneration(batch, led.lot.id)
 
-    // An open question about the quantity makes the facts provisional, and its answer stales them.
+    // The agent's own open question about the quantity leaves the facts current, as does its answer.
     const asked = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
     assert.strictEqual(asked.ok, true, JSON.stringify(asked))
     const question = await result(session.ask(lead, syntheticQuestion(led.lot.id)))
     assert.strictEqual(question.ok, true, JSON.stringify(question))
     const open = (await currentness(batch, [String(asked.id), identity])).get(String(asked.id))!
-    assert.deepEqual(open.provisionalQuestionIds, [question.id])
+    assert.deepEqual(open.provisionalQuestionIds, [])
     assert.deepEqual(
       (await currentness(batch, [identity])).get(identity)!.provisionalQuestionIds,
       [],
@@ -391,10 +391,10 @@ describe('examine-facts', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    assert.notStrictEqual(await staleReason(batch, String(asked.id)), null)
+    assert.strictEqual(await staleReason(batch, String(asked.id)), null)
     assert.strictEqual(await staleReason(batch, identity), null)
 
-    // The operator setting the quantity stales the next record too, and only it.
+    // The operator setting the quantity leaves the next record current too.
     const recounted = await result(
       session.propose(lead, facts(await ledLot(batch), { quantity: counted(led, '480') })),
     )
@@ -404,7 +404,7 @@ describe('examine-facts', () => {
       id: led.lot.id,
       quantity: { mode: 'set', value: '470' },
     })
-    assert.strictEqual(await staleReason(batch, String(recounted.id)), 'operator_correction')
+    assert.strictEqual(await staleReason(batch, String(recounted.id)), null)
     assert.strictEqual(await staleReason(batch, identity), null)
     assert.strictEqual(await matchGeneration(batch, led.lot.id), generation)
   })

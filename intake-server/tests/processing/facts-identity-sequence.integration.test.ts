@@ -361,15 +361,24 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         )
         break
       }
-      case 'quantity':
+      case 'quantity': {
+        const lot = lotOf(await snapshotOf(fixture, batchId), step.lot)
+        const before = (await currentFacts(batch)).get(lot.id)?.map((item) => item.id) ?? []
         trace.push(
           `  ${await operatorEdit({
             kind: 'lot',
-            id: lotOf(await snapshotOf(fixture, batchId), step.lot).id,
+            id: lot.id,
             quantity: { mode: 'set', value: '470' },
           })}`,
         )
+        // The operator's count takes precedence over the facts' and leaves them current.
+        assert.deepEqual(
+          (await currentFacts(batch)).get(lot.id)?.map((item) => item.id) ?? [],
+          before,
+          'an operator quantity made the facts stale',
+        )
         break
+      }
       case 'remove':
       case 'restore':
         trace.push(`  ${await media(step.kind)}`)

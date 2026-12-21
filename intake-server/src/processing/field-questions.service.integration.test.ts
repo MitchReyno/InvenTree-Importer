@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import {
   FIELD_QUESTION_PROJECTION_BYTES,
@@ -12,6 +11,7 @@ import {
   estimate,
   facts,
   fieldFigureBatch,
+  catalogue,
   ledLot,
   type Batch,
   temporaryStore,
@@ -232,39 +232,6 @@ describe('field questions', () => {
     assert.deepEqual(lot.quantity, { mode: 'set', value: '100' })
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
   })
-
-  /** A catalogue category and manufacturer, observed as Review's pickers record them. */
-  async function catalogue(batch: Batch) {
-    const { fixture, batchId } = batch
-    const context = fixture.config.targetContextId
-    const refs = { category: randomUUID(), company: randomUUID() }
-    for (const [id, model, pk, label, mapping] of [
-      [refs.category, 'category', '81', 'LEDs', { kind: 'category' }],
-      [
-        refs.company,
-        'company',
-        '61',
-        'Lite-On',
-        { kind: 'company', manufacturer: true, supplier: false },
-      ],
-    ] as const) {
-      await fixture.db.pool.query(
-        `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
-        [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
-      )
-    }
-    const ref = (id: string, model: 'category' | 'company', pk: string) => ({
-      observation_id: id,
-      target_context_id: context,
-      model,
-      pk,
-    })
-    return {
-      category: ref(refs.category, 'category', '81'),
-      company: ref(refs.company, 'company', '61'),
-    }
-  }
 
   test('an identity edit sent from its question applies only while the question is asked with that basis', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })

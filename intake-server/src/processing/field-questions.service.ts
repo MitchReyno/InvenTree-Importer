@@ -3,6 +3,7 @@ import {
   fieldQuestions,
   lotFields,
   operatorGiven,
+  valueOutcome,
   type AgentDecisionSettingsDto,
   type AskedField,
   type AskingField,
@@ -15,15 +16,17 @@ import {
   type ProcessingQuestionFigureDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
 import { fieldAnswerChange } from './field-answer.ts'
 import { processingSnapshot } from './read.service.ts'
-import { selectBatchProposalFigures } from './proposals.repository.ts'
+import { selectBatchProposalFigures, selectDoubtfulIdentityBatch } from './proposals.repository.ts'
 import { figureState, type FigureState } from './questions/question-figures.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { batchMatchIn } from './match/read.service.ts'
+import { leadInputProfile } from './stage-policy.service.ts'
 
 /**
  * Every asked field's question in a `/7` batch, worked out from the field model over this read's
@@ -155,7 +158,12 @@ export async function lotFieldState(
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
   lotId: string,
-): Promise<{ given: ReturnType<typeof operatorGiven>; fields: LotField[]; asked: AskedField[] }> {
+): Promise<{
+  given: ReturnType<typeof operatorGiven>
+  fields: LotField[]
+  asked: AskedField[]
+  settings?: AgentDecisionSettingsDto
+}> {
   const none = { given: { identity: false, quantity: false }, fields: [], asked: [] }
   const lot = capture.lots.find((item) => item.id === lotId)
   if (!lot || lot.retired || lot.excluded) {
@@ -173,7 +181,44 @@ export async function lotFieldState(
     given: operatorGiven(input, lotId),
     fields,
     asked: fieldQuestions(lotId, fields, settings),
+    settings,
   }
+}
+
+/**
+ * Whether the lot's MPN or manufacturer holds its Research and Images (design D8): its outcome
+ * is held. Only an undetermined value, or a Low one while Low values hold, can be, so the field
+ * model is read only for a lot an Examine identity gave one.
+ */
+export async function identityHoldsStages(client: PoolClient, lotId: string): Promise<boolean> {
+  const doubtful = (await selectDoubtfulIdentityBatch(client, lotId)).rows[0]
+  if (!doubtful || !(doubtful.undetermined || doubtful.low)) {
+    return false
+  }
+  const binding = {
+    actorId: doubtful.actor_id,
+    targetId: doubtful.target_id,
+    targetContextId: doubtful.target_context_id,
+  }
+  if (
+    !doubtful.undetermined &&
+    (await readAgentSettings(client, binding)).low_confidence !== 'holding'
+  ) {
+    return false
+  }
+  const profileId = await leadInputProfile(client, doubtful.batch_id)
+  if (!profileId) {
+    return false
+  }
+  // The batch is read as its own: its binding and its lead's profile. The read uses the runner
+  // channel's secret only to report the runner's status, which the hold doesn't look at.
+  const config: ProcessingConfig = { ...binding, profileId, channelSecret: '' }
+  const { snapshot } = await captureInTransaction(client, config, doubtful.batch_id)
+  const { fields, settings } = await lotFieldState(client, config, snapshot, lotId)
+  return (
+    settings !== undefined &&
+    fields.some((field) => valueOutcome(field, settings).holds?.stages === true)
+  )
 }
 
 /** The batch's Match read, for a Processing read that does not already have one. */

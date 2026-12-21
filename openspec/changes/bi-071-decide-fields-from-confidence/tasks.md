@@ -141,13 +141,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: every gate caller must hold on the new reason; the test covers the claim, the turn start and the send. Identify-mode Research is not held (DF-10).
 
-- [ ] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
+- [x] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
 
 - [ ] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
 
-- [ ] 4.3 GREEN: currentness and the gate.
+- [x] 4.3 GREEN: currentness and the gate.
 
-- [ ] 4.4 Verify the named tests and the flows `processing-rework`, `processing-stages` and `processing-match`.
+- [x] 4.4 Verify the named tests and the flows `processing-rework`, `processing-stages` and `processing-match`.
 
 ## 5. Review, preparation and the projections
 

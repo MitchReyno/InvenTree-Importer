@@ -2774,6 +2774,21 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
+      "fingerprint": "fb75d5832832cd76",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_proposal": "processing"
+      },
+      "reason": "Reads the batch and its binding for a lot an Examine identity gave a doubtful MPN or manufacturer, so Match's gate reads the field model only for a lot whose identity can hold its stages."
+    },
+    {
+      "file": "src/processing/proposals.repository.ts",
       "fingerprint": "eb4c58aa6776b306",
       "count": 1,
       "access": "write",

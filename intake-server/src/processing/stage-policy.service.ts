@@ -92,6 +92,22 @@ export async function leadInputVersion(
  * The version every queueing entry point seals for this batch: its lead's, so a retained `/6`
  * lead never gets `/7` successors, or the configuration's when the batch has no lead yet.
  */
+/** The profile the batch's lead input was sealed for, or null with no lead or an unknown one. */
+export async function leadInputProfile(
+  client: PoolClient,
+  batchId: string,
+): Promise<SessionProfileId | null> {
+  const lead = (await selectLeadInput(client, batchId)).rows[0]
+  if (!lead) {
+    return null
+  }
+  const sealed = unseal(lead.manifest_bytes, lead.manifest_digest) as { profile_id?: unknown }
+  const profile = sealed.profile_id
+  return typeof profile === 'string' && Object.hasOwn(sessionProfiles, profile)
+    ? (profile as SessionProfileId)
+    : null
+}
+
 export async function batchInputVersion(
   client: PoolClient,
   config: Pick<ProcessingConfig, 'profileId' | 'syntheticRoute'>,

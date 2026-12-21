@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,4 +123,37 @@ export async function temporaryStore(
   const root = await realpath(await mkdtemp(join(tmpdir(), 'field-figures-')))
   testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
   return BlobStore.initialize(join(root, 'blobs'), await readMediaStoreIdentity(pool))
+}
+
+/** A catalogue category and manufacturer, observed as Review's pickers record them. */
+export async function catalogue(batch: Batch) {
+  const { fixture, batchId } = batch
+  const context = fixture.config.targetContextId
+  const refs = { category: randomUUID(), company: randomUUID() }
+  for (const [id, model, pk, label, mapping] of [
+    [refs.category, 'category', '81', 'LEDs', { kind: 'category' }],
+    [
+      refs.company,
+      'company',
+      '61',
+      'Lite-On',
+      { kind: 'company', manufacturer: true, supplier: false },
+    ],
+  ] as const) {
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
+      [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
+    )
+  }
+  const ref = (id: string, model: 'category' | 'company', pk: string) => ({
+    observation_id: id,
+    target_context_id: context,
+    model,
+    pk,
+  })
+  return {
+    category: ref(refs.category, 'category', '81'),
+    company: ref(refs.company, 'company', '61'),
+  }
 }

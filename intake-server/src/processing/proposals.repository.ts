@@ -88,6 +88,35 @@ export function selectBatchProposalFigures(client: PoolClient, batchId: string) 
   )
 }
 
+/**
+ * A lot's batch with its binding, and whether any of its Examine identities gave an undetermined
+ * MPN or manufacturer, or a Low candidate or maker: only such a lot's identity can hold its stages.
+ */
+export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
+  return client.query<{
+    batch_id: string
+    actor_id: string
+    target_id: string
+    target_context_id: string
+    undetermined: boolean
+    low: boolean
+  }>(
+    `SELECT j.batch_id, b.actor_id, b.target_id, b.target_context_id,
+         bool_or(value.v ? 'undetermined') AS undetermined,
+         bool_or(value.v->'maker'->>'confidence'='low'
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(value.v->'candidates') c
+                       WHERE c->>'confidence'='low')) AS low
+       FROM public.processing_proposal p
+       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
+       JOIN public.capture_batch b ON b.id=j.batch_id
+      CROSS JOIN LATERAL (SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS v) value
+      WHERE value.v->>'schema_version'='examine-identity/2'
+        AND (value.v->>'subject_id')::uuid=$1
+      GROUP BY j.batch_id, b.actor_id, b.target_id, b.target_context_id`,
+    [lotId],
+  )
+}
+
 export function selectProposalsWithStale(client: PoolClient, proposalIds: readonly string[]) {
   return client.query<{
     id: string

@@ -695,9 +695,25 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - Obligations: `content.service.ts`, `figure-renders.repository.ts`, `media/routes.ts` and `proposals.repository.ts` grew, so each has a colocated integration test now, and their gap entries are gone. The setup is shared in `tests/support/field-figures.ts`, and the LED-facts helpers moved there from the field-questions test.
 - Mutations, all caught and restored from backups: dropping the sweep reference, dropping the record-figures evidence from the dedupe, and keeping removed figures.
 
+### PR-B task 3.4: the Part-start form and the prefilled confirmation
+
+- **Proposed departure (DF-14), waiting for Mitch:** move the minimal Part-start form, and Review's identity confirmation opened from an identity question, from PR-B to PR-C. Both are opened by a field question's Answer, which PR-C's task 8 builds ("Answer shows the question in place"). In PR-B nothing would open them, so they could only be component-tested. The server side they rely on is in PR-B and tested: `CaptureEdit.field_basis` with its check under the capture lock, `confirmedIdentifiers` for a drafted manufacturer, and the field-answer route. Meanwhile PR-B continues with tasks 4–6.
+
+### PR-B task 4: the facts' currentness and the identity hold
+
+- **Currentness (D7).** One SQL fragment, `RELIED_FIELDS` in `attempts/attempt-currentness.repository.ts`, gives the fields a proposal relies on without a facts record's `quantity`. Both `fieldsSuperseded`'s read and the provisional check use it. An operator's quantity (edit, field answer, or answer to the agent's own quantity question) leaves the facts current, and the agent's open quantity question no longer makes them provisional. The examine-facts scenario that asserted the old behaviour is rewritten, and the facts sequence test checks after each `quantity` event that the lot's current facts are unchanged. A mutation dropping the exclusion fails both.
+- **The hold (D8).** `matchGate` now returns `held` for full work when `identityHoldsStages` finds an MPN or manufacturer whose outcome holds stages. Identify-mode Research is exempt. Every caller already holds on `held`, and the publish refusal's wording fits.
+- **Departure: how the gate gets its context.** The design said the gate reads the settings "through the reads those callers already make". None of them reads the settings or the field model, and threading the config through every gate caller reached most tool handlers, through `ok()` → `principalPending` → group delivery. So `identityHoldsStages(client, lotId)` reads under the lot's own batch: its binding from `capture_batch`, its profile from the lead input (`leadInputProfile`), and an empty channel secret. The read uses the secret only for `runner_status`, which the hold ignores.
+- **Cost.** The model read takes about 200 ms. A guard query (`selectDoubtfulIdentityBatch`) skips it unless an Examine identity of the lot gave an undetermined value, or a Low one while Low values hold. Without the `holding` condition, `lot-groups-more.functional.test.ts` timed out: 1,359 gate calls at about 211 ms each. With it, about 2 ms each, and all 23 pass. A lot with an undetermined MPN or manufacturer still reads the model on every gate call (speed, non-blocking).
+- **Grant.** The Examine writer role (`grantAgentWriter`) reads the Match state through the hold, and it lacked SELECT on `processing_match_answer`. Two identify tests failed because the denied read aborted the stage start. The writer now has it. The API, writer and session-worker roles are exercised by the gate, identify, Match and stage-briefs tests.
+- Tests: new `match/gate.service.integration.test.ts`. A Low identity under `holding` holds both stages and their claim but not Match, the settings are read as they are, and a newer identity releases it. The operator's Part start releases a held lot. An undetermined manufacturer stops holding once Match settles clear (`identity_incomplete`). Identify-mode Research isn't held. Mutations dropping the hold, the identify exemption, or inverting the settings check each fail.
+- Not separately tested: 4.2's "full mode after an identify-mode search waits while a field holds". It follows from the same gate rule, but 4.2 stays unticked until a test shows it.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
+
+- DF-14, moving the Part-start form and the prefilled identity confirmation to PR-C (see "PR-B task 3.4"): waiting for Mitch.
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 

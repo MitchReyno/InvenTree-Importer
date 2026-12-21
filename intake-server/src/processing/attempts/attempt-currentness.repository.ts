@@ -9,6 +9,15 @@ import {
   processingProposalStale,
 } from '#/processing/schema.ts'
 
+/**
+ * Processing-only fragment: the fields the proposal aliased `p` relies on, for supersession and
+ * the provisional check. A facts record's quantity yields to the operator's count, so it is left
+ * out of a facts record's fields.
+ */
+export const RELIED_FIELDS = `(CASE
+  WHEN convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='examine-facts/1'
+  THEN (p.relies_on->'fields') - 'quantity' ELSE p.relies_on->'fields' END)`
+
 export function selectAttemptStage(client: PoolClient, originAttemptId: string) {
   return client.query<{ stage: 'examine' | 'research' | 'images' }>(
     `SELECT j.stage FROM public.processing_attempt a
@@ -31,7 +40,7 @@ export function selectProposalsOnFields(
        WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
          AND COALESCE(j.subject_id,
                (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
-         AND (p.relies_on->'fields') ?| $3::text[]
+         AND ${RELIED_FIELDS} ?| $3::text[]
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ), downstream AS (
        SELECT p.id, j.id AS lineage FROM public.processing_proposal p
