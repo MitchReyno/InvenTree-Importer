@@ -300,6 +300,15 @@ function verifyHistory(base, merge, get = api) {
   const anchor = filesAt(first)
   const config = JSON.parse(blob(anchor, policy))
   checkImport(anchor, config.importInventory)
+  // The push uses the workflow in the integrated tree. Its invocation must
+  // still load the trusted verifier from before the cutover.
+  const parent = filesAt(revision(first + '^1'))
+  if (
+    parent.get(entry)?.mode !== '100644' ||
+    !isDeepStrictEqual(parent.get(entry), anchor.get(entry))
+  ) {
+    throw Error('Changed import invocation')
+  }
   const prove = allocationProof(config, get)
   const cache = new Map()
   function metadata(files, path) {
