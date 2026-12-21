@@ -591,14 +591,18 @@ async function codexOrderingMode(turnId) {
 
 /** Settles once a turn the CLI started after its result has written its last frame. */
 let laterTurnWritten = Promise.resolve()
+let markInputClosed
+/** Settles when the app closes the CLI's input. */
+const inputClosed = new Promise((resolve) => (markInputClosed = resolve))
 
 /**
  * A real 2.1.319 API-key turn on the agent VM (save-agent-settings-together, 2026-12-21): a
  * foreground command long enough for the CLI to track as a task, the result, then a second init
  * for the same session that differs from the first only in `cwd` (the command's `cd`) and `uuid`.
  * Offline, 2.1.319 starts such a turn for an item written during the last model call, even after
- * its input closes; with `deliver` the fake waits for one. `laterInit` changes the second init,
- * and `laterTurn` is how that turn ends: `answer` (default), `refuse`, `error` or `no-result`.
+ * its input closes, which the fake waits for; with `deliver` it first waits for an item.
+ * `laterInit` changes the second init, and `laterTurn` is how that turn ends: `answer` (default),
+ * `refuse`, `error` or `no-result`.
  */
 async function laterTurn(sessionId, init, deliveries, success, refusal) {
   const task = {
@@ -629,6 +633,8 @@ async function laterTurn(sessionId, init, deliveries, success, refusal) {
   const item = settings.deliver ? await deliveries.next() : undefined
   laterTurnWritten = (async () => {
     send(success)
+    // The app closes the input once it reads the result; the queued turn still runs.
+    await inputClosed
     send({
       ...init,
       cwd: path.join(init.cwd, 'tmp.fake'),
@@ -1176,5 +1182,8 @@ if (args[0] === 'app-server') {
     send({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId })
   })
   // The CLI finishes a turn it started after its result even once its input has closed.
-  lines.on('close', () => void laterTurnWritten.then(() => process.exit(0)))
+  lines.on('close', () => {
+    markInputClosed()
+    void laterTurnWritten.then(() => process.exit(0))
+  })
 }
