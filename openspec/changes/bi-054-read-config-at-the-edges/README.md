@@ -1,3 +1,5 @@
 # bi-054-read-config-at-the-edges
 
 The goal is for the intake server to read the environment only in `config.ts` and process entry points, pass settings to other code as arguments, and keep it that way with an ESLint rule. Placeholder only, no proposal or implementation planned yet.
+
+The session worker's `main` is an entry point, so its environment reads already meet this rule. [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/) gathers them into one `readSessionWorkerConfig(env)` parse; it moves no read out of a non-entry file, which stays this change's work.
