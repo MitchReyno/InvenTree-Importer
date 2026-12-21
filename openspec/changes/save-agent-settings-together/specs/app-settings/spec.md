@@ -309,7 +309,7 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 ### Requirement: Model list read again by hand
 
-The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed, except over a checked credential's list shown before Save, which offers no read. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
 
 #### Scenario: Refreshing a current list
 
@@ -662,7 +662,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: After a sign-in change
 
-- **GIVEN** Claude's list read under one token, and a new token saved by the page Save
+- **GIVEN** Claude's list read under one token, and a new token saved by the page Save whose check listed no models
 - **WHEN** a Claude picker or a Processing step page is open, or opens, before a read under the new token lands, or after that read failed
 - **THEN** it marks the earlier list as from an earlier sign-in with its time, shows no "Not offered" or "Not accepted" warning, once the bar has confirmed the save, that view never shows a list read under the old token as current, other visible views stop doing so at their next refresh, within about 60 seconds, a hidden view when it is shown again, and all of them update without a reload once the new list lands.
 
@@ -686,7 +686,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 #### Scenario: The list couldn't be marked
 
-- **GIVEN** a new Claude token in a page save
+- **GIVEN** a new Claude token in a page save, whose check listed no models
 - **WHEN** the save's settings transaction commits
 - **THEN** Claude's list shows as from an earlier sign-in from that commit on, because it was read with a token that is no longer in use, so no separate request can fail to mark it. It stays so until a list read with the new token lands. A save that changes no credential marks nothing, and a ChatGPT sign-in or sign-out in a save marks Codex's list the same way.
 

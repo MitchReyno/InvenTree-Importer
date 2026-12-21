@@ -783,7 +783,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - TDD approach:
   - guest: a check answer carries the cut pages and the count; a list over the catalogue frame limit answers the count with no list; a request over `COMMAND_FRAME_LIMIT` is still refused; the protocol version moved up and an earlier guest reads as outdated;
-  - server: the hold stores the normalised list once and never changes it; a refused, unavailable, shape-only, Codex, ChatGPT or imported hold has none, and a list the normaliser refuses leaves the hold without one; the hold reply carries it; adoption writes the version's catalogue row with source `api` and the check time, leaves a row with a later list alone, and writes nothing for a hold without a list; a release, expiry or Discard writes no catalogue row;
+  - server: the worker stores the normalised list before a reply that stays within the notification limit, through the real worker-to-API channel, and never changes it; a refused, unavailable, shape-only, Codex, ChatGPT or imported hold has none, and a list the normaliser refuses leaves the hold without one; the hold reply carries it; adoption writes the version's catalogue row with source `api` and the check time, leaves a row with a later list alone, and writes nothing for a hold without a list; a release, expiry or Discard writes no catalogue row;
   - sequence: the catalogue sequence test's generator gains check, adopt-with-list and the save's read landing, in any order with worker rounds, and checks that a version's row only ever moves to a later list;
   - frontend, by role and label: the held list in the popover and pickers with its note and time; chosen models kept and marked; no Read again on a held list; the after-Save note for a method with no list; Discard and expiry return the card to today's list; after Save, the page's first catalogue answer shows the published list as current with no VM read in between, and a replayed save does the same, and a same-method replacement with no list shows the earlier list marked, with no warnings.
 
@@ -793,7 +793,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [ ] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
 
-- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_hold.models`, the contract (the hold's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
+- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
 
 - [ ] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
 

@@ -3553,6 +3553,15 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 **Impact check before round 5.** Readers: only the server changes what the refetch returns; `signInsSaved`, its cancel and refetch, replay and other tabs run as today. Sibling: a save with no list behaves as today.
 
+### Model list before Save: plan review round 5 (`43706d211`, Codex)
+
+| # | Severity | Finding                                                                                                                   | Fixed in the plan                                                                                                                    |
+| - | -------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking | The worker replies to the API through `pg_notify`, under 8,000 bytes before sealing, so a list could never reach the API. | The worker writes the list to `agent_credential_check_list` before a small reply; a state-table row; tests through the real channel. |
+| 2 | Blocking | Earlier scenarios still said an earlier list stays marked until a read lands, and that Read again is always offered.      | Those scenarios now cover saves whose check listed no models, and Read again names its exception.                                    |
+
+**Impact check before round 6.** Readers of the check's answer: the API's hold service now reads the list row instead of the reply; the reply's validators (`credential-command.ts`, the channel) see one more field. Siblings: Codex and ChatGPT replies carry no list and write no row. Ordering: the row is written before the reply is sealed, so the API never reads a reply without its row; a reply lost after the row was written leaves a row clean-up removes with its version.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
