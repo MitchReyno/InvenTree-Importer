@@ -84,6 +84,12 @@ An idle session SHALL be woken by `override` and `value` notices, which include 
 - **WHEN** the operator changes lot A's packaging
 - **THEN** the session's `value` notice, which names the stale output, does not wake it until a minute later
 
+#### Scenario: Processing shows a session waiting for notices to settle
+
+- **GIVEN** a finished lead whose only pending item is an `override` notice 20 seconds old
+- **WHEN** the operator opens Processing
+- **THEN** the lead shows as waiting for notices to settle, not as owing nothing
+
 #### Scenario: A running session
 
 - **GIVEN** a lead in the middle of a turn

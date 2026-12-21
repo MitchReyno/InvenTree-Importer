@@ -160,6 +160,33 @@ Done by the coordinating session over the round 1 fixes.
 - **Retries under per-call keys.** A retried write reruns the same calls in the same order. Its overrides are found by the told-pair read, and its value notices by the stale rows, so it appends nothing. Distinct per-call keys do not weaken that.
 - **Stale records holding references.** Tried evidence removal and a regroup that stale the facts with no republish. The reference holds, BI-071 does not use the value, and nothing is imported from it. The design records this as a risk.
 
+### Review round 2 (Opus subagent on `e6267d01e`)
+
+The reviewer verified every round 1 fix. It found 1 blocking and 5 non-blocking findings, all fixed by the coordinator.
+
+- **B1. "Latest outputs" is not ordered across Research's group attempts.**
+  - **Cause:** a group attempt belongs to its anchor lot's job, and attempt numbers are unique only per job. The "latest" read also had no identity-revision bound. A lot released and claimed into a group with another anchor could keep an older manufacturer as the agent's value, losing an override notice or telling a wrong pair.
+  - **Fix:** "latest" now applies only to the four facts fields, which come only from the lead's job. MPN and manufacturer are read over current outputs, before the write's own stale rows (D1, D8). Task 5 adds the re-anchored group case.
+- **N1:** BI-068's reuse note now says the wake rule decides by key prefix.
+- **N2:** the write key is a fresh UUID per transaction, so a Research publish and the later merge of its amendment never share keys. Task 5 adds that case.
+- **N3:**
+  - The flag invariant now covers open and resolved rows.
+  - A resolved problem raised again stays resolved.
+  - A withdrawn one raised again adds a row.
+- **N4:** added the scenario "Processing shows a session waiting for notices to settle".
+- **N5:**
+  - Risk wording fixed: 8 flags of each kind.
+  - The lead's blocking question survives a release.
+
+**Impact check of the fixes:**
+
+- **Search:** `grep -n "latest" design.md tasks.md specs/*/spec.md`.
+  - D1, D8, task 5's outcome and RED list, and the stale-record risk were updated.
+  - The D9 "count correction, then the same republish" bullet concerns facts only, so it still holds.
+  - The invariant "a reference changes only when its importable value in force does" concerns facts, so it still holds.
+- **Currentness entry points:** removing an agent MPN or manufacturer by staleness never creates an override and changes no reference (NS-1). So those entry points still need no call (D8).
+- **Order in the write:** `valueNotices` now runs before the writer's own stale rows, which is the order round 0 had. Facts are not affected by the order.
+
 ## Open items
 
 - **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
