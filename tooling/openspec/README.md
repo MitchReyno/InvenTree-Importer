@@ -9,17 +9,18 @@
 The main branch workflow in `.github/workflows/verify-bi.yml` checks merge objects without executing candidate code.
 When PR CI completes, the verifier requires one associated PR and checks its head against the CI run. For missing or ambiguous associations, including fork runs, use the manual refresh. Both routes check the live Git merge ref and both parents before and after verification.
 Before merging, verify that the exact workflow from main ran successfully. Check the verification step and its PR number, base, head, merge and tree against the current candidate.
-Reject a missing, skipped, stale or same-named substitute. Refresh with **Run workflow** on main using the PR number. Push results are diagnostic.
+Reject a missing, skipped, stale or same-named substitute. Refresh with **Run workflow** on main using the PR number. After merging the import or a checkpoint, confirm that the push verification succeeded on the exact integrated commit.
 
 The first introduction of `sequence.json` on main anchors imported identities. Subsequent changes retain the same workflow, offset and ownership. A failed check after a bad push requires restoration from the last intact revision.
 Stop issuance if the workflow changes or proof is unavailable. Preserve unmerged allocations. Never restart the sequence from a checkout’s maximum.
 
 ## Review a checkpoint
 
-CI verifies each new allocation since the last checkpoint against GitHub. Local lookup stays offline. Before the oldest run’s evidence expires, open a standalone PR changing only `tooling/openspec/checkpoint.json`.
+CI verifies each new allocation since the last checkpoint against GitHub. Local lookup stays offline. Before either the last verified boundary’s push record or the oldest uncheckpointed allocation expires, open a standalone PR changing only `tooling/openspec/checkpoint.json`.
 Set `revision` to the full SHA of current main and `inventory` to the output of `git rev-parse <revision>:openspec/changes`. Use a JSON object with these two strings. Refresh both after any base change.
 Require a fresh trusted verification of the entire interval, independent review and explicit merge approval. Only merged main PRs can establish a checkpoint. The association lookup alone cannot establish approval.
-If evidence is missing, stop for reviewed recovery. Never add a checkpoint to bypass a failed verification.
+CI checks the latest standalone checkpoint first. It requires the pinned workflow’s successful main push and verification step for the integrated SHA. Without a verified checkpoint it requires the same proof for the import.
+If a checkpoint failed verification, restore the last verified checkpoint exactly. If no verified starting point remains, stop for reviewed recovery. Never add a checkpoint to bypass missing evidence.
 
 ## Reconcile branches
 

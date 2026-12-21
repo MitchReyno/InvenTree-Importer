@@ -221,15 +221,47 @@ function checkAdvance(base, revisionToCheck, files) {
   if (!isDeepStrictEqual(JSON.parse(blob(files, checkpoint)), expected))
     throw Error('Stale checkpoint or incorrect inventory')
 }
+// A successful PR check alone does not identify what actually landed. Pin the
+// installed workflow and require its verification step on the integrated SHA.
+function verifiedPush(sha, get) {
+  const { workflow_runs: runs } = get(
+    'actions/workflows/verify-bi.yml/runs?event=push&head_sha=' + sha,
+  )
+  return runs.some((run) => {
+    if (
+      !Number.isSafeInteger(run.id) ||
+      run.workflow_id !== 462010652 ||
+      run.path !== entry ||
+      run.repository?.full_name !== repo ||
+      run.head_repository?.full_name !== repo ||
+      run.event !== 'push' ||
+      run.head_branch !== 'main' ||
+      run.head_sha !== sha ||
+      run.status !== 'completed' ||
+      run.conclusion !== 'success'
+    )
+      return false
+    const { jobs } = get('actions/runs/' + run.id + '/jobs')
+    return jobs.some(
+      (job) =>
+        job.name === 'verify' &&
+        job.run_id === run.id &&
+        job.head_sha === sha &&
+        job.conclusion === 'success' &&
+        job.steps?.some(
+          (step) =>
+            step.name === 'Check merge objects with trusted main' && step.conclusion === 'success',
+        ),
+    )
+  })
+}
 // Only a standalone checkpoint already merged via a reviewed main PR is a
 // trust boundary. A direct push or the proposed tree cannot start the replay.
 function replayStart(first, base, anchor, get) {
   if (anchor.has(checkpoint)) throw Error('Unexpected import checkpoint')
-  let start = first
   const advances = git([
     'log',
     '--first-parent',
-    '--reverse',
     '--format=%H',
     first + '..' + base,
     '--',
@@ -250,9 +282,10 @@ function replayStart(first, base, anchor, get) {
       !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
     )
       continue
-    start = commit
+    if (verifiedPush(commit, get)) return commit
   }
-  return start
+  if (!verifiedPush(first, get)) throw Error('Missing verified import push')
+  return first
 }
 function verifyHistory(base, merge, get = api) {
   // Walk first-parent metadata changes, retaining the last intact owner set
@@ -374,4 +407,4 @@ function verify(number) {
 if (require.main === module) {
   verify(process.env.PR_NUMBER)
 }
-module.exports = { checkTarget, confirmTarget, compare, inventoryAt, entry, verifyHistory }
+module.exports = { checkTarget, confirmTarget, compare, inventoryAt, entry, verifyHistory, verify }

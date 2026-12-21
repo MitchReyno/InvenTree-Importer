@@ -1,6 +1,49 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { checkTarget, compare, inventoryAt } = require('../openspec/verify.cjs')
+function pushEvidence(repo, mode) {
+  let sha
+  return (path) => {
+    if (path.startsWith('actions/workflows/verify-bi.yml/runs?event=push&head_sha=')) {
+      sha = path.split('=').at(-1)
+      if (mode === 'expired' || mode === sha) return { workflow_runs: [] }
+      return {
+        workflow_runs: [
+          {
+            id: 71,
+            workflow_id: 462010652,
+            path: '.github/workflows/verify-bi.yml',
+            head_sha: sha,
+            head_branch: 'main',
+            event: 'push',
+            repository: { full_name: repo },
+            head_repository: { full_name: repo },
+            status: 'completed',
+            conclusion: mode === 'failed' ? 'failure' : 'success',
+          },
+        ],
+      }
+    }
+    if (path === 'actions/runs/71/jobs')
+      return {
+        jobs: [
+          {
+            name: 'verify',
+            run_id: 71,
+            head_sha: sha,
+            conclusion: 'success',
+            steps: [
+              {
+                name: 'Check merge objects with trusted main',
+                conclusion: mode === 'skipped' ? 'skipped' : 'success',
+              },
+            ],
+          },
+        ],
+      }
+    throw Error('Unexpected proof read ' + path)
+  }
+}
 const current = {
   name: 'bi-011-owner',
   id: 'BI-011',
@@ -81,13 +124,14 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     return git('rev-parse', 'HEAD')
   }
   const script = require.resolve('../openspec/verify.cjs')
-  const compareTree = (base, head) =>
+  const compareTree = (base, head, mode = 'ok') =>
     run(process.execPath, [
       '-e',
-      'console.log(require(process.argv[1]).verifyHistory(process.argv[2],process.argv[3]))',
+      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);console.log(require(process.argv[1]).verifyHistory(process.argv[2],process.argv[3],get))`,
       script,
       base,
       head,
+      mode,
     ])
   git('init', '-qb', 'main')
   const sequence = 'tooling/openspec/sequence.json'
@@ -124,6 +168,8 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   })
   write(sequence, valid)
   const base = commit()
+  for (const mode of ['expired', 'failed', 'skipped'])
+    assert.throws(() => compareTree(base, base, mode), /verified import push/)
   git('rm', '-q', owner)
   const damaged = commit()
   assert.throws(() => compareTree(base, damaged), /Restore BI-011/)
@@ -152,12 +198,14 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       '\n',
   )
   const introduction = commit()
-  const replay = (base, head, number) =>
+  const replay = (base, head, number, mode = 'ok') =>
     run(process.execPath, [
       '-e',
       `
     const {repo,workflow}=require(process.argv[1])
+    const evidence=(${pushEvidence})(repo,process.argv[6])
     const get=path=>{
+      if(path.startsWith('actions/workflows/')||path==='actions/runs/71/jobs')return evidence(path)
       if(path.startsWith('commits/') && path.endsWith('/pulls'))return process.argv[5]==='-1'?[]:[{merged_at:'2026-12-21',base:{ref:'main',repo:{full_name:repo}}}]
       if(path==='contents/'+workflow+'?ref='+'b'.repeat(40)) return {sha:'a'.repeat(40)}
       if(path!=='actions/runs/1234'||!Number(process.argv[5]))throw Error('Missing evidence')
@@ -170,6 +218,7 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       base,
       head,
       String(number),
+      mode,
     ])
   assert.throws(() => replay(introduction, introduction, 4), /Unverified new identity/)
   assert.throws(() => replay(introduction, introduction, 0), /Missing evidence/)
@@ -190,6 +239,8 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   assert.equal(replay(introduction, accepted, 3), 'Verified ownership')
   assert.throws(() => replay(accepted, accepted, -1), /checkpoint/)
   assert.equal(replay(accepted, accepted, 0), 'Verified ownership')
+  assert.throws(() => replay(accepted, accepted, 3, accepted), /checkpoint/)
+  assert.equal(replay(accepted, accepted, 0, base), 'Verified ownership')
   write(checkpoint, pin(base))
   const rollback = commit()
   assert.throws(() => replay(accepted, rollback, 0), /checkpoint/)
@@ -211,7 +262,16 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   git('switch', '-q', '--detach', repaired)
   git('fetch', '.', restored)
   const push = (sha) =>
-    run(process.execPath, [script], { GITHUB_EVENT_NAME: 'push', GITHUB_SHA: sha })
+    run(
+      process.execPath,
+      [
+        '-e',
+        `const allocation=require(process.argv[1]);allocation.api=(${pushEvidence})(allocation.repo);require(process.argv[2]).verify()`,
+        require.resolve('../openspec/allocation.cjs'),
+        script,
+      ],
+      { GITHUB_EVENT_NAME: 'push', GITHUB_SHA: sha },
+    )
   assert.equal(JSON.parse(push(restored)).base, repaired)
   assert.throws(() => push(reset), /Invalid push/)
 })
