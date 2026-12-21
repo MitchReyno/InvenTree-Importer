@@ -21,7 +21,7 @@ Use persistent URLs for batch, stage, selected lot, source page and approval rou
 
 ## Primary original reference and layout exploration
 
-Inspect the original interactive HTML prototype and direct screenshots of Inbox, Capture, Review, the phone frame and the actual mobile viewport before changing layout. The reference index preserved all fifteen original screenshots, provenance, dependencies and historical limitations. Those files are no longer kept in this repository. These originals were the primary visual/interaction reference; the generated board below is secondary and derivative. Current wireframes/contracts override obsolete prototype behavior and simulations.
+Inspect the original interactive HTML prototype and direct screenshots of [Inbox](assets/01-inbox.png), [Capture](assets/03-capture.png), [Review](assets/02-review.png), [phone frame](assets/10-phone.png) and [actual mobile viewport](assets/11-mobile-viewport.png) before changing layout. The HTML prototype and reference index are no longer kept in this repository. These screenshots remain the primary visual/interaction reference; the generated board below is secondary and derivative. Current wireframes/contracts override obsolete prototype behavior and simulations.
 
 During T02, Mitch explicitly approved the implementation's current light/neutral palette and blue accents, while requiring layout/UX continuity with the original. Preserve that palette; borrow the compact workspace hierarchy, retained evidence beside shared details, lot selection and narrow list → focused item flow. Do not switch to dark just to resemble screenshots, or introduce inactive capabilities as functional controls. Broader theme support remains a later product concern, not a reason to redesign this slice.
 

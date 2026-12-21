@@ -20,7 +20,7 @@ Connection health and workflow activity are distinct concepts and must remain in
 
 - Original mockup and provenance notes, later removed from this repository.
 - Interactive original mockup, including the **Processing in progress** header activity control. Later removed from this repository.
-- Original Processing screenshot and Capture header, later removed from this repository.
+- [Original Processing screenshot](assets/04-processing.png) and [Capture header](assets/03-capture.png).
 - Current masthead: `frontend/src/components/masthead/Masthead.tsx`.
 - Existing live-update signal: `frontend/src/components/operations/LiveUpdates.tsx`; this represents update transport and does not establish InvenTree reachability.
 - Existing agent-session UI: `frontend/src/components/agents/AgentSessions.tsx`; assess its retained data and visibility boundaries before reuse.

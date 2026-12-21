@@ -20,7 +20,7 @@ Use the original's named groups, group notes, per-evidence notes, add-to-group, 
 
 - Original mockup and provenance notes, later removed from this repository.
 - Interactive original mockup, Capture view, later removed from this repository.
-- Original Capture screenshot, later removed from this repository.
+- [Original Capture screenshot](assets/03-capture.png).
 - [Current experience](../2026-11-07-baseline-specs/sources/bench-intake/05-experience.md) and [contracts](../2026-11-07-baseline-specs/sources/bench-intake/04-contracts.md) for implemented authority and limitations.
 - Existing Capture components under `frontend/src/components/capture/` for the current settings/evidence behavior.
 

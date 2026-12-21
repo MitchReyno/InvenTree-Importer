@@ -14,7 +14,7 @@ Canonical name: `status-signalling-uplift`; linked item: [BI-002](../../../../do
 
 `contracts/src/index.ts` Health proves local API liveness only; Bootstrap exposes opaque target IDs but no public target URL or reachability. ProcessingActivity lacks per-job step detail. Consequently a green socket cannot prove InvenTree reachability, and header phase progress needs an explicit bounded read contract. Main `openspec/specs/` has no capabilities yet; these are new delta capabilities, not claims that existing behavior is absent from source.
 
-The original reference notes, interactive prototype and Processing screenshot owned composition. Those files are no longer kept in this repository. Its timers, fictional target and localStorage are not implementation authority.
+The [Processing screenshot](assets/04-processing.png) owned composition. The original reference notes and interactive prototype are no longer kept in this repository. Its timers, fictional target and localStorage are not implementation authority.
 
 ## Scope and non-goals
 
