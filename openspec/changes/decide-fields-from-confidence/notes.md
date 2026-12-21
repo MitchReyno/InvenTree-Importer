@@ -568,6 +568,13 @@ Two blocking findings, both fixed with regressions that fail on `ceb6033da`:
 - **Repeated parameter templates.** Research may give one template more than once, and `lotFields` joined each reading to Review's candidate by template, so an unmapped reading could take another's candidate and two fields shared a key. Review's parameter candidates now carry their `entry` index, which `lotFields` matches; a template given once keeps the key `parameter:template:<pk>`, and one given twice keys each reading `parameter:index:<i>`. Tested in both orders. Sibling search (`grep -n "template_pk\|template?.pk" contracts/src/records-proposed.ts contracts/src/lot-fields.ts`): Review's own `candidatesOf` and `parameterFills` also take the first reading for a repeated template. That predates this change, so it is filed as #1136 (Medium) with `TODO(#1136)` at the loop.
 - **A kept fill confirmation.** A confirmation counted as the operator's value even after Match stopped reporting the parameter missing, where Review shows `needs_recheck`. It now counts only for a `gap_fill_unconfirmed` parameter, one Match currently finds missing.
 
+### PR-A review round 6 (GPT-6.2 Sol on `c45e5aa42`, scratch `workspace-write`)
+
+Two blocking findings, both fixed with regressions that fail on `c45e5aa42`:
+
+- **An operator lot's inherited quantity.** An operator-made lot inheriting a set batch default has the operator's quantity (capture's `effectiveLotQuantity`; Review's records projection), but the model counted only the lot's own selection, so a Low Examine estimate was asked and held. `quantityGiven` now follows capture: the lot's own selection, or for a lot the operator made a default that is not unset; an agent lot never takes the default. Stock facts already followed `effectiveLotStock`, which takes defaults for every lot.
+- **A gap fill on an add-stock lot.** The gap-fill rule ignored the lot's decision. Rounds 5 and 6 both found the model's gap-fill rule drifting from Review's, so the model no longer works it out: `parameterFillState` reads the lot's parameter fill from Review's own `existingPartFills`, which keeps `fill_gaps` lots, parameters Match still finds missing, and `needs_recheck` for a kept confirmation. A fill being confirmed or ready is a gap fill; a ready one is the operator's value.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

@@ -16,6 +16,7 @@ import {
   candidatesOf,
   currentOutput,
   examinePick,
+  existingPartFills,
   existingTarget,
   mergedOf,
   mergedValue,
@@ -693,6 +694,19 @@ function factValue(
   }
 }
 
+/**
+ * Whether the operator gave the lot's quantity: its own, or for a lot they made, a batch default it
+ * inherits. An agent lot never takes the default, as approval reads it.
+ */
+function quantityGiven(context: LotContext) {
+  const { lot, input } = context
+  if (lot.quantity.mode !== 'inherit') {
+    return true
+  }
+  const fallback = input.capture.defaults.quantity.mode
+  return lot.origin !== 'agent' && fallback !== 'unset' && fallback !== 'inherit'
+}
+
 function factFields(context: LotContext): LotField[] {
   const facts = lotOutput<ExamineFactsV1Dto>(context, 'examine-facts/1')
   if (!facts) {
@@ -706,7 +720,7 @@ function factFields(context: LotContext): LotField[] {
     }
     const operator =
       field === 'quantity'
-        ? context.lot.quantity.mode !== 'inherit'
+        ? quantityGiven(context)
         : decidedStockFact(context.input.capture, context.lot.id, field) !== undefined
     const path = `examine-facts/1:${field}`
     const base = {
@@ -958,7 +972,8 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
     const operator =
       shownOnly === undefined && context.spec !== undefined && given.candidate
         ? given.candidate.current(context.spec) !== undefined
-        : shownOnly === 'gap_fill_unconfirmed' && researchFillConfirmed(context, given)
+        : shownOnly === 'gap_fill_unconfirmed' &&
+          parameterFillState(context, given.template_pk) === 'ready'
     const alternatives = (given.alternatives ?? []).map((other, index) => ({
       value: other.value,
       text: other.value,
@@ -994,24 +1009,42 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
   return fields
 }
 
-/** Whether the operator confirmed a key parameter fill for this lot's existing Part. */
-function researchFillConfirmed(context: LotContext, given: ResearchValue) {
-  const target = context.existing?.target
-  return (context.input.fillConfirmations ?? []).some(
-    (fill) =>
-      fill.lot_id === context.lot.id &&
-      fill.part_pk === target?.part_pk &&
-      fill.template_pk === given.template_pk,
+/**
+ * The lot's own fill of a key parameter on its existing Part, as Review's fills read it: only a
+ * lot filling what's missing has one, for a parameter Match still finds missing, and a kept
+ * confirmation Match can no longer check is not ready.
+ */
+function parameterFillState(context: LotContext, template: string | undefined) {
+  const existing = context.existing
+  if (!existing || template === undefined) {
+    return undefined
+  }
+  const fills = existingPartFills(
+    [existing],
+    context.part.part.id,
+    () => currentOutput<ResearchV1Dto>(context.part, 'research/1'),
+    {
+      imageVersions: [],
+      datasheetSubjects: new Set(),
+      fills: context.input.fillConfirmations ?? [],
+      // Whether this deployment can apply a fill doesn't change who gave its value.
+      stageEffects: true,
+    },
+    context.part.media,
   )
+  return fills.find(
+    (fill) =>
+      fill.kind === 'parameter' && fill.lot_id === context.lot.id && fill.template_pk === template,
+  )?.state
 }
 
 function researchShownOnly(context: LotContext, given: ResearchValue): ShownOnlyReason | undefined {
-  const existing = context.existing
-  if (existing) {
-    const missing = (existing.candidate?.missing ?? []).some(
-      (item) => item.kind === 'parameter' && item.template === given.template_pk,
-    )
-    return given.field === 'parameter' && missing ? 'gap_fill_unconfirmed' : 'existing_part'
+  if (context.existing) {
+    const state =
+      given.field === 'parameter' ? parameterFillState(context, given.template_pk) : undefined
+    return state === 'needs_confirmation' || state === 'ready'
+      ? 'gap_fill_unconfirmed'
+      : 'existing_part'
   }
   return given.candidate ? undefined : 'no_import_target'
 }

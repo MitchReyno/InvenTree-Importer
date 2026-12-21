@@ -866,6 +866,23 @@ describe('facts', () => {
       asked: true,
     })
   })
+
+  test.each([
+    { maker: 'an agent', origin: 'agent', fallback: 'set', given: false },
+    { maker: 'the operator', origin: undefined, fallback: 'set', given: true },
+    { maker: 'the operator', origin: undefined, fallback: 'unset', given: false },
+  ] as const)(
+    'a lot $maker made, inheriting a $fallback default: the operator gave it is $given',
+    ({ origin, fallback, given }) => {
+      const snapshot = capture({ lot: { origin } })
+      snapshot.defaults.quantity =
+        fallback === 'set' ? { mode: 'set', value: '25' } : { mode: 'unset' }
+      const quantity = byKey(fields({ processing: jobs, capture: snapshot }), 'quantity')
+      assert.strictEqual(quantity.operator, given)
+      assert.strictEqual(valueOutcome(quantity, HOLDING).used, given ? 'accepted' : 'held')
+      assert.strictEqual(valueOutcome(quantity, HOLDING).asked, !given)
+    },
+  )
 })
 
 describe('tags', () => {
@@ -1054,6 +1071,16 @@ describe('Research', () => {
     assert.isFalse(stale.operator)
     assert.strictEqual(stale.shownOnly, 'existing_part')
     assert.strictEqual(valueOutcome(stale, PROVISIONAL).used, 'shown')
+    // A lot adding stock fills no gap, even where its Part has one and a confirmation is kept.
+    const adding = structuredClone(decided)
+    const outcome = adding.lots[0].outcome as unknown as { basis: { decision: string } }
+    outcome.basis.decision = 'add_stock'
+    const added = byKey(
+      fields({ processing: jobs, match: adding, fillConfirmations: confirmedFill }),
+      'parameter:template:201',
+    )
+    assert.isFalse(added.operator)
+    assert.strictEqual(added.shownOnly, 'existing_part')
   })
 
   test.each([
