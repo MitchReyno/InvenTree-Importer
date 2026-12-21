@@ -794,6 +794,44 @@ The survey found that no agent value fills a record field today. A field shows c
   - `RecordDetail.outcomes.test.tsx`, `FieldQuestionLines.test.tsx`, `command-refusal.test.ts`, and a `RecordsStage.reads` case reading questions with no chat.
   - Mutations caught: the Unconfirmed marker off, the changed-question code unread, and the Processing read left disabled for asked records.
 
+### PR-B task 6: the field-outcomes sequence test, with 4.2 and 5.2
+
+- **The test.** `tests/processing/field-outcomes-sequence.integration.test.ts` (harness `intake/field-outcomes`, four runs in CI) runs sixteen steps on a formed `/7` batch, starting from a generated Low setting.
+  - **Events:** identity and facts publishes at each level, using the lead's last read so operator events land between its tool calls. Also:
+    - stock-field answers with the shown or an old basis;
+    - Part starts with a current or stale `field_basis`;
+    - the operator's quantity, a Review confirm, Confirm all and settings saves;
+    - Review's material, as preparation reads it;
+    - successor claims and Research turns.
+  - **After every step:**
+    - the questions shown equal those worked out from a fresh `lotFieldState`;
+    - no field the operator gave is asked, and every operator value is accepted;
+    - the stock record's quantity use equals its fresh `valueOutcome`;
+    - Records raises neither `/7` issue but the one design D8 gives.
+  - **Per event:**
+    - an answer or start applies only with the basis shown now;
+    - an answered field becomes the operator's and stops being asked;
+    - Review's material blocks each lot with exactly D8's issue, and with `quantity_required` exactly when no quantity is set or accepted;
+    - no Research turn sends anything while the lot's identity holds its stages.
+- **Departures from the design's event list.**
+  - Match settling and the operator's answer to Match's question are not generated. Match settles once when the batch forms, and the gate test pins settling with a question still shown.
+  - Identify-mode amendments are left to the gate test below.
+  - Review's material stands in for preparation: the processing fixture mounts no Review routes, and a formed batch's lots never pass preparation's own checks (no Part choice).
+- **Found while writing it.**
+  - My first "stale" answer reused the last basis seen, which equals the current one when the question has not moved, so a server accepting any basis passed. Stale sends now use the newest basis that differs, or one never shown.
+  - Runs started from the default setting rarely met a Low value under holding, so a reader ignoring the saved settings passed. Each run now starts from a generated setting.
+  - Both mutations are caught now.
+- **Task 4.2's last case: full mode after identify-mode Research.** Writing it showed the design's case is narrower than its wording.
+  - A Research amendment's MPN and manufacturer never ask (`asks: false`), so even Low under the holding setting they are provisional and hold nothing.
+  - After identify mode, only an Examine field still doubtful can hold, such as a Low manufacturer Research left in place. Undetermined ones stop holding once Match settles (D1).
+  - The gate decides full mode the same way however full mode was reached, and `gate.service.integration.test.ts` pins a Low Examine identity holding it.
+  - The new case in `identify.integration.test.ts` pins the transition itself: after a Low Research MPN under holding, Match leaves identify mode, and neither Research nor Images is held.
+  - Building an Examine Low manufacturer into the identify fixture needs the lead's session in the `beforeMatch` hook, which is out of proportion to a path the gate test already covers.
+  - I first wrote the case expecting a hold; the failure is how I found this.
+- **Task 5.2's approval refusal after a settings change.** A preparable lot needs a Part choice, a location and Match's validation, which neither fixture here builds. The refusal rests on two pinned facts:
+  - the settings change alters the lot's review digest (`media-material.service.integration.test.ts`);
+  - preparation demands a current review for every selected subject (`current_review_required` in `prepare-selection.service.ts`, covered by `tests/processing/stage-preparation.functional.test.ts`).
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

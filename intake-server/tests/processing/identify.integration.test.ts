@@ -15,6 +15,7 @@ import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
+import { identityHoldsStages } from '#/processing/field-questions.service.ts'
 import { validationStanding } from '#/processing/match/validation.service.ts'
 import {
   matchOwningStage,
@@ -22,6 +23,8 @@ import {
   researchOwnedLots,
 } from '#/processing/match/work.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -375,6 +378,53 @@ describe('identify', () => {
       (change) => change.kind === 'match' && change.mode,
     )
     assert.deepEqual(mode?.mode, { stage: 'research', mode: 'full' })
+  })
+
+  test('full mode after an identify-mode search is not held by the MPN Research identified, even Low', async (t) => {
+    const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+    const reader = await fakeReader(t, fixture)
+    const gate = (stage: 'research' | 'images') =>
+      transaction(fixture.api.pool, (client) => matchGate(client, lot.id, stage))
+    const lowValues = async (low_confidence: 'provisional' | 'holding') => {
+      const saved = await readAgentSettings(fixture.api.pool, fixture.config)
+      await saveAgentSettings(fixture.api.pool, fixture.config, {
+        ...singleProvider({
+          expected_revision: saved.revision,
+          selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+        }),
+        low_confidence,
+      })
+    }
+    await lowValues('holding')
+    const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    // Identify-mode Research works while nothing is identified.
+    assert.strictEqual((await gate('research')).allowed, true)
+    const source = noteSource(session.input)
+    const published = await propose(
+      fixture,
+      token,
+      amendment(session.input, {
+        resolution: 'resolved',
+        mpn: '1N4148',
+        manufacturer: 'Diodes',
+        mpn_evidence: { confidence: 'low', sources: [source] },
+      }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+    assert.notStrictEqual((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
+    // Research's identity never asks, so even Low under the holding setting it is provisional:
+    // the exemption for identify mode ends without holding the full work that follows.
+    assert.notDeepEqual(await gate('research'), { allowed: false, reason: 'held' })
+    assert.notDeepEqual(await gate('images'), { allowed: false, reason: 'held' })
+    const holds = await transaction(fixture.db.pool, (client) =>
+      identityHoldsStages(client, lot.id),
+    )
+    assert.isFalse(holds)
   })
 
   test('a replacing amendment opens a conflict question and searches nothing, even with an alias', async (t) => {

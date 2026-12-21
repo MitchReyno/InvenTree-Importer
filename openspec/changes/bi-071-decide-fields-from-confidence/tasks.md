@@ -143,7 +143,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 4.1 RED: the facts stay current after an operator's quantity and its answer; the existing sequence test's invariant is updated.
 
-- [ ] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
+- [x] 4.2 RED: the gate holds full-mode Research and Images for a Low MPN or manufacturer under the hold setting and for an undetermined one until Match settles, releases on the answer, a Match decision or (for an undetermined field, or an MPN or manufacturer whose counterpart is blank) Match settling with the question still shown, and holds neither Match nor identify-mode Research; full mode after an identify-mode search waits while a field holds.
 
 - [x] 4.3 GREEN: currentness and the gate.
 
@@ -195,9 +195,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 6.1 Write the generator (including Confirm all, and a Part start or `part` create from an identity answer with a current or stale `field_basis`) and the invariants, including those for a Part with no spec.
+- [x] 6.1 Write the generator (including Confirm all, and a Part start or `part` create from an identity answer with a current or stale `field_basis`) and the invariants, including those for a Part with no spec.
 
-- [ ] 6.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
+- [x] 6.2 Run the seed search at `TEST_PROFILE=deep`; add a regression for each failure found and fix it.
 
 ## 7. Approve the rest of the display
 
