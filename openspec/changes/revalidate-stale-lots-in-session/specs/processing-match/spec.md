@@ -2,7 +2,7 @@
 
 ### Requirement: The identity revision follows what the identity says
 
-A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, or which of them could not be determined, an operator's SKU counting as an alias. Which proposal, stage or operator gave a value, and match notes, SHALL NOT count.
+A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, or which of them could not be determined, an operator's SKU counting as an alias. Which proposal, stage or operator gave a value, and match notes other than aliases, SHALL NOT count.
 
 #### Scenario: The same identifiers from a new identity
 

@@ -68,6 +68,12 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 - **WHEN** the lead publishes A's identity with a different MPN before Match settles
 - **THEN** the session gets no second hold, and gets one decision item once Match settles
 
+#### Scenario: A correction while a settlement is in flight
+
+- **GIVEN** a Research session holding lot A, whose new identity's search Match has not yet settled
+- **WHEN** the operator corrects a reading A's identity cites, and then Match settles the search
+- **THEN** the session gets a hold, the settlement's `match` item does not end it, and the session stays held until the lead publishes A's identity again and Match settles that
+
 #### Scenario: Same content after a hold, nothing to decide
 
 - **GIVEN** a running Research session holding lot A, with no output on A yet, held after a reading correction staled A's identity
@@ -194,7 +200,7 @@ A `/7` Research or Images session SHALL work under the identity revision it was 
 
 - **GIVEN** a Research session working under lot A's revision 3, after Match settled A at revision 4 and before the session reads its `match` item
 - **WHEN** the session asks the operator about lot A
-- **THEN** it is refused, telling the session to acknowledge A's new identity first, and no question is stored; after `read_inbox` the same question is accepted under revision 4
+- **THEN** it is refused, telling the session to wait for A's new identity and acknowledge it first, and no question is stored; after `read_inbox` the same question is accepted under revision 4
 
 #### Scenario: Acknowledged, then published
 

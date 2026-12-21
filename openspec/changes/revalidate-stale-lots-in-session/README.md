@@ -41,12 +41,12 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 - Needs [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) (BI-072): its notices, quiet period, steering check and session responses.
 - [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) (BI-068) lists this change as a prerequisite, since both change how lots stay in running sessions.
 
-## Open decisions
+## Decisions
 
 Planning drafted each with a recommendation, and added a sixth (RV-6: which identity changes keep the lot). [notes.md](notes.md#decisions) records them as RV-1 to RV-6, all decided by Mitch on 2026-12-21: a `keep_output` tool, taking a patch of the changed fields; a revision that follows what the identity says; a lot before its first turn waits in its group; the session closes only the questions the identity change answered, made invalid or made redundant; every identity change keeps the lot (Examine's, an operator's identity correction, an amendment), while a Part choice that relinks the lot is a Match decision and still requeues. The revision raised RV-7, decided the same day: an answer to a question asked before the identity changed commits as today.
 
-- How a session marks an earlier output valid for a new revision: a new tool, or a `publish` that cites the earlier output.
-- Whether a partial redo keeps the unaffected values of the earlier output current.
-- What the identity revision follows: the MPN, manufacturer and keys only, or everything but the proposal ID.
-- Whether a lot that has not had its first turn is still released, as `claimGroupLots` does today.
-- What happens to a session's open questions and flags on a lot whose identity went stale.
+- How a session marks an earlier output valid for a new revision: decided, RV-1 (a `keep_output` tool).
+- Whether a partial redo keeps the unaffected values of the earlier output current: decided, RV-2 (`keep_output` takes a patch).
+- What the identity revision follows: decided, RV-3 (what the identity says).
+- Whether a lot that has not had its first turn is still released: decided, RV-4 (it waits in its group).
+- What happens to a session's open questions and flags on a lot whose identity went stale: decided, RV-5 (the session closes the ones the change settled; flags stay).

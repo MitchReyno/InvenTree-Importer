@@ -390,6 +390,71 @@ The coordinator also checked these and found them sound:
 - **`ask` refused mid-hold, then a same-content republish.** Once the stale identity is replaced, `identityPinCurrent` holds again (same revision, current identity), so `ask` is allowed from then on.
 - **BI-072's blocking-question response to an override notice on a lot that is not held.** Unaffected: the refusal applies only while the session's identity check for that lot fails.
 
+### Review round 4 (Opus subagent on `95c37d1bd`)
+
+The round 3 fixes were verified. Round 4 found two blocking and seven non-blocking findings, all fixed in the plan; none goes to the issue register.
+
+**Two rounds in a row found the same class: hold bookkeeping.** Round 3 found holds that were never answered by an item. Round 4 found that "answered" compared items on two lineages by sequence or time. Following the convergence rule, the plan now states the shared rule once, in design D5 ("The hold rule"), and every reader uses it:
+
+- `holdStoppedLots`' dedupe;
+- the same-revision sender's "unanswered hold" condition;
+- the state table rows for `identity_hold` and the decision items;
+- the two hold invariants;
+- the sessions spec scenarios.
+
+The rule as written:
+
+> A hold for lot L on group G is answered when the lot's job lineage J (the member of G for L) holds a `match` or `identity_decision` item for L whose generation answers it: a `search` hold at generation `g` is answered by such an item at generation `g` or later; a `stale` hold at generation `g` is answered only by one at a generation later than `g`, since a settlement already in flight for `g` settles the identity the correction staled.
+
+The hold is read from G's lineage and the decision items from J's, each by the generation in its key (`identity_hold:<lot>:<g>:<cause>`, `match:<lot>:<settled generation>:…`, `identity_decision:<lot>:<generation>:<lineage>`). Nothing compares sequence numbers or times. D5 checks the rule against four orders:
+
+- a correction, then a same-content republish;
+- a correction, then a republish with other content;
+- two corrections before settlement;
+- a settlement in flight when a correction lands.
+
+The sessions spec has a scenario for the last one and task 4 has all four, so the class is tested directly.
+
+**Blocking**
+
+1. **"Newer than" compared items on two lineages.** Holds go on the group's lineage (`notifyGroup`, `intake-server/src/processing/lot-groups.service.ts:137-151`); `match` items go on the lot's job lineage (`sendMatchItem`, `processing/match/queue.service.ts:211`, `:268-283`). Inbox `seq` is per lineage (`intake-server/src/agents/schema.ts:133-141`), and `created_at` is the transaction's start. Fixed by the hold rule above, which compares by generation. `requestedBy`, a Research proposal's job lineage, maps to its group through `groupHolding` (`processing/lot-groups.service.ts:75`).
+2. **`claimPinnedIdentity`'s repair never makes an identity current.** It writes `insertBrokenPinsStale`, cascades, tells the owner and returns `current: false` (`processing/stable-identity.service.ts:481-520`). The D5 clause that sent an item from the repair, and its state-table setter, are deleted. The repair stays a hold caller (it stops an identity), and its hold is answered by the lead's next identity through `requestSearch`.
+
+**Non-blocking**
+
+1. **The D8 "Asked under a revision" bullet.** It is now limited to a lot Match holds (`match_hold`, the same revision). A question asked after the identity changed, before acknowledging, is refused.
+2. **The refusal message.** It is now "This lot's identity changed. Wait for its new identity, then acknowledge it (read_inbox) before asking about it." (`flag`: "…before flagging it."), matching `publish`'s wording, in D8 and the spec scenario. It no longer loops before Match settles.
+3. **processing-match spec.** It now reads "match notes other than aliases SHALL NOT count", since Examine's alias notes count (`processing/match/identity.service.ts:176-181`).
+4. **proposal.md.** Outcome 5, scope item 2 and Impact now include the `ask` and `flag` refusal.
+5. **README.** The "Open decisions" section is now "Decisions", with each item marked decided by its RV id.
+6. **`MAX_MERGED_FIELDS`.** D1's content is taken before the cap (`identity.service.ts:25`, applied at `:239`): the merge and the cap become two steps, so a change past the 64th field advances the revision. Task 2 has the vector. It is simple, so it is fixed rather than deferred.
+7. **Ungrouped lot sessions.** D5 says a retained ungrouped `/7` lot session gets no hold, and that this is harmless: D3's store checks refuse its stores and its claim waits on `lotMayRun`. Task 4 has the control case.
+
+**Pre-review impact check of the fixes**
+
+- **The hold rule (B1).** Writers of the items it reads:
+  - `grep -rn "notifyGroup(\|groupHolding(" intake-server/src` (tests excluded):
+    - `processing/lot-groups.service.ts:75` and `:83`: `groupHolding` and its lineage helper; used for `requestedBy`, so the fix applies.
+    - `:125`: `lot_left`, not a hold or a decision item; no.
+    - `:137`: the definition of `notifyGroup`; `holdStoppedLots` uses it.
+    - `:162` and `:166`: `holdInGroups`, `match_hold`; no, since the rule reads only `identity_hold` and decision items.
+  - `grep -rn "sendMatchItem(" intake-server/src`: `processing/match/queue.service.ts:211` (the lot's job lineage) and the definition at `:268`. The generation comes from `row.settledGeneration` (`:278`), so the fix reads it.
+  - `identity_hold` and `identity_decision` are unbuilt (`grep -rn "identity_hold\|identity_decision" intake-server/src`: no matches), so their keys are set only by this design.
+  - Readers in the plan: `grep -n "unanswered hold" design.md` finds the hold paragraph, the hold rule, the four orders, the same-revision bullet and both state-table rows. All now say "by the hold rule". The two invariants are reworded to the rule.
+- **The repair (B2).** `grep -rn "claimPinnedIdentity(" intake-server/src`:
+  - `processing/stable-identity.service.ts:481`: the definition, which returns `current: false` on every path after a failed check.
+  - Its callers pass it as `PinCheck` (D3's table). Removing the item clause changes nothing they read.
+- **The content before the cap (NB6).** `grep -rn "mergeIdentity(" intake-server/src`:
+  - `processing/match/identity.service.ts:205`: the definition.
+  - `processing/match/correction.service.ts:124`, `processing/match/identity-work.service.ts:472`, `:509` and `processing/match/read.service.ts:114`: these keep the capped result, unchanged.
+  - Only `requestSearch`'s content reads the uncapped step.
+
+### Coordinator's adversarial pass before review round 5 (2026-12-21)
+
+- **A correction, then the lead's republish.** The hold sits at the row's generation g. The republish's search at g+1 answers it, whether by the same-revision item or by the `match` item.
+- **A correction while a search at g+1 is requested but not settled.** The `stale` hold is keyed at g+1 and needs a later generation. The in-flight settlement searches the identity the correction staled, so it correctly does not answer the hold.
+- **The lead never republishes.** The lot stays held, which is correct because its identity is stale. BI-072 tells the lead to republish.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
