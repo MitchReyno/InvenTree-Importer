@@ -173,7 +173,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 5.3 GREEN: the projections, Review's material, preparation and approval.
 
-- [ ] 5.4 RED then GREEN: component tests for the minimal display (an accepted value shows no confirm prompt; a provisional one is marked "Unconfirmed"; an asked field has a question line with Answer), then build it.
+- [x] 5.4 RED then GREEN: component tests for the minimal display (an accepted value shows no confirm prompt; a provisional one is marked "Unconfirmed"; an asked field has a question line with Answer), then build it.
 
 - [ ] 5.5 Verify the named tests and the flows `review-lots-records`, `approval-prepare` and `capture-proposed-values`.
 

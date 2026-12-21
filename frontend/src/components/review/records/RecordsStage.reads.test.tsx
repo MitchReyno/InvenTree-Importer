@@ -372,6 +372,55 @@ describe('CompanyDecision', () => {
     await waitFor(() => expect(chat).toHaveBeenCalledOnce())
   })
 
+  it('reads a /7 record’s field questions from Processing, even with no agent chat', async () => {
+    const user = userEvent.setup()
+    const lotId = records.records.find((item) => item.label === 'Carbon film resistor')!.lot_ids[0]
+    const processing = {
+      read: vi.fn(async () => ({
+        jobs: [],
+        field_questions: [
+          {
+            lot_id: lotId,
+            field: 'quantity',
+            prompt: 'How many resistors are in the bag?',
+            step: {
+              id: 'quantity',
+              prompt: 'How many?',
+              assumption: 'Held until answered.',
+              answer: { kind: 'number' },
+            },
+            basis: 'b'.repeat(64),
+          },
+        ],
+      })),
+      session: vi.fn(),
+    } as unknown as ProcessingClient
+    const asked = {
+      ...records,
+      records: records.records.map((item) =>
+        item.label === 'Carbon film resistor'
+          ? { ...item, asked: [{ field: 'quantity', line: 'holds_approval' }] }
+          : item,
+      ),
+    } as BatchRecordsDto
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => asked) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
+    const lines = within(detail).getByRole('list', { name: 'Open questions' })
+    expect(await within(lines).findByText('How many resistors are in the bag?')).toBeTruthy()
+    expect(within(lines).getByRole('button', { name: 'Answer' })).toBeTruthy()
+  })
+
   it('sends no Ask from records read at another revision', async () => {
     const user = userEvent.setup()
     const chat = vi.fn(async () => ({ id: 'inbox' }))

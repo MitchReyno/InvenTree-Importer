@@ -1,0 +1,200 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { render } from '#/test/render'
+import { batchCommands } from '#/test/batch-commands'
+import { BatchCommandsProvider, type BatchCommands } from '#/context'
+import type { FieldAnswerCommand } from '#/capture/types'
+import { RecordDetail } from './RecordDetail'
+
+const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
+
+const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
+
+const lotId = id(101)
+
+const category = {
+  id: id(901),
+  model: 'category',
+  pk: '81',
+  target_context_id: context,
+  label: 'Crystals',
+  observed_at: '2026-12-01T00:00:00.000Z',
+  mapping: { kind: 'category' },
+}
+
+const batch = {
+  id: id(1),
+  title: 'Bench drawer',
+  revision: '9',
+  archived: false,
+  target_context_id: context,
+  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  parts: [],
+  lots: [
+    {
+      id: lotId,
+      label: 'Crystal tray',
+      revision: '1',
+      contribution_key: id(201),
+      part_subject_id: null,
+      quantity: { mode: 'inherit' },
+      location: { mode: 'inherit' },
+      origin: 'agent',
+    },
+  ],
+  observations: [category],
+  notes: [],
+  selections: [],
+} as unknown as CaptureSnapshotDto
+
+const lot = (record: Partial<BatchRecordDto>) =>
+  ({
+    key: `lot:${lotId}`,
+    type: 'stock',
+    label: 'Crystal tray',
+    state: 'ready',
+    target: null,
+    fields: [],
+    part_ids: [],
+    lot_ids: [lotId],
+    ...record,
+  }) as unknown as BatchRecordDto
+
+const estimate = (used: 'accepted' | 'provisional') => ({
+  name: 'quantity',
+  value: '50',
+  origin: { kind: 'estimate', step: 'examine', proposal_id: id(700), used },
+})
+
+function show(record: BatchRecordDto, extra: { questions?: FieldQuestionDto[] } = {}) {
+  const commands = batchCommands({ answerField: vi.fn<FieldAnswerCommand>(async () => false) })
+  const save = vi.fn(async () => true)
+  render(
+    <BatchCommandsProvider value={commands}>
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={save}
+        disabled={false}
+        reportFor={() => () => undefined}
+        {...extra}
+      />
+    </BatchCommandsProvider>,
+  )
+  return { answerField: commands.answerField as BatchCommands['answerField'], save }
+}
+
+const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${name} as saved`) })
+
+describe('a /7 record’s values by their outcome', () => {
+  it('shows an accepted value as used, with no prompt to accept or confirm it', async () => {
+    show(lot({ fields: [estimate('accepted')] } as Partial<BatchRecordDto>))
+    expect(within(row('Quantity')).queryByText('Unconfirmed')).toBeNull()
+    await userEvent.click(within(row('Quantity')).getByRole('button', { name: /Source/ }))
+    expect(screen.getByText(/used as the quantity/)).toBeTruthy()
+    expect(screen.queryByText(/accept or replace/)).toBeNull()
+  })
+
+  it('marks a provisional value Unconfirmed, and says to confirm or replace it', async () => {
+    show(lot({ fields: [estimate('provisional')] } as Partial<BatchRecordDto>))
+    expect(within(row('Quantity')).getByText('Unconfirmed')).toBeTruthy()
+    await userEvent.click(within(row('Quantity')).getByRole('button', { name: /Source/ }))
+    expect(screen.getByText(/unconfirmed; confirm or replace it/)).toBeTruthy()
+  })
+
+  it('marks proposed values held or unconfirmed by how they are used', () => {
+    show(
+      lot({
+        proposed_values: [
+          {
+            field: 'packaging',
+            label: 'Packaging',
+            value: 'Tube',
+            step: 'examine',
+            proposal_id: id(700),
+            state: 'proposed',
+            confirm: null,
+            used: 'provisional',
+            reasons: ['medium'],
+          },
+          {
+            field: 'condition',
+            label: 'Condition',
+            value: 'Used',
+            step: 'examine',
+            proposal_id: id(700),
+            state: 'proposed',
+            confirm: null,
+            used: 'held',
+            reasons: ['low'],
+          },
+        ],
+      } as Partial<BatchRecordDto>),
+    )
+    const section = screen.getByRole('region', { name: 'Proposed values' })
+    const packaging = within(section).getByRole('listitem', { name: 'Packaging: Tube' })
+    expect(within(packaging).getByText('Unconfirmed')).toBeTruthy()
+    const condition = within(section).getByRole('listitem', { name: 'Condition: Used' })
+    expect(within(condition).getByText('Held for an answer')).toBeTruthy()
+    expect(within(condition).getByText(/Not used until its question is answered/)).toBeTruthy()
+  })
+})
+
+describe('starting the Part an agent-made lot proposes', () => {
+  const spec = {
+    name: 'HC-49 16 MHz crystal',
+    category: {
+      observation_id: id(901),
+      target_context_id: context,
+      model: 'category',
+      pk: '81',
+    },
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  }
+  const proposedPart = {
+    key: `part:proposed:${lotId}`,
+    type: 'part',
+    label: 'HC-49 16 MHz crystal',
+    state: 'choose',
+    target: null,
+    fields: [],
+    part_ids: [],
+    lot_ids: [lotId],
+    decision: { code: 'part_choice_required', detail: 'Confirm the proposed Part.' },
+    confirm_all: { kind: 'start_part', label: spec.name, spec, lot_ids: [lotId] },
+  } as unknown as BatchRecordDto
+
+  it('prefills the form from the proposal and starts the Part for the lot', async () => {
+    const { save } = show(proposedPart)
+    expect(screen.getByRole('textbox', { name: 'New Part name' })).toHaveProperty(
+      'value',
+      'HC-49 16 MHz crystal',
+    )
+    await userEvent.clear(screen.getByRole('textbox', { name: 'New Part name' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'HC-49 crystal')
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new Part' }))
+    expect(save).toHaveBeenCalledWith({
+      kind: 'start_part',
+      label: 'HC-49 crystal',
+      spec: { ...spec, name: 'HC-49 crystal' },
+      lot_ids: [lotId],
+    })
+  })
+
+  it('leaves the category to choose when the proposal has none observed', () => {
+    show({
+      ...proposedPart,
+      confirm_all: undefined,
+    } as unknown as BatchRecordDto)
+    expect(screen.getByRole('textbox', { name: 'New Part name' })).toHaveProperty('value', '')
+    expect(screen.getByRole('button', { name: 'Start a new Part' })).toHaveProperty(
+      'disabled',
+      true,
+    )
+  })
+})

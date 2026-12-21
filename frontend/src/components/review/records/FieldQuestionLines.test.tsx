@@ -1,0 +1,154 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { BatchRecordDto, FieldQuestionDto } from '@invimport/contracts'
+import { render } from '#/test/render'
+import { batchCommands } from '#/test/batch-commands'
+import { BatchCommandsProvider } from '#/context'
+import type { FieldAnswerCommand } from '#/capture/types'
+import { FieldQuestionLines } from './FieldQuestionLines'
+
+const lotId = '0b6f9a52-4e1d-4c1a-9f65-000000000101'
+const basis = 'a'.repeat(64)
+
+const record = {
+  key: `lot:${lotId}`,
+  type: 'stock',
+  label: 'Crystal tray',
+  state: 'ready',
+  target: null,
+  fields: [],
+  part_ids: [],
+  lot_ids: [lotId],
+  asked: [
+    { field: 'quantity', line: 'holds_approval' },
+    { field: 'mpn', line: 'holds_stages' },
+  ],
+} as unknown as BatchRecordDto
+
+const question = (step: FieldQuestionDto['step']): FieldQuestionDto => ({
+  lot_id: lotId,
+  field: 'quantity',
+  prompt: 'How many crystals are in the tray?',
+  step,
+  basis,
+})
+
+function show(questions?: FieldQuestionDto[], disabled = false) {
+  const answerField = vi.fn<FieldAnswerCommand>(async () => false)
+  render(
+    <BatchCommandsProvider value={batchCommands({ answerField })}>
+      <FieldQuestionLines record={record} questions={questions} disabled={disabled} />
+    </BatchCommandsProvider>,
+  )
+
+  return { answerField, lines: screen.getByRole('list', { name: 'Open questions' }) }
+}
+
+describe('FieldQuestionLines', () => {
+  it('shows each asked field’s question and what it holds, and answers a choice as shown', async () => {
+    const { answerField, lines } = show([
+      question({
+        id: 'quantity',
+        prompt: 'How many?',
+        assumption: 'Held until answered.',
+        answer: {
+          kind: 'choice',
+          options: [
+            { id: 'opt-0', label: '50' },
+            { id: 'opt-1', label: '40' },
+          ],
+          other: true,
+        },
+      }),
+    ])
+    expect(within(lines).getByText('How many crystals are in the tray?')).toBeTruthy()
+    expect(within(lines).getByText('Approval waits for this answer.')).toBeTruthy()
+    // MPN and manufacturer are answered by setting them in Review.
+    expect(within(lines).getByText('Research and Images wait for this answer.')).toBeTruthy()
+    expect(within(lines).getByText(/Answer it by setting the MPN in Review/)).toBeTruthy()
+    await userEvent.click(within(lines).getByRole('button', { name: '40' }))
+    expect(answerField).toHaveBeenCalledWith({
+      lot_id: lotId,
+      field: 'quantity',
+      basis,
+      answer: { kind: 'choice', option_id: 'opt-1' },
+    })
+  })
+
+  it('answers a number question with the typed value', async () => {
+    const { answerField, lines } = show([
+      question({
+        id: 'quantity',
+        prompt: 'How many?',
+        assumption: 'Held until answered.',
+        answer: { kind: 'number' },
+      }),
+    ])
+    expect(within(lines).getByRole('button', { name: 'Answer' })).toHaveProperty('disabled', true)
+    await userEvent.type(within(lines).getByRole('textbox', { name: 'Your answer' }), ' 48 ')
+    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(answerField).toHaveBeenCalledWith({
+      lot_id: lotId,
+      field: 'quantity',
+      basis,
+      answer: { kind: 'number', value: '48' },
+    })
+  })
+
+  it('sends something else typed for a quantity as a number', async () => {
+    const { answerField, lines } = show([
+      question({
+        id: 'quantity',
+        prompt: 'How many?',
+        assumption: 'Held until answered.',
+        answer: {
+          kind: 'choice',
+          options: [
+            { id: '0', label: '50' },
+            { id: '1', label: '40' },
+          ],
+          other: true,
+        },
+      }),
+    ])
+    await userEvent.type(within(lines).getByRole('textbox', { name: 'Something else' }), '45')
+    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(answerField).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: { kind: 'number', value: '45' } }),
+    )
+  })
+
+  it('offers no Answer before the questions are read', () => {
+    const unread = show()
+    expect(within(unread.lines).getAllByText('A question about this value is open.')).toHaveLength(
+      2,
+    )
+    expect(within(unread.lines).queryByRole('button')).toBeNull()
+  })
+
+  it('disables Answer while the record is read-only', () => {
+    const { lines } = show(
+      [
+        question({
+          id: 'quantity',
+          prompt: 'How many?',
+          assumption: 'Held until answered.',
+          answer: {
+            kind: 'choice',
+            options: [
+              { id: 'a', label: '50' },
+              { id: 'b', label: '40' },
+            ],
+            other: false,
+          },
+        }),
+      ],
+      true,
+    )
+    for (const button of within(lines).getAllByRole('button')) {
+      expect(button).toHaveProperty('disabled', true)
+    }
+    expect(within(lines).queryByRole('textbox')).toBeNull()
+  })
+})

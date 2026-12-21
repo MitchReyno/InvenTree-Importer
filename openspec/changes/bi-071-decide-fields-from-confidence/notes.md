@@ -771,6 +771,29 @@ The survey found that no agent value fills a record field today. A field shows c
   - Mutations caught: dropping the held filter, `acceptedPartSpec` adding nothing, keeping an accepted parameter proposed, preparation ignoring the accepted spec.
 - **Task 5.2's end-to-end approval refusal after a settings change** is left to task 6's sequence test, which drives preparation and approval with settings events. A preparable lot whose values change with the settings needs a lead's custom outputs on the full pipeline fixture, and the sequence test builds that state. What it relies on is already pinned: the settings change alters the lot's review digest (5B), and approval re-derives the material and refuses a changed review.
 
+### PR-B task 5.4 and task 3.4's Part-start form: the minimal display
+
+- **The route had no client.** Task 3 added `POST /batches/{id}/field-answers` on the server, but the OpenAPI generator lists capture paths by hand and never got it, so there was no typed client method. Added the path to `contracts/scripts/generate.cjs` and `captureClient.answerField`.
+- **One command path.** Batch's `edit` and the new `answerField` share one `commit`: one kept input and key until confirmed or definitely refused, and one set of refusal handling.
+  - `captureCommandRefusal` (`frontend/src/capture/command-refusal.ts`) sorts a failure:
+    - a conflict;
+    - a moved-on question (`field_question_changed`): released, then Processing and the saved values are read again after the command ends, since `reloadSavedValues` does nothing while a command is pending;
+    - a definite refusal: `invalid_field_answer` and `field_answers_unavailable`, with their own words, plus the shared set;
+    - an unknown outcome, kept for an exact retry.
+- **Records.**
+  - A field an agent value fills provisionally shows "Unconfirmed".
+  - The estimate's chip says it is used, or unconfirmed, and asks to accept only when it is neither.
+  - Proposed values show "Unconfirmed", "Held for an answer" or "Not imported" by `used`, each with a line saying what it means.
+  - `FieldQuestionLines` lists the record's asked fields. Each line shows the question's prompt, what it holds and the values it was read as. For the four answerable fields it adds the step's choices, plus a typed answer when the step takes one. MPN and manufacturer say to set them in Review.
+  - Before Processing is read, a line shows that a question is open but offers no Answer.
+  - RecordsStage now reads Processing when the selected record has an asked field, with or without an agent chat.
+- **Found in my adversarial pass.** The server's answer mapping (`processing/field-answer.ts`) takes a typed quantity only as `number` and any other typed field only as `text`. My first form picked the kind from the step, so "Something else" on a quantity choice would always have been refused. It now picks the kind from the field, with a test.
+- **Part-start form.** `PartDecision` now also serves an agent-made lot with no Part (`part:proposed:<lot>`), sending `start_part` for the record's lots, and is prefilled from Confirm all's spec: its name, and its category when observed. The Part with no spec keeps sending a `part` create.
+- **Examine** needs no change for the minimal display: its field list never asks for confirmation, and its "Provisional" note shows only while a question is open. Its outcome display stays with task 8 (`LotFields`).
+- Tests:
+  - `RecordDetail.outcomes.test.tsx`, `FieldQuestionLines.test.tsx`, `command-refusal.test.ts`, and a `RecordsStage.reads` case reading questions with no chat.
+  - Mutations caught: the Unconfirmed marker off, the changed-question code unread, and the Processing read left disabled for asked records.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

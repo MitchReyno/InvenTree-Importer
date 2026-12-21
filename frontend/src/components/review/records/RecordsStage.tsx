@@ -162,11 +162,14 @@ export function RecordsStage({
     needsAskSessions(batch, records?.records, type, selected)
   // Shares Processing's read only while a surface could offer Ask; an ask names its session from
   // it and carries no revision, so it waits for a read started after the last live hint.
+  // A `/7` lot's question lines read their questions from the same snapshot.
+  const questionsDemanded =
+    Boolean(processing) && !displayOnly && !fromSnapshot && Boolean(selected?.asked)
   const sessions = useFreshRead({
     queryKey: serverQueryKey(scope, 'processing', batch.id),
     queryFn: () => processing!.read(batch.id),
-    enabled: askDemanded,
-    refetchInterval: askDemanded ? pollInterval : false,
+    enabled: askDemanded || questionsDemanded,
+    refetchInterval: askDemanded || questionsDemanded ? pollInterval : false,
   })
   // An ask names its session from the records shown, so restored records can't send one either.
   // It names its session from the records shown, so they must be this mount's own read as well.
@@ -474,6 +477,7 @@ export function RecordsStage({
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
+                  questions={sessions.data?.field_questions}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup

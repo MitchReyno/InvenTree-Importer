@@ -13,6 +13,7 @@ import type {
 } from '../generated/api.d.ts'
 import type { HeaderWorkQueryDto, InventoryCredentialReplaceDto } from './header.ts'
 import type { CaptureListQueryDto } from './capture.ts'
+import type { FieldAnswerDto } from './processing.ts'
 import type { CatalogueModelDto } from './catalogue.ts'
 import type { BatchDefaultsUpdateDto } from './batch-defaults.ts'
 import type { RecordExistingLookupRequestDto } from './records.ts'
@@ -39,6 +40,16 @@ export function captureClient(baseUrl: string, csrfToken: string, transport: typ
     edit: (id: string, input: CaptureEdit, key: string) =>
       successfulData(
         client.POST('/api/v1/batches/{id}/edits', {
+          params: { path: { id } },
+          body: input,
+          headers: commandHeaders(key),
+        }),
+      ),
+
+    /** Answers a quantity or stock-field question; refused as changed when its basis moved. */
+    answerField: (id: string, input: FieldAnswerDto, key: string) =>
+      successfulData(
+        client.POST('/api/v1/batches/{id}/field-answers', {
           params: { path: { id } },
           body: input,
           headers: commandHeaders(key),

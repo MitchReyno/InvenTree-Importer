@@ -76,6 +76,15 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "POST /api/v1/batches/{id}/field-answers",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "CaptureSnapshot",
+      "requestSchema": "FieldAnswer"
+    }
+  ],
+  [
     "POST /api/v1/batches/{id}/observations",
     {
       "timeoutMs": 10000,

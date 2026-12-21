@@ -6,6 +6,17 @@ import { evidenceWords, knownSources } from '#/operator/value-evidence'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
 
+/** What an estimate does now: used, used until confirmed, or waiting to be accepted. */
+function estimateWhy(step: string, used: string | undefined) {
+  if (used === 'accepted') {
+    return `${step}’s estimate, used as the quantity; replace it on the lot to change it.`
+  }
+  if (used === 'provisional') {
+    return `${step}’s estimate, unconfirmed; confirm or replace it on the lot.`
+  }
+  return `${step}’s estimate; accept or replace it on the lot.`
+}
+
 /** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
 function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
   const step = STEP_LABELS[origin.step]
@@ -14,7 +25,7 @@ function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate
       source: step,
       certainty: 'Estimated',
       tone: 'likely' as const,
-      why: `${step}’s estimate; accept or replace it on the lot.`,
+      why: estimateWhy(step, origin.used),
     }
   }
   const said = evidenceWords(origin)
@@ -23,7 +34,11 @@ function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate
     source: said.kind ? `${step} · ${said.kind}` : step,
     certainty: said.certainty ?? 'Proposed',
     tone: said.tone,
-    why: origin.chosen_because ?? `Proposed by the ${step} step.`,
+    why:
+      origin.chosen_because ??
+      (origin.used === 'accepted'
+        ? `Used from the ${step} step.`
+        : `Proposed by the ${step} step.`),
     evidence: otherValues(origin),
   }
 }

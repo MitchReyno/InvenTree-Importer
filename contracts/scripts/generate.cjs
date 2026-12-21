@@ -257,6 +257,10 @@ async function main() {
         parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureEdit', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
       },
+      '/api/v1/batches/{id}/field-answers': {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
+        post: post('FieldAnswer', 'CaptureSnapshot', '200', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/observations': {
         parameters: [{ name: 'id', in: 'path', required: true, schema: Id }],
         post: post('CaptureObserve', 'CaptureObservation', '201', CAPTURE_TIMEOUT_MS),

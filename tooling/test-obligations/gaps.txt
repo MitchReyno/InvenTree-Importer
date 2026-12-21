@@ -251,7 +251,6 @@ frontend/src/components/review/records/PartDescriptionField.tsx unit-test
 frontend/src/components/review/records/PartEditor.tsx unit-test
 frontend/src/components/review/records/ProposedCompanyEditor.tsx unit-test
 frontend/src/components/review/records/RecordDescription.tsx unit-test
-frontend/src/components/review/records/RecordDetail.tsx unit-test
 frontend/src/components/review/records/RecordsSkeleton.tsx unit-test
 frontend/src/components/review/records/SourcingEditor.tsx unit-test
 frontend/src/components/review/records/StockDetailsEditor.tsx unit-test
