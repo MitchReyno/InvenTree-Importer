@@ -4,7 +4,7 @@ const { join } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { isDeepStrictEqual } = require('node:util')
 const YAML = require('yaml')
-const { changePaths, validate, validateFields } = require('./backlog.cjs')
+const { changePaths, validate, validateFields } = require('./model.cjs')
 const { identifier, proofCheck, slugCheck } = require('./allocation.cjs')
 const fields = new Set(
   'id allocation previousName type priority size conditions intent evidence decision blocker delivery prerequisites priorChange replacement'.split(
@@ -184,8 +184,17 @@ function owners(rows) {
   return validate(rows)
 }
 function readPlanning(root) {
+  for (const file of ['docs/PLANNED_FUNCTIONALITY.md', 'openspec/register-retired.txt']) {
+    if (fs.lstatSync(join(root, file), { throwIfNoEntry: false })) {
+      throw Error('Obsolete ' + file)
+    }
+  }
+
   return owners(
     changePaths(root).map((loc) => {
+      if (fs.lstatSync(join(root, loc.path, 'planning.json'), { throwIfNoEntry: false })) {
+        throw Error('Obsolete planning.json')
+      }
       const file = join(root, loc.path, '.openspec.yaml')
       const data = parse(snapshot(file))
       return { ...loc, ...data, legacyIds: data.id ? [data.id] : [] }

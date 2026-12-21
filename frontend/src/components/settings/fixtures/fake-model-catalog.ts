@@ -173,15 +173,29 @@ export function fakeModelCatalog(state: FixtureListState) {
     landsAt.claude = Number.POSITIVE_INFINITY
   }
 
+  /**
+   * What a read lands, by the method of the version it reads: a key's version is read from the
+   * models API; a setup token's read answers the same again; any other lands the current list.
+   */
+  function landedList(
+    provider: AgentProviderId,
+    authentication: AgentProviderCatalogDto['authentication'],
+  ): AgentProviderCatalogDto {
+    const read = (provider === 'claude' ? claudeList : codexList)
+    if (authentication === 'api_key') {
+      return { ...read('current'), authentication, source: 'api', cli_version: null }
+    }
+
+    return read(state === 'setup_token' ? state : 'current')
+  }
+
   function land(provider: AgentProviderId) {
     const due = landsAt[provider]
     if (due === undefined || Date.now() < due) {
       return
     }
     delete landsAt[provider]
-    // A setup token's read answers the same again; every other read lands the current list.
-    const landed = state === 'setup_token' ? state : 'current'
-    const list = (provider === 'claude' ? claudeList : codexList)(landed)
+    const list = landedList(provider, lists[provider].authentication)
     const now = new Date().toISOString()
     // A read that lands a list stamps it, as the server does when it publishes one.
     // TODO(#1021): a reread that lands no list keeps its first attempt time; the server stamps it.
@@ -189,6 +203,31 @@ export function fakeModelCatalog(state: FixtureListState) {
   }
 
   return {
+    /**
+     * A save adopting a held credential whose check listed models makes that its list, read at
+     * the check time, until the read the save requests lands (`publishCheckList`).
+     */
+    published: (
+      provider: AgentProviderId,
+      authentication: AgentProviderCatalogDto['authentication'],
+      models: AgentProviderCatalogDto['models'],
+      readAt: string,
+    ) => {
+      lists[provider] = {
+        ...lists[provider],
+        state: 'current',
+        authentication,
+        source: 'api',
+        cli_version: null,
+        builtin: false,
+        failure: null,
+        models,
+        read_at: readAt,
+        attempted_at: readAt,
+        read_underway: true,
+      }
+      landsAt[provider] = Date.now() + READ_MS
+    },
     modelCatalog: async (): Promise<AgentModelCatalogDto> => {
       land('claude')
       land('codex')

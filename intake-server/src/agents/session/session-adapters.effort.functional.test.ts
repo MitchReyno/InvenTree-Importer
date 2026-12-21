@@ -827,6 +827,68 @@ describe('session-effort', () => {
     assert.strictEqual(ending.succeeded, true)
   })
 
+  test('claude: a turn the CLI starts after its result for a queued item is read to its own result', async (t) => {
+    const h = await harness(t)
+    await h.useMode('later-turn', { deliver: true })
+    const { turn } = sessionTurn(h, { deliver: true })
+    const delivered: bigint[] = []
+    turn.onDelivered = (seq) => delivered.push(seq)
+    const ending = new WatchedEnding()
+    await run('claude', h, turn, ending)
+    assert.strictEqual(ending.first, undefined)
+    assert.deepEqual(delivered, [1n])
+    const answered = (await h.events()).find((event) => event.event === 'later-turn')
+    assert.strictEqual(answered?.item, 'Operator item, sequence 1')
+  })
+
+  for (const [name, settings, refusal] of [
+    ['another tool', { laterInit: { tools: ['mcp__intake__status'] } }, 'agent_tool_refused'],
+    [
+      'a failed tool server',
+      { laterInit: { mcp_servers: [{ name: 'intake', status: 'failed' }] } },
+      'agent_tool_refused',
+    ],
+    ['another session', { laterInit: { session_id: 'another-session' } }, 'agent_protocol_invalid'],
+    ['another model', { laterInit: { model: 'another-model' } }, 'agent_protocol_invalid'],
+    ['a refused tool call', { laterTurn: 'refuse' }, 'agent_tool_refused'],
+    ['a failed result', { laterTurn: 'error' }, 'agent_turn_failed'],
+    ['no result', { laterTurn: 'no-result' }, 'agent_result_missing'],
+  ] as const) {
+    test(`claude: a turn the CLI starts after its result with ${name} fails the turn`, async (t) => {
+      const h = await harness(t)
+      await h.useMode('later-turn', settings)
+      const ending = new WatchedEnding()
+      const error = await run('claude', h, sessionTurn(h).turn, ending).then(
+        () => assert.fail('the turn failed'),
+        (failure: unknown) => failure,
+      )
+      assert.strictEqual(code(error), refusal)
+      assert.strictEqual(ending.succeeded, true)
+      assert.ok((await h.events()).some((event) => event.event === 'later-turn'))
+    })
+  }
+
+  test('claude: a turn the CLI starts after its result on another key source fails the turn', async (t) => {
+    const h = await harness(t)
+    await h.useMode('later-turn', {
+      apiKeySource: 'ANTHROPIC_API_KEY',
+      laterInit: { apiKeySource: 'none' },
+    })
+    const ending = new WatchedEnding()
+    const running = runClaudeSession(
+      h.host,
+      { ...claude(), authentication: 'api_key' },
+      sessionTurn(h).turn,
+      h.cwd,
+      h.env,
+      signal(),
+      undefined,
+      ending,
+    )
+    await expect(running).rejects.toThrow(/agent_policy_refused/)
+    assert.strictEqual(ending.succeeded, true)
+  })
+
   test('codex: a non-zero exit after the completion leaves a successful turn (characterization)', async (t) => {
     const h = await harness(t)
     await h.useMode('success-then-crash')

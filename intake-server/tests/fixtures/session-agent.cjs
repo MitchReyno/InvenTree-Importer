@@ -3,6 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const readline = require('node:readline')
+const { randomUUID } = require('node:crypto')
 
 const args = process.argv.slice(2)
 // The built-in tools Claude Code 2.1.319 accepts in `--tools`, as reported by the real CLI.
@@ -179,7 +180,7 @@ const withOverrides = (config) => {
   return config
 }
 // Codex 0.166.0 keeps each thread's rollout under `CODEX_HOME/sessions` (confirmed by running it;
-// the change save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
+// the change bi-040-save-agent-settings-together's notes, task 2.1). Without a `CODEX_HOME`, the fake
 // keeps its threads beside the working directory, as before.
 const sessionsDir = process.env.CODEX_HOME
   ? path.join(process.env.CODEX_HOME, 'sessions')
@@ -588,7 +589,79 @@ async function codexOrderingMode(turnId) {
   }
 }
 
-async function claudeOrderingMode(sessionId) {
+/** Settles once a turn the CLI started after its result has written its last frame. */
+let laterTurnWritten = Promise.resolve()
+let markInputClosed
+/** Settles when the app closes the CLI's input. */
+const inputClosed = new Promise((resolve) => (markInputClosed = resolve))
+
+/**
+ * A real 2.1.319 API-key turn on the agent VM (save-agent-settings-together, 2026-12-21): a
+ * foreground command long enough for the CLI to track as a task, the result, then a second init
+ * for the same session that differs from the first only in `cwd` (the command's `cd`) and `uuid`.
+ * Offline, 2.1.319 starts such a turn for an item written during the last model call, even after
+ * its input closes, which the fake waits for; with `deliver` it first waits for an item.
+ * `laterInit` changes the second init, and `laterTurn` is how that turn ends: `answer` (default),
+ * `refuse`, `error` or `no-result`.
+ */
+async function laterTurn(sessionId, init, deliveries, success, refusal) {
+  const task = {
+    task_id: 'bfake0001',
+    run_id: 'fake-run',
+    tool_use_id: 'toolu_fake',
+    session_id: sessionId,
+  }
+  const command = 'cd $(mktemp -d) && sleep 4'
+  send({
+    type: 'system',
+    subtype: 'task_started',
+    ...task,
+    description: command,
+    is_backgrounded: false,
+    task_type: 'local_bash',
+    uuid: randomUUID(),
+  })
+  send({
+    type: 'system',
+    subtype: 'task_notification',
+    ...task,
+    status: 'completed',
+    output_file: '',
+    summary: command,
+    uuid: randomUUID(),
+  })
+  const item = settings.deliver ? await deliveries.next() : undefined
+  laterTurnWritten = (async () => {
+    send(success)
+    // The app closes the input once it reads the result; the queued turn still runs.
+    await inputClosed
+    // Logged first: the app may stop the CLI as soon as it reads a refused init.
+    log({ event: 'later-turn', item })
+    send({
+      ...init,
+      cwd: path.join(init.cwd, 'tmp.fake'),
+      uuid: randomUUID(),
+      ...settings.laterInit,
+    })
+    switch (settings.laterTurn ?? 'answer') {
+      case 'answer':
+        send({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })
+        send(success)
+        return
+      case 'refuse':
+        send(refusal)
+        return
+      case 'error':
+        send({ ...success, subtype: 'error_during_execution', is_error: true })
+        return
+      case 'no-result':
+        return
+    }
+  })()
+  await laterTurnWritten
+}
+
+async function claudeOrderingMode(sessionId, init, deliveries) {
   const success = { type: 'result', subtype: 'success', is_error: false, session_id: sessionId }
   // A tool the session doesn't allow, which the app refuses.
   const refusal = {
@@ -648,6 +721,9 @@ async function claudeOrderingMode(sessionId) {
       send(success)
       await released('release-crash')
       process.exit(3)
+      return true
+    case 'later-turn':
+      await laterTurn(sessionId, init, deliveries, success, refusal)
       return true
     case 'refused-write-then-oom':
       // The test plays the kernel's kill once the write is refused; the app's SIGTERM can't end it.
@@ -997,9 +1073,11 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('start-held'), '')
       await released(settings.holdStart)
     }
-    send({
+    const init = {
       type: 'system',
       subtype: 'init',
+      cwd: process.cwd(),
+      uuid: randomUUID(),
       claude_code_version: settings.reflectVersion ? process.env.ANTHROPIC_API_KEY : '2.1.319',
       permissionMode: 'default',
       output_style: 'default',
@@ -1012,13 +1090,14 @@ if (args[0] === 'app-server') {
       session_id: sessionId,
       model: settings.reflectModel ? process.env.ANTHROPIC_API_KEY : 'fake-claude-model',
       // Real init frames: `ANTHROPIC_API_KEY` on the VM API-key turn under `--bare`, `none` on a VM
-      // subscription turn (save-agent-settings-together notes, 2026-12-19). Unobserved without
+      // subscription turn (bi-040-save-agent-settings-together notes, 2026-12-19). Unobserved without
       // `--bare`; the first VM API-key turn after this change is its check.
       apiKeySource:
         settings.apiKeySource ?? (process.env.ANTHROPIC_API_KEY ? 'ANTHROPIC_API_KEY' : 'none'),
       tools,
       mcp_servers: [{ name: 'intake', status: intake.status }],
-    })
+    }
+    send(init)
     if (mode === 'deferred-call')
       send({
         type: 'assistant',
@@ -1030,7 +1109,7 @@ if (args[0] === 'app-server') {
       fs.writeFileSync(here('turn-held'), '')
       await released(settings.holdTurn)
     }
-    if (await claudeOrderingMode(sessionId)) {
+    if (await claudeOrderingMode(sessionId, init, deliveries)) {
       return
     }
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -1103,5 +1182,9 @@ if (args[0] === 'app-server') {
     await work(() => deliveries.next(), text)
     send({ type: 'result', subtype: 'success', is_error: false, session_id: sessionId })
   })
-  lines.on('close', () => process.exit(0))
+  // The CLI finishes a turn it started after its result even once its input has closed.
+  lines.on('close', () => {
+    markInputClosed()
+    void laterTurnWritten.then(() => process.exit(0))
+  })
 }

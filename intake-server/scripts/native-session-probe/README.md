@@ -8,7 +8,7 @@
 
 These scripts run the installed native CLI against loopback model and MCP stubs with fake credentials and a disposable home.
 They do not perform live inference or prove subscription entitlement. Use the pinned Node version and installed intake-server dependencies.
-They derive from the archived simplify-intake-entry probes; the support module uses the installed MCP v2 Standard Schema interface.
+They derive from the archived bi-006-simplify-intake-entry probes; the support module uses the installed MCP v2 Standard Schema interface.
 
 Run from the repository root. Keep stdout/stderr in ignored local artifacts and attach redacted evidence to the delivering PR; never commit probe output.
 

@@ -14,7 +14,9 @@ import { log } from '#/events/log.ts'
  * from a live answer, and task 1 recorded none, so it ships disabled (decision 5).
  */
 export type TokenCheck =
-  { outcome: 'accepted'; modelCount: number } | { outcome: 'refused' } | { outcome: 'unavailable' }
+  | { outcome: 'accepted'; modelCount: number; pages: unknown[] }
+  | { outcome: 'refused' }
+  | { outcome: 'unavailable' }
 
 export interface TokenCheckOptions {
   fetcher?: typeof fetch
@@ -52,7 +54,7 @@ export async function checkClaudeToken(
     })
     return { outcome: 'unavailable' }
   }
-  return { outcome: 'accepted', modelCount }
+  return { outcome: 'accepted', modelCount, pages }
 }
 
 /** The models the pages list, or undefined when a page isn't a models list. */

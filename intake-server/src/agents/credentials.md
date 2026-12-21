@@ -49,14 +49,14 @@ The intake API checks a credential into a hold and drives a ChatGPT sign-in, beh
 `POST /api/v1/agents/providers/{provider}/check` checks the version in use again. None of these routes puts a credential in use or removes one in use: only a [page save](#page-saves-and-readiness) does.
 The Settings › Agents dialogs use these routes. The guest serves nothing to a browser: each credential process listens only on its Unix sockets to the coordinator (and Codex's on a loopback egress proxy inside its container), so `/personal-runner/claude` and `/personal-runner/codex` no longer exist.
 
-- **Guest:** each credential process serves a command endpoint (`shared-vm/credentials/credential-command.ts`, `bench-credential-command/3`) on its own Unix socket in its container's private `/tmp`, as the TLS client with the guest pairing identity, so only the paired coordinator can send a command.
+- **Guest:** each credential process serves a command endpoint (`shared-vm/credentials/credential-command.ts`, `bench-credential-command/4`) on its own Unix socket in its container's private `/tmp`, as the TLS client with the guest pairing identity, so only the paired coordinator can send a command.
   It runs one command at a time and answers `busy` to another, queueing nothing. Claude's runner checks a token into a held version, checks a version again, lists the versions and deletes one.
   Codex's runs `CodexAccount.action` for a held sign-in's start, poll and cancel, and the same recheck, list and delete. Neither changes the kind's default, and a command an earlier build sent (Claude's `read`, `save` or `remove`; Codex's `status`, `start`, `cancel` or `disconnect`) is refused as malformed.
   Answers carry no token, and the guest checks the token's shape itself, since its image may not carry the contracts.
 - **Transport:** each subscription relay carries a third connection for this socket, beside the status and catalogue ones, so a command of many seconds holds no status read.
   Key-command replies must match the requested credential kind and operation. For a command naming a credential version, a reply naming another version is also discarded as lost, since the guest may already have acted.
   The coordinator admits up to two command connections per provider, lends one to one command at a time (`busy` while it is lent), and waits 0.5 s for an absent one.
-  A command connection that greets with `bench-credential-command/1` or `/2` is refused and marks its provider's command service outdated until a version 3 one is admitted.
+  A command connection that greets with `bench-credential-command/1`, `/2` or `/3` is refused and marks its provider's command service outdated until a version 4 one is admitted.
   With no command connection, it answers `guest_outdated` while that mark stands, then `vm_unreachable` when nothing paired is connected and otherwise `service_unavailable`; an image with no command service at all still reads `service_unavailable` (#476).
   A command whose deadline passes before its send starts answers `service_unavailable`, and its connection goes back unused.
   Once the send has started, a passed deadline answers `timeout` and destroys the connection. The guest's work is not cancelled, so a check that commits stays, and a following list shows its version.
@@ -66,6 +66,10 @@ The Settings › Agents dialogs use these routes. The guest serves nothing to a 
   The worker listens on the status listener's connection. It accepts each request ID once until it expires, by a clock that does not move backward, and keeps that set across a listener reconnect.
   It refuses a deadline further ahead than a command's budget allows. It records each dispatch key before the guest call and refuses that key again (`already_dispatched`) while the process runs.
   The API listens for replies on a connection of its own.
+- **A check's model list** (`credentials/check-list.service.ts`, `check-list.repository.ts`, migration `0080`): a Claude check answers the models pages it read when they fit the answer.
+  The worker stores the normalised list in `agent_credential_check_list` before its reply, which says only whether it did, so the sealed notification stays under `pg_notify`'s limit.
+  The hold reply carries the list. A save that adopts the hold writes it as the version's catalogue row with source `api` and the check time, unless a later list is there, and then requests the read it always does.
+  Clean-up removes a list whose hold is deleted, or one no hold names 10 minutes after it was written. Codex and shape-only checks have none.
 - **Once per key:** a mutating command takes an in-process set, then a session advisory lock on its own connection, before reading its receipt.
   It holds both until the receipt is inserted or the command ends without one, so two requests with one key never both reach the guest, in one API process or two.
   A stored receipt is returned without asking the guest. The guest is asked outside any transaction, and only its acknowledgement of that action is kept (`idempotency_record`, action `agent_credential`): a check's with the SHA-256 of the token or key and never the material, Codex's start with no device code.

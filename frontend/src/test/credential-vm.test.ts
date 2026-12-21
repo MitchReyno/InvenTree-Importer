@@ -1,6 +1,7 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { expect, test } from 'vitest'
 import { loginId } from './credential-api'
+import { catalogModel } from './model-catalog'
 import { credentialVm, HOLD_MS, LOGIN_LIFETIME_MS, MAX_HELD_PER_KIND } from './credential-vm'
 
 const KEY = { provider: 'claude', authentication: 'api_key' } as const
@@ -44,6 +45,17 @@ test('a check is held for an hour, and a released or run-out hold is not release
   expect(vm.holdState(second.hold_id)).toBe('expired')
   expect(refusalOf(() => vm.release(second.hold_id))).toBe('409 credential_hold_unavailable')
   expect(refusalOf(() => vm.release('never-made'))).toBe('409 credential_hold_unavailable')
+})
+
+test('a Claude check keeps the list it read; a Codex check has none', () => {
+  const { vm } = clocked()
+  const models = [catalogModel('claude-opus-5-5', 'Opus 5.5')]
+
+  expect(vm.check(KEY, 'listed', true, 1, models).models).toEqual(models)
+  expect(vm.check(KEY, 'unlisted', true, 1).models).toBeNull()
+  expect(
+    vm.check({ provider: 'codex', authentication: 'api_key' }, 'codex', true, 1, models).models,
+  ).toBeNull()
 })
 
 test('a refused check holds nothing, and a fifth live hold of one kind is refused', () => {

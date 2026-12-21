@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-12-08
+x-planning:
+  id: BI-035
+  previousName: route-frontend-through-intake-api

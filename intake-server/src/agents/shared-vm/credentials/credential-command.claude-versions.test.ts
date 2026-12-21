@@ -62,7 +62,7 @@ describe('shared-vm-claude-versions-command', () => {
   ) {
     return claudeVersionRunner({
       store: versions,
-      check: checked({ outcome: 'accepted', modelCount: 14 }).check,
+      check: checked({ outcome: 'accepted', modelCount: 14, pages: [] }).check,
       keeper: keeper().client,
       ...options,
     })
@@ -72,7 +72,7 @@ describe('shared-vm-claude-versions-command', () => {
 
   test('a checked token becomes a held version: its ID and model count, never the token', async (t) => {
     const versions = await store(t)
-    const { check, seen } = checked({ outcome: 'accepted', modelCount: 14 })
+    const { check, seen } = checked({ outcome: 'accepted', modelCount: 14, pages: [] })
     const run = runner(versions, { check })
     const answer = await run(
       command({ provider: 'claude', action: 'check', kind: 'token', token, owner_id: owner }),

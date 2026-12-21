@@ -16,6 +16,7 @@ function held(id: string): CredentialDraft {
       checked_at: '2026-12-17T01:00:00.000Z',
       expires_at: '2026-12-17T02:00:00.000Z',
       model_count: 3,
+      models: null,
     },
   }
 }

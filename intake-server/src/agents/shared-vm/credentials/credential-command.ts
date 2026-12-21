@@ -25,17 +25,61 @@ import {
 } from './credential-versions.ts'
 import type { TokenCheck } from './claude-token-check.ts'
 import { log } from '#/events/log.ts'
+import { CATALOG_FRAME_BYTES } from '#/agents/shared-vm/model-catalog.ts'
+import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
+import { trimModelsPage } from './credential-catalog.ts'
 
-export const COMMAND_PROTOCOL = 'bench-credential-command/3'
+export const COMMAND_PROTOCOL = 'bench-credential-command/4'
 /** Earlier guests' greetings, recognised so this worker can answer them as outdated. */
 export const LEGACY_COMMAND_PROTOCOLS = [
   'bench-credential-command/1',
   'bench-credential-command/2',
+  'bench-credential-command/3',
 ] as const
 /** Beside the status socket, in the credential container's private `/tmp`. */
 export const COMMAND_SOCKET = '/tmp/bench-status/command.sock'
 /** Room for a Claude token of the longest accepted shape. */
 export const COMMAND_FRAME_LIMIT = 8192
+/** An answer may carry a check's model list, so it has the catalogue's room. */
+export const COMMAND_ANSWER_LIMIT = CATALOG_FRAME_BYTES
+/** Kept for an answer's other fields and the frame's own wrapping. */
+const ANSWER_FIELDS_BYTES = 1024
+
+/**
+ * A check's models pages as a catalogue read would send them, or null when the normaliser
+ * refuses them or they would not fit the answer; the check holds the credential either way.
+ */
+export function listedPages(pages: unknown[]): unknown[] | null {
+  const trimmed = pages.map(trimModelsPage)
+  try {
+    claudeApiModels(trimmed)
+  } catch {
+    return null
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(trimmed))
+  return bytes <= COMMAND_ANSWER_LIMIT - ANSWER_FIELDS_BYTES ? trimmed : null
+}
+
+/**
+ * A held check's list: the guest sends its pages (`models_pages`); the worker stores them and
+ * tells the API only whether it did (`listed`), since its reply is too small for a list.
+ */
+export type CheckList = { models_pages: unknown[] | null } | { listed: boolean }
+
+/** The held answer's list field and its value, or undefined when it has neither or both. */
+function checkList(value: Record<string, unknown>): [string, CheckList] | undefined {
+  const pages = value.models_pages
+  if ('models_pages' in value && !('listed' in value)) {
+    return pages === null || Array.isArray(pages)
+      ? ['models_pages', { models_pages: pages as unknown[] | null }]
+      : undefined
+  }
+  if ('listed' in value && !('models_pages' in value) && typeof value.listed === 'boolean') {
+    return ['listed', { listed: value.listed }]
+  }
+  return undefined
+}
+
 /** The relay's connection, with room for one reconnect. */
 const MAX_COMMAND_CONNECTIONS = 2
 
@@ -94,13 +138,13 @@ export type KeyCommand = { provider: StatusProvider; kind: 'key' } & (
 export type CredentialCommand = ClaudeCommand | CodexCommand | KeyCommand
 export type KeyResult = 'accepted' | 'refused' | 'unavailable' | 'missing'
 type KeyAnswer = { provider: StatusProvider; kind: 'key' } & (
-  | {
+  | ({
       outcome: 'held'
       version_id: string
       checked_at: string
       checked: 'provider'
       model_count: number
-    }
+    } & CheckList)
   | {
       outcome: 'checked'
       version_id: string
@@ -129,13 +173,13 @@ type SubscriptionAnswer =
       version_id: string
       result: KeyResult | 'checking'
     }
-  | {
+  | ({
       provider: 'claude'
       outcome: 'held'
       version_id: string
       model_count: number
       checked: 'provider'
-    }
+    } & CheckList)
   | {
       provider: 'claude'
       outcome: 'refused' | 'version_limit' | 'in_use' | 'is_default' | 'not_owned'
@@ -513,16 +557,25 @@ function keyAnswer(
   if (outcome === 'deleted' && hasExactly(value, fields)) {
     return { ...base, outcome, version_id }
   }
+  const list = outcome === 'held' ? checkList(value) : undefined
   if (
-    outcome === 'held' &&
-    hasExactly(value, [...fields, 'model_count', 'checked_at', 'checked']) &&
+    list &&
+    hasExactly(value, [...fields, 'model_count', 'checked_at', 'checked', list[0]]) &&
     value.checked === 'provider' &&
     typeof model_count === 'number' &&
     Number.isSafeInteger(model_count) &&
     model_count >= 0 &&
     timestamp(checked_at)
   ) {
-    return { ...base, outcome, version_id, checked_at, checked: 'provider', model_count }
+    return {
+      ...base,
+      outcome: 'held',
+      version_id,
+      checked_at: checked_at as string,
+      checked: 'provider',
+      model_count,
+      ...list[1],
+    }
   }
   if (outcome === 'checked' && hasExactly(value, [...fields, 'result', 'checked_at', 'saved_at'])) {
     if (result === 'missing' && checked_at === null && saved_at === null) {
@@ -562,20 +615,22 @@ function claudeAnswer(answer: Record<string, unknown>): SubscriptionAnswer | und
     return { provider: 'claude', outcome, version_id: versionId }
   }
   const count = answer.model_count
+  const list = outcome === 'held' ? checkList(answer) : undefined
   if (
-    outcome === 'held' &&
+    list &&
     validVersion &&
     Number.isSafeInteger(count) &&
     (count as number) >= 0 &&
     answer.checked === 'provider' &&
-    hasExactly(answer, ['provider', 'outcome', 'version_id', 'model_count', 'checked'])
+    hasExactly(answer, ['provider', 'outcome', 'version_id', 'model_count', 'checked', list[0]])
   ) {
     return {
       provider: 'claude',
-      outcome,
+      outcome: 'held',
       version_id: versionId,
       model_count: count as number,
       checked: 'provider',
+      ...list[1],
     }
   }
   const versions = listedVersions(answer.versions)
@@ -731,6 +786,7 @@ async function checkToken(
       version_id: versionId,
       model_count: result.modelCount,
       checked: 'provider',
+      models_pages: listedPages(result.pages),
     }
   } catch (error) {
     if (error instanceof VersionLimitError) {
@@ -932,7 +988,7 @@ export async function serveCredentialCommands(options: CommandServiceOptions): P
         for (;;) {
           const request = await frames.read(COMMAND_FRAME_LIMIT)
           const result = await answer(request)
-          await frames.send({ credential_answer: result }, COMMAND_FRAME_LIMIT)
+          await frames.send({ credential_answer: result }, COMMAND_ANSWER_LIMIT)
         }
       },
       // A refused peer, a closed connection or a bad request ends that connection only.

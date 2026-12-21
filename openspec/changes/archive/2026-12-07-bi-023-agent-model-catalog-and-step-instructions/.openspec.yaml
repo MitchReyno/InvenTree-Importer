@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-25
+x-planning:
+  id: BI-023
+  previousName: agent-model-catalog-and-step-instructions

@@ -1,0 +1,18 @@
+schema: bench-intake
+created: 2026-12-21
+x-planning:
+  type: Feature
+  priority: High
+  size: Unknown
+  decision: Idea
+  conditions: BI-072 (`notify-sessions-of-overrides`), whose notices it builds on.
+  evidence: Idea — brief recorded; not yet planned.
+  prerequisites:
+    - bi-072-notify-sessions-of-overrides
+  intent: "When a lot's identity goes stale because a reading or region was
+    corrected, or Examine publishes it again, the Research and Images sessions
+    already working on the lot are told what went stale and why, and decide for
+    themselves whether to redo all, part or none of their work: marking their
+    earlier output valid for the new revision, or publishing a revised one. The
+    lot is no longer released and requeued for this, and an identity published
+    again unchanged causes no redo."

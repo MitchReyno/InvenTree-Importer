@@ -312,7 +312,7 @@ describe('credential-cleanup', () => {
     const inUse = new Set<string>()
     const runner = claudeVersionRunner({
       store,
-      check: async () => ({ outcome: 'accepted', modelCount: 10 }),
+      check: async () => ({ outcome: 'accepted', modelCount: 10, pages: [] }),
       keeper: {
         retire: async (id) => (inUse.has(id) ? 'in_use' : 'retired'),
         release: async () => {},

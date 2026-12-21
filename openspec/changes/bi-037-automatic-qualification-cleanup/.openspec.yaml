@@ -1,0 +1,24 @@
+schema: bench-intake
+created: 2026-12-09
+skip_specs: true
+x-planning:
+  # planning.json estimate: S — launcher labels, a cleanup check and its tests, once the open findings are settled.
+  type: Improvement
+  priority: Medium
+  size: S
+  decision: Proposed
+  conditions: BI-038 (`faster-vm-agent-turns`), for the qualification matrix and
+    launch commands; satisfied. once the open findings are settled
+  evidence: Proposed — captured as a follow-up with a draft design; planned in
+    full when picked up.
+  prerequisites:
+    - bi-038-faster-vm-agent-turns
+  intent: "VM qualification is run by hand, and after a failed or timed-out row
+    the operator checks the VM for leftover containers. Automatic confirmation
+    would let qualification run unattended: every container a row starts carries
+    a row label, and the row is clean once a label query in the VM returns
+    nothing. A draft design came out of BI-038's plan review with two open
+    findings: long-lived provider services, and the label not crossing the
+    relay's hop into the VM. Plan it when unattended qualification is wanted."
+  id: BI-037
+  previousName: automatic-qualification-cleanup

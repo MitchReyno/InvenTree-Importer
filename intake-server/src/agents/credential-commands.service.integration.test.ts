@@ -328,6 +328,7 @@ describe('credential-commands', () => {
             version_id: version,
             model_count: 7,
             checked: 'provider',
+            listed: false,
           }
         }
         return { provider: command.provider, outcome: 'unavailable' }

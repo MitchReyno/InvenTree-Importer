@@ -1,0 +1,16 @@
+schema: bench-intake
+created: 2026-11-04
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Proposed
+  conditions: Unknown — compatibility and execution support need assessment;
+    BI-003 prepares the planned UI, while actual PO operations remain
+    unsupported.
+  intent: Enable purchase-order creation from retained batch supplier and order
+    context through explicit review, approval and supervised execution. Assess
+    order numbering, dates, line mapping, duplicate prevention and
+    uncertain-result recovery before enabling the currently disabled controls.
+  id: BI-005
+  previousName: purchase-order-support

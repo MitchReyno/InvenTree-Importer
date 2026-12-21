@@ -51,7 +51,7 @@ describe('claude-token-check', () => {
     const ids = Array.from({ length: 14 }, (_, i) => `claude-model-${i}`)
     const { fetcher, seen } = scriptedFetch([json(200, modelsPage(ids))])
     const result = await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) })
-    assert.deepEqual(result, { outcome: 'accepted', modelCount: 14 })
+    assert.deepEqual(result, { outcome: 'accepted', modelCount: 14, pages: [modelsPage(ids)] })
     assert.strictEqual(seen.length, 1)
     assert.strictEqual(seen[0]!.url, 'https://api.anthropic.com/v1/models?limit=1000')
     assert.deepEqual(seen[0]!.headers, {
@@ -66,7 +66,11 @@ describe('claude-token-check', () => {
       json(200, modelsPage(['c'])),
     ])
     const result = await checkClaudeToken(token, { fetcher, signal: AbortSignal.timeout(5000) })
-    assert.deepEqual(result, { outcome: 'accepted', modelCount: 3 })
+    assert.deepEqual(result, {
+      outcome: 'accepted',
+      modelCount: 3,
+      pages: [modelsPage(['a', 'b'], { last_id: 'b' }), modelsPage(['c'])],
+    })
     assert.strictEqual(seen[1]!.url, 'https://api.anthropic.com/v1/models?limit=1000&after_id=b')
   })
 

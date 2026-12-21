@@ -18,7 +18,7 @@ The live socket falling back to 2 s polling is a separate cause, and the follow-
 
 The change is `isolate-match-sweep`. Its branches are `docs/isolate-match-sweep-plan`, `perf/isolate-match-sweep` and `docs/isolate-match-sweep-archive`. Subjects use `type(isolate-match-sweep): …`.
 
-Linked BI items: none. This is a fix to merged behaviour from #305 and #799, not planned functionality. Related: [BI-028](../../../docs/PLANNED_FUNCTIONALITY.md) (`push-agent-activity-live`), whose gains this protects.
+Linked BI items: none. This is a fix to merged behaviour from #305 and #799, not planned functionality. Related: [BI-028](https://github.com/MitchReyno/InvenTree-Importer/blob/40142e3c56c71979c13ca30a4faa0a2cd71f01b1/docs/PLANNED_FUNCTIONALITY.md) (`bi-028-push-agent-activity-live`), whose gains this protects.
 
 ## Current behavior and evidence
 

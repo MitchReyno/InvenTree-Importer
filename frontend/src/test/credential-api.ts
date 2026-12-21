@@ -44,6 +44,7 @@ export function hold(n: number, overrides: Partial<CredentialHoldDto> = {}): Cre
     expires_at: '2026-12-17T02:00:00.000Z',
     checked: 'provider',
     model_count: 14,
+    models: null,
     ...overrides,
   }
 }
