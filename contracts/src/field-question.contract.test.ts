@@ -1,7 +1,11 @@
 import { Value } from '@sinclair/typebox/value'
 import { assert, describe, test } from 'vitest'
 import type { AgentDecisionSettingsDto } from './agents.ts'
-import { fieldQuestions } from './field-question.ts'
+import {
+  FIELD_QUESTION_PROJECTION_BYTES,
+  fieldQuestions,
+  questionMaterialCount,
+} from './field-question.ts'
 import { FieldQuestion } from './field-questions.ts'
 import { lotFields } from './lot-fields.ts'
 import type { ExamineFactsV1Dto, ExamineIdentityV2Dto } from './processing.ts'
@@ -197,5 +201,84 @@ describe('fieldQuestions', () => {
       asked(PROVISIONAL, { facts: examineFacts({}), identity: examineIdentity({}) }),
       [],
     )
+  })
+})
+
+describe('field question allowance', () => {
+  // Three UTF-8 bytes in one UTF-16 unit: the most any unit can take once texts are cleaned.
+  const wide = (length: number) => '€'.repeat(length)
+
+  test('the largest question fieldQuestions can serialize fits its allowance', () => {
+    const largest = {
+      lot_id: TEST_IDS.lot,
+      field: 'packaging' as const,
+      prompt: wide(500),
+      read_as: Array.from({ length: 8 }, () => wide(80)),
+      step: {
+        id: 'packaging',
+        prompt: wide(500),
+        assumption: `Uses ${wide(80)} until answered`,
+        answer: {
+          kind: 'choice' as const,
+          options: Array.from({ length: 6 }, (_, index) => ({
+            id: `${index}`.padEnd(40, 'x'),
+            label: wide(80),
+            detail: wide(160),
+          })),
+          other: true,
+        },
+      },
+      basis: 'f'.repeat(64),
+    }
+    assert.isTrue(Value.Check(FieldQuestion, largest))
+    const bytes = Buffer.byteLength(JSON.stringify(largest), 'utf8')
+    assert.isAtMost(bytes, FIELD_QUESTION_PROJECTION_BYTES)
+    // The allowance stays close to the size, so it doesn't spend the batch's budget for nothing.
+    assert.isAbove(bytes, FIELD_QUESTION_PROJECTION_BYTES * 0.85)
+  })
+
+  test('no text a question shows serializes to more than three bytes a unit', () => {
+    const awkward = 'Count \u0001 the "reel" \\ \ud800 here 😀 \udc00?'
+    const [{ question }] = asked(PROVISIONAL, {
+      facts: lowQuantity(['60', '70'], material(awkward.repeat(14))),
+    })
+    const texts = [
+      question.prompt,
+      question.step.prompt,
+      question.step.assumption,
+      ...(question.step.answer.kind === 'choice'
+        ? question.step.answer.options.flatMap((option) => [option.label, option.detail ?? ''])
+        : []),
+    ]
+    for (const text of texts) {
+      const bytes = Buffer.byteLength(JSON.stringify(text), 'utf8') - 2
+      assert.isAtMost(bytes, 3 * text.length, JSON.stringify(text))
+    }
+    assert.notInclude(question.prompt, '\u0001')
+    assert.include(question.prompt, '\ufffd')
+    assert.include(question.prompt, '😀')
+  })
+
+  test('a record’s question material is counted once a field, whatever the settings', () => {
+    assert.strictEqual(questionMaterialCount(lowQuantity()), 1)
+    assert.strictEqual(
+      questionMaterialCount(
+        examineFacts({
+          quantity: { determined: false, why: 'Hidden.', question: material('How many?') },
+          condition: { value: 'used', confidence: 'low', question: material('What condition?') },
+          date_code: { value: '2318', confidence: 'high' },
+        }),
+      ),
+      2,
+    )
+    assert.strictEqual(
+      questionMaterialCount({
+        ...examineIdentity(),
+        questions: { mpn: material('Which MPN?'), manufacturer: material('Who made it?') },
+      }),
+      2,
+    )
+    assert.strictEqual(questionMaterialCount(examineIdentity()), 0)
+    assert.strictEqual(questionMaterialCount({ schema_version: 'research/1' }), 0)
   })
 })

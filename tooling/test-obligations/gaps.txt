@@ -988,7 +988,6 @@ intake-server/src/processing/routes.ts unit-test
 intake-server/src/processing/scope.service.ts unit-test
 intake-server/src/processing/sessions/session-answers.service.ts integration-test
 intake-server/src/processing/sessions/session-answers.service.ts unit-test
-intake-server/src/processing/sessions/session-attempts.repository.ts integration-test
 intake-server/src/processing/sessions/session-attempts.repository.ts unit-test
 intake-server/src/processing/sessions/session-attempts.service.ts unit-test
 intake-server/src/processing/sessions/session-history-job.service.ts unit-test

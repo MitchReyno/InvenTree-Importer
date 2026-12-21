@@ -1,6 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
-import type { FieldQuestionDto } from '@invimport/contracts'
+import {
+  FIELD_QUESTION_PROJECTION_BYTES,
+  validate,
+  type FieldQuestionDto,
+} from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -11,7 +15,9 @@ import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { MAX_PROCESSING_SNAPSHOT_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
 import { processingActivity } from './read.service.ts'
+import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
 
 useSystemClock()
@@ -168,5 +174,59 @@ describe('field questions', () => {
     })
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
     assert.deepEqual(await openCounts(batch, led.lot.id), before)
+  })
+
+  test('each field with question material is charged to the batch, so publishing stops before the snapshot overflows', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture } = batch
+    const session = tools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const retained = async () =>
+      BigInt(
+        (await transaction(fixture.api.pool, (client) => batchResultBytes(client, batch.batchId)))
+          .rows[0].bytes,
+      )
+    const doubtful = (value: unknown, text: string) => ({
+      value,
+      confidence: 'low',
+      sources: [led.reading],
+      question: { prompt: `Is it ${text}?`, free_text: true },
+    })
+    const record = (n: number) => ({
+      proposal: {
+        ...facts(led, estimate(led, `${n + 1}`, 'low')).proposal,
+        packaging: doubtful({ kind: 'reel', seal: 'sealed' }, 'a sealed reel'),
+        date_code: doubtful('2318', '2318'),
+        condition: doubtful('new', 'new'),
+      },
+    })
+
+    const before = await retained()
+    const first = await result(session.propose(lead, record(0)))
+    assert.strictEqual(first.ok, true, JSON.stringify(first))
+    // Four fields with material: four allowances beyond the record's own bytes.
+    assert.isAtLeast(Number((await retained()) - before), 4 * FIELD_QUESTION_PROJECTION_BYTES)
+
+    let refused = -1
+    for (let n = 1; n < 20; n += 1) {
+      const next = await result(session.propose(lead, record(n)))
+      if (!next.ok) {
+        assert.strictEqual(next.error, 'capacity_reached')
+        refused = n
+        break
+      }
+    }
+    // The records alone are small; their field questions fill the budget.
+    assert.isAbove(refused, 0)
+    assert.isBelow(
+      refused,
+      Math.ceil(SESSION_RESULT_BUDGET_BYTES / (4 * FIELD_QUESTION_PROJECTION_BYTES)),
+    )
+    const read = await processingService(fixture.api.pool, fixture.config, lockCaptureForEdit).read(
+      batch.batchId,
+    )
+    validate('ProcessingSnapshot', read)
+    assert.isAtMost(Buffer.byteLength(JSON.stringify(read)), MAX_PROCESSING_SNAPSHOT_BYTES)
   })
 })

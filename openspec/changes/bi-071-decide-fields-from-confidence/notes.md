@@ -650,7 +650,15 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The frontend's `questionedLotIds` adds lots with an asked field to Review's Needs answer filter and Processing's questioned lots. `openQuestionsByLot` stays agent-only, because Answer in place is for the agent's questions until PR-C draws the field question.
 - The attention route and the header's import part need Changes' grants, which the formed-batch fixture lacks, so the integration test reads the records reader's `withProcessing` read and the header's Processing part; `projectAttention` is covered by a unit test.
 
+### PR-B task 3: the field-question charge
+
+- `FIELD_QUESTION_PROJECTION_BYTES` is 10.5 KiB: the largest question `fieldQuestions` can serialize is 10,236 bytes (both 500-unit prompts, six options with 80- and 160-unit texts, eight 80-unit `read_as` entries, the assumption, the basis), at three bytes a unit. To get there, `clipText` now turns control characters into spaces and lone surrogates into U+FFFD, so no unit serializes to more than three bytes, and the assumption names the value clipped to a label's 80 units instead of 2048.
+- `questionMaterialCount` (contracts) and the SQL in `selectBatchResultBytes` count the same fields: the four material facts with `question`, and each key of an identity's `questions`. `requireRoom` charges the new record's count.
+- **Open decision for Mitch (DF-13): the charge caps field questions at about 36 a batch.** The budget is 384 KiB, and every retained Examine record is charged, including those a newer record replaced, as results are today. A 40-lot batch with a Low quantity on every lot would be refused `capacity_reached` partway through Examine. Options: (a) charge only each lot's latest facts and identity records, since only they project questions (helps republishes, not wide batches); (b) serve field questions in their own read with its own budget instead of on the Processing snapshot; (c) raise `SESSION_RESULT_BUDGET_BYTES` and `MAX_PROCESSING_SNAPSHOT_BYTES`; (d) a smaller worst case (shorter option details or fewer `read_as` entries). Recommended: (b), since the questions are worked out on every read and need not share the agents' result budget. The design's charge is built as written until this is decided.
+
 ## Open items
+
+- DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 

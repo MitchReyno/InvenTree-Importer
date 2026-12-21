@@ -41,9 +41,13 @@ export interface AskedField {
 
 /**
  * Text cut to `max` UTF-16 units with an ellipsis, never inside a character, so it passes both
- * the contract's code-point limit and a check that counts units.
+ * the contract's code-point limit and a check that counts units. Control characters become spaces
+ * and a lone surrogate the replacement character, so no unit serializes to more than three bytes.
  */
-export function clipText(text: string, max: number) {
+export function clipText(raw: string, max: number) {
+  const text = raw
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd')
   if (text.length <= max) {
     return text
   }
@@ -78,7 +82,7 @@ function assumption(field: LotField, settings: AgentDecisionSettingsDto) {
     return 'Held until answered'
   }
   if (used === 'provisional' && field.determined && field.editable) {
-    return clipText(`Uses ${field.text} until answered`, 2048)
+    return `Uses ${clipText(field.text, QUESTION_OPTION_LABEL_MAX_CHARACTERS)} until answered`
   }
   return 'Left blank until answered'
 }
@@ -159,3 +163,33 @@ export function fieldQuestions(
     return { question, values }
   })
 }
+
+/**
+ * The batch budget's allowance for one field's question in the Processing snapshot: at least the
+ * largest question `fieldQuestions` can serialize (both prompts, six options and eight `read_as`
+ * entries at their limits, the assumption and the basis), with every unit three UTF-8 bytes.
+ * Figures are charged on their own.
+ */
+export const FIELD_QUESTION_PROJECTION_BYTES = 10 * 1024 + 512
+
+/** How many fields an Examine record gives question material for, each charged an allowance. */
+export function questionMaterialCount(value: unknown): number {
+  if (typeof value !== 'object' || value === null) {
+    return 0
+  }
+  const record = value as Record<string, unknown>
+  if (record.schema_version === 'examine-identity/2') {
+    const questions = record.questions
+    return typeof questions === 'object' && questions !== null ? Object.keys(questions).length : 0
+  }
+  if (record.schema_version === 'examine-facts/1') {
+    return MATERIAL_FACTS.filter((field) => {
+      const fact = record[field]
+      return typeof fact === 'object' && fact !== null && 'question' in fact
+    }).length
+  }
+  return 0
+}
+
+/** The facts that can carry question material, as `questionMaterialCount` and its SQL count it. */
+export const MATERIAL_FACTS = ['quantity', 'packaging', 'date_code', 'condition'] as const
