@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
 /**
- * Whether a `media` rule from `ui/media` currently applies, for layouts that move content
+ * Whether a `media` rule from `ui/foundations/media` currently applies, for layouts that move content
  * between places rather than restyle it. False where `matchMedia` is unavailable.
  */
 export function useMediaQuery(rule: string) {

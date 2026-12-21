@@ -49,19 +49,60 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/components/ui/**/*.{ts,tsx}', 'src/forms/**/*.{ts,tsx}'],
+    files: ['src/components/ui/**/*.{ts,tsx}'],
     rules: {
-      // The barrels re-export these modules; importing one from inside either folder could form a cycle.
+      // The barrel re-exports these modules; importing it from inside ui/ could form a cycle.
+      // Nested folders can reach that barrel as '..' or '../../ui', so those spellings are refused too.
       'no-restricted-imports': [
         'error',
         {
           paths: [
             '#/components/ui',
+            '#/components/ui/',
             '#/components/ui/index',
             '#/forms',
+            '#/forms/',
             '#/forms/index',
             './index',
             '../index',
+            '..',
+            '../',
+            '../../ui',
+            '../../ui/',
+            '../../ui/index',
+          ].map((name) => ({
+            name,
+            message: 'Import the sibling module directly.',
+          })),
+          patterns: [
+            {
+              group: ['../*'],
+              message: 'Import the sibling module directly.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/forms/**/*.{ts,tsx}'],
+    rules: {
+      // The barrels re-export these modules; importing one from inside forms/ could form a cycle.
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            '#/components/ui',
+            '#/components/ui/',
+            '#/components/ui/index',
+            '#/forms',
+            '#/forms/',
+            '#/forms/index',
+            './index',
+            '../index',
+            '../forms',
+            '../forms/',
+            '../forms/index',
           ].map((name) => ({
             name,
             message: 'Import the sibling module directly.',
