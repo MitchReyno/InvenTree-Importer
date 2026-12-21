@@ -722,3 +722,21 @@ I merged `main` rather than rebasing, so no force-push is needed. #1139 conflict
   - **Correct, unchanged:** BI-042 `tasks.md:42,248,268,276`, `design.md:321` and `.openspec.yaml:10`; BI-043 `.openspec.yaml:10`, `tasks.md:36,47,50,341` and `proposal.md:193`; BI-049 `design.md:9` and `proposal.md:32`.
   - **Dated history, unchanged:** BI-029, BI-043 and BI-049 `notes.md`.
 - **Pre-existing:** `openspec validate --strict bi-011-remove-unused-legacy-code` fails on `main` as well. It is a README-only backlog change with no spec deltas and no `skip_specs`.
+
+### Pre-review pass (PR-G, head `7f81ac5a`), 2026-12-22
+
+Made by the coordinator, on `7f81ac5a`, before the first review round.
+
+**What the change does:**
+- Records task 8's local qualification run and ticks 8.1–8.3 and 8.5.
+- Adds "Qualification on a real server" to `intake-server/src/execution/ARCHITECTURE.md`, with short notes in the root and intake-server `ARCHITECTURE.md`.
+- Adds `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
+
+**Tried:**
+- Every operation and outcome name the new section cites (14) exists in `intake-server/src` or `contracts/src` (`git grep -w`).
+- Each "qualified" bullet traces to an evidence file. All 5 digests matched: the Part 5 and Part 1 images, the datasheet, and stock photos 2 and 3. The crash read-backs show one stock item, 7.
+- Nothing exercised is listed as unqualified: the datasheet fill on an existing Part is qualified, a new Part's `part_attachment` is not.
+- 8.4 stays unticked until the evidence is on the PR.
+- The evidence was scanned for tokens and passwords; none were found. Only words like "reader token" appear. One log line holds a local path, to be stripped before upload.
+
+**Found:** no change needed. The seed failure is filed as #1149 (Low).
