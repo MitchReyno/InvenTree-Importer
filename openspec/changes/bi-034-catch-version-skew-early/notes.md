@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planned, not yet implemented: PR-A to PR-E as the [task map](tasks.md#pr-delivery-map) sets out.
+Planned, not yet implemented: PR-A to PR-D as the [task map](tasks.md#pr-delivery-map) sets out. PR-E is no longer needed; see [Changes to the plan](#changes-to-the-plan).
 
 ## Changes to the plan
 
