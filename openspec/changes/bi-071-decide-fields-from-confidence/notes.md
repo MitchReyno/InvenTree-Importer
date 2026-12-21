@@ -849,7 +849,7 @@ The frontend's `App.capture-review.feature.test.tsx` passed with the 5.4 change.
 
 A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests. The server and contracts are covered. What's still owed before 3.2–3.5 can be ticked:
 
-- **Review's identity answer (3.3, 3.4), not built.** An MPN or manufacturer question should:
+- **Review's identity answer (3.3, 3.4): built since; see the entry above.** As first found: An MPN or manufacturer question should:
 
   - open the Part start (no Part, or a Part with no spec) or the identity confirmation (a started Part), prefilled with the chosen candidate;
   - send `start_part`, a `part` create with the manufacturer, or `set_mpn`, each with the question's `field_basis`;
@@ -864,6 +864,32 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
   - a later stage's ask about an answered field, citing a newer photo;
   - `read_as` cut at its limits by `fieldQuestions` itself;
   - Processing's per-lot count in the workspace.
+
+### PR-B task 3.3 and 3.4: Review's identity answer
+
+- **What an MPN or manufacturer question offers.** Its line offers the candidates of both questions as buttons, plus Answer. Either opens one identity form, prefilled with the choice; nothing is sent until Confirm identity.
+- **What Confirm sends**, by the lot's state (`records/identity-answer.ts`):
+  - a lot with no Part: `start_part` for that lot, with the name (the lot's label) and a category picked from observed and drafted categories;
+  - a Part with no spec: a `part` create with the manufacturer;
+  - a started Part: `set_mpn`.
+  - A lot mapped to an existing InvenTree Part takes none.
+- **The basis.** `field_basis` now passes through Records' `save` to Batch's `edit`, and only the edit that sets the identity carries it.
+- **A new manufacturer** is drafted when no observed company has that name, case ignored, so an agent's "lite-on" reuses Lite-On.
+  - For a started Part, the draft create's `then` is the `set_mpn`: one edit.
+  - For a start or a create, the draft goes alone. The start follows once the batch re-renders with it, from that render's commands.
+- **Found in my adversarial pass.** My first version sent both edits from one closure. Batch's `edit` names the revision of the render it came from, so the second edit would have been refused as a conflict. The fix is the re-render step above, keyed on the revision the draft was sent from, so it also holds when the batch re-renders before the draft's save resolves.
+- **Server tests added** (`field-questions.service.integration.test.ts`):
+  - a lot linked to a Part with no spec takes its identity as a `part` create;
+  - a started Part with no MPN takes it as `set_mpn`.
+  - Each is refused as changed with a stale basis, with nothing changed, and applied with the current one, after which neither field is asked.
+- **Found writing them.** Linking a lot to a Part waits for Examine's next identity (Match's binding changed), so nothing is asked until then. The test links first and identifies after, which is the order D6 describes.
+- **Tests:**
+  - `identity-answer.test.ts` (7);
+  - `IdentityAnswer.test.tsx` (3);
+  - a FieldQuestionLines check that both fields share one form;
+  - a RecordsStage case that the basis reaches the edit command.
+  - Mutations caught: RecordsStage dropping the basis, and the basis put on the draft edit too.
+  - Batch's one-line spread of `field_basis` into the request has no test of its own.
 
 ## Open items
 

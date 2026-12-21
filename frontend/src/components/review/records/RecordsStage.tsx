@@ -91,7 +91,8 @@ export function RecordsStage({
   const { edit, observe } = useBatchCommands()
 
   // Record editors need a definite outcome; only false means the change was not saved.
-  const save: Save = async (change) => (await edit(change)) !== false
+  const save: Save = async (change, fieldBasis) =>
+    (await (fieldBasis ? edit(change, undefined, fieldBasis) : edit(change))) !== false
 
   const { processing } = useApiClients()
   const routeType = RECORD_TYPES.find((value) => value === initialType) ?? null

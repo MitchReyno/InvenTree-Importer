@@ -361,7 +361,13 @@ export function RecordDetail({
           })}
         />
       )}
-      <FieldQuestionLines record={record} questions={questions} disabled={disabled} />
+      <FieldQuestionLines
+        batch={batch}
+        record={record}
+        questions={questions}
+        save={save}
+        disabled={disabled}
+      />
       {stockLot && (
         <StockDetailsEditor
           batch={batch}

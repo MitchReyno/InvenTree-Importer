@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import {
   ANSWERED_FIELDS,
   type BatchRecordDto,
+  type CaptureSnapshotDto,
   type FieldAnswerDto,
   type FieldQuestionDto,
 } from '@invimport/contracts'
@@ -10,6 +11,8 @@ import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useBatchCommands } from '#/context'
 import { space } from '#/theme/generated/tokens'
+import type { Save } from './draft'
+import { IdentityAnswer } from './IdentityAnswer'
 
 type Asked = NonNullable<BatchRecordDto['asked']>[number]
 type Answered = FieldAnswerDto['field']
@@ -34,17 +37,27 @@ const answered = (field: Asked['field']): field is Answered =>
   (ANSWERED_FIELDS as readonly string[]).includes(field)
 
 type Props = {
+  batch: CaptureSnapshotDto
   record: BatchRecordDto
   /** The lot's field questions as Processing serves them; absent until read. */
   questions: readonly FieldQuestionDto[] | undefined
+  save: Save
   disabled: boolean
 }
 
 /** A `/7` lot's open field questions, each with what it holds and, where it can, Answer. */
-export function FieldQuestionLines({ record, questions, disabled }: Props) {
+export function FieldQuestionLines({ batch, record, questions, save, disabled }: Props) {
   if (!record.asked) {
     return null
   }
+  const lotId = record.lot_ids[0]
+  const identity = (questions ?? []).filter(
+    (entry) =>
+      record.lot_ids.includes(entry.lot_id) &&
+      (entry.field === 'mpn' || entry.field === 'manufacturer'),
+  )
+  // MPN and manufacturer are answered together, once, under the first of them.
+  const identityAt = record.asked.find((item) => !answered(item.field))?.field
   return (
     <List aria-label="Open questions">
       {record.asked.map((item) => {
@@ -59,12 +72,17 @@ export function FieldQuestionLines({ record, questions, disabled }: Props) {
             </Small>
             {HOLDS[item.line] && <Small>{HOLDS[item.line]}</Small>}
             {question?.read_as && <Small>Read as {question.read_as.join(', ')}.</Small>}
-            {question && answered(item.field) ? (
+            {question && answered(item.field) && (
               <AnswerForm question={question} field={item.field} disabled={disabled} />
-            ) : (
-              !answered(item.field) && (
-                <Small>Answer it by setting the {FIELD_NAMES[item.field]} in Review.</Small>
-              )
+            )}
+            {item.field === identityAt && identity.length > 0 && lotId && (
+              <IdentityAnswer
+                batch={batch}
+                lotId={lotId}
+                questions={identity}
+                save={save}
+                disabled={disabled}
+              />
             )}
           </li>
         )
@@ -107,7 +125,7 @@ function AnswerForm({
   const canType = step.answer.kind !== 'choice' || step.answer.other
 
   return (
-    <Form aria-label={`Answer: ${FIELD_NAMES[field]}`}>
+    <Form role="group" aria-label={`Answer: ${FIELD_NAMES[field]}`}>
       {step.answer.kind === 'choice' &&
         step.answer.options.map((option) => (
           <Button

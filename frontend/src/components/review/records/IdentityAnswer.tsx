@@ -1,0 +1,192 @@
+import { useEffect, useState } from 'react'
+import styled from 'styled-components'
+import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { Button, Small } from '#/components/ui'
+import { ChoicePicker, Input, Label } from '#/forms'
+import { categoryChoices } from '#/records/catalogue-drafts'
+import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
+import { space } from '#/theme/generated/tokens'
+import { SaveRow, useRecordSave, type Save } from './draft'
+
+type Props = {
+  batch: CaptureSnapshotDto
+  lotId: string
+  /** The lot's MPN and manufacturer questions, which share one basis. */
+  questions: readonly FieldQuestionDto[]
+  save: Save
+  disabled: boolean
+}
+
+const choicesOf = (question: FieldQuestionDto | undefined) =>
+  question?.step.answer.kind === 'choice' ? question.step.answer.options : []
+
+/**
+ * Answers a lot's MPN and manufacturer together, as Review's identity edit does (design D6): a
+ * candidate or Answer opens the edit prefilled, and nothing changes until it is confirmed.
+ */
+export function IdentityAnswer({ batch, lotId, questions, save, disabled }: Props) {
+  const mpnQuestion = questions.find((item) => item.field === 'mpn')
+  const makerQuestion = questions.find((item) => item.field === 'manufacturer')
+  const basis = (mpnQuestion ?? makerQuestion)!.basis
+  const lot = batch.lots.find((item) => item.id === lotId)
+  const kind = identityAnswerKind(batch, lotId)
+  const [open, setOpen] = useState(false)
+  const [mpn, setMpn] = useState('')
+  const [maker, setMaker] = useState('')
+  const [name, setName] = useState(lot?.label ?? '')
+  const [categoryId, setCategoryId] = useState('')
+  const [problem, setProblem] = useState('')
+  // The revision a new manufacturer was drafted from: the start follows once the batch is newer.
+  const [draftedAt, setDraftedAt] = useState<string | null>(null)
+  const { send, problem: saveProblem, busy, retry } = useRecordSave(batch, save)
+  const off = disabled || busy
+  const categories = categoryChoices(batch)
+
+  const confirm = async () => {
+    const planned = identityAnswerEdits(
+      batch,
+      lotId,
+      { mpn, manufacturer: maker, name, categoryId },
+      () => crypto.randomUUID(),
+    )
+    if ('problem' in planned) {
+      setProblem(planned.problem)
+      return
+    }
+    setProblem('')
+    const [first, then] = planned.edits
+    if (then) {
+      // Only the edit that sets the identity answers the question.
+      const from = batch.revision
+      if (await send(first)) {
+        setDraftedAt(from)
+      }
+      return
+    }
+    if (await send(first, { lot_id: lotId, basis })) {
+      setOpen(false)
+    }
+  }
+
+  // Sent from this render's commands, which name the revision the draft was saved at.
+  useEffect(() => {
+    if (draftedAt !== null && batch.revision !== draftedAt) {
+      setDraftedAt(null)
+      void confirm()
+    }
+    // Runs once the batch holds the draft, not on every change to the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batch.revision, draftedAt])
+
+  if (!kind) {
+    return (
+      <Small>This lot’s Part is an existing InvenTree Part; change its identity in Review.</Small>
+    )
+  }
+
+  return (
+    <Form role="group" aria-label="Answer: identity">
+      {choicesOf(mpnQuestion).map((option) => (
+        <Button
+          key={`mpn:${option.id}`}
+          disabled={off}
+          onClick={() => {
+            setMpn(option.label)
+            setOpen(true)
+          }}
+        >
+          {option.label}
+        </Button>
+      ))}
+      {choicesOf(makerQuestion).map((option) => (
+        <Button
+          key={`maker:${option.id}`}
+          disabled={off}
+          onClick={() => {
+            setMaker(option.label)
+            setOpen(true)
+          }}
+        >
+          {option.label}
+        </Button>
+      ))}
+      {!open && (
+        <Button disabled={off} onClick={() => setOpen(true)}>
+          Answer
+        </Button>
+      )}
+      {open && (
+        <Fields>
+          <Label>
+            MPN
+            <Input
+              value={mpn}
+              maxLength={256}
+              disabled={off}
+              onChange={(event) => setMpn(event.target.value)}
+            />
+          </Label>
+          <Label>
+            Manufacturer
+            <Input
+              value={maker}
+              maxLength={256}
+              disabled={off}
+              onChange={(event) => setMaker(event.target.value)}
+            />
+          </Label>
+          {kind !== 'set_mpn' && (
+            <>
+              <Label>
+                New Part name
+                <Input
+                  value={name}
+                  maxLength={256}
+                  disabled={off}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Label>
+              <ChoicePicker
+                label="Category"
+                clearable
+                noun="categories"
+                placeholder="Choose a category…"
+                choices={categories.map(({ value, label }) => ({ value, label }))}
+                value={categoryId}
+                disabled={off}
+                onChange={setCategoryId}
+              />
+            </>
+          )}
+          <Small>
+            {kind === 'set_mpn'
+              ? 'Confirming sets the Part’s MPN and manufacturer, as the operator’s.'
+              : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
+            A manufacturer not in InvenTree is added as a new one.
+          </Small>
+          <SaveRow
+            label="Confirm identity"
+            disabled={off}
+            busy={busy}
+            problem={problem || saveProblem}
+            retry={retry}
+            onSave={() => void confirm()}
+          />
+        </Fields>
+      )}
+    </Form>
+  )
+}
+
+const Form = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: ${space[2]};
+`
+
+const Fields = styled.div`
+  display: grid;
+  gap: ${space[2]};
+  width: 100%;
+`

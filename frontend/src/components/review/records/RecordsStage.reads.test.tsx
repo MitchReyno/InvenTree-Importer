@@ -421,6 +421,73 @@ describe('CompanyDecision', () => {
     expect(within(lines).getByRole('button', { name: 'Answer' })).toBeTruthy()
   })
 
+  it('sends an identity answer as the record edit with the question’s basis', async () => {
+    const user = userEvent.setup()
+    const lotId = records.records.find((item) => item.label === 'Carbon film resistor')!.lot_ids[0]
+    const basis = 'd'.repeat(64)
+
+    const question = (field: 'mpn' | 'manufacturer', label: string) => ({
+      lot_id: lotId,
+      field,
+      prompt: `Which ${field}?`,
+      step: {
+        id: field,
+        prompt: 'Which?',
+        assumption: 'Held until answered.',
+        answer: {
+          kind: 'choice',
+          options: [
+            { id: '0', label },
+            { id: '1', label: `${label}-ALT` },
+          ],
+          other: true,
+        },
+      },
+      basis,
+    })
+
+    const processing = {
+      read: vi.fn(async () => ({
+        jobs: [],
+        field_questions: [question('mpn', 'CF-47B'), question('manufacturer', 'Vishay')],
+      })),
+      session: vi.fn(),
+    } as unknown as ProcessingClient
+    const asked = {
+      ...records,
+      records: records.records.map((item) =>
+        item.label === 'Carbon film resistor'
+          ? { ...item, asked: [{ field: 'mpn', line: 'holds_stages' }] }
+          : item,
+      ),
+    } as BatchRecordsDto
+    const edit = vi.fn(async () => true)
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => asked) }}
+        onDirtyChange={vi.fn()}
+      />,
+      { clients: { processing }, commands: { edit, observe: vi.fn(async () => null) } },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    const answer = await screen.findByRole('group', { name: 'Answer: identity' })
+    await user.click(within(answer).getByRole('button', { name: 'CF-47B' }))
+    await user.click(within(answer).getByRole('button', { name: 'Vishay' }))
+    await user.click(within(answer).getByRole('button', { name: 'Confirm identity' }))
+    await waitFor(() =>
+      expect(edit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'record',
+          target: { kind: 'manufacturer_part', part_subject_id: partA },
+          operation: expect.objectContaining({ op: 'set_mpn', mpn: 'CF-47B' }),
+        }),
+        undefined,
+        { lot_id: lotId, basis },
+      ),
+    )
+  })
+
   it('sends no Ask from records read at another revision', async () => {
     const user = userEvent.setup()
     const chat = vi.fn(async () => ({ id: 'inbox' }))

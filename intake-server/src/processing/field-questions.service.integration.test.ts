@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, test, type TestContext } from 'vitest'
 import {
   FIELD_QUESTION_PROJECTION_BYTES,
   validate,
@@ -301,6 +301,150 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).filter((question) => question.field === 'mpn'),
       [],
     )
+  })
+
+  /**
+   * A Low LED identity whose MPN and manufacturer are both asked. `before` runs first with the
+   * edit helper, since a change to the lot's Part waits for Examine's next identity.
+   */
+  async function doubtfulIdentity(
+    t: TestContext,
+    before?: (
+      batch: Batch,
+      edit: (change: object) => Promise<{ status: number; value: unknown }>,
+    ) => Promise<void>,
+  ) {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture } = batch
+    const lead = await running(fixture, batch.leadAttempt)
+    const plainEdit = async (change: object) =>
+      fixture.http(`/batches/${batch.batchId}/edits`, {
+        expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
+        change,
+      })
+    await before?.(batch, plainEdit)
+    const led = await ledLot(batch)
+    const published = await result(
+      tools(batch).propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: led.sources },
+          markings: [
+            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+          ],
+          candidates: [
+            {
+              mpn: 'LTST-C191KRKT',
+              manufacturer: 'Lite-On',
+              confidence: 'low',
+              sources: [led.reading],
+            },
+          ],
+          questions: {
+            mpn: { prompt: 'Which part number is on the reel?', free_text: true },
+            manufacturer: { prompt: 'Who made it?', free_text: true },
+          },
+        },
+      }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const edit = async (change: object, basis?: string) =>
+      fixture.http(`/batches/${batch.batchId}/edits`, {
+        expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
+        ...(basis ? { field_basis: { lot_id: led.lot.id, basis } } : {}),
+        change,
+      })
+    const identityAsked = async () =>
+      (await questionsOf(batch, led.lot.id)).filter(
+        (question) => question.field === 'mpn' || question.field === 'manufacturer',
+      )
+    return { batch, led, refs: await catalogue(batch), edit, identityAsked }
+  }
+
+  test('a lot linked to a Part with no spec takes its identity as a part create, only with the current basis', async (t) => {
+    let partId = ''
+    const { batch, refs, edit, identityAsked } = await doubtfulIdentity(t, async (formed, send) => {
+      assert.strictEqual((await send({ kind: 'add_part', label: 'Red LED' })).status, 200)
+      const snapshot = await snapshotOf(formed.fixture, formed.batchId)
+      partId = snapshot.parts.at(-1)!.id
+      const lot = await formed.lot('led 0603 red')
+      const linked = await send({ kind: 'lot', id: lot.id, part_subject_id: partId })
+      assert.strictEqual(linked.status, 200, JSON.stringify(linked.value))
+    })
+    const { fixture, batchId } = batch
+    const asked = await identityAsked()
+    assert.deepEqual(asked.map((question) => question.field).sort(), ['manufacturer', 'mpn'])
+    // Both fields' questions share the identity basis, since the edit writes both.
+    assert.strictEqual(asked[0].basis, asked[1].basis)
+    const create = {
+      kind: 'part',
+      id: partId,
+      choice: {
+        mode: 'create',
+        spec: {
+          name: 'Red LED',
+          category: refs.category,
+          parameters: [],
+          manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+          supplier: null,
+          tags: [],
+        },
+      },
+    }
+    const before = await snapshotOf(fixture, batchId)
+    const stale = await edit(create, 'f'.repeat(64))
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
+    assert.deepEqual(await snapshotOf(fixture, batchId), before)
+
+    const created = await edit(create, asked[0].basis)
+    assert.strictEqual(created.status, 200, JSON.stringify(created.value))
+    const part = (await snapshotOf(fixture, batchId)).parts.find((item) => item.id === partId)!
+    const manufacturer: unknown = part.choice.mode === 'create' && part.choice.spec.manufacturer
+    assert.deepEqual(manufacturer, { company: refs.company, mpn: 'LTST-C191KRKT' })
+    // The identity is now the operator's, so neither field is asked.
+    assert.deepEqual(await identityAsked(), [])
+  })
+
+  test('a started Part with no MPN takes its identity as set_mpn, only with the current basis', async (t) => {
+    const { batch, led, refs, edit, identityAsked } = await doubtfulIdentity(t)
+    const { fixture, batchId } = batch
+    const started = await edit({
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    assert.strictEqual(started.status, 200, JSON.stringify(started.value))
+    const partId = (await snapshotOf(fixture, batchId)).lots.find(
+      (lot) => lot.id === led.lot.id,
+    )!.part_subject_id!
+    const asked = await identityAsked()
+    assert.isAbove(asked.length, 0, 'a Part with no MPN still asks for the identity')
+    const setMpn = {
+      kind: 'record',
+      target: { kind: 'manufacturer_part', part_subject_id: partId },
+      operation: { op: 'set_mpn', company: refs.company, mpn: 'LTST-C191KRKT' },
+    }
+    const before = await snapshotOf(fixture, batchId)
+    const stale = await edit(setMpn, 'f'.repeat(64))
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
+    assert.deepEqual(await snapshotOf(fixture, batchId), before)
+
+    const set = await edit(setMpn, asked[0].basis)
+    assert.strictEqual(set.status, 200, JSON.stringify(set.value))
+    assert.deepEqual(await identityAsked(), [])
   })
 
   test('an ask about an asked field needs new evidence or a conflict, and one the operator gave needs a conflict', async (t) => {

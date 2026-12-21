@@ -1,14 +1,16 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { BatchRecordDto, FieldQuestionDto } from '@invimport/contracts'
+import type { BatchRecordDto, CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 import type { FieldAnswerCommand } from '#/capture/types'
+import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
+import type { Save } from './draft'
 import { FieldQuestionLines } from './FieldQuestionLines'
 
-const lotId = '0b6f9a52-4e1d-4c1a-9f65-000000000101'
+const lotId = IDENTITY_IDS.lot
 const basis = 'a'.repeat(64)
 
 const record = {
@@ -34,15 +36,26 @@ const question = (step: FieldQuestionDto['step']): FieldQuestionDto => ({
   basis,
 })
 
-function show(questions?: FieldQuestionDto[], disabled = false) {
+function show(
+  questions?: FieldQuestionDto[],
+  disabled = false,
+  batch: CaptureSnapshotDto = identityBatch(),
+) {
   const answerField = vi.fn<FieldAnswerCommand>(async () => false)
+  const save = vi.fn<Save>(async () => true)
   render(
     <BatchCommandsProvider value={batchCommands({ answerField })}>
-      <FieldQuestionLines record={record} questions={questions} disabled={disabled} />
+      <FieldQuestionLines
+        batch={batch}
+        record={record}
+        questions={questions}
+        save={save}
+        disabled={disabled}
+      />
     </BatchCommandsProvider>,
   )
 
-  return { answerField, lines: screen.getByRole('list', { name: 'Open questions' }) }
+  return { answerField, save, lines: screen.getByRole('list', { name: 'Open questions' }) }
 }
 
 describe('FieldQuestionLines', () => {
@@ -64,9 +77,7 @@ describe('FieldQuestionLines', () => {
     ])
     expect(within(lines).getByText('How many crystals are in the tray?')).toBeTruthy()
     expect(within(lines).getByText('Approval waits for this answer.')).toBeTruthy()
-    // MPN and manufacturer are answered by setting them in Review.
     expect(within(lines).getByText('Research and Images wait for this answer.')).toBeTruthy()
-    expect(within(lines).getByText(/Answer it by setting the MPN in Review/)).toBeTruthy()
     await userEvent.click(within(lines).getByRole('button', { name: '40' }))
     expect(answerField).toHaveBeenCalledWith({
       lot_id: lotId,
@@ -150,5 +161,18 @@ describe('FieldQuestionLines', () => {
       expect(button).toHaveProperty('disabled', true)
     }
     expect(within(lines).queryByRole('textbox')).toBeNull()
+  })
+
+  it('answers MPN and manufacturer together, once', () => {
+    const identity = (field: 'mpn' | 'manufacturer'): FieldQuestionDto => ({
+      lot_id: lotId,
+      field,
+      prompt: 'Which?',
+      step: { id: field, prompt: 'Which?', assumption: 'Held.', answer: { kind: 'text' } },
+      basis: 'c'.repeat(64),
+    })
+
+    const { lines } = show([identity('mpn'), identity('manufacturer')])
+    expect(within(lines).getAllByRole('group', { name: 'Answer: identity' })).toHaveLength(1)
   })
 })

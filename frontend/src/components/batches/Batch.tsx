@@ -324,12 +324,17 @@ export function Batch({
   async function edit(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
+    fieldBasis?: CaptureEditDto['field_basis'],
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
     }
     // A handler's closure holds the batch from before its last save; a follow-up names its revision.
-    const request = { expected_revision: expectedRevision ?? batch.revision, change }
+    const request = {
+      expected_revision: expectedRevision ?? batch.revision,
+      change,
+      ...(fieldBasis ? { field_basis: fieldBasis } : {}),
+    }
     return commit('edit', request, (key) => client.edit(id, request, key))
   }
 

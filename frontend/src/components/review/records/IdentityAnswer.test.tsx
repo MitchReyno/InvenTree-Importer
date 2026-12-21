@@ -1,0 +1,159 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { CaptureSnapshotDto, FieldQuestionDto } from '@invimport/contracts'
+import { render } from '#/test/render'
+import { IDENTITY_IDS, identityBatch, identityRef } from '#/test/identity-batch'
+import { pickOption } from '#/test/picker'
+import type { Save } from './draft'
+import { IdentityAnswer } from './IdentityAnswer'
+
+const lotId = IDENTITY_IDS.lot
+
+describe('IdentityAnswer', () => {
+  const identityBasis = 'c'.repeat(64)
+
+  const asked = (field: 'mpn' | 'manufacturer', options: string[]): FieldQuestionDto => ({
+    lot_id: lotId,
+    field,
+    prompt: field === 'mpn' ? 'Which part number is on the reel?' : 'Who made it?',
+    step: {
+      id: field,
+      prompt: 'Which?',
+      assumption: 'Held until answered.',
+      answer: {
+        kind: 'choice',
+        options: options.map((label, index) => ({ id: String(index), label })),
+        other: true,
+      },
+    },
+    basis: identityBasis,
+  })
+
+  const questions = [
+    asked('mpn', ['LTST-C191KRKT', 'LTST-C190KRKT']),
+    asked('manufacturer', ['Lite-On', 'Kingbright']),
+  ]
+  const lite = identityRef(IDENTITY_IDS.company, 'company', '61')
+
+  function show(batch: CaptureSnapshotDto = identityBatch()) {
+    const save = vi.fn<Save>(async () => true)
+
+    const at = (next: CaptureSnapshotDto) => (
+      <IdentityAnswer
+        batch={next}
+        lotId={lotId}
+        questions={questions}
+        save={save}
+        disabled={false}
+      />
+    )
+
+    const view = render(at(batch))
+
+    return {
+      save,
+      lines: screen.getByRole('group', { name: 'Answer: identity' }),
+      rerender: (next: CaptureSnapshotDto) => view.rerender(at(next)),
+    }
+  }
+
+  it('opens prefilled from the chosen candidates and starts the lot’s Part with the basis', async () => {
+    const user = userEvent.setup()
+    const { save, lines } = show()
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Lite-On' }))
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveProperty(
+      'value',
+      'LTST-C190KRKT',
+    )
+    expect(within(lines).getByRole('textbox', { name: 'New Part name' })).toHaveProperty(
+      'value',
+      'LED 0603 red',
+    )
+    // Nothing changes until the identity is confirmed.
+    expect(save).not.toHaveBeenCalled()
+    await pickOption(user, 'Category', 'LEDs', lines)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: 'start_part',
+        label: 'LED 0603 red',
+        spec: {
+          name: 'LED 0603 red',
+          category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+          parameters: [],
+          manufacturer: { company: lite, mpn: 'LTST-C190KRKT' },
+          supplier: null,
+          tags: [],
+        },
+        lot_ids: [lotId],
+      },
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+
+  it('drafts a manufacturer the catalogue lacks, then starts the Part once the batch holds it', async () => {
+    const user = userEvent.setup()
+    const { save, lines, rerender } = show()
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Kingbright' }))
+    await pickOption(user, 'Category', 'LEDs', lines)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    // The draft goes alone, with no basis: it answers nothing.
+    expect(save).toHaveBeenCalledOnce()
+    const [draftEdit, basisOfDraft] = save.mock.calls[0]
+    expect(basisOfDraft).toBeUndefined()
+    const drafts = (draftEdit as { kind: string; drafts: { draft_id: string }[] }).drafts
+    expect(draftEdit).toEqual(expect.objectContaining({ kind: 'catalogue_draft', op: 'create' }))
+    // With the draft saved, the start follows from the newer batch, reusing the draft.
+    rerender({
+      ...identityBatch(),
+      revision: '10',
+      catalogue_drafts: [
+        { draft_id: drafts[0].draft_id, kind: 'manufacturer', value: { name: 'Kingbright' } },
+      ],
+    } as unknown as CaptureSnapshotDto)
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1]).toEqual([
+      expect.objectContaining({
+        kind: 'start_part',
+        spec: expect.objectContaining({
+          manufacturer: {
+            company: { draft_id: drafts[0].draft_id, kind: 'manufacturer' },
+            mpn: 'LTST-C191KRKT',
+          },
+        }),
+      }),
+      { lot_id: lotId, basis: identityBasis },
+    ])
+  })
+
+  it('sets a started Part’s MPN and manufacturer, asking no name or category', async () => {
+    const user = userEvent.setup()
+    const started = identityBatch({
+      mode: 'create',
+      spec: {
+        name: 'Red LED',
+        category: identityRef(IDENTITY_IDS.category, 'category', '81'),
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    const { save, lines } = show(started)
+    await user.click(within(lines).getByRole('button', { name: 'LTST-C191KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Lite-On' }))
+    expect(within(lines).queryByRole('textbox', { name: 'New Part name' })).toBeNull()
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: 'record',
+        target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
+        operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT' },
+      },
+      { lot_id: lotId, basis: identityBasis },
+    )
+  })
+})
