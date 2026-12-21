@@ -113,6 +113,20 @@ test('the staged retirement check reads the index rather than HEAD or the workin
   assert.throws(() => verify(root, clean, clean, { index: true }))
 })
 
+test('staged backlog validation ignores untracked plans and reads the index', (t) => {
+  const { root, write, git, commit } = fixture(t)
+  write(register, '# Register\n')
+  write('openspec/changes/archive/.gitkeep', '')
+  commit()
+  mkdirSync(join(root, 'openspec/changes/scratch'))
+  write('openspec/changes/scratch/planning.json', '{"decision":"Nope"}')
+  inventory(root, [], [], { staged: true })
+  write('openspec/changes/idea/planning.json', '{"decision":"Nope"}')
+  git('add', '--', 'openspec/changes/idea/planning.json')
+  write('openspec/changes/idea/planning.json', '{}')
+  assert.throws(() => inventory(root, [], [], { staged: true }), /invalid decision/)
+})
+
 test('the initial transition cannot freeze an edited register or become trusted after a later commit', (t) => {
   const { root, write, commit } = fixture(t)
   write(register, '# Original\n')

@@ -53,7 +53,7 @@ repos:
         pass_filenames: false
       - id: openspec-backlog
         name: Validate change-local decisions
-        entry: node tooling/openspec/backlog.cjs --validate-only
+        entry: node tooling/openspec/backlog.cjs --validate-only --staged
         language: system
         always_run: true
         pass_filenames: false
@@ -65,7 +65,7 @@ repos:
         pass_filenames: false
       - id: lint-markdown
         name: Lint Markdown
-        entry: pnpm lint:markdown
+        entry: node tooling/docs/lint-tracked-markdown.cjs
         language: system
         types: [markdown]
         pass_filenames: false

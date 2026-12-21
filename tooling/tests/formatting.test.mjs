@@ -313,17 +313,29 @@ test('pre-commit runs the Lint / Markdown CI checks before impact analysis', () 
     'impact-analysis',
   ])
   assert.match(config, /entry: node tooling\/openspec\/retirement\.cjs --staged\n/)
-  assert.match(config, /entry: node tooling\/openspec\/backlog\.cjs --validate-only\n/)
+  assert.match(config, /entry: node tooling\/openspec\/backlog\.cjs --validate-only --staged\n/)
   assert.match(config, /entry: pnpm docs:check --staged\n/)
-  assert.match(config, /entry: pnpm lint:markdown\n/)
+  assert.match(config, /entry: node tooling\/docs\/lint-tracked-markdown\.cjs\n/)
 })
 
 test('the markdown lint hook rejects a bare URL and leaves valid Markdown alone', (t) => {
   const { cwd, write, git, hook } = fixture(t, { markdownLint: true })
   // The fixture links the real backend tree, including `.venv`; honour the repository ignores.
   cpSync(join(root, '.gitignore'), join(cwd, '.gitignore'))
+  mkdirSync(join(cwd, 'tooling/docs'), { recursive: true })
+  mkdirSync(join(cwd, 'tooling/impact-analysis'), { recursive: true })
+  cpSync(
+    join(root, 'tooling/docs/lint-tracked-markdown.cjs'),
+    join(cwd, 'tooling/docs/lint-tracked-markdown.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/impact-analysis/git.cjs'),
+    join(cwd, 'tooling/impact-analysis/git.cjs'),
+  )
   write('ok.md', '# Title\n\nA sentence.\n')
   git('add', '--', '.gitignore', 'ok.md')
+  hook('lint-markdown')
+  write('scratch.md', '# Title\n\nSee https://example.com\n')
   hook('lint-markdown')
   write('bad.md', '# Title\n\nSee https://example.com\n')
   git('add', 'bad.md')

@@ -118,7 +118,7 @@ The default mock inventory and scripted agents need no vendor or inventory crede
 
 After `uv sync --project backend --locked` and `pnpm install --frozen-lockfile`, opt in to the local hook with `pnpm hooks:install`.
 Hooks check staged files for merge conflicts, JSON/TOML/YAML syntax and large added files, format changed web/code files with Prettier, format and lint changed Python with Ruff, run ESLint when frontend code changes, and format/lint changed Markdown with remark.
-They then run the same checks as the **Lint / Markdown** CI job: the frozen OpenSpec register, change-local planning decisions, `pnpm docs:check --staged`, and `pnpm lint:markdown` when Markdown files change.
+They then run the same checks as the **Lint / Markdown** CI job: the frozen OpenSpec register, change-local planning decisions, `pnpm docs:check --staged`, and Markdown lint of tracked files when Markdown files change.
 The last hook, `impact-analysis`, refuses a commit until `pnpm impact ack` records an impact analysis pass over the staged changes; the [impact analysis guide](docs/impact-analysis.md) gives the steps, which changes skip only the surface search, and which skip the whole check.
 They do not run tests, builds or typechecks. Toolchain executables must be on PATH when committing. Installation is explicit because Git worktrees share a hooks directory; installing in one worktree affects commits in the others too.
 

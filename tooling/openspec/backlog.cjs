@@ -4,6 +4,7 @@ const { join } = require('node:path')
 const { execFileSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
 const { register } = require('./retirement.cjs')
+const { trackedFiles, readTrackedText } = require('../impact-analysis/git.cjs')
 
 const priorities = ['Critical', 'High', 'Medium', 'Low', 'Unassessed']
 const decisions = [
@@ -151,22 +152,65 @@ function dirs(base) {
     .map((entry) => entry.name)
 }
 
-function changePaths(root) {
+function indexTree(root) {
+  const paths = trackedFiles(root, { kind: 'index' }).map((entry) => entry.path)
+  return {
+    paths,
+    set: new Set(paths),
+    read(path) {
+      const text = readTrackedText(root, { kind: 'index' }, path)
+      if (text === null) {
+        throw new Error('Missing staged file ' + path)
+      }
+      return text
+    },
+  }
+}
+
+function changePaths(root, tree) {
+  const dirsFromIndex = (prefix, skip) => {
+    const names = new Set()
+    for (const path of tree.paths) {
+      if (!path.startsWith(prefix)) {
+        continue
+      }
+      const rest = path.slice(prefix.length)
+      // Files such as `.gitkeep` sit beside change directories; only a nested path is a change.
+      if (!rest.includes('/')) {
+        continue
+      }
+      const name = rest.split('/')[0]
+      if (name && name !== skip && !name.startsWith('.')) {
+        names.add(name)
+      }
+    }
+    return [...names]
+  }
   const base = join(root, 'openspec/changes')
-  return [
-    ...dirs(base).filter((n) => n !== 'archive'),
-    ...dirs(join(base, 'archive')).map((n) => 'archive/' + n),
-  ].map((dir) => ({
+  const active = tree
+    ? dirsFromIndex('openspec/changes/', 'archive')
+    : dirs(base).filter((n) => n !== 'archive')
+  const archived = tree ? dirsFromIndex('openspec/changes/archive/') : dirs(join(base, 'archive'))
+  return [...active, ...archived.map((n) => 'archive/' + n)].map((dir) => ({
     path: 'openspec/changes/' + dir,
     name: dir.replace(/^archive\/(?:\d{4}-\d\d-\d\d-)?/, ''),
     historical: dir.startsWith('archive/'),
   }))
 }
 
-function change(root, location, progress) {
+function change(root, location, progress, tree) {
   const folder = join(root, location.path)
-  const has = (file) => existsSync(join(folder, file))
-  const read = (file) => readFileSync(join(folder, file), 'utf8')
+  const has = (file) => {
+    if (!tree) {
+      return existsSync(join(folder, file))
+    }
+    const path = location.path + '/' + file
+    return file === 'specs'
+      ? tree.paths.some((entry) => entry.startsWith(path + '/'))
+      : tree.set.has(path)
+  }
+  const read = (file) =>
+    tree ? tree.read(location.path + '/' + file) : readFileSync(join(folder, file), 'utf8')
   const artifacts = [
     'README.md',
     'proposal.md',
@@ -242,10 +286,11 @@ function ownership(rows) {
   return origins
 }
 
-function inventory(root, progress, history) {
+function inventory(root, progress, history, { staged = false } = {}) {
+  const tree = staged ? indexTree(root) : null
   const tasks = new Map(progress.map((row) => [row.name, row]))
-  const rows = changePaths(root).map((loc) =>
-    change(root, loc, loc.historical ? undefined : tasks.get(loc.name)),
+  const rows = changePaths(root, tree).map((loc) =>
+    change(root, loc, loc.historical ? undefined : tasks.get(loc.name), tree),
   )
   for (const name of tasks.keys()) {
     if (!rows.some((r) => r.name === name && !r.historical)) {
@@ -381,6 +426,7 @@ if (require.main === module) {
   const { values, positionals } = parseArgs({
     options: {
       'validate-only': { type: 'boolean' },
+      staged: { type: 'boolean' },
       history: { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -389,12 +435,18 @@ if (require.main === module) {
   if (positionals.length > 1) {
     throw new Error('Supply one legacy ID or name')
   }
+  if (values.staged && !values['validate-only']) {
+    throw new Error('Use --staged only with --validate-only')
+  }
   const root = process.cwd()
   const progress = values['validate-only']
     ? []
     : JSON.parse(execFileSync('openspec', ['list', '--json'], { cwd: root, encoding: 'utf8' }))
         .changes
-  const rows = inventory(root, progress, records(readFileSync(join(root, register), 'utf8')))
+  const history = values.staged
+    ? indexTree(root).read(register)
+    : readFileSync(join(root, register), 'utf8')
+  const rows = inventory(root, progress, records(history), { staged: values.staged })
   const result = select(rows, positionals[0], values.history)
   if (!values['validate-only']) {
     console.log(values.json ? JSON.stringify(result, null, 2) : result.map(display).join('\n'))
