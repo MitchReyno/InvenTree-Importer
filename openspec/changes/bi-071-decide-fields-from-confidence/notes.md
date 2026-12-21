@@ -832,6 +832,39 @@ The survey found that no agent value fills a record field today. A field shows c
   - the settings change alters the lot's review digest (`media-material.service.integration.test.ts`);
   - preparation demands a current review for every selected subject (`current_review_required` in `prepare-selection.service.ts`, covered by `tests/processing/stage-preparation.functional.test.ts`).
 
+### PR-B task 5.5: the flows
+
+On `ba740a0f3` the flow evidence files passed, one file at a time:
+
+- `tests/records/record-edits.integration.test.ts` (10)
+- `src/review/manual.functional.test.ts` (10)
+- `src/processing/processing-suggestions.functional.test.ts` (2)
+- `src/agents/session/examine-lead.integration.test.ts` (1)
+- `src/agents/session/sessions.service.functional.test.ts` (49)
+- `tests/processing/stage-preparation.functional.test.ts` (35)
+
+The frontend's `App.capture-review.feature.test.tsx` passed with the 5.4 change. The Playwright journeys (`review-apply`, `settings`) run in CI only. Task 5.2 is ticked on the evidence in the task 6 entry: the review digest's change under a settings save, and preparation's demand for a current review.
+
+### PR-B: what task 3 still owes (audit on `ba740a0f3`)
+
+A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests. The server and contracts are covered. What's still owed before 3.2–3.5 can be ticked:
+
+- **Review's identity answer (3.3, 3.4), not built.** An MPN or manufacturer question should:
+
+  - open the Part start (no Part, or a Part with no spec) or the identity confirmation (a started Part), prefilled with the chosen candidate;
+  - send `start_part`, a `part` create with the manufacturer, or `set_mpn`, each with the question's `field_basis`;
+  - change nothing until confirmed, and not search again for an identity already searched.
+
+  Today `PartDecision` prefills only from Confirm all, sends `manufacturer: null` and no `field_basis`, and `Batch.edit` cannot send one.
+- **Integration cases tested only at unit or contract level (3.2, 3.3):**
+  - packaging, condition and date-code answers end to end;
+  - a Research value and a Match decision ending a question;
+  - a stale basis refused for the other identity field, and for `set_mpn`;
+  - MPN asked while the manufacturer is accepted, with nothing else changed;
+  - a later stage's ask about an answered field, citing a newer photo;
+  - `read_as` cut at its limits by `fieldQuestions` itself;
+  - Processing's per-lot count in the workspace.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
