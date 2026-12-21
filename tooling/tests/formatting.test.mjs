@@ -21,7 +21,7 @@ const impactAnalysisFiles = readdirSync(join(root, 'tooling/impact-analysis')).m
   (name) => `tooling/impact-analysis/${name}`,
 )
 
-function fixture(t, { impactGate = false } = {}) {
+function fixture(t, { impactGate = false, markdownLint = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'invimport-format-test-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   for (const file of [
@@ -61,11 +61,14 @@ function fixture(t, { impactGate = false } = {}) {
   const env = { ...process.env, UV_NO_SYNC: '1' }
   delete env.VIRTUAL_ENV
   // The impact-analysis gate has its own tests; here it would block every formatting commit.
-  if (impactGate) {
-    delete env.SKIP
-  } else {
-    env.SKIP = 'impact-analysis'
-  }
+  // The Markdown CI hooks need this repository's docs tree, which the fixture does not copy.
+  const markdownCiHooks = [
+    'openspec-retirement',
+    'openspec-backlog',
+    'docs-check',
+    ...(markdownLint ? [] : ['lint-markdown']),
+  ]
+  env.SKIP = (impactGate ? markdownCiHooks : ['impact-analysis', ...markdownCiHooks]).join(',')
   const run = (command, args, status = 0) => {
     const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
     assert.equal(result.error, undefined)
@@ -297,4 +300,33 @@ test('shared readability hook rejects missing separation without rewriting or st
   hook('eslint-readability')
   assert.equal(read('intake-server/src/fixtures/protocol.ts'), preserved)
   assert.equal(read('contracts/src/generated/protocol.ts'), preserved)
+})
+
+test('pre-commit runs the Lint / Markdown CI checks before impact analysis', () => {
+  const config = readFileSync(join(root, '.pre-commit-config.yaml'), 'utf8')
+  const hooks = [...config.matchAll(/^\s+- id: (\S+)/gm)].map((match) => match[1])
+  assert.deepEqual(hooks.slice(-5), [
+    'openspec-retirement',
+    'openspec-backlog',
+    'docs-check',
+    'lint-markdown',
+    'impact-analysis',
+  ])
+  assert.match(config, /entry: node tooling\/openspec\/retirement\.cjs --staged\n/)
+  assert.match(config, /entry: node tooling\/openspec\/backlog\.cjs --validate-only\n/)
+  assert.match(config, /entry: pnpm docs:check --staged\n/)
+  assert.match(config, /entry: pnpm lint:markdown\n/)
+})
+
+test('the markdown lint hook rejects a bare URL and leaves valid Markdown alone', (t) => {
+  const { cwd, write, git, hook } = fixture(t, { markdownLint: true })
+  // The fixture links the real backend tree, including `.venv`; honour the repository ignores.
+  cpSync(join(root, '.gitignore'), join(cwd, '.gitignore'))
+  write('ok.md', '# Title\n\nA sentence.\n')
+  git('add', '--', '.gitignore', 'ok.md')
+  hook('lint-markdown')
+  write('bad.md', '# Title\n\nSee https://example.com\n')
+  git('add', 'bad.md')
+  const output = hook('lint-markdown', 1)
+  assert.match(output, /bad\.md/)
 })

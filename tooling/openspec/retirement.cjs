@@ -14,14 +14,15 @@ function notice(revision) {
   )
 }
 
-function verify(root, target, candidate) {
+function verify(root, target, candidate, { index = false } = {}) {
   const git = (...args) => runGit(root, args).stdout.trim()
   if (git('rev-parse', '--is-shallow-repository') !== 'false') {
     throw new Error('Fetch full first-parent history before checking retirement')
   }
   const commit = (ref) => git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}')
   const tip = commit(target)
-  const head = commit(candidate)
+  // The index is a tree, not a commit: pre-commit must judge the staged register and marker.
+  const head = index ? git('write-tree') : commit(candidate)
   const file = (sha, path) => {
     const entry = git('ls-tree', sha, '--', path)
     if (!entry.startsWith('100644 blob ')) {
@@ -61,10 +62,18 @@ function verify(root, target, candidate) {
 }
 
 if (require.main === module) {
-  const pr = process.env.GITHUB_EVENT_NAME === 'pull_request'
-  if (pr) {
-    runGit(process.cwd(), ['rev-parse', '--verify', 'HEAD^2'])
+  const staged = process.argv.includes('--staged')
+  if (staged) {
+    if (process.argv.length !== 3) {
+      throw new Error('Supply only --staged')
+    }
+    console.log(verify(process.cwd(), 'HEAD', 'HEAD', { index: true }))
+  } else {
+    const pr = process.env.GITHUB_EVENT_NAME === 'pull_request'
+    if (pr) {
+      runGit(process.cwd(), ['rev-parse', '--verify', 'HEAD^2'])
+    }
+    console.log(verify(process.cwd(), pr ? 'HEAD^1' : 'HEAD', 'HEAD'))
   }
-  console.log(verify(process.cwd(), pr ? 'HEAD^1' : 'HEAD', 'HEAD'))
 }
 module.exports = { verify, marker, register, notice }

@@ -97,6 +97,22 @@ test('fixed pair rejects stale branches, missing notice, marker replacement and 
   assert.throws(() => verify(root, 'missing', 'HEAD'))
 })
 
+test('the staged retirement check reads the index rather than HEAD or the working tree', (t) => {
+  const { root, write, git, commit } = fixture(t)
+  const original = '# Old register\n\n## Features\n'
+  write(register, original)
+  const base = commit()
+  write(register, notice(base) + original)
+  write(marker, base + '\n')
+  const clean = commit()
+  verify(root, clean, clean, { index: true })
+  write(register, original)
+  git('add', '--', register)
+  write(register, notice(base) + original)
+  verify(root, clean, clean)
+  assert.throws(() => verify(root, clean, clean, { index: true }))
+})
+
 test('the initial transition cannot freeze an edited register or become trusted after a later commit', (t) => {
   const { root, write, commit } = fixture(t)
   write(register, '# Original\n')
