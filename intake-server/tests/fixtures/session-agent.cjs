@@ -635,13 +635,14 @@ async function laterTurn(sessionId, init, deliveries, success, refusal) {
     send(success)
     // The app closes the input once it reads the result; the queued turn still runs.
     await inputClosed
+    // Logged first: the app may stop the CLI as soon as it reads a refused init.
+    log({ event: 'later-turn', item })
     send({
       ...init,
       cwd: path.join(init.cwd, 'tmp.fake'),
       uuid: randomUUID(),
       ...settings.laterInit,
     })
-    log({ event: 'later-turn', item })
     switch (settings.laterTurn ?? 'answer') {
       case 'answer':
         send({ type: 'assistant', message: { content: [{ type: 'text', text: 'Noted.' }] } })
