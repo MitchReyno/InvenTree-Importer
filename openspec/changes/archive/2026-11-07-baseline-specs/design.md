@@ -900,7 +900,7 @@ PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and 
 
 - Evidence-first review with a table projection and a focused phone mode; no chat-first shell. Chat-like instruction is one input, not the domain model.
 - Wireframes are behavior intent. Generated concepts (layouts A, B and C in `assets/review-layouts.png`) are illustrative: A for evidence-heavy desktop review, B as the bulk table and C's focused pattern for narrow screens.
-- The original HTML prototype and its fifteen screenshots were the primary visual reference, overridden by current contracts. Those files are no longer kept in this repository.
+- The original HTML prototype and its fifteen screenshots were the primary visual reference, overridden by current contracts. The HTML prototype and reference index are no longer kept. The Inbox, Review, Capture, phone-frame and mobile-viewport screenshots named in the [experience source](sources/bench-intake/05-experience.md) remain in `sources/bench-intake/assets/`.
 - Use text and icons as well as colour; blue selection, green confirmed, amber attention, red blocking. The redesign's `ui-design-system` / Screens use the shared components carries the glyph-plus-word rule.
 - Prototype pitfalls that became tests: originals survive preview disposal, shared-image edits invalidate all affected reviews, old rounds are not overwritten, no localStorage success timer, no CSS-name collisions, true mobile layout.
 
