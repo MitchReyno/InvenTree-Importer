@@ -1,8 +1,18 @@
 ## ADDED Requirements
 
+### Requirement: Overrides are judged when values are written
+
+Overrides SHALL be judged at each call of a write that changes a value the field model reads, and at preparation, each against the agent value in force before that write's own stale rows. Staleness alone SHALL NOT send an override. An override that staleness exposes SHALL be told at the lot's next such call or at preparation, whichever comes first.
+
+#### Scenario: An exposed manufacturer
+
+- **GIVEN** a lot whose operator manufacturer came from a Match decision, Research's catalogue manufacturer selected and told, and the lead's different manufacturer behind it
+- **WHEN** Research's output goes stale and the operator then prepares the lot
+- **THEN** no override is sent when the output goes stale, and the lead gets one `override` notice at preparation, before the plan is derived
+
 ### Requirement: The session that gave a value is told when the operator replaces it
 
-When the operator's value for a lot's MPN, manufacturer, quantity, packaging, date code or condition differs from the agent's value, or the agent could not determine the field, the session whose output gave the agent's value SHALL get an `override` notice naming both values and whether the operator edited, answered or decided through Match. The operator's value SHALL stand. For quantity, packaging, date code and condition the agent's output SHALL keep its currentness; an operator's MPN or manufacturer edit SHALL stale Examine's identity as before, and a Match decision SHALL leave it current. Overrides SHALL be judged at each writer's call and at preparation, against the agent value in force before that write's own stale rows.
+When the operator's value for a lot's MPN, manufacturer, quantity, packaging, date code or condition differs from the agent's value, or the agent could not determine the field, the session whose output gave the agent's value SHALL get an `override` notice naming both values and whether the operator edited, answered or decided through Match. The operator's value SHALL stand. For quantity, packaging, date code and condition the agent's output SHALL keep its currentness; an operator's MPN or manufacturer edit SHALL stale Examine's identity as before, and a Match decision SHALL leave it current.
 
 #### Scenario: A quantity edit in Review
 
