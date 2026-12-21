@@ -12,7 +12,7 @@ Keep fixture replies inside contract bounds. Cite the server implementation besi
 
 The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours. `owned-fake`, the default, is the one `/1`–`/3` runs and their tests use.
 `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
-`manualFixture({ fourth: true })` provisions a `/4` deployment on it.
+`manualFixture({ fourth: true })` provisions a `/4` deployment on it, and `pnpm dev`'s mock runs it (`src/dev/fake-main.ts`).
 
 `tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `tests/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into three groups:
 

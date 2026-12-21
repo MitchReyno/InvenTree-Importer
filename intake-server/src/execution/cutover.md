@@ -2,7 +2,7 @@
 
 **Purpose** — Move a retained target to the /3 writer without opening a second write path.
 
-**Include** — Gate ownership, activation order, interrupted publication, development state and read-only verification of earlier runs.
+**Include** — Gate ownership, activation order, interrupted publication and read-only verification of earlier runs.
 
 **Exclude** — Follow [target designation](ARCHITECTURE.md#designated-targets) for real servers and [effect rules](effects.md) for plan capabilities.
 
@@ -24,10 +24,10 @@ A retained `[::1]` deployment still drains and verifies on its own runner: the r
    The claim location is a path, not a physical directory: the earlier runner, the upgrade step and the process running the switch must all see the same gate volume there, which deployment owns (another volume mounted at that path would show no claim while a writer still held one).
    The caller passes no directory. Migration `0065` records the deployments that predate it (`executor_retained_deployment`), refusing to run while two targets share a listener (`retained_listener_shared_by_targets`).
    While a target has a retained deployment, no writer of it binds a claim location by writing, since an older child may hold a claim in a gate nobody recorded: until one is bound it refuses (`claim_location_unbound`), and so does the switch.
-   The trusted bind (`review/cutover.service.ts`'s `bindManualClaimLocation`, over `cutover-bind.service.ts`; development setup runs it for its own retained runner) takes the gate from a retained deployment's own runner configuration, or that of a deployment whose target has no retained deployment (which otherwise binds by its first write), refusing any other deployment's runner (`earlier_runner_configuration_mismatch`).
+   The trusted bind (`review/cutover.service.ts`'s `bindManualClaimLocation`, over `cutover-bind.service.ts`) takes the gate from a retained deployment's own runner configuration, or that of a deployment whose target has no retained deployment (which otherwise binds by its first write), refusing any other deployment's runner (`earlier_runner_configuration_mismatch`).
    The gate must hold that deployment's own activation and the witness of each create the earlier writer may have sent, including one with no result yet (`earlier_gate_witness_missing`), so a copied activation elsewhere isn't taken for it.
    Its whole journal must also pass the writer's reconciliation. Nothing in the journal tells a copied gate from the one an earlier child still writes from, even before its next intent, so the first bind needs the operator's confirmation that the earlier writer has exited (`earlier_writer_exit_unconfirmed`), which a writer claim held in the named gate refutes (`earlier_writer_still_claimed`); once bound, binding the same gate again needs no confirmation and any other is refused.
-   Development setup confirms only when its own gate holds no claim, with its runner stopped; a packaged installation runs the same step through `operations/retained-apply.service.ts` (the `apply-upgrade` Compose profile), which also refreshes the runner and apply grants.
+   A packaged installation runs it through `operations/retained-apply.service.ts` (the `apply-upgrade` Compose profile), which also refreshes the runner and apply grants.
    The earlier binary itself can't be kept from restarting against another gate, so its runner must keep its retained configuration.
    The bind reads the gate and never writes it. That check is direct, not the projected run state. An earlier run that nothing can settle is retired in `executor_run_retirement`: an unknown with no attributed record (`unattributable_unknown`), with any write behind it, which can never resume, or a stock or media plan's stock create left unknown, which has no verifier (`unverifiable_unknown`).
    Its journal and source history stay and keep blocking the lot. A run that offers only verification doesn't block. The switch reads the target's manual dispatches under a share lock, so it waits for a runner moving one to running and then sees it; a runner of the earlier deployment that reaches a queued verification after the switch runs it read-only in process, as a verify-only runner does.
@@ -89,18 +89,12 @@ The result names both configuration paths. Restarting the runners from them is t
 
 The gate is bound by path, so a complete copy of the gate mounted at the bound path, witnesses included, passes these checks and would receive the `/3` activation while the real gate keeps the earlier one.
 Keeping one volume at that path remains the deployment's constraint. The command checks each path once and acts on it later, so another process that replaces a configuration directory's ancestor with a symlink in between can redirect a write; directory-handle-relative publication would close that gap (#679).
-Publication needs hard links in the gate's filesystem, which the writability check doesn't prove (#681). The dev migration binds a fresh state's gate before the command's database identity check, so a pool reaching a restored copy of an unbound dev database gets the binding (#680).
+Publication needs hard links in the gate's filesystem, which the writability check doesn't prove (#681).
 The runtime grant checks name `public` relations, so a login whose `search_path` omits `public` passes and the runners then fail (#682).
 For a `dbos` schema without its version table, CREATE on the schema is accepted, but DBOS's first migration needs CREATE on the database (#683).
 
-`dev/effects-migration.ts`'s `migrateDevEffects` moves `pnpm dev`'s owned fake from `owned-fake-effects/1` to `/3` through the same command, gated the same way. In order:
-
-1. It refuses unless the dev state's directory is writable, since the state is replaced there after the switch (`development_state_unwritable`).
-2. It binds a fresh state's gate through the trusted bind. Setup created that gate, and the migration runs with the runner stopped.
-3. It runs the command with the configurations in `retained/`.
-4. It writes the dev state in one replacement. The state keeps its own `retained/` spellings, checked to resolve to the files the command wrote, and only a state `dev/state.ts`'s reader accepts (`parseDevState`) replaces it.
-
-Development setup runs the migration after admission on a fake switch launch. Packaged deployments run the activation command after stopping the earlier children. Both then start the stage writer alongside the earlier verify-only runner.
+Packaged deployments run the activation command after stopping the earlier children, then start the stage writer alongside the earlier verify-only runner.
+`pnpm dev`'s mock doesn't use it: setup provisions a new namespace directly on `owned-fake-effects/4` and refuses one on an earlier build, which is wiped rather than migrated ([development](../../../docs/development.md#retained-mock-namespaces-from-before-plan-4)).
 
 Attachment journal/state/recovery reads and writes use explicit driver mappings, preserving nullable left joins, exact cancellation strings, Buffer receipts and response-size bigints.
 A shared cancellation-version reader performs the same one aggregate at each original call site. The two internal attachment readers accept the actual Pool/PoolClient types their existing callers already supply; no public command or transaction authority changes.

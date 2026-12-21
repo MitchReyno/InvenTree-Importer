@@ -140,6 +140,8 @@ The development launcher SHALL default to the owned mock inventory and select th
 
 The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
 
+The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability: it SHALL refuse it, changing nothing, with a refusal that names the reset that wipes it.
+
 #### Scenario: External read-only target
 
 - **GIVEN** `INTAKE_INVENTREE_URL` set to a canonical HTTP(S) server origin without path, userinfo, query or fragment, and a printable `INTAKE_INVENTREE_TOKEN`
@@ -163,6 +165,12 @@ The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
 - **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/1`, and the runner starts.
+
+#### Scenario: Retained mock namespace on an earlier build
+
+- **GIVEN** a retained mock namespace whose runner holds `owned-fake-effects/1` or `owned-fake-effects/3`
+- **WHEN** `pnpm dev` runs development setup
+- **THEN** setup stops with `development_state_earlier_effects_build`, names `pnpm inventree:dev reset --yes --database-server`, and leaves the namespace's state and database as they were.
 
 #### Scenario: Mock takes precedence
 

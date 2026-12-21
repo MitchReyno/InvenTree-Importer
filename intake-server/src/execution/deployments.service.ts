@@ -19,12 +19,6 @@ export function selectDesignatedDeployment(
   return repository.selectDesignatedDeployment(...args)
 }
 
-export function selectRetainedRunnerTarget(
-  ...args: Parameters<typeof repository.selectRetainedRunnerTarget>
-) {
-  return repository.selectRetainedRunnerTarget(...args)
-}
-
 export function selectTargetDeployment(
   ...args: Parameters<typeof repository.selectTargetDeployment>
 ) {

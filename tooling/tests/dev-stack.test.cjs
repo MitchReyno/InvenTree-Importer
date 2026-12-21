@@ -102,22 +102,24 @@ test('the API child gets the local origin, reference and state key without readi
     INTAKE_DEV_API_KEY: 'inv-read-20261106',
     INTAKE_READ_ORIGIN: 'http://127.0.0.1:4320',
   })
+  // The mock's API reads with the fake's reader token; its writer token stays with the runner.
   const fake = {
     version: 1,
+    readKey: 'owned-fake-reader-token',
     runnerConfig: {
-      profile: { credential: 'owned-fake-token', origin: 'http://127.0.0.1:4351' },
+      profile: { credential: 'owned-fake-writer-token', origin: 'http://127.0.0.1:4351' },
       deploymentId: 'dep',
     },
   }
   assert.deepEqual(apiTargetEnv({ kind: 'fake' }, fake, undefined, { readOnly: false }), {
     INTAKE_CREDENTIAL_REF: 'owned_development',
-    INTAKE_DEV_API_KEY: 'owned-fake-token',
+    INTAKE_DEV_API_KEY: 'owned-fake-reader-token',
     INTAKE_READ_ORIGIN: 'http://127.0.0.1:4351',
     INTAKE_DEPLOYMENT_ID: 'dep',
   })
   assert.deepEqual(apiTargetEnv({ kind: 'fake' }, fake, undefined, { readOnly: true }), {
     INTAKE_CREDENTIAL_REF: 'owned_development',
-    INTAKE_DEV_API_KEY: 'owned-fake-token',
+    INTAKE_DEV_API_KEY: 'owned-fake-reader-token',
     INTAKE_READ_ORIGIN: 'http://127.0.0.1:4351',
   })
 })

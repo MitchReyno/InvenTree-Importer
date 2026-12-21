@@ -332,6 +332,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - Scope and approach:
   - BI-042's generalised cutover with `/5` added to the build list, and `src/dev/setup.ts`.
+  - **Replan before starting:** BI-042 no longer builds a generalised cutover (BI-042 design D8, Mitch's decision of 2026-12-21: development data is wiped, not migrated). Its `pnpm dev` mock is provisioned directly on `/4` and refuses an earlier build. Rework this task's cutover and rollback against that. Any switch of a target from `/4` must count a `resend_link` offer as a pending write in `earlierRunFinding`.
   - `pnpm apply:designate --next-build`: re-checks the server and writer, then creates the `inventree-effects/2` deployment and its designation row under the existing designation (design state table).
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.

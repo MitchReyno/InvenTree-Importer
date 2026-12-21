@@ -115,7 +115,8 @@ The processing switches select one of the existing profiles, which the startup o
 
 Every profile runs agent sessions.
 
-With the mock inventory, a launch prepares the stage effects runner and its verify-only predecessor before it starts the API and worker. `pnpm agents:reap` leaves the effects configuration as it is.
+With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
+A mock namespace from before that is refused, not migrated; see [retained mock namespaces](#retained-mock-namespaces-from-before-plan-4).
 
 The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions.
 A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
@@ -231,6 +232,18 @@ Vite handles its configuration and HTML files using its normal development behav
 
 Until real batches exist, a stored-shape change may require the affected rows to be removed before the app will run. That is usually the batches and related data.
 Configuration and anything the change can still read stay ([Database contents](../AGENTS.md#database-contents)). Deleting retained data to get past a startup failure is a different case; the recovery notes in this section still apply.
+
+### Retained mock namespaces from before plan 4
+
+A mock namespace made before the mock moved to `bench-effects-plan/4` holds an `owned-fake-effects/1` or `/3` runner. Setup does not migrate it: it stops with `development_state_earlier_effects_build`, names the reset below and changes nothing.
+Development databases are wiped rather than migrated, so make a new namespace:
+
+1. Stop `pnpm dev`.
+2. Run `pnpm inventree:dev reset --yes --database-server`. It removes the shared database server with every intake dev database, and resets the local InvenTree.
+3. Start `pnpm dev` again. The new database server has a new identity, so setup makes a new namespace on `/4`.
+
+The reset refuses while `INTAKE_APP_STATE` is set; choose a new directory for it instead. `pnpm dev:wipe-batches` does not help, because it keeps the namespace's deployment.
+The earlier namespace's directory under the private state directory is no longer used; remove it by hand once you no longer need it.
 
 ### Clearing batches
 

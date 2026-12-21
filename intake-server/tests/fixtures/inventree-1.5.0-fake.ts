@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
 /**
  * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
@@ -11,9 +12,6 @@ import { parseAttachmentMultipart } from './part-attachment-fake.ts'
  */
 export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0'
 
-/** The tokens the fake's InvenTree 1.5.0 behaviour knows. */
-export const FAKE_WRITER_TOKEN = 'owned-fake-writer-token'
-export const FAKE_READER_TOKEN = 'owned-fake-reader-token'
 
 type Json = Record<string, unknown>
 
