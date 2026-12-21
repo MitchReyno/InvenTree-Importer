@@ -1,6 +1,6 @@
 # Notes: revalidate stale lots in session
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions and the one still open, what planning found in the code, and the adversarial pass before the first review round.
+Planning only so far: no implementation has started. This file holds Mitch's decisions (none is open), what planning found in the code, and the adversarial pass before the first review round.
 
 ## Decisions
 
@@ -34,6 +34,8 @@ What the plan does with it (design D6, D7):
 Status: decided 2026-12-21 — A.
 
 - **A. What the identity says: its MPN, manufacturer, aliases with their kinds, and which of them could not be determined (chosen).** An identity with the same content keeps the revision. Only an identical identity is not stored (design D2, narrowed in the coordinator's pass below); one that differs in a level or source is stored at the same revision.
+
+  Implementation detail of this choice, not a new decision (review rounds 1 and 2): "what the identity says" for an operator's identity also counts its SKU, as an alias of kind `sku`, since an Examine identity can carry a SKU the same way and the operator's keys are only an MPN with its maker and a SKU with its supplier (design D1). An Examine identity's fields are every candidate's MPN and maker, so a changed candidate list advances the revision and only a reorder keeps it.
 - B. The whole identity apart from its proposal IDs.
 - C. As today.
 
@@ -94,7 +96,7 @@ Checked against `main` at `714d79591`. Paths are under `intake-server/src` unles
 - **A region correction keeps the evidence version** (`observation_version_mismatch`, `capture/evidence-observations.service.ts:1148-1150`), which settles the brief's unverified point about pinned media sets (design D10).
 - **Questions name fields**, and a session can only replace an open question (`replaces`), not withdraw it (`contracts/src/sessions.ts:79-92`). That is why RV-5's option B leaves a blocking question in place.
 - **Removing "Lots leave a group individually".** A MODIFIED block cannot drop the scenario "Amendment releases one Images lot" (strict validation refuses it), so the requirement is REMOVED and replaced by "Lots leave a group only for these causes", and `processing-coordination`'s "Processing job and attempt identity", which names it, is modified to name the replacement.
-- **MODIFIED blocks drafted from BI-072's delta.** "Evidence-based currentness" and "Changed facts leave the identity alone" are copied from BI-072's delta text, not the main specs, because BI-072 merges first and changes both. Task 13.2 re-copies them from the main specs once BI-072 has synced.
+- **MODIFIED blocks drafted from BI-072's delta.** "Evidence-based currentness", "Changed facts leave the identity alone" and (since review round 2) "A session can ask a question that blocks approval" are copied from BI-072's delta text, not the main specs, because BI-072 merges first and changes both. Task 13.2 re-copies them from the main specs once BI-072 has synced.
 
 ### Corrections to the brief (2026-12-21)
 
@@ -260,10 +262,67 @@ Four blocking and thirteen non-blocking findings. All were fixed in the plan; no
 
 ### Coordinator's adversarial pass before review round 2 (2026-12-21)
 
-- **The new `identity_content_digest` column.** It has a state-table row. A null digest, written before the migration, advances the revision at the row's next identity. That is safe, since batches are removed at the cutover.
-- **An output the session chose not to keep.** It is listed again only at the next identity change, not on every wake, so it cannot loop.
+- **The new `identity_content_digest` column.** It has a state-table row. A null digest, written before the migration, advances the revision at the row's next identity. That is safe, since batches are removed at the cutover. (Corrected in review round 2: PR-B has no cutover; a null digest advances once, as every identity does today.)
+- **An output the session chose not to keep.** It is listed again only at the next identity change, not on every wake, so it cannot loop. (This note was the coordinator's and was wrong, review round 2: the round-1 design sent a same-revision item on every same-revision search request, and every `match` item carries the list. The design now sends the same-revision item only when the list holds an output no earlier decision item on that lineage listed; `match` items still carry the whole list, but they come only from Match's settlements, not from wakes.)
 - **One output listed in two items.** This happens when a same-revision item and an outcome-only `match` item both name it. It is harmless: keeping an output that already has a current kept copy returns that copy.
 - **The `lotMayRun` SQL twin.** Its reads of the effective revision and the pending `match` items are left to task 3, with the shared decision table as the guard. Accepted.
+
+### Review round 2 (Opus subagent on `f591470e4`)
+
+The round 1 fixes were verified. Round 2 found one blocking and thirteen non-blocking findings, all fixed in the plan; none goes to the issue register.
+
+**Blocking**
+
+1. **Sequence invariants stated as always true.** Three invariants ignored the window the design opens on purpose between a correction or requested search and Match's settlement; one also missed BI-072's count stale, and one missed questions closed when a lot's work ends.
+   - The decision-notice invariant and the two listing invariants now hold "once the lot may run under its settled identity" (`lotMayRun` holds and its latest search has settled).
+   - The listing invariant covers only outputs staled by an identity or outcome change; BI-072's notices cover count and value stales.
+   - The closed-question invariant allows the end of the lot's work in the session (`endGroupMembership` → `updateMemberOpenQuestions(..., 'superseded')`, `processing/lot-groups.service.ts:106`, reached from `finishLotWork` through `processing/lot-work.service.ts:213` and from `supersede.service.ts:32`).
+   - Every other invariant was checked for the same window, and design "Verification strategy" now says which:
+     - The stale cascade, revision, pin, store check, closure and flag invariants are written in the same transaction as their change, so they hold at every step.
+     - BI-071's outcome is a read of current state, so it holds at every step.
+     - Claim eligibility had the same kind of gap through Match's gate. It now requires both `lotMayRun` and the gate.
+
+**Non-blocking**
+
+1. **PR map.** The PR-C row and planning.json conditions now name BI-072 PR-E.
+2. **Same-revision item on every same-revision search.** `requestSearch` now sends it only when the lineage's list holds an output no earlier decision item on that lineage listed, and never to a lineage whose binding does not continue, which a relinking Part choice requeues (D5). The coordinator's note in its round-2 pass was wrong and is corrected in place, attributed.
+3. **"One notice" in the sessions spec.** It now says one decision item, possibly with a continuation `match` item listing the same outputs.
+4. **The `identity` change's `fields`.** D1's content maps onto the existing list (`contracts/src/sessions.ts:495-497`): an undetermined mark names the field it marks, and an operator's SKU is one of the `aliases`. So no new literal is needed; task 1 pins it with vectors.
+5. **Operator and Examine keys.** `other_keys` is replaced by counting an operator's SKU as an alias of kind `sku`, the form an Examine identity can carry (`aliasKey`, `processing/match/keys.ts:147-148`). The operator's keys are only an MPN with its maker and a SKU with its supplier (`operatorKeys`, `keys.ts:231-271`). A supplier-only change keeps the revision and re-settles through the keys digest. Recorded under RV-3 as an implementation detail. Task 2 has the vector for an operator confirming on a draft Part with a SKU.
+6. **Candidates.** D1 now says `examineFields` adds every candidate's MPN and maker (`identity.service.ts:157-180`), so a changed candidate list advances the revision and only a reorder keeps it. D2 and D13 do not depend on it.
+7. **`ask`'s revision.** It records the asking session's effective revision; the lead records the Match row's (D8, state table, task 5).
+8. **`patched_fields`.** Its derivation in the retained proposal read and its unit vectors are in task 8.
+9. **A stage the new outcome holds.** New D13 bullet (`processing/match/queue.service.ts:178-180`). The hold wording no longer promises a mode, and task 4 has the control case.
+10. **Doc drift.** "Two new columns". PR-B has no cutover (design migration section, task 2, removed rows), which agrees with the PR-B row.
+11. **Closing a blocking question.** BI-072's "A session can ask a question that blocks approval" is MODIFIED in this change's sessions delta, copied from BI-072's delta, with closing added and a scenario. `openspec validate --strict` passes and notes that archive would refuse it until BI-072 is archived; task 13.2 now re-copies three blocks.
+12. **Hold key.** Now `identity_hold:<lot>:<search generation>:<search|stale>`. Each `requestSearch` advances the generation, so every stopped state, an operator identity's included, gets its own key.
+13. **Wording.** The notes header now says no decision is open. "Lots leave a group only for these causes" names Start fresh as "the operator starting the stage again for that lot", the cause behind the coordination scenario "Re-queue one lot of a larger group".
+
+**Pre-review impact check of the fixes**
+
+- **Same-revision item rule (NB2).**
+  - Writers, `grep -rn "requestSearch(" intake-server/src` (tests excluded); every call gets the rule, which reads only state:
+    - `processing/stable-identity.service.ts:240`, `:250`;
+    - `processing/match/match.service.ts:199`, `:375`, `:462`;
+    - `processing/match/identity-work.service.ts:389`, `:501`, `:699`;
+    - `processing/match/correction.service.ts:256`, `:331`, `:347`;
+    - `processing/match/choice.service.ts:100`.
+  - Its `bindingContinues` reads, `grep -rn "bindingContinues(" intake-server/src`:
+    - `processing/match/modes.service.ts:57`, the definition;
+    - `:220` and `:356`, `processing/match/queue.service.ts:130` and `processing/match/gate.service.ts:140`: existing readers, unchanged. The new rule is one more reader and uses the same function.
+  - Order: the rule runs after the row write in `requestSearch`, the same place as the hold.
+  - Set and cleared: the "earlier decision item listed it" read is of inbox items, which are never deleted.
+- **Question revision (NB7).** `grep -rn "addQuestion(" intake-server/src`: one writer, `agents/tools/handlers.service.ts:3462` (`ask`), so the fix applies at its only site. Readers are the state-table row's: Review's marker, the decision notice and the answer item.
+- **D1 content (NB5, NB6).** `grep -rn "nextIdentityRevision(\|identityCore(" intake-server/src`: `processing/match/state.service.ts:70`, `:102`, `:198`, `:202`, all in `requestSearch`'s path. The SKU-as-alias mapping uses `operatorKeys`, whose only writer of keys is `processing/match/keys.ts:231`.
+- **Field list (NB4).** `grep -rn "'aliases', 'cross_references'" contracts/src intake-server/src frontend/src`: one match, `contracts/src/sessions.ts:496`, unchanged.
+- **Hold key (NB12).** `grep -rn "identity_hold" intake-server/src`: no matches (unbuilt), so there is no collision with an existing key. The key is set only by `holdStoppedLots`, and the generation only by `requestSearch`.
+- **Invariants (B1).** Checked by reading every invariant in design "Verification strategy" (the bullet list under "Sequence test"). The question-closing paths came from `grep -rn "updateMemberOpenQuestions(" intake-server/src`, which matches `processing/lot-groups.service.ts:106` (the fix applies: added as a cause) and the definition at `processing/questions/questions.repository.ts:65`. `grep -rn "endGroupMembership(" intake-server/src` matches its callers `processing/supersede.service.ts:32` and `processing/lot-work.service.ts:213`, which are covered by the same cause.
+
+### Coordinator's adversarial pass before review round 3 (2026-12-21)
+
+- **A kept copy that goes stale again.** The same-revision rule sends an item only for outputs no earlier decision item listed. A kept copy that goes stale again is a new output, so it is listed and sent.
+- **An output the session ignored.** It is not sent again until something new goes stale on that lineage. That bounds wakes by the session's own outputs.
+- **Invariant windows.** The scoped invariants and the claim-eligibility invariant, which needs both `lotMayRun` and Match's gate, were read against D5's settle-then-notify order. Found no remaining always-true claim.
 
 ## Open items
 
@@ -272,5 +331,5 @@ Four blocking and thirteen non-blocking findings. All were fixed in the plan; no
 - Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
 - Not verified: where BI-071 records an undetermined identity field (task 2.1).
 - Not verified: whether a hold steered as a turn ends is lost; BI-072 task 12's (b) answers it for every steered item, and design D3 makes a lost hold harmless.
-- The two MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2).
+- The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.

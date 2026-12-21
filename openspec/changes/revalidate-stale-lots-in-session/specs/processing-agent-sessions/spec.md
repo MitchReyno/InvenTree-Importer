@@ -30,7 +30,7 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 
 ### Requirement: The session is told what went stale and why
 
-When a lot's identity stops being current, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one notice naming the identity change and the outputs, questions and flags to decide on.
+When a lot's identity stops being current, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs.
 
 #### Scenario: The hold reaches a running turn
 
@@ -48,7 +48,7 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 
 - **GIVEN** the same session, lot A's identity stale after a reading correction
 - **WHEN** the lead publishes A's identity with the same MPN, manufacturer and aliases, and Match settles it
-- **THEN** the session receives one item naming A's identity at the same revision with no changed field, and P as an output to keep or revise
+- **THEN** the session receives one decision item naming A's identity at the same revision with no changed field, and P as an output to keep or revise, possibly followed by a continuation `match` item that also lists P
 
 #### Scenario: Two changes in a row
 
@@ -180,7 +180,7 @@ A `/7` Research or Images session SHALL work under the identity revision it was 
 
 ### Requirement: Lots leave a group only for these causes
 
-A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+A `/7` lot SHALL leave its Research or Images group only when Match skips its stage, its Capture binding cannot continue, it is cancelled, retired or regrouped, its session fails, or Start fresh (the operator starting the stage again for that lot) moves it. An identity change SHALL NOT release it. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
 
 #### Scenario: Amendment holds one Images lot
 
@@ -204,6 +204,36 @@ A `/7` lot SHALL leave its Research or Images group only when Match skips its st
 
 - **WHEN** the operator restarts the last active lot of a group whose provider process still holds its slot
 - **THEN** the command accepts the restart, the lot waits for a replacement, and the worker can claim the replacement once the old slot is released after confirmed process exit.
+
+## MODIFIED Requirements
+
+### Requirement: A session can ask a question that blocks approval
+
+A `/7` session SHALL be able to mark a question about a live lot it works on as blocking approval: a lot session its own lots, the Examine lead any live lot of its batch. While such a question is open, the lot SHALL NOT be approved. It SHALL stop blocking once answered, or once it closes unanswered because it was replaced, the asking session closed it, or the session's work on the lot ended.
+
+#### Scenario: A blocking question
+
+- **GIVEN** Research told that lot A's packaging changed to a reel
+- **WHEN** it asks whether the reel's SKU should replace the cut-tape one, marked as blocking approval
+- **THEN** Review shows the question with lot A's approval blocked until the operator answers
+
+#### Scenario: The lead blocks a lot
+
+- **GIVEN** the lead told that the operator set lot A's quantity to 480
+- **WHEN** it asks whether lot B, split from the same reel, should change too, marked as blocking approval of lot B
+- **THEN** lot B's approval is blocked until the operator answers
+
+#### Scenario: A question without the mark
+
+- **GIVEN** the same session
+- **WHEN** it asks a question without marking it
+- **THEN** the question does not block approval, as before
+
+#### Scenario: The session closes its blocking question
+
+- **GIVEN** Research's blocking question about lot A's SKU
+- **WHEN** lot A's identity changes and Research closes the question as invalid
+- **THEN** lot A's approval is no longer blocked by it
 
 ## REMOVED Requirements
 
