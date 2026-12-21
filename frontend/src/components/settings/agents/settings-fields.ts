@@ -25,6 +25,8 @@ export type FieldKey =
   | 'new_batch_instructions'
   | 'part_description_style'
   | 'auto_tags_default'
+  | 'low_confidence'
+  | 'important_fields'
   | 'web.public_pages'
   | 'web.prefer_datasheets'
 
@@ -147,6 +149,8 @@ export function withFields(
       next.web.public_pages = source.web.public_pages
     } else if (key === 'web.prefer_datasheets') {
       next.web.prefer_datasheets = source.web.prefer_datasheets
+    } else if (key === 'important_fields') {
+      next.important_fields = [...source.important_fields]
     } else {
       Object.assign(next, { [key]: source[key as keyof SettingsFields] })
     }

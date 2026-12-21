@@ -40521,6 +40521,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
@@ -40612,6 +40614,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;
@@ -40677,6 +40681,8 @@ export interface components {
             };
             part_description_style: string;
             auto_tags_default: boolean;
+            low_confidence: "provisional" | "holding";
+            important_fields: ("quantity" | "packaging" | "date_code" | "condition")[];
             web: {
                 public_pages: boolean;
                 prefer_datasheets: boolean;

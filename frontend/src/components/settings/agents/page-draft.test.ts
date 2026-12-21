@@ -157,6 +157,31 @@ describe('editsOnTop', () => {
     ])
   })
 
+  test('the decision settings, which have no control yet, are saved as read and follow another tab', () => {
+    const saved = fields({ low_confidence: 'holding', important_fields: ['condition', 'quantity'] })
+    const request = saveRequest(pageValues(saved), '3', SAVE_ID)
+
+    expect(request.low_confidence).toBe('holding')
+    expect(request.important_fields).toEqual(['condition', 'quantity'])
+    // Another tab changed them while this draft's own edit was unsaved.
+    const sent = edited((draft) => {
+      draft.session_concurrency = 5
+    })
+    const read = fields({ low_confidence: 'holding', important_fields: [] })
+    const draft = editsOnTop(structuredClone(sent), sent, read)
+
+    expect(draft.low_confidence).toBe('holding')
+    expect(draft.important_fields).toEqual([])
+    expect(pageChanges(draft, read)).toEqual([])
+    // This draft's own change to them stays, and is named as a change.
+    const mine = structuredClone(sent)
+    mine.important_fields = ['packaging']
+    const kept = editsOnTop(mine, sent, read)
+
+    expect(kept.important_fields).toEqual(['packaging'])
+    expect(pageChanges(kept, read).map((change) => change.key)).toEqual(['important_fields'])
+  })
+
   test('a draft not edited since becomes the saved settings', () => {
     const sent = edited((draft) => {
       draft.session_concurrency = 5

@@ -81,13 +81,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 2.1 RED: extend the settings integration tests for both fields, their defaults and a stale save.
+- [x] 2.1 RED: extend the settings integration tests for both fields, their defaults and a stale save.
 
-- [ ] 2.2 GREEN: the migration, the contract registration, storage, save and read.
+- [x] 2.2 GREEN: the migration, the contract registration, storage, save and read.
 
-- [ ] 2.3 Carry the fields through the frontend's page draft so a save keeps them.
+- [x] 2.3 Carry the fields through the frontend's page draft so a save keeps them.
 
-- [ ] 2.4 Verify the settings flow's tests and the typecheck.
+- [x] 2.4 Verify the settings flow's tests and the typecheck.
 
 ## 3. Field questions, answers, packs and the cutover
 

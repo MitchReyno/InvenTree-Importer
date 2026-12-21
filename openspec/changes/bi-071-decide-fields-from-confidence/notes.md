@@ -615,6 +615,14 @@ No blocking findings; the round 9 fix and every other placement were checked aga
 
 No blocking findings; the round 10 fixes were checked for what they newly break and nothing new was found in the rest of the change. Two wording findings, batch-fixed without another round under the doc-drift rule: the `LotContext.existing` comment now says it may be a sibling's decision, and design D1 rule 2 and the pipeline spec now say every Research value beyond a gap fill on a Part Capture maps to an existing one is shown only. The loop stops here.
 
+### PR-B task 2: the settings
+
+PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-from-confidence-server`.
+
+- `low_confidence` and `important_fields` are flat fields of `AgentSettings`, as D3 names them, so the settings DTO is itself the `AgentDecisionSettingsDto` the rule takes. Migration `0081_decision_settings.sql` adds both columns with the D3 defaults and checks, and the API role's column grant on `agent_settings` names them.
+- The page draft carries both as `FieldKey`s with labels, so a conflict rebase keeps this tab's change and takes another tab's, as every other field does; task 8 adds the control. A field outside the list is refused as `invalid_contract` by the update's schema, before the page's own validation.
+- Implementation order: the code before the RED test, since the contract change forced every fixture first; each test was then shown to fail with its line removed (the service's save of both fields, and the draft's `FIELD_KEYS` entries).
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

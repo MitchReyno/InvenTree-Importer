@@ -194649,6 +194649,8 @@
           "stage_instructions",
           "part_description_style",
           "auto_tags_default",
+          "low_confidence",
+          "important_fields",
           "web"
         ],
         "properties": {
@@ -194931,6 +194933,43 @@
           "auto_tags_default": {
             "type": "boolean"
           },
+          "low_confidence": {
+            "anyOf": [
+              {
+                "const": "provisional",
+                "type": "string"
+              },
+              {
+                "const": "holding",
+                "type": "string"
+              }
+            ]
+          },
+          "important_fields": {
+            "maxItems": 4,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "quantity",
+                  "type": "string"
+                },
+                {
+                  "const": "packaging",
+                  "type": "string"
+                },
+                {
+                  "const": "date_code",
+                  "type": "string"
+                },
+                {
+                  "const": "condition",
+                  "type": "string"
+                }
+              ]
+            }
+          },
           "web": {
             "additionalProperties": false,
             "type": "object",
@@ -194965,6 +195004,8 @@
           "stage_instructions",
           "part_description_style",
           "auto_tags_default",
+          "low_confidence",
+          "important_fields",
           "web"
         ],
         "properties": {
@@ -195393,6 +195434,43 @@
           "auto_tags_default": {
             "type": "boolean"
           },
+          "low_confidence": {
+            "anyOf": [
+              {
+                "const": "provisional",
+                "type": "string"
+              },
+              {
+                "const": "holding",
+                "type": "string"
+              }
+            ]
+          },
+          "important_fields": {
+            "maxItems": 4,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "quantity",
+                  "type": "string"
+                },
+                {
+                  "const": "packaging",
+                  "type": "string"
+                },
+                {
+                  "const": "date_code",
+                  "type": "string"
+                },
+                {
+                  "const": "condition",
+                  "type": "string"
+                }
+              ]
+            }
+          },
           "web": {
             "additionalProperties": false,
             "type": "object",
@@ -195451,6 +195529,8 @@
               "stage_instructions",
               "part_description_style",
               "auto_tags_default",
+              "low_confidence",
+              "important_fields",
               "web"
             ],
             "properties": {
@@ -195732,6 +195812,43 @@
               },
               "auto_tags_default": {
                 "type": "boolean"
+              },
+              "low_confidence": {
+                "anyOf": [
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  },
+                  {
+                    "const": "holding",
+                    "type": "string"
+                  }
+                ]
+              },
+              "important_fields": {
+                "maxItems": 4,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "quantity",
+                      "type": "string"
+                    },
+                    {
+                      "const": "packaging",
+                      "type": "string"
+                    },
+                    {
+                      "const": "date_code",
+                      "type": "string"
+                    },
+                    {
+                      "const": "condition",
+                      "type": "string"
+                    }
+                  ]
+                }
               },
               "web": {
                 "additionalProperties": false,

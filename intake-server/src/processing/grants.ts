@@ -78,7 +78,7 @@ export async function grantProcessing(
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
         web_public_pages,web_prefer_datasheets,receipts_pruned_through,research_lots_per_session,
-        images_lots_per_session) ON agent_settings TO ${role};
+        images_lots_per_session,low_confidence,important_fields) ON agent_settings TO ${role};
       GRANT UPDATE(enabled,authentication,default_model,default_effort) ON agent_provider_settings TO ${role};
       -- Save receipts: written with each save, pruned by later saves, never rewritten.
       GRANT SELECT, INSERT, DELETE ON agent_settings_save_receipt TO ${role};
