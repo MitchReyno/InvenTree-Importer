@@ -175,7 +175,66 @@ function preserved(anchor, files) {
     }
   }
 }
-function verifyHistory(base, merge) {
+class MissingEvidence extends Error {}
+function allocationProof(config, get) {
+  const verified = new Map()
+  function evidence(path) {
+    try {
+      return get(path)
+    } catch (error) {
+      throw new MissingEvidence('Missing evidence for ' + path, { cause: error })
+    }
+  }
+  return (row) => {
+    const proof = row.allocation
+    const key = JSON.stringify([row.id, row.name, proof.request, proof.runId])
+    if (!verified.has(key)) {
+      const run = evidence('actions/runs/' + proof.runId)
+      const slug = row.name.slice(row.id.length + 1)
+      const id = verifyRun(run, slug, proof, config, evidence)
+      if (id === row.id) verified.set(key, id)
+      return id
+    }
+    return verified.get(key)
+  }
+}
+const checkpoint = 'tooling/openspec/checkpoint.json'
+function checkAdvance(base, revisionToCheck, files) {
+  const changes = git(['diff', '--no-renames', '--name-only', '-z', base, revisionToCheck, '--'])
+  if (changes !== checkpoint + '\0' || !files.has(checkpoint))
+    throw Error('Expected standalone checkpoint advancement')
+  const expected = { revision: base, inventory: revision(base + ':openspec/changes') }
+  if (!isDeepStrictEqual(JSON.parse(blob(files, checkpoint)), expected))
+    throw Error('Stale checkpoint or incorrect inventory')
+}
+// Only a standalone checkpoint already merged via a reviewed main PR is a
+// trust boundary. A direct push or the proposed tree cannot start the replay.
+function replayStart(first, base, anchor, get) {
+  if (anchor.has(checkpoint)) throw Error('Unexpected import checkpoint')
+  let start = first
+  const advances = git([
+    'log',
+    '--first-parent',
+    '--reverse',
+    '--format=%H',
+    first + '..' + base,
+    '--',
+    checkpoint,
+  ])
+  for (const commit of advances.trim().split('\n').filter(Boolean)) {
+    const files = filesAt(commit)
+    checkAdvance(revision(commit + '^1'), commit, files)
+    preserved(anchor, files)
+    const prs = get('commits/' + commit + '/pulls')
+    if (
+      !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
+    )
+      throw Error('No merged main PR for checkpoint')
+    start = commit
+  }
+  return start
+}
+function verifyHistory(base, merge, get = api) {
   // Walk first-parent metadata changes, retaining the last intact owner set
   // through a damaged tip. A lost name must be restored before it can move.
   const history = git(['log', '--first-parent', '--reverse', '--format=%H', base, '--', policy])
@@ -188,6 +247,7 @@ function verifyHistory(base, merge) {
   const anchor = filesAt(first)
   const config = JSON.parse(blob(anchor, policy))
   checkImport(anchor, config.importInventory)
+  const prove = allocationProof(config, get)
   const cache = new Map()
   function metadata(files, path) {
     const oid = files.get(path)?.oid
@@ -200,14 +260,15 @@ function verifyHistory(base, merge) {
     return cache.get(oid)
   }
   const rows = (files) => inventoryAt(files, metadata)
-  let previous = rows(anchor)
+  const start = replayStart(first, base, anchor, get)
+  let previous = rows(start === first ? anchor : filesAt(start))
   const known = new Map(previous.filter((r) => r.id).map((r) => [r.id, r.name]))
   const commits = git([
     'log',
     '--first-parent',
     '--reverse',
     '--format=%H',
-    first + '..' + base,
+    start + '..' + base,
     '--',
     'openspec/changes',
     ...protectedPaths,
@@ -222,7 +283,7 @@ function verifyHistory(base, merge) {
     try {
       preserved(anchor, files)
       const current = rows(files)
-      compare(previous, current, (row) => row.id)
+      compare(previous, current, prove)
       for (const row of current) {
         if (row.id) {
           known.set(row.id, row.name)
@@ -230,6 +291,7 @@ function verifyHistory(base, merge) {
       }
       previous = current
     } catch (error) {
+      if (error instanceof MissingEvidence) throw error
       console.warn('Checking repair after ' + commit + ': ' + error.message)
     }
   }
@@ -241,12 +303,10 @@ function verifyHistory(base, merge) {
       throw Error('Restore ' + id + ' to ' + name)
     }
   }
-  compare(previous, current, (row) => {
-    const proof = row.allocation
-    const run = api('actions/runs/' + proof.runId)
-    const slug = row.name.slice(row.id.length + 1)
-    return verifyRun(run, slug, proof, config, api)
-  })
+  compare(previous, current, prove)
+  if (!isDeepStrictEqual(filesAt(base).get(checkpoint), candidate.get(checkpoint))) {
+    checkAdvance(base, merge, candidate)
+  }
   return 'Verified ownership'
 }
 function verify(number) {

@@ -116,7 +116,12 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     {},
     '100644 blob ' + record[1] + '\t' + owner,
   )
-  const valid = JSON.stringify({ importInventory: fingerprint })
+  const valid = JSON.stringify({
+    importInventory: fingerprint,
+    workflowId: 123,
+    offset: 74,
+    definition: 'a'.repeat(40),
+  })
   write(sequence, valid)
   const base = commit()
   git('rm', '-q', owner)
@@ -138,6 +143,64 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write('tooling/openspec/planning.cjs', 'changed')
   const drift = commit()
   assert.throws(() => compareTree(restored, drift), /protected file/)
+  git('switch', '-q', '--detach', restored)
+  const claim = 'openspec/changes/bi-077-next/.openspec.yaml'
+  write(
+    claim,
+    'schema: bench-intake\nx-planning: ' +
+      JSON.stringify({ id: incoming.id, allocation: incoming.allocation }) +
+      '\n',
+  )
+  const introduction = commit()
+  const replay = (base, head, number) =>
+    run(process.execPath, [
+      '-e',
+      `
+    const {repo,workflow}=require(process.argv[1])
+    const get=path=>{
+      if(path.startsWith('commits/') && path.endsWith('/pulls'))return process.argv[5]==='-1'?[]:[{merged_at:'2026-12-21',base:{ref:'main',repo:{full_name:repo}}}]
+      if(path==='contents/'+workflow+'?ref='+'b'.repeat(40)) return {sha:'a'.repeat(40)}
+      if(path!=='actions/runs/1234'||!Number(process.argv[5]))throw Error('Missing evidence')
+      return {workflow_id:123,repository:{full_name:repo},head_repository:{full_name:repo},id:1234,path:workflow,event:'workflow_dispatch',head_branch:'main',display_title:'BI ${incoming.allocation.request} next',status:'completed',conclusion:'success',head_sha:'b'.repeat(40),run_number:Number(process.argv[5])}
+    }
+    console.log(require(process.argv[2]).verifyHistory(process.argv[3],process.argv[4],get))
+  `,
+      require.resolve('../openspec/allocation.cjs'),
+      script,
+      base,
+      head,
+      String(number),
+    ])
+  assert.throws(() => replay(introduction, introduction, 4), /Unverified new identity/)
+  assert.throws(() => replay(introduction, introduction, 0), /Missing evidence/)
+  assert.equal(replay(introduction, introduction, 3), 'Verified ownership')
+  git('rm', '-q', claim)
+  const removed = commit()
+  assert.throws(() => replay(introduction, removed, 3), /Restore BI-077/)
+  assert.throws(() => replay(introduction, removed, 0), /Missing evidence/)
+  assert.equal(replay(introduction, removed, 4), 'Verified ownership')
+  git('switch', '-q', '--detach', introduction)
+  const checkpoint = 'tooling/openspec/checkpoint.json'
+  const pin = (revision) =>
+    JSON.stringify({ revision, inventory: git('rev-parse', revision + ':openspec/changes') })
+  write(checkpoint, pin(introduction))
+  const accepted = commit()
+  assert.throws(() => replay(introduction, accepted, 0), /Missing evidence/)
+  assert.throws(() => replay(introduction, accepted, 4), /Unverified new identity/)
+  assert.equal(replay(introduction, accepted, 3), 'Verified ownership')
+  assert.throws(() => replay(accepted, accepted, -1), /checkpoint/)
+  assert.equal(replay(accepted, accepted, 0), 'Verified ownership')
+  write(checkpoint, pin(base))
+  const rollback = commit()
+  assert.throws(() => replay(accepted, rollback, 0), /checkpoint/)
+  assert.throws(() => replay(rollback, rollback, 0), /checkpoint/)
+  git('rm', '-q', checkpoint)
+  const deletion = commit()
+  assert.throws(() => replay(accepted, deletion, 0), /checkpoint/)
+  write(checkpoint, pin(accepted))
+  write('unrelated', 'extra')
+  const mixed = commit()
+  assert.throws(() => replay(accepted, mixed, 0), /checkpoint/)
   git('switch', '-q', '--detach', repaired)
   git('fetch', '.', restored)
   const push = (sha) =>
