@@ -250,9 +250,21 @@ The reviewer found 2 blocking and 5 non-blocking findings, all fixed.
 - **N4:** D1's rejected alternative is reworded.
 - **N5:** the proposal now states the before-and-after judging.
 
+### Review round 6 (Opus subagent on `3482c4d6f`)
+
+The reviewer found 1 blocking and 6 non-blocking findings, all fixed.
+
+- **B1. Round 5's Match exception contradicted the spec and misread `queue.service.ts`.** It was not needed: `settleAnswer` records the decision (`answers.service.ts:443-453`, confirmed) before `settleOutcomeStages` (`:456`) ends or requeues work. Match now makes its first call between those two steps, and its second before `scope.publish()`. The exception is gone from D8 and the invariant. Task 5 adds a skip-or-requeue case.
+- **N1:** the same-item scenario moved to "A changed value stales the outputs that used it", which task 9 (PR-E) accepts, so PR-B is no longer held to it.
+- **N2:** the same-item branch calls `fieldsSuperseded` with the field `quantity` when it moves the quantity. Task 9 adds a case for it.
+- **N3:** D8's scope now includes observation-set changes. The first call already sees observation edits' stale rows.
+- **N4:** the deferred limit now reads "staleness from a command that is not a D8 writer (evidence removal)".
+- **N5:** round 5's B2 siblings were searched with `grep -n "select(lotId, 'quantity'\|followItemCountEstimate" intake-server/src/capture`. The search found the same-item branch and `followItemCountEstimate`. Task 1.1 confirms which of them BI-071's accepted estimate reads.
+- **N6:** the second call sits after Match's `afterEdit` and just before `locked.publish()`. Task 5.1 confirms that `afterEdit` changes no field-model input.
+
 ## Open items
 
-- Deferred limit: an override exposed by staleness no writer call follows (evidence removal outside a capture command) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+- Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 
 - **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
 

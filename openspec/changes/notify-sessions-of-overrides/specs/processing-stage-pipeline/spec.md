@@ -78,6 +78,12 @@ When a lot's quantity, packaging, date code or condition changes, every current 
 - **WHEN** the operator answers 480
 - **THEN** the output is stale, and the session gets the answer and no separate `value` notice
 
+#### Scenario: A same-item mark moves a confirmed quantity
+
+- **GIVEN** a lot whose operator quantity 10 was confirmed from the lead's facts and equals its count, and a Research output naming the quantity
+- **WHEN** the operator marks two of its observations as the same item
+- **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
+
 ## MODIFIED Requirements
 
 ### Requirement: Evidence-based currentness
@@ -156,12 +162,6 @@ Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, 
 - **GIVEN** a lot with a Research session whose outputs do not cite the lot's observations, and an Images session whose crop cites one
 - **WHEN** the operator corrects that observation's visible count
 - **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
-
-#### Scenario: A same-item mark moves a confirmed quantity
-
-- **GIVEN** a lot whose operator quantity 10 was confirmed from the lead's facts and equals its count, and a Research output naming the quantity
-- **WHEN** the operator marks two of its observations as the same item
-- **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
 
 #### Scenario: A reading is corrected
 
