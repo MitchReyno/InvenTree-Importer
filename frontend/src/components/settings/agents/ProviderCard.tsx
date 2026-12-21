@@ -259,16 +259,18 @@ export function ProviderCard({
               explanation={catalogLine(list, clock)}
               tone={read.warn ? 'warn' : undefined}
               detail={
-                <Button
-                  type="button"
-                  size="sm"
-                  busy={read.busy}
-                  // Focusable while it reads, so the open help keeps its keyboard focus.
-                  aria-disabled={read.busy || undefined}
-                  onClick={() => onReadAgain(provider)}
-                >
-                  {read.busy ? 'Reading…' : read.name}
-                </Button>
+                read.offered && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    busy={read.busy}
+                    // Focusable while it reads, so the open help keeps its keyboard focus.
+                    aria-disabled={read.busy || undefined}
+                    onClick={() => onReadAgain(provider)}
+                  >
+                    {read.busy ? 'Reading…' : read.name}
+                  </Button>
+                )
               }
             />
             {listWarning && <ListWarning title={listWarning}>{listWarning}</ListWarning>}

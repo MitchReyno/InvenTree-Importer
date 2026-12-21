@@ -19,6 +19,7 @@ const HOLD = {
   checked_at: '2026-12-15T03:00:00.000Z',
   expires_at: '2026-12-15T04:00:00.000Z',
   model_count: 14,
+  models: null,
 }
 
 function fields(overrides = {}) {

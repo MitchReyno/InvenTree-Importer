@@ -74,10 +74,10 @@ export function CardCredential({ client, provider, host }: Props) {
   }
 
   function use(changed: AgentCredentialMethod, hold: CredentialHoldDto) {
-    const { hold_id, checked_at, expires_at, model_count } = hold
+    const { hold_id, checked_at, expires_at, model_count, models } = hold
     page.setCredential(provider, changed, {
       kind: 'hold',
-      hold: { hold_id, checked_at, expires_at, model_count },
+      hold: { hold_id, checked_at, expires_at, model_count, models },
     })
     setOpened(null)
   }

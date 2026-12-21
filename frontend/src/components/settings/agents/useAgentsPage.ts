@@ -819,6 +819,8 @@ export function useAgentsPage({
     form,
     values,
     saved,
+    /** The holds the server said ran out, which the draft still names until they are replaced. */
+    expired,
     changes,
     problems,
     status: shown,

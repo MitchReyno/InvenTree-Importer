@@ -789,13 +789,13 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: the guest and server checks, the catalogue sequence test at `TEST_PROFILE=deep`, the frontend checks, a demo recording, and a real VM check after `pnpm vm:setup` (asked first).
 
-- [ ] 20.1 Search for every reader of the check answer, the hold record and reply, `COMMAND_FRAME_LIMIT`, the command protocol version and `agent_vm_model_catalog` writers, and record the search and each match in `notes.md`. Check the Bench Intake Redesign artifact for a model row state that covers a list read at check time; if none does, use the card's existing popover pattern and record the departure.
+- [x] 20.1 Search for every reader of the check answer, the hold record and reply, `COMMAND_FRAME_LIMIT`, the command protocol version and `agent_vm_model_catalog` writers, and record the search and each match in `notes.md`. Check the Bench Intake Redesign artifact for a model row state that covers a list read at check time; if none does, use the card's existing popover pattern and record the departure.
 
-- [ ] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
+- [x] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
 
-- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, including a version a lost reply left without a hold record (regression), the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
+- [x] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, including a version a lost reply left without a hold record (regression), the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
 
-- [ ] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
+- [x] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
 
 - [ ] 20.5 Update `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` within their word budgets, run the checks above, record the demo and results in the PR description, and remove `TODO(#1013)` markers if any; the PR says `Fixes #1013`.
 

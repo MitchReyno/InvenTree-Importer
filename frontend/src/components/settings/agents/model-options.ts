@@ -3,6 +3,7 @@ import type { AgentCatalogModelDto, AgentProviderId } from '@invimport/contracts
 import { eventTimeText } from '#/components/ui'
 import {
   findModel,
+  afterSaveNote,
   inSentence,
   listRead,
   modelName,
@@ -183,6 +184,22 @@ function notesOfferRead(view: ProviderCatalogView) {
  * note; `notesOfferRead` says which.
  */
 function stateNotes(view: ProviderCatalogView, read: ModelOption, now: number): ModelOption[] {
+  const notes = listNotes(view, read, now)
+  if (view.draft?.kind !== 'after_save') {
+    return notes
+  }
+  const waits: ModelOption = {
+    kind: 'note',
+    provider: view.provider,
+    tone: 'quiet',
+    text: afterSaveNote(view.draft.method),
+  }
+  const [first, ...rest] = notes
+
+  return first?.kind === 'note' ? [first, waits, ...rest] : [waits, ...notes]
+}
+
+function listNotes(view: ProviderCatalogView, read: ModelOption, now: number): ModelOption[] {
   const provider = view.provider
   const name = PROVIDER_LABEL[provider]
   const shownAt = view.readAt ? eventTimeText(view.readAt, now) : null
@@ -195,6 +212,10 @@ function stateNotes(view: ProviderCatalogView, read: ModelOption, now: number): 
       { kind: 'note', provider, text: 'Built-in list, may be out of date', tone: 'warn' },
       read,
     ]
+  }
+  if (view.draft?.kind === 'checked') {
+    const text = `Read when the ${view.draft.credential} was checked${shownAt ? `, ${inSentence(shownAt)}` : ''}.`
+    return [{ kind: 'note', provider, tone: 'quiet', text }]
   }
   switch (view.state) {
     case 'failed':
@@ -284,7 +305,7 @@ function providerGroup({ view, query, chosen, olderOpen, actions, acted, now }: 
 
   // How the list stands, and Try again, stay in view whatever the search matches.
   const notes = stateNotes(view, read, now)
-  if (notesOfferRead(view)) {
+  if (notesOfferRead(view) || !listRead(view).offered) {
     return [...notes, ...options]
   }
   // The footer ends the whole list; a search shows only what it matches.

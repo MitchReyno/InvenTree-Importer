@@ -632,7 +632,7 @@ async function run(seed: number, steps: number) {
       // Four keys already wait unsaved (`MAX_HELD_PER_KIND`): the dialog offers nothing to use.
       return
     }
-    const { hold_id, checked_at, expires_at, model_count } = checked
+    const { hold_id, checked_at, expires_at, model_count, models } = checked
     handed.push(hold_id)
     log.push(`use key ${handed.length}`)
     lastAction = 'edit'
@@ -641,7 +641,7 @@ async function run(seed: number, steps: number) {
     act(() =>
       page().setCredential('claude', 'api_key', {
         kind: 'hold',
-        hold: { hold_id, checked_at, expires_at, model_count },
+        hold: { hold_id, checked_at, expires_at, model_count, models },
       }),
     )
   }

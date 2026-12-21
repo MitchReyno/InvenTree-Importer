@@ -1,4 +1,5 @@
 import type {
+  AgentCatalogModelDto,
   AgentCredentialMethod,
   AgentProviderId,
   AgentSettingsUpdateDto,
@@ -94,7 +95,12 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
     }
   }
 
-  function record(kind: Kind, id: string, modelCount: number | null) {
+  function record(
+    kind: Kind,
+    id: string,
+    modelCount: number | null,
+    models: AgentCatalogModelDto[] | null = null,
+  ) {
     const at = now()
     const hold: Recorded = {
       ...kind,
@@ -104,7 +110,8 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       // Every check asks the provider (`checkedHold`; a sign-in in `rememberSignIn`).
       checked: 'provider',
       model_count: modelCount,
-      models: null,
+      // Only a Claude check sends its list (`storeCheckList`, credentials/check-list.service.ts).
+      models: kind.provider === 'claude' ? models : null,
       state: 'held',
     }
     holds.set(id, hold)
@@ -178,7 +185,13 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
 
   return {
     /** `checkCredential`: the provider accepted or refused the pasted text. */
-    check(kind: Kind, key: string, accepted: boolean, modelCount: number): CredentialHoldDto {
+    check(
+      kind: Kind,
+      key: string,
+      accepted: boolean,
+      modelCount: number,
+      models: AgentCatalogModelDto[] | null = null,
+    ): CredentialHoldDto {
       return once(
         kind.provider,
         key,
@@ -192,7 +205,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
           versions += 1
           heldBy.set(key, holdId(versions))
 
-          return record(kind, holdId(versions), modelCount)
+          return record(kind, holdId(versions), modelCount, models)
         },
       )
     },
@@ -430,7 +443,8 @@ export function reply(call: () => unknown): Response {
 }
 
 /** What the provider said of a pasted credential, for a check the model answers. */
-export type Pasted = { accepted: boolean; modelCount: number }
+/** What the provider answers a pasted credential: its models when the check listed them. */
+export type Pasted = { accepted: boolean; modelCount: number; models?: AgentCatalogModelDto[] }
 
 /**
  * Answers one hold-route request from the model, as the routes in
@@ -445,7 +459,7 @@ export function holdRouteReply(
   if (path === HOLDS) {
     const kind = { provider: body.provider, authentication: body.authentication } as Kind
 
-    return reply(() => vm.check(kind, key, pasted.accepted, pasted.modelCount))
+    return reply(() => vm.check(kind, key, pasted.accepted, pasted.modelCount, pasted.models))
   }
   if (path === RELEASE) {
     return reply(() => vm.release(String(body.hold_id)))

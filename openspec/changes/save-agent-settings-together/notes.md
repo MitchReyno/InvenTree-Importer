@@ -3578,6 +3578,20 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
 - **Clean-up.** `credential-cleanup.repository.ts` works on hold rows only. Departure from decision 15's wording: a list row goes when its hold is `deleted`, or when no hold names it ten minutes after it was written (the API records the hold within the request's deadline, so such a row can never get one). This needs no guest call.
 - **Catalogue.** `catalogReadDue` reads a requested row first, so the save's request replaces the published list (`model-catalog.service.ts`). The frontend's `signInsSaved` marks and refetches.
 
+## 2026-12-21 — Task 20: implementation notes and pre-review impact check
+
+- **Design reference:** the Bench Intake Redesign artifact has no model row state for a list read at check time. The nearest boards are S9 (Read again) and R5 (model list states), so the card uses S9's popover with no action and the picker uses R5's quiet note in the list. Departure recorded here and on the PR.
+- **Method switch:** before this change a switch of sign-in method with no save showed "Reading…" (`TODO(#1013)` in `agents/model-catalog.ts`). The page now asks for the saved method's lists and applies the draft on top (`draft-lists.ts`), so a switch shows the saved list marked as from an earlier sign-in with "The list for the API key is read after you save." The TODO is removed.
+- **Expired hold:** a hold the server said ran out is treated as no change, so its list goes away, as the spec's Discard and expiry case asks.
+- **Sequence test:** `check-list.sequence.integration.test.ts` (harness `intake/check-list-sequence`, 12 seeds in CI) generates checks, unlisted checks, saves and worker reads that begin before a save and land after it. After every step no version's row moves to an earlier list or loses a list without a later read, and a save that adopts a listed hold shows that list, not as from an earlier sign-in. It stands in for the plan's extension of the catalogue sequence test, which drives the scope rows, not the version rows.
+- **Impact check (readers, siblings, ordering, clearing):**
+  - Readers of the held answer: `rg "outcome: 'held'"` outside tests finds only the guest (`credential-command.ts`, `api-key.ts`); every worker reply passes `storeCheckList`, and the API's `checkedHold` now requires `listed`.
+  - Readers of `CredentialHold`: the hold reply, `GET` holds, the frontend `CardCredential` and `HeldCredential`; `sameCredential` and `saveRequest` read only `hold_id`.
+  - Replays: a check's reply is replayed from `idempotency_record`, whose 256 KiB limit fits a 64 KiB list.
+  - Ordering: the list row is written before the reply, and the publish runs after `selectCredentialVersion` and before `requestVersionRead` in the save transaction, so the read that follows always replaces it.
+  - Clearing: clean-up removes a list with its deleted hold, or an orphan after 10 minutes; adoption never deletes it, and the published catalogue row is the version's own.
+- **Checks:** intake typecheck; new unit, integration and sequence tests; the affected PostgreSQL and functional files; frontend typecheck, lint, build and every frontend test, with load-related timeouts rerun alone and passing. Five server mutants and two frontend mutants were caught.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3601,3 +3615,4 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
 - \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.
 - Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
+- \#1131 — a provider usage limit is reported as a connection failure. High.

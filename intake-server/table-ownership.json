@@ -5,6 +5,7 @@
         "agent_attempt_credential",
         "agent_batch_pause",
         "agent_token_check",
+        "agent_credential_check_list",
         "agent_credential_hold",
         "agent_credential_in_use",
         "agent_credential_observed_default",
