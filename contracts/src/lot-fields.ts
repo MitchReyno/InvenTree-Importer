@@ -78,6 +78,11 @@ export interface LotFieldValue {
   sources: number
   /** The output and the path of the value in it, indices written `[]`. */
   path: string
+  /**
+   * The value's own place, `<proposal id>#<JSON pointer>`, when an output the model reads holds it;
+   * every value with a level that no placed value names is shown as an `other` field.
+   */
+  origin?: string
   /** An identity candidate's reason. */
   reason?: string
   /** Whether the field's operator edit takes the value as it stands. */
@@ -201,6 +206,9 @@ function lotOutputs<T>(context: LotContext, schema: string) {
 
 const count = (sources: readonly unknown[] | undefined) => sources?.length ?? 0
 
+/** A value's place in its output, as `LotFieldValue.origin` names it. */
+const originOf = (proposalId: string, pointer: string) => `${proposalId}#${pointer}`
+
 /**
  * The lot's fields, each with its selected value, level, sources, alternatives, question material,
  * whether it asks and whether it can be imported as given. It places every value with a level in
@@ -229,6 +237,8 @@ export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
 /** A value with a level in one of the outputs the model reads. */
 interface Level {
   proposal_id: string
+  /** Its JSON pointer in the output. */
+  pointer: string
   step: 'examine' | 'research'
   path: string
   confidence: ConfidenceDto
@@ -243,9 +253,15 @@ function levelsOf(id: string, value: { schema_version: string }) {
   const step = value.schema_version.startsWith('research') ? 'research' : 'examine'
   const out: Level[] = []
 
-  const walk = (node: unknown, path: string, parent?: Record<string, unknown>, key = '') => {
+  const walk = (
+    node: unknown,
+    path: string,
+    pointer: string,
+    parent?: Record<string, unknown>,
+    key = '',
+  ) => {
     if (Array.isArray(node)) {
-      node.forEach((item) => walk(item, `${path}[]`))
+      node.forEach((item, index) => walk(item, `${path}[]`, `${pointer}/${index}`))
       return
     }
     if (!node || typeof node !== 'object') {
@@ -262,6 +278,7 @@ function levelsOf(id: string, value: { schema_version: string }) {
         .filter((item): item is string => typeof item === 'string')
       out.push({
         proposal_id: id,
+        pointer,
         step,
         path,
         confidence: record.confidence as ConfidenceDto,
@@ -272,12 +289,18 @@ function levelsOf(id: string, value: { schema_version: string }) {
     }
     for (const [name, child] of Object.entries(record)) {
       if (name !== 'confidence' && name !== 'sources') {
-        walk(child, path.endsWith(':') ? `${path}${name}` : `${path}.${name}`, record, name)
+        walk(
+          child,
+          path.endsWith(':') ? `${path}${name}` : `${path}.${name}`,
+          `${pointer}/${name}`,
+          record,
+          name,
+        )
       }
     }
   }
 
-  walk(value, `${value.schema_version}:`)
+  walk(value, `${value.schema_version}:`, '')
   return out
 }
 
@@ -304,57 +327,16 @@ function readOutputs(context: LotContext) {
 
 /**
  * Every level the fields above leave out, each shown only, so no value with a level is lost
- * whichever output gives a field its pick. Placed values are matched to the levels they can
- * stand for, as many as possible, and only levels left unmatched are added.
+ * whichever output gives a field its pick: a level is placed when a value names its origin.
  */
 function otherLevels(context: LotContext, placed: readonly LotField[]): LotField[] {
   const levels = readOutputs(context).flatMap((output) => levelsOf(output.id, output.value))
 
-  const same = (left: string, right: string) =>
-    asKey(left)?.toLowerCase() === asKey(right)?.toLowerCase()
-
-  // A field names its proposal; an alternative may come from another output of its path.
-  const values = placed
-    .flatMap((field) => [
-      { value: field as LotFieldValue, proposal: field.proposal_id as string | undefined },
-      ...field.alternatives.map((value) => ({ value, proposal: undefined })),
-    ])
-    .filter(({ value }) => value.confidence !== undefined)
-  // Which levels each value can stand for: at its path and confidence, from its own proposal
-  // when it is a field; those it names, else (a value mapped for the record) any of them.
-  const options = values.map(({ value, proposal }) => {
-    const at = levels.filter(
-      (level) =>
-        level.path === value.path &&
-        level.confidence === value.confidence &&
-        (proposal === undefined || level.proposal_id === proposal),
-    )
-    const named = at.filter((level) =>
-      level.names.some((name) => value.text.split(' · ').some((part) => same(part, name))),
-    )
-    return named.length ? named : at
-  })
-  // Match values to levels so as many levels as possible are held, whatever the order.
-  const holder = new Map<Level, number>()
-
-  const assign = (index: number, seen: Set<Level>): boolean =>
-    options[index].some((level) => {
-      if (seen.has(level)) {
-        return false
-      }
-      seen.add(level)
-      const other = holder.get(level)
-      if (other === undefined || assign(other, seen)) {
-        holder.set(level, index)
-        return true
-      }
-      return false
-    })
-
-  options.forEach((_, index) => assign(index, new Set()))
-  const taken = new Set(holder.keys())
+  const taken = new Set(
+    placed.flatMap((field) => [field, ...field.alternatives]).map((value) => value.origin),
+  )
   return levels
-    .filter((level) => !taken.has(level))
+    .filter((level) => !taken.has(originOf(level.proposal_id, level.pointer)))
     .map((level, index): LotField => {
       const text = level.names.join(' · ') || level.path
       return {
@@ -367,6 +349,7 @@ function otherLevels(context: LotContext, placed: readonly LotField[]): LotField
         confidence: level.confidence,
         sources: level.sources,
         path: level.path,
+        origin: originOf(level.proposal_id, level.pointer),
         ...(level.reason ? { reason: level.reason } : {}),
         determined: true,
         asks: false,
@@ -417,14 +400,16 @@ function identityAlternatives(
       confidence: maker.confidence,
       sources: count(maker.sources),
       path: 'examine-identity/2:maker',
+      origin: originOf(examine.id, '/maker'),
       editable: true,
     })
   }
-  for (const candidate of examine.value.candidates) {
+  for (const [index, candidate] of examine.value.candidates.entries()) {
     add(candidate[field], {
       confidence: candidate.confidence,
       sources: count(candidate.sources),
       path: 'examine-identity/2:candidates[]',
+      origin: originOf(examine.id, `/candidates/${index}`),
       ...(candidate.reason ? { reason: candidate.reason } : {}),
       editable: true,
     })
@@ -432,22 +417,44 @@ function identityAlternatives(
   return out
 }
 
-/** Where an identity value came from, by the stage and proposal Review shows for it. */
-function identityPath(context: LotContext, proposalId: string, field: 'mpn' | 'manufacturer') {
+/** Where an identity value came from, by the proposal Review shows for it: path and origin. */
+function identityPlace(
+  context: LotContext,
+  pick: IdentityPick,
+  field: 'mpn' | 'manufacturer',
+): Pick<LotFieldValue, 'path' | 'origin'> {
   const found = [...context.part.proposals.values()]
     .flat()
-    .find((entry) => entry.proposal.id === proposalId)
+    .find((entry) => entry.proposal.id === pick.proposal_id)
   const value = found?.proposal.value as
     { schema_version: string; maker?: { name: string } } | undefined
+
+  const at = (path: string, pointer: string) => ({
+    path,
+    origin: originOf(pick.proposal_id, pointer),
+  })
+
   if (value?.schema_version === 'research-identity/1') {
-    return `research-identity/1:${field}_evidence`
+    return at(`research-identity/1:${field}_evidence`, `/${field}_evidence`)
   }
   if (value?.schema_version === 'research/1') {
-    return field === 'mpn' ? 'research/1:manufacturer' : 'research/1:manufacturer.company'
+    return field === 'mpn'
+      ? at('research/1:manufacturer', '/manufacturer')
+      : at('research/1:manufacturer.company', '/manufacturer/company')
   }
-  return field === 'manufacturer' && value?.maker
-    ? 'examine-identity/2:maker'
-    : 'examine-identity/2:candidates[]'
+  const similar = similarIdentity(field)
+  const examine = value as ExamineIdentityV2Dto | undefined
+  if (field === 'manufacturer' && examine?.maker && similar(examine.maker.name, pick.value)) {
+    return at('examine-identity/2:maker', '/maker')
+  }
+  // Examine's pick is the first candidate giving the value, as `examinePick` reads it.
+  const index = (examine?.candidates ?? []).findIndex((candidate) => {
+    const given = candidate[field]
+    return given !== undefined && similar(given, pick.value)
+  })
+  return index >= 0
+    ? at('examine-identity/2:candidates[]', `/candidates/${index}`)
+    : { path: 'examine-identity/2:candidates[]' }
 }
 
 /** The other part numbers Research's catalogue choice gave, when Review chose its MPN. */
@@ -460,12 +467,13 @@ function researchChoiceAlternatives(
   if (field !== 'mpn' || !research || research.id !== proposalId) {
     return []
   }
-  return (research.value.manufacturer?.alternatives ?? []).map((other) => ({
+  return (research.value.manufacturer?.alternatives ?? []).map((other, index) => ({
     value: other.value,
     text: other.value,
     confidence: other.confidence,
     sources: count(other.sources),
     path: 'research/1:manufacturer.alternatives[]',
+    origin: originOf(research.id, `/manufacturer/alternatives/${index}`),
     editable: true,
   }))
 }
@@ -639,7 +647,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       text: pick.value,
       ...(pick.confidence ? { confidence: pick.confidence } : {}),
       sources: pick.sources,
-      path: identityPath(context, pick.proposal_id, field),
+      ...identityPlace(context, pick, field),
       step: pick.step,
       proposal_id: pick.proposal_id,
       determined: true,
@@ -682,6 +690,7 @@ function factValue(
   value: unknown,
   path: string,
   evidence: { confidence: ConfidenceDto; sources?: readonly unknown[] },
+  origin: string,
 ): LotFieldValue {
   const mapped = field === 'quantity' ? null : stockFactConfirm(field as StockFact, value)
   const text = field === 'quantity' ? (value as string) : (mapped?.text ?? '')
@@ -691,6 +700,7 @@ function factValue(
     confidence: evidence.confidence,
     sources: count(evidence.sources),
     path,
+    origin,
     editable: field === 'quantity' || (mapped !== null && !('blocked' in mapped.confirm)),
   }
 }
@@ -736,9 +746,15 @@ function factFields(context: LotContext): LotField[] {
       })
       continue
     }
-    const shown = factValue(field, fact.value, path, fact)
-    const alternatives = (fact.alternatives ?? []).map((other) =>
-      factValue(field, other.value, `${path}.alternatives[]`, other),
+    const shown = factValue(field, fact.value, path, fact, originOf(facts.id, `/${field}`))
+    const alternatives = (fact.alternatives ?? []).map((other, index) =>
+      factValue(
+        field,
+        other.value,
+        `${path}.alternatives[]`,
+        other,
+        originOf(facts.id, `/${field}/alternatives/${index}`),
+      ),
     )
     const summary = summariseSources({
       value: fact.value,
@@ -793,14 +809,16 @@ function tagFields(context: LotContext): LotField[] {
       confidence: nos.confidence,
       sources: count(nos.sources),
       path,
+      origin: originOf(facts.id, '/nos_signals'),
       ...(nos.why ? { why: nos.why } : {}),
       conflict: Boolean(nos.alternatives?.length),
-      alternatives: (nos.alternatives ?? []).map((other) => ({
+      alternatives: (nos.alternatives ?? []).map((other, index) => ({
         value: other.value,
         text: other.value.join(', '),
         confidence: other.confidence,
         sources: count(other.sources),
         path: `${path}.alternatives[]`,
+        origin: originOf(facts.id, `/nos_signals/alternatives/${index}`),
         editable: true,
       })),
       tag: { tag: 'NOS', present: holdsTag(capture, context.lot.id, 'NOS') },
@@ -820,6 +838,7 @@ function tagFields(context: LotContext): LotField[] {
       confidence: nsn.confidence,
       sources: count(nsn.sources),
       path: 'examine-identity/2:nsn',
+      origin: originOf(identity.id, '/nsn'),
       conflict: false,
       alternatives: [],
       tag: { tag, present: holdsTag(capture, context.lot.id, tag) },
@@ -837,6 +856,8 @@ interface ResearchValue {
   field: LotFieldName
   key: string
   path: string
+  /** Its JSON pointer in Research's output. */
+  pointer: string
   text: string
   value: unknown
   confidence: ConfidenceDto
@@ -873,6 +894,7 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       field,
       key: field,
       path: `research/1:${field}`,
+      pointer: `/${field}`,
       text: given.text,
       value: given.text,
       confidence: given.confidence,
@@ -899,6 +921,7 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       field: 'category',
       key: 'category',
       path: 'research/1:category',
+      pointer: '/category',
       text: shown || 'Category',
       value: category.choice === 'existing' ? category.reference : category.name,
       confidence: category.confidence,
@@ -913,6 +936,7 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       field: 'parameter',
       key: template ? `parameter:template:${template}` : `parameter:index:${index}`,
       path: 'research/1:parameters[]',
+      pointer: `/parameters/${index}`,
       text: parameter.value,
       value: parameter.value,
       confidence: parameter.confidence,
@@ -942,12 +966,13 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
       shownOnly === undefined && context.spec !== undefined && given.candidate
         ? given.candidate.current(context.spec) !== undefined
         : given.field === 'parameter' && researchFillConfirmed(context, given)
-    const alternatives = (given.alternatives ?? []).map((other) => ({
+    const alternatives = (given.alternatives ?? []).map((other, index) => ({
       value: other.value,
       text: other.value,
       confidence: other.confidence,
       sources: count(other.sources),
       path: `${given.path}.alternatives[]`,
+      origin: originOf(research.id, `${given.pointer}/alternatives/${index}`),
       editable: true,
     }))
     fields.push({
@@ -961,6 +986,7 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
       confidence: given.confidence,
       sources: count(given.sources),
       path: given.path,
+      origin: originOf(research.id, given.pointer),
       editable: given.candidate !== undefined,
       determined: true,
       conflict: alternatives.some((other) => other.text !== given.text),
@@ -1035,12 +1061,14 @@ function researchManufacturerFields(
       confidence: own.confidence,
       sources: count(own.sources),
       path: 'research/1:manufacturer',
-      alternatives: (own.alternatives ?? []).map((other) => ({
+      origin: originOf(research.id, '/manufacturer'),
+      alternatives: (own.alternatives ?? []).map((other, index) => ({
         value: other.value,
         text: other.value,
         confidence: other.confidence,
         sources: count(other.sources),
         path: 'research/1:manufacturer.alternatives[]',
+        origin: originOf(research.id, `/manufacturer/alternatives/${index}`),
         editable: false,
       })),
     },
@@ -1056,6 +1084,7 @@ function researchManufacturerFields(
       confidence: company.confidence,
       sources: count(company.sources),
       path: 'research/1:manufacturer.company',
+      origin: originOf(research.id, '/manufacturer/company'),
       alternatives: [],
     },
   ]
@@ -1087,6 +1116,7 @@ function amendmentFields(context: LotContext): LotField[] {
         confidence: alias.confidence,
         sources: count(alias.sources),
         path: 'research-identity/1:aliases[]',
+        origin: originOf(amendment.id, `/aliases/${index}`),
       })
     }
     for (const [index, reference] of (amendment.value.cross_references ?? []).entries()) {
@@ -1101,6 +1131,7 @@ function amendmentFields(context: LotContext): LotField[] {
         confidence: reference.confidence,
         sources: count(reference.sources),
         path: 'research-identity/1:cross_references[]',
+        origin: originOf(amendment.id, `/cross_references/${index}`),
       })
     }
   }

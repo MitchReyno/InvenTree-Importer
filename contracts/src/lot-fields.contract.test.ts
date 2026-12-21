@@ -480,6 +480,28 @@ describe('identity', () => {
     )
   })
 
+  test('a candidate repeating the pick at its level keeps its own sources and reason', () => {
+    const repeated = examineIdentity({
+      candidates: [
+        {
+          mpn: 'LM317T',
+          manufacturer: 'Texas Instruments',
+          confidence: 'high',
+          sources: [photoRef],
+        },
+        { mpn: 'LM317T', confidence: 'high', sources: [photoRef], reason: 'On the reel.' },
+      ],
+    })
+    const all = fields({ processing: processing([examineJob(proposal(600, repeated))]) })
+    assert.strictEqual(byKey(all, 'mpn').origin, `${id(600)}#/candidates/0`)
+    assert.strictEqual(byKey(all, 'manufacturer').origin, `${id(600)}#/candidates/0`)
+    const others = all.filter((field) => field.field === 'other')
+    assert.deepEqual(
+      others.map((field) => [field.origin, field.sources, field.reason]),
+      [[`${id(600)}#/candidates/1`, 1, 'On the reel.']],
+    )
+  })
+
   test('two candidates naming one MPN at different levels each keep their level', () => {
     const twice = examineIdentity({
       candidates: [
@@ -1147,8 +1169,18 @@ test('lotFields places every value with a level that a registered output schema 
     ],
   })
   const placed = new Set<string>()
+  // Only a pick can leave a level unshown; a builder that names a wrong origin shows here.
+  const pickLeftovers = new Set([
+    'examine-identity/2:candidates[]',
+    'examine-identity/2:maker',
+    'research-identity/1:mpn_evidence',
+    'research-identity/1:manufacturer_evidence',
+  ])
   // The fields' own placement: the sweep's `other` fields would make every path pass.
   const place = (all: readonly LotField[]) => {
+    for (const other of all.filter((item) => item.field === 'other')) {
+      assert.isTrue(pickLeftovers.has(other.path), `${other.origin} fell to the sweep`)
+    }
     for (const field of all.filter((item) => item.field !== 'other')) {
       placed.add(field.path)
       for (const other of field.alternatives) {
@@ -1182,13 +1214,17 @@ test('lotFields places every value with a level that a registered output schema 
 
 /** Each value with a level in an output: its path, the strings that name it, and its level. */
 function identityLevels(output: object) {
-  type Found = { path: string; names: string[]; confidence: string }
+  type Found = { path: string; pointer: string; names: string[]; confidence: string }
   const out: Found[] = []
-  const walk = (value: unknown, path: string, parent?: Record<string, unknown>, key = '') => {
+  const walk = (
+    value: unknown,
+    path: string,
+    pointer: string,
+    parent?: Record<string, unknown>,
+    key = '',
+  ) => {
     if (Array.isArray(value)) {
-      for (const item of value) {
-        walk(item, `${path}[]`)
-      }
+      value.forEach((item, index) => walk(item, `${path}[]`, `${pointer}/${index}`))
       return
     }
     if (!value || typeof value !== 'object') {
@@ -1202,16 +1238,22 @@ function identityLevels(output: object) {
         .concat([node.description])
         .filter((item): item is string => typeof item === 'string')
       if (names.length) {
-        out.push({ path, names, confidence: node.confidence })
+        out.push({ path, pointer, names, confidence: node.confidence })
       }
     }
     for (const [name, child] of Object.entries(node)) {
       if (name !== 'sources') {
-        walk(child, path.endsWith(':') ? `${path}${name}` : `${path}.${name}`, node, name)
+        walk(
+          child,
+          path.endsWith(':') ? `${path}${name}` : `${path}.${name}`,
+          `${pointer}/${name}`,
+          node,
+          name,
+        )
       }
     }
   }
-  walk(output, `${(output as { schema_version: string }).schema_version}:`)
+  walk(output, `${(output as { schema_version: string }).schema_version}:`, '')
   return out
 }
 
@@ -1339,7 +1381,7 @@ describe('every level over random identities', () => {
             }
           : {}),
       })
-      const outputs: object[] = [identity]
+      const outputs: { id: string; value: object }[] = [{ id: id(600), value: identity }]
       const examined = [proposal(600, identity)]
       const researched: object[] = []
       const given = drawn.amendment
@@ -1357,7 +1399,7 @@ describe('every level over random identities', () => {
               }
             : {}),
         })
-        outputs.push(amendment)
+        outputs.push({ id: id(620), value: amendment })
         researched.push(proposal(620, amendment))
         if (drawn.repeat && given.alias) {
           const again = researchIdentity({
@@ -1366,7 +1408,7 @@ describe('every level over random identities', () => {
               { value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: given.alias },
             ],
           })
-          outputs.push(again)
+          outputs.push({ id: id(622), value: again })
           researched.push(proposal(622, again))
         }
       }
@@ -1384,7 +1426,7 @@ describe('every level over random identities', () => {
             confidence: 'medium',
           },
         })
-        outputs.push(catalogue)
+        outputs.push({ id: id(720), value: catalogue })
         researched.push(proposal(720, catalogue))
       }
       const jobs = [
@@ -1403,42 +1445,33 @@ describe('every level over random identities', () => {
         ...(mergedPick ? { match: match({ merged: mergedPick, settled: false }) } : {}),
       })
       const values = all.flatMap((field) => [field, ...field.alternatives])
-      const levels = outputs.flatMap((output) => identityLevels(output))
-      // Each level needs a placed value of its own: match them, moving earlier picks if needed.
-      const holder = new Map<LotFieldValue, number>()
-      const others = new Set<LotFieldValue>(all.filter((field) => field.field === 'other'))
-      const assign = (
-        at: number,
-        seen: Set<LotFieldValue>,
-        pool: readonly LotFieldValue[],
-      ): boolean =>
-        pool.some((value) => {
-          if (seen.has(value) || !shows(value, levels[at])) {
-            return false
-          }
-          seen.add(value)
-          const other = holder.get(value)
-          if (other === undefined || assign(other, seen, pool)) {
-            holder.set(value, at)
-            return true
-          }
-          return false
-        })
-      // First by the fields' own values: the levels left over are exactly what `other` shows.
-      const own = values.filter((value) => !others.has(value))
-      const unmatched = levels.filter((_, index) => !assign(index, new Set(), own)).length
-      assert.strictEqual(
-        others.size,
-        unmatched,
-        'an `other` repeats a placed value, or one is missing',
+      const levels = new Map(
+        outputs.flatMap(({ id: proposalId, value }) =>
+          identityLevels(value).map((at): [string, typeof at] => [
+            `${proposalId}#${at.pointer}`,
+            at,
+          ]),
+        ),
       )
-      holder.clear()
-      levels.forEach((at, index) => {
-        assert.ok(
-          assign(index, new Set(), values),
-          `${at.names.join(' / ')} at ${at.confidence} has no placed value of its own`,
-        )
-      })
+      const placedAt = new Set(values.map((value) => value.origin))
+      const own = new Set(
+        all
+          .filter((field) => field.field !== 'other')
+          .flatMap((field) => [field, ...field.alternatives])
+          .map((value) => value.origin),
+      )
+      for (const [origin, at] of levels) {
+        assert.ok(placedAt.has(origin), `${at.names.join(' / ')} at ${origin} is not placed`)
+      }
+      for (const other of all.filter((field) => field.field === 'other')) {
+        assert.isFalse(own.has(other.origin), `${other.origin} is shown twice`)
+      }
+      // Each value names the level it shows: the same level and one of its names.
+      for (const value of values.filter((item) => item.origin && levels.has(item.origin))) {
+        const at = levels.get(value.origin!)!
+        assert.strictEqual(value.confidence, at.confidence, `${value.origin}: level`)
+        assert.ok(shows(value, at), `${value.origin}: ${value.text} does not name ${at.names}`)
+      }
     })
   })
 })

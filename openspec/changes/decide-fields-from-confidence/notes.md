@@ -554,6 +554,13 @@ The read-only run refused through three resumes; a scratch `workspace-write` run
 - The sweep now matches placed values to levels by maximum bipartite matching, as the generator does, so the result does not depend on order. A field may take only its own proposal's levels. A value takes a level it names, or any at its path and level when it names none (a fact mapped for the record).
 - The generator draws a second amendment repeating the alias and checks that the number of `other` fields equals the levels the fields' own values leave unmatched, so a repeated placement fails it. Its levels now carry paths, as the sweep's do. Writing it found two more greedy-order cases in the round-2 sweep (two candidates sharing an MPN, one also naming the manufacturer), which the matching fixes; it passes at `deep`. The new regression and the duplicate check fail on `72ef42b3b`.
 
+### PR-A review round 4 (GPT-6.2 Sol on `8db9a7ab7`, scratch `workspace-write`)
+
+Two blocking findings.
+
+- **Fixed: matching could hide a candidate.** A candidate repeating the pick's MPN at the same level, with its own sources and reason, could be matched to the field the first candidate gave, so its evidence was lost. Round 4 is the fourth round on the field-coverage class, and the reviewer named the shared cause: the sweep measured which level a value could stand for, not where it came from. Every placed value now carries `origin` (`<proposal id>#<JSON pointer>`), and the sweep is a set difference over origins with no matching. The generator checks provenance: every level's origin is named, no `other` repeats a named origin, and each named origin's level and name agree with the value. The schema-walk test allows `other` only where a pick can leave a level unshown, so a builder naming a wrong origin fails it (checked by breaking the facts alternatives' origin). The new regression and the generator fail on `8db9a7ab7`; both pass at `deep`.
+- **Open, for Mitch: Examine's ranked candidates and conflict.** Since round 1 the field lists Examine's other candidates as alternatives whatever gives the pick, but `conflict` comes from Review's source summary, which does not count them (Review's merged-identity candidate has no alternatives). The spec says a value conflicts when it has an alternative that is a different value, so the two disagree. Either a lower-ranked candidate counts as a conflict (most multi-candidate High picks become provisional) or ranked candidates stop being `alternatives` (kept as shown levels). Asked Mitch on 2026-12-21.
+
 ## Open items
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
