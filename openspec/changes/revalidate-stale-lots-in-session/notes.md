@@ -1,0 +1,185 @@
+# Notes: revalidate stale lots in session
+
+Planning only so far: no implementation has started. This file holds Mitch's decisions and the one still open, what planning found in the code, and the adversarial pass before the first review round.
+
+## Decisions
+
+Mitch decided RV-1 to RV-6 on 2026-12-21. RV-1 to RV-5 were the brief's open decisions; RV-6 came out of planning. RV-7 came out of the revision for RV-5, and Mitch decided it the same day.
+
+### RV-1. How a session marks an earlier output valid for the new identity
+
+Status: decided 2026-12-21 — A, the `keep_output` tool.
+
+- **A. A new tool, `keep_output`, naming the earlier output (chosen).** The app stores a new output from the earlier one, with its reliance moved to the lot's current identity, under every check its publishing tool makes, recording which output it was kept from.
+- B. `publish` with a field naming the output it keeps. The agent resends the whole output.
+- C. Re-pin the earlier output in place. Stale marks and pins are immutable, so every currentness reader would need a "revalidated" table.
+
+Design D6. Tasks 8 to 11.
+
+### RV-2. Whether a partial redo keeps the unaffected values of the earlier output current
+
+Status: decided 2026-12-21 — B, `keep_output` takes a patch.
+
+Mitch's answer: `keep_output` takes a patch, not a revised whole output. The patch carries only the fields the session changes; the app applies it to the earlier output to make the new output and runs every publish check on the result. Its shape is derived from the contract schemas, generically if possible, and an empty patch is the plain keep.
+
+What the plan does with it (design D6, D7):
+
+- **Kinds.** `/7` Research and Images publish `research-identity/1`, `research/1` and `images/1` (`StageProposal`, `contracts/src/processing.ts:838`). Only `research/1` and `images/1` can be kept: they are the kinds pinned to an outcome and identity revision, so the only ones an identity change makes non-current. An amendment is merged into the identity and searched again, so a new one goes through `propose` as today.
+- **Shape.** One generic patch for both kinds: up to 64 `set` or `remove` operations on a path of member names and array indexes, applied in order, never on `schema_version`, `subject_id` or `relies_on`. The result is validated whole against the kind's own schema and then put through every check of `propose` or `propose_images`. Chosen over a hand-written patch schema per kind, which would copy each schema and drift from it, and over RFC 6902 JSON Patch, whose pointer escaping and `move`, `copy` and `test` operations add nothing here.
+- **Review.** Under BI-071 a lot's review binds to the accepted and provisional values the lot uses and their levels, not to the output that gave them (`decide-fields-from-confidence`, "A changed agent value voids the lot's review"). A value a patch leaves alone, or sets to an equal value at the same level, is unchanged; the review is voided only by a patched value the lot uses whose record value or level changes.
+- **State.** `processing_proposal_kept` records `kept_from` and the patch's canonical bytes and digest; an empty patch is a plain keep (design state table).
+
+### RV-3. What the identity revision follows
+
+Status: decided 2026-12-21 — A.
+
+- **A. What the identity says: its MPN, manufacturer, aliases with their kinds, and which of them could not be determined (chosen).** An identity with the same content keeps the revision. Only an identical identity is not stored (design D2, narrowed in the coordinator's pass below); one that differs in a level or source is stored at the same revision.
+- B. The whole identity apart from its proposal IDs.
+- C. As today.
+
+Design D1, D2. Task 2.
+
+### RV-4. Whether a lot that has not had its first turn is still released
+
+Status: decided 2026-12-21 — A.
+
+- **A. It stays in the group and waits, like a lot that has run (chosen).**
+- B. It is released, as today.
+
+Design D4. Task 4.
+
+### RV-5. What happens to a session's open questions and flags on a lot whose identity went stale
+
+Status: decided 2026-12-21 — Mitch's own answer.
+
+Mitch's words: "Close only the questions which have become answered, invalid or redundant as a result of the identity change."
+
+What the plan does with it (design D8): the session judges its own questions. An identity change closes nothing. A new `close_question` tool lets the session's current attempt close its own open question with a reason (`answered_by_change`, `invalid` or `redundant`) and an optional note; until now it could only replace one. The decision notice lists the session's open questions on the lot, each with the identity revision it was asked under, and asks it to close each the change answered, made invalid or made redundant and keep the rest. Until it acts, a question stays open and a blocking one keeps blocking; Review marks it as asked before the lot's identity changed. The operator's answer meanwhile writes only a quantity or a note (`answerPlan`, `processing/sessions/session-answers.service.ts:76-91`), neither of which rests on the identity, so it commits as today and tells the session both revisions. An answer and a close race on the question row lock, and the loser is refused. Flags stay. The draft's automatic closing of identity questions is removed.
+
+Options at the time: A, close identity questions automatically (the draft's recommendation); B, everything stays open; C, close every question on the lot.
+
+### RV-6. Which identity changes keep the lot
+
+Status: decided 2026-12-21 — A.
+
+- **A. Every identity change keeps the lot (chosen):** Examine's, an operator's correction or Part choice, and another session's amendment.
+- B. Only the brief's cases keep the lot.
+
+Design D4. Task 4.
+
+### RV-7. Whether an answer to a question asked before the identity changed needs confirmation: A (2026-12-21)
+
+Status: decided — A, "Commit as today". Raised by the revision for RV-5.
+
+The operator can answer a session's question after the lot's identity changed and before the session has decided whether the question still stands.
+
+- **A. The answer commits as today; Review marks the question, and the answer item tells the session both revisions (Recommended).** The answer's capture edits are a quantity from a number step and a note, neither of which rests on the identity, and the session reads the answer in that light. Nothing waits on the session.
+- **B. Review asks the operator to confirm before answering such a question**, naming the identity change. One more click on a question that may still be right; still no wait on the session.
+- **C. The answer is refused until the session keeps or closes the question.** Needs a "keep" for questions too, and holds the operator on the session, which may be idle until the lot runs again.
+
+Design D8. Task 5.
+
+## Planning
+
+### What the plan found in the code (2026-12-21)
+
+Checked against `main` at `714d79591`. Paths are under `intake-server/src`.
+
+- **Release happens in two places, not one.** `onLeadIdentity` ends the successors' work at once (`releaseSuccessor`, then `supersedeJobAttempts`), and the requeue comes later from Match's settlement: `reconcileOutcomeStages` continues a session only when `continuable` (`processing/match/queue.service.ts:126`) finds the lot's identity proposals are its sealed ones plus its own amendments, and otherwise queues the stage again. That second path is also how an operator's identity correction and another session's amendment release a lot today.
+- **After the first turn, a lot already waits.** `memberClaim` releases only before the group's first turn; afterwards a broken pin makes the lot wait (`memberBlock`, block `identity`) until the next identity releases it. So the group behaviour this change needs (one lot waiting while others run) exists.
+- **The continuation exists.** `sendMatchItem` already moves a running session to a new outcome, mode and identity revision when it acknowledges the item (`effectiveMatch`), and every `/7` grouped lot input seals `match.identity_revision` (`processing/lot-claim.service.ts:407`). The change widens who gets it rather than adding a path.
+- **Pins are immutable and one per output.** `processing_proposal_match` has the proposal as its primary key and an immutable trigger (`migrations/0051_identify.sql:89-98`). An output cannot be re-pinned, so a kept output must be a new proposal (RV-1).
+- **An `identity` change kind exists** (`contracts/src/sessions.ts:489-502`: revision from and to, and changed fields), used by the amendment merge (`tellIdentity`, `processing/match/identity-work.service.ts:329`). The decision notice reuses it.
+- **Research outputs cite identity proposals.** The synthetic Research cites its pinned identities as `proposal` sources (`agents/session/synthetic-turn.ts:221`), and `requireDeliveredSources` refuses a cited proposal outside the sealed pins (`agents/tools/handlers.service.ts:1644`). So a retired identity cascades staleness to Research outputs, and citation acceptance has to move with the identity revision (design D3).
+- **A region correction keeps the evidence version** (`observation_version_mismatch`, `capture/evidence-observations.service.ts:1148-1150`), which settles the brief's unverified point about pinned media sets (design D10).
+- **Questions name fields**, and a session can only replace an open question (`replaces`), not withdraw it (`contracts/src/sessions.ts:79-92`). That is why RV-5's option B leaves a blocking question in place.
+- **Removing "Lots leave a group individually".** A MODIFIED block cannot drop the scenario "Amendment releases one Images lot" (strict validation refuses it), so the requirement is REMOVED and replaced by "Lots leave a group only for these causes", and `processing-coordination`'s "Processing job and attempt identity", which names it, is modified to name the replacement.
+- **MODIFIED blocks drafted from BI-072's delta.** "Evidence-based currentness" and "Changed facts leave the identity alone" are copied from BI-072's delta text, not the main specs, because BI-072 merges first and changes both. Task 13.2 re-copies them from the main specs once BI-072 has synced.
+
+### Corrections to the brief (2026-12-21)
+
+- The brief said `onLeadIdentity` makes the lot leave through `queueLotWork` with `requeue`. It calls `supersedeJobAttempts` directly; the requeue (`queueJob` → `queueLotWork`) comes at Match's settlement through `reconcileOutcomeStages`.
+- `leaveGroup` is in `processing/lot-work.service.ts:205`, not `processing/lot-groups.service.ts`; `endGroupMembership` is at `lot-groups.service.ts:98` as the brief said.
+- The brief said `claimGroupLots` releases a lot whose pin broke before its first turn. That is right, and after the first turn such a lot already waits rather than leaving.
+- "The claim and Review check those pins": the claim checks the sealed identity proposals (`pinned_proposal_ids`), not the identity revision; Review and the in-force reads check the revision and outcome pins in `processing_proposal_match`.
+- Release is not only for Examine's identity: an operator's identity correction and another session's amendment release through Match's settlement (now RV-6).
+- The brief's unverified points: a lot group with one stale lot already keeps the others running after the first turn; a pinned media set still covers a corrected region, since the version cannot change.
+
+The brief's README is updated with these corrections.
+
+### Adversarial pass before review round 1 (2026-12-21)
+
+What the plan does: counts identity revisions by content and skips storing an equal identity (D1, D2); checks one identity revision per session instead of sealed proposal IDs (D3); removes the three release paths (D4); holds the lot and tells the session at once, then asks it to decide when the identity settles (D5); lets it keep an output as a new proposal (D6); closes identity questions when the revision moves (D8).
+
+Tried against it, and what was folded in:
+
+- **An equal identity retired without cascading.** First draft: store the new identity, retire the old one, and skip the cascade so outputs built on it stay current. Tried a later reading correction: it stales only the new identity, and an output still citing the old one escapes the cascade and stays current on a changed reading. Fixed by not storing an equal identity while the current one is current (D2); when the current one is already stale, the cascade has already run at the correction.
+- **The pin check against an unchanged republish.** With proposal-ID pins, an equal identity under a new proposal would still break every session's pin and, at settlement, `samePins` would fail and requeue the lot. Fixed by pinning sessions to the identity revision (D3) and comparing revisions in `workingUnder` and `continuable`.
+- **A changed identity's `match` item parked behind the identity wait.** Under the revision check the lot waits until the session acknowledges the new revision, but the item that carries it sits in the lot's parked lane. Fixed: the `identity` wait ends while a current `match` item carries the row's revision, as Match's own wait ends on a pending item (D3).
+- **Deciding before Match settles.** First draft sent the decision at the moment of the change. The session could not act: its store is refused until the new revision is acknowledged, and Match may ask, skip or change the mode. Split into a hold at once and a decision when the lot runs again (D5).
+- **An identity changed back.** A → B → A. If the revision returned to the first number, an output published under A two changes ago would become current with no decision. The revision advances on each change, compared only with the previous identity (D13, spec scenario "Changed and changed back").
+- **An identity change between a session's read and its store.** Refused by the revision check under the capture lock, which every identity writer and `keep_output` take; the hold reaches the turn by steering. A hold lost at the end of a turn (BI-072's open steering question) is harmless for the same reason.
+- **A session's own amendment.** It advances the revision and so sends its own group a hold. Today such a session already waits on the amendment's search and gets a `match` item; the hold is redundant but harmless, and its outputs published before the amendment are pinned to the old revision either way, so listing them to keep or revise is right. Accepted rather than adding a cause to `requestSearch`.
+- **A lot that no session holds.** An unclaimed entry keeps today's path (requeued under a new generation at settlement): there is no session to keep it, so nothing is lost.
+- **A blocking question on a held lot.** Under release it closed; under "everything stays open" it could hold approval on a question about an identity that no longer stands. RV-5's recommendation closes only identity questions, when the revision advances. (Replaced by Mitch's RV-5 answer; see the pass after the decisions.)
+- **A group whose session fails while a lot is held.** `settleFailedGroup` requeues the unfinished lot once, as today, with the effective `match` it had; the claim ignores a retained mode sealed under another identity revision (`lot-claim.service.ts:416`).
+- **Keeping while Match settles.** Settlement and `keep_output` both hold the capture lock, so a keep lands wholly before or after a settlement, and the revision check decides it.
+- **Evidence for the sequence test.** It runs the real server modules; the only stand-in is the owned fake inventory, whose behaviour is cited from `intake-server/tests/fixtures/README.md`, and each driven event names the `src` function it calls (task 7).
+
+Not resolved by the plan, left to implementation with a task: where BI-071 records an undetermined identity field (task 2.1); the lock order and grants for holds inside `requestSearch` on Examine's publish path (task 4.1); whether any other reader of `pinned_proposal_ids` exists by the time PR-C starts (task 3.1).
+
+### Adversarial pass after Mitch's decisions (2026-12-21)
+
+What changed: RV-1 to RV-6 recorded as decided; `keep_output` takes a generic `set`/`remove` patch applied to the earlier output and re-validated whole (D6, D7); automatic closing of identity questions removed; `close_question`, each `/7` question's identity revision, the decision notice's question list, Review's marker and the answer item's revision lines added (D8); state table, sequence-test events and invariants, packs, contracts, tasks 1, 5, 7 to 12, proposal, README and planning.json brought into line.
+
+Tried against it, and what was folded in:
+
+- **A patch that would not pass publishing.** Removing a value's last source, a recipe naming another original, a result over the envelope limit: each is caught because the whole result goes through the kind's schema and then the same checks and store as `propose` or `propose_images`. First draft said "every check `publish` makes"; `images/1` goes through `propose_images` (`handlers.service.ts:3507`), so D6 now names both tools.
+- **A plain keep after the mode changed.** Match can move a lot from full to gaps mode with the new identity. A plain keep of a full-mode output would then carry fields gaps mode refuses; D6 now says the keep is refused as that publish would be, and the session patches them away or publishes anew.
+- **Patch paths.** First draft allowed member names `^[a-z_]{1,64}$`. Checked the member names of `ResearchV1`, `ImagesV1` and `MediaLitViewRecipe` (`contracts/src/media.ts:255`); none has a digit today, but the pattern now allows digits after the first letter so a future name does not make a field unpatchable. A contract vector pins one real recipe key.
+- **Patching a child of an absent optional member.** Refused as `patch_path_missing`; the session sets the whole member. Accepted rather than creating parents implicitly, which would let a typo create a member the schema then refuses with a less useful error.
+- **Chained and repeated keeps.** Keeping a kept output applies the patch to that output's value, so the state table's invariant holds per row. A plain keep after a patched keep of the same source stores a new output, the newest in force, as a second publish would. Only a plain keep of an output that is current, or whose plain kept copy is current, is deduplicated.
+- **BI-071's review.** Checked BI-071's "A changed agent value voids the lot's review" (`decide-fields-from-confidence/specs/approval-preparation/spec.md:85`): it binds to values and their levels, not outputs, so "unchanged" for a patch is per value, as D6 says. Unbuilt; BI-071 PR-B delivers it.
+- **The operator answering a question asked before the identity changed.** Checked `answerSessionQuestion` and `answerPlan` (`processing/sessions/session-answers.service.ts:76-91`, `:156-250`): the only capture edits are a quantity from a number step and a note; it checks the question is open, at the expected question revision, of the current attempt and input, before writing. So an answer cannot commit an identity edit; it commits as today, and Mitch chose no confirmation step (RV-7).
+- **An answer and a close at once.** Both lock the question row after the capture lock (the answer through `lockQuestion` after `lockProcessingAttempt`; the close runs in `withSession` with `capture: true`). Whichever commits first wins; the answer then fails `stale_question` (its `state === 'open'` check) and the close is refused naming the answer. Both orders are in the sequence test's events and in spec scenarios. Lock order to confirm in task 5.1.
+- **Who may close.** First draft said "its own lineage". An open question of an earlier attempt already reads as superseded (`history-entries.service.ts:308`), and `replaces` accepts only the current attempt's (`handlers.service.ts:2058-2068`), so `close_question` follows the same rule.
+- **A new state or not.** Using `superseded` plus a closure row keeps every reader of `processing_question.state` (CHECK in `migrations/0006_processing.sql:89`: open, answered, superseded) and `ask`'s dedupe (`question-dedupe.service.ts:58`: only open and answered are live) as they are, so a closed question can be asked again. Task 5.1 lists every reader to confirm.
+- **A lead question with no identity yet.** Records no revision and is never marked; stated in D8.
+- **A decision notice listing a question already closed.** Closing it again returns its closure; nothing is stored.
+- **A lot that leaves the session (a skipped stage) with open questions.** Unchanged from today; the sequence invariant about listed questions excludes lots that left.
+- **Retries.** The close and its question state are one transaction; a rolled-back close leaves the question open.
+
+Not resolved by the plan, left to implementation with a task: where a group session's question about a lot is stored, its lineage or the lot's (task 5.1); the lock order of `close_question` against `ask` and `answerSessionQuestion` (task 5.1).
+
+### Coordinator's adversarial pass before review round 1 (2026-12-21)
+
+**Blocking finding: D2 dropped identities BI-071 needs.** D2 skipped storing an Examine identity whose D1 content (MPN, manufacturer, aliases with kinds, undetermined marks) equalled the current one. BI-071 decides each field from its level and sources, which D1's content leaves out. A lead that re-reads a lot and publishes the same MPN at High instead of Low, or with new sources, was dropped, so the field stayed asked or provisional for good. That is a stuck lot in normal use.
+
+Fix (design D2, D1, D5, D13, state table, specs, tasks 2 and 4, sequence test):
+
+- D2 now skips only an identity identical to the current, current one: the canonical encoding of the whole `examine-identity/2` value. That value holds no proposal or message ID of its own (`ExamineIdentityV2`, `contracts/src/processing.ts:579`), so the comparison covers everything its readers take from it:
+  - BI-071's `lotFields` (each value's level, sources, typed alternatives and candidate reasons, BI-071 design D1) and `valueOutcome`, which decides from them;
+  - Match's identifiers and notes;
+  - Review's markings, candidates, maker and NSN.
+- Any other identity is stored. By D1 it keeps the revision when its content is equal.
+- **The dependants rule chosen.** Storing an identity replaces the old one and cascades stale onto outputs citing it, as today. I checked that `onLeadIdentity` under `/7` retires earlier identities and runs `cascadeAll(..., 'source_superseded')` (`processing/stable-identity.service.ts:177-183`). The session gets D5's same-revision decision notice and answers with a plain keep, a patch or a new output. No hold is sent while the replaced identity was current, because the revision check still holds. A store in flight that cites the replaced identity is refused by `requireCurrentReliance` (`agents/tools/handlers.service.ts:1704`, "A relied-on proposal is no longer current; read your brief again and revise.").
+- **Why this rule.** It is one rule for every replacement, and it keeps the cascade intact, so the escape found in the planning pass cannot happen: nothing current cites the old identity, so a later correction cannot miss anything. A higher level can change BI-071's outcome for the session's own values, so the session should look again, and a plain keep is cheap.
+- **Rejected:** no cascade with the old identity retired (the escape again); rewriting citations onto the new identity (immutable `relies_on` and stale rows).
+- New spec scenarios: "The same MPN at a higher confidence" (pipeline) and "The same identifiers at a higher confidence" (match). The skipped case is now "an identical identity".
+- New sequence-test events: republishing the same content with a different confidence or sources. New invariants: no stored identity is identical to the current one it replaced; every output citing a replaced identity is stale; BI-071's outcome follows the newest identity's levels.
+
+Tried and found sound:
+
+- **A kept output with stale BI-072 value references.** `keep_output` runs `propose`'s reliance checks, so a value reference that no longer holds is refused with a message saying to cite the current value (D6).
+- **A hold lost at the end of a turn.** Harmless, because every store checks the session's identity revision (D3) under the capture lock.
+- **An answer racing a close.** The question row lock decides: the later answer gets `stale_question`, and the later close is refused naming the answer (D8).
+- **A Part choice that changes the binding.** It still requeues the stage. Linking the lot to a different Part is a Match decision that changes the Capture binding, not an identity change: `bindingContinues` (`processing/match/modes.service.ts:57`) refuses any relink except a lot with no Part moving onto its own draft under New Part. D4 now says this explicitly as a consequence of RV-6, and task 4 has a control case for it.
+
+## Open items
+
+- RV-1 to RV-7 were decided on 2026-12-21.
+- Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
+- Not verified: where BI-071 records an undetermined identity field (task 2.1).
+- Not verified: whether a hold steered as a turn ends is lost; BI-072 task 12's (b) answers it for every steered item, and design D3 makes a lost hold harmless.
+- The two MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2).
+- BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.
