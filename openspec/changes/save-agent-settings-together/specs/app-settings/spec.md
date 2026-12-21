@@ -309,7 +309,13 @@ Every page SHALL show a strip under the masthead when no provider can run agents
 
 ### Requirement: Model list read again by hand
 
-The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed, except over a checked credential's list shown before Save, which offers no read. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+The operator SHALL be able to start a read of a provider's model list from the info popover on its card's model row and from an open model list, whether or not the last read failed. The action SHALL read "Try again" after a failed read, and over a built-in list that no read has replaced, and "Read again" otherwise. It SHALL be disabled while that provider's read runs, and SHALL NOT change a chosen model, add an unsaved change or change the card's rows.
+
+#### Scenario: A checked credential's list before Save
+
+- **GIVEN** a Claude card showing the list a new key's check read, before the page is saved
+- **WHEN** the operator opens the model row's popover or the list
+- **THEN** neither offers Read again or Try again, since a read would read a held credential, and both say the list was read when the key was checked
 
 #### Scenario: Refreshing a current list
 
