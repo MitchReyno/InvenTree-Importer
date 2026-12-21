@@ -3531,6 +3531,17 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 **Impact check before round 3.** `version_id` is a new optional-to-read field: every catalogue answer reader (`useModelCatalog`, `catalogViews`, the pickers, the readiness strip) ignores it except the kept-list rule. Siblings: host profiles and the synthetic profile answer null, so they never clear or match a kept list, and they never hold one, since holds exist only on VM profiles. Ordering: a save's confirmation sets the kept list before its catalogue refetch, so no answer can arrive between them for that version.
 
+### Model list before Save: plan review round 3 (`60b9d3f83`, Codex)
+
+| # | Severity | Finding                                                                                                                        | Fixed in the plan                                                                                                                 |
+| - | -------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1 | Blocking | Tab A saves, tab B saves again before A's answer lands: A's kept list waits for an answer naming its version that never comes. | By design, below.                                                                                                                 |
+| 2 | Blocking | The API role can't write the catalogue's list columns, so the save transaction would fail.                                     | Column grants (`models`, `source`, `read_at`) for the API role, with a restricted-role regression; later reads stay the worker's. |
+
+**The loop wasn't converging on finding 1's class.** Rounds 1 to 3 each found a case of the same rule: how long a list kept apart from the catalogue cache stays shown. Instead of a fourth patch, the page keeps no separate list: the save's reply carries the catalogue answer read in its transaction, and the page writes it into the catalogue cache where `signInsSaved` marks lists stale today. Every later answer replaces it under the cache's existing rules, so no lifetime of its own exists to get wrong. Removed: the answer's `version_id` and the state-table row "Adopted list awaiting its read". Told Mitch.
+
+**Impact check before round 4.** Readers of the save reply: the page's save confirmation and its replay after a lost answer (`Try again` with the same save ID), which reads the receipt; a replayed reply carries no catalogue answer, so the page marks the list stale as today and the refetch shows the published row. Siblings: providers saved without a list keep today's stale mark. Ordering: `signInsSaved` cancels reads in flight before writing, as today.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
