@@ -793,7 +793,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [ ] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
 
-- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
+- [ ] 20.3 GREEN: the guest answer and frame limit, the protocol version, the migration adding `agent_credential_check_list` with its grants (runner inserts, API reads) and clean-up, including a version a lost reply left without a hold record (regression), the worker writing it before its reply, the contract (the hold reply's `models`), the API role's column grants on `agent_vm_model_catalog` with a regression under the restricted role, the hold service and the save's publish.
 
 - [ ] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
 

@@ -3562,6 +3562,10 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 **Impact check before round 6.** Readers of the check's answer: the API's hold service now reads the list row instead of the reply; the reply's validators (`credential-command.ts`, the channel) see one more field. Siblings: Codex and ChatGPT replies carry no list and write no row. Ordering: the row is written before the reply is sealed, so the API never reads a reply without its row; a reply lost after the row was written leaves a row clean-up removes with its version.
 
+### Model list before Save: plan review round 6 (`9c87ef340`, Codex)
+
+No blocking finding; the loop stops. One non-blocking finding, fixed in the plan: a lost reply leaves a checked-list row with no hold record, which clean-up didn't remove. Clean-up now removes it when it deletes that orphaned version, with a regression in task 20.3.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
