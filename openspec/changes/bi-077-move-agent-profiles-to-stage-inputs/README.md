@@ -4,13 +4,13 @@ Make every agent profile seal `bench-intake-input/7` stage inputs, so no configu
 
 ## Why
 
-`configuredInputVersion` (`intake-server/src/processing/stage-policy.service.ts`) seals `/7` only for `shared-vm-agent/4` and the local synthetic route. Three opt-in configurations still seal `/6` ([local development](../../../docs/development.md) lists the switches):
+`configuredInputVersion` (`intake-server/src/processing/stage-policy.service.ts`) seals `/7` only for `shared-vm-agent/4` and the local synthetic route. Three opt-in configurations still seal `/6` for new batches ([local development](../../../docs/development.md) lists the switches):
 
 | Configuration                                                 | Profile today                        | Move                            |
 | ------------------------------------------------------------- | ------------------------------------ | ------------------------------- |
 | Real agents on the host (`INTAKE_USE_MOCK_AI_AGENTS=false`)   | `native-agent/2`                     | A host stage profile on `/7`    |
 | Mock agents in the VM (`INTAKE_RUN_AGENTS_IN_VM=true`)        | `synthetic-session/1`, bridge route  | The bridge route seals `/7`     |
-| Real agents in the VM without tools (`INTAKE_VM_AGENT_TOOLS=false`) | `shared-vm-agent/1`             | Retired                         |
+| Real agents in the VM without the tool worker (`INTAKE_VM_AGENT_TOOLS=false`) | `shared-vm-agent/1`             | Retired                         |
 
 While they remain, the known issues reached only through `/6` stay reachable ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#394](https://github.com/MitchReyno/InvenTree-Importer/issues/394), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412) and [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)), every Processing change keeps a `/6` branch, and `bi-011-remove-unused-legacy-code` (BI-011) cannot remove the `/6` pipeline.
 
@@ -21,7 +21,8 @@ While they remain, the known issues reached only through `/6` stay reachable ([#
   - the stage tools on the host tool server, including `read_lot`, `read_batch`, `read_guide`, `read_vocabulary`, `propose` and the Images tools, with image decoding through the host's decoder owner;
   - no web access, as for host agents today (`webAccess` in `session-policy.ts`). `/7` already runs without web on the synthetic profile; Research on the host works from the brief, its sources and vocabulary only.
 - **Synthetic bridge on `/7`.** The synthetic route through the VM bridge seals `/7`. Today a worker refuses a local `/7` input on the bridge (`agents/stages.md`), and the bridge admits stage tools only for `vmToolProfile`.
-- **Retire `shared-vm-agent/1`.** A stage session needs tools, so a tool-less profile cannot run `/7`. `shared-vm-agent/4` with public web pages turned off in Agent settings (`web_public_pages`, `agents/settings.service.ts`) covers the same use. Remove the `INTAKE_VM_AGENT_TOOLS=false` switch, or refuse it at startup as a retired setting.
+- **Retire `shared-vm-agent/1`.** It has the `/6` session tools through the guest's MCP proxy, but no isolated tool worker and no stage tools (`native-session-tools/1`). Giving it the stage tools would make it `shared-vm-agent/4`, which with public web pages turned off in Agent settings (`web.public_pages`, `agents/settings.service.ts`) covers the same use. Remove the `INTAKE_VM_AGENT_TOOLS=false` switch, or refuse it at startup as a retired setting.
+- **Batches already on `/6`.** A batch whose Examine lead was sealed `/6` keeps sealing `/6` for its successors under any later configuration (`leadInputVersion` in `processing/stage-policy.service.ts`), so switching profiles alone does not end `/6` work. Wipe the development databases when this lands, as the no-compatibility decision allows, or refuse a `/6` lead's successors with a reset message.
 - **Settings and docs.** The startup output, the profile table in `docs/development.md`, `intake-server/src/agents/worker.md` and the deployment guide name the new host profile.
 
 ## Not in scope
