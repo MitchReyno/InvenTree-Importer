@@ -42,9 +42,9 @@ repos:
         name: remark (format and lint changed Markdown)
         entry: pnpm exec remark --frail --output --
         language: system
-        types: [markdown]
+        files: (?i)\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$
       # Same checks as the Lint / Markdown CI job. docs:check, retirement and backlog always run:
-      # any tracked path can be a link target. Prose lint stays selective, as in CI.
+      # any tracked path can be a link target. Prose lint runs when Markdown or its config changes.
       - id: openspec-retirement
         name: Check frozen register and planning owners
         entry: node tooling/openspec/retirement.cjs --staged
@@ -67,7 +67,7 @@ repos:
         name: Lint Markdown
         entry: node tooling/docs/lint-tracked-markdown.cjs
         language: system
-        types: [markdown]
+        files: (?i)(?:\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$|(?:^|/)\.remark|^\.gitignore$|^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.node-version$)
         pass_filenames: false
       # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.
       - id: impact-analysis

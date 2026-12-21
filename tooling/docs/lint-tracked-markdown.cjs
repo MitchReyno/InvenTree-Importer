@@ -30,6 +30,7 @@ const result = spawnSync(
     '.amp/**',
     '--frail',
     '--no-stdout',
+    '--silently-ignore',
     '--',
     ...files,
   ],

@@ -61,13 +61,27 @@ function verify(root, target, candidate, { index = false } = {}) {
   return { transition, parent, revision }
 }
 
+function integrationTarget(root) {
+  // CI judges a pull request from the main tip. A feature branch that merged main
+  // has the retirement on a second-parent line, so HEAD is the wrong target.
+  for (const ref of ['origin/main', 'main']) {
+    const found = runGit(root, ['rev-parse', '--verify', '--quiet', ref + '^{commit}'], {
+      allowStatus: [0, 1],
+    })
+    if (found.status === 0) {
+      return ref
+    }
+  }
+  return 'HEAD'
+}
+
 if (require.main === module) {
   const staged = process.argv.includes('--staged')
   if (staged) {
     if (process.argv.length !== 3) {
       throw new Error('Supply only --staged')
     }
-    console.log(verify(process.cwd(), 'HEAD', 'HEAD', { index: true }))
+    console.log(verify(process.cwd(), integrationTarget(process.cwd()), 'HEAD', { index: true }))
   } else {
     const pr = process.env.GITHUB_EVENT_NAME === 'pull_request'
     if (pr) {
