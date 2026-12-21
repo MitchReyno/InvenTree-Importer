@@ -327,6 +327,96 @@ describe('identity', () => {
     assert.deepEqual(searched.notImportable, [])
   })
 
+  test('a searched pair whose manufacturer names no catalogue company is not importable', () => {
+    const jobs = processing([examineJob(proposal(600, twoCandidates))])
+    const pair = (manufacturer: string) =>
+      fields({
+        processing: jobs,
+        match: match({
+          merged: merged('LM317T', manufacturer),
+          keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer }],
+        }),
+      })
+    const unknown = pair('Acme Regulators')
+    for (const key of ['mpn', 'manufacturer']) {
+      assert.deepEqual(byKey(unknown, key).notImportable, ['edit_refuses'], key)
+      assert.strictEqual(valueOutcome(byKey(unknown, key), PROVISIONAL).used, 'provisional')
+    }
+    const known = pair('National Semiconductor')
+    assert.deepEqual(byKey(known, 'mpn').notImportable, [])
+  })
+
+  test.each([
+    { order: 'the lot first', first: lot },
+    { order: 'the sibling first', first: otherLot },
+  ])('on a shared draft Part each lot reads its own identity, with $order', ({ first }) => {
+    const amendment = researchIdentity({
+      mpn: 'LM337T',
+      mpn_evidence: { confidence: 'high', sources: [datasheet] },
+      manufacturer: 'National Semiconductor',
+      manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+    })
+    const jobs = processing([
+      examineJob(proposal(600, examineIdentity({})), proposal(602, examineIdentity({}))),
+      researchJob(proposal(620, amendment)),
+    ])
+    const settled = (lotId: string, mpn: string, stage: string, from: number) => ({
+      ...match().lots[0],
+      lot_id: lotId,
+      merged: merged(mpn, 'National Semiconductor', stage, from),
+      keys: [{ kind: 'mpn', mpn, manufacturer: 'National Semiconductor' }],
+    })
+    const own = settled(lot, 'LM337T', 'research', 620)
+    const sibling = settled(otherLot, 'LM317T', 'examine', 602)
+    const lots = first === lot ? [own, sibling] : [sibling, own]
+    const spec = {
+      name: 'Regulator',
+      category: ref(901),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    }
+    const input = {
+      processing: jobs,
+      capture: capture({ choice: { mode: 'create', spec }, lots: [{}] }),
+      match: { ...match(), lots } as unknown as BatchMatchDto,
+    }
+    const mpn = byKey(fields(input), 'mpn')
+    assert.strictEqual(mpn.value, 'LM337T')
+    assert.deepEqual(mpn.notImportable, ['shared_draft'])
+    assert.strictEqual(valueOutcome(mpn, PROVISIONAL).used, 'provisional')
+    assert.strictEqual(byKey(fields(input, otherLot), 'mpn').value, 'LM317T')
+  })
+
+  test('every Examine candidate and maker keeps its level, whatever gives the pick', () => {
+    const typed = examineIdentity({
+      candidates: [
+        { type: 'Voltage regulator', confidence: 'medium', sources: [photoRef] },
+        { mpn: 'LM317T', confidence: 'high', sources: [photoRef] },
+      ],
+      maker: {
+        name: 'National Semiconductor',
+        method: 'logo',
+        confidence: 'low',
+        sources: [photoRef],
+      },
+    })
+    const all = fields({ processing: processing([examineJob(proposal(600, typed))]) })
+    const shown = byKey(all, `candidate:${id(600)}:0`)
+    assert.strictEqual(shown.text, 'Voltage regulator')
+    assert.strictEqual(shown.confidence, 'medium')
+    assert.strictEqual(shown.shownOnly, 'no_import_target')
+    assert.strictEqual(valueOutcome(shown, HOLDING).used, 'shown')
+    // The MPN candidate is selected, and the maker is the manufacturer: neither is repeated.
+    assert.strictEqual(byKey(all, 'mpn').value, 'LM317T')
+    assert.strictEqual(byKey(all, 'manufacturer').value, 'National Semiconductor')
+    assert.lengthOf(
+      all.filter((field) => field.field === 'candidate'),
+      1,
+    )
+  })
+
   test('a manufacturer with no MPN has no pair to search, so is not unsearched', () => {
     const makerOnly = examineIdentity({
       maker: {
@@ -385,9 +475,18 @@ describe('identity', () => {
     assert.strictEqual(mpn.path, 'research/1:manufacturer')
     assert.isFalse(mpn.asks)
     assert.isTrue(mpn.conflict, 'Examine’s replaced MPN is an earlier value in conflict')
+    // Research's alternative, then Examine's candidates, whose levels stay placed.
     assert.deepEqual(
       mpn.alternatives.map((item) => item.value),
-      ['LM337'],
+      ['LM337', 'LM317T', 'LM317'],
+    )
+    assert.deepEqual(
+      mpn.alternatives.map((item) => item.path),
+      [
+        'research/1:manufacturer.alternatives[]',
+        'examine-identity/2:candidates[]',
+        'examine-identity/2:candidates[]',
+      ],
     )
     const maker = byKey(all, 'manufacturer')
     assert.strictEqual(maker.value, 'National Semiconductor')
@@ -988,4 +1087,102 @@ test('lotFields places every value with a level that a registered output schema 
   const missing = [...expected].filter((path) => !placed.has(path))
   assert.deepEqual(missing, [], 'level-bearing values lotFields does not place')
   assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
+})
+
+/** Each value with a level in an identity output: its text and level. */
+function identityLevels(value: unknown, parent?: Record<string, unknown>, key = '') {
+  const out: { text: string; confidence: string }[] = []
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      out.push(...identityLevels(item))
+    }
+    return out
+  }
+  if (!value || typeof value !== 'object') {
+    return out
+  }
+  const node = value as Record<string, unknown>
+  if (typeof node.confidence === 'string') {
+    // An `mpn_evidence` names the level of its sibling `mpn`.
+    const named = key.endsWith('_evidence') ? parent?.[key.slice(0, -'_evidence'.length)] : null
+    const text = [
+      named,
+      node.value,
+      node.mpn,
+      node.name,
+      node.manufacturer,
+      node.type,
+      node.description,
+    ].find((item): item is string => typeof item === 'string')
+    if (text) {
+      out.push({ text, confidence: node.confidence })
+    }
+  }
+  for (const [name, child] of Object.entries(node)) {
+    out.push(...identityLevels(child, node, name))
+  }
+  return out
+}
+
+test('every identity value with a level is placed with its level, whatever gives the pick', () => {
+  const identity = examineIdentity({
+    candidates: [
+      { mpn: 'LM317T', manufacturer: 'Texas Instruments', confidence: 'high', sources: [photoRef] },
+      { mpn: 'LM317', confidence: 'low', sources: [photoRef] },
+      { manufacturer: 'ON Semi', confidence: 'medium', sources: [photoRef] },
+      { type: 'Voltage regulator', confidence: 'medium', sources: [photoRef] },
+    ],
+    maker: {
+      name: 'National Semiconductor',
+      method: 'logo',
+      confidence: 'medium',
+      sources: [photoRef],
+    },
+  })
+  const amendment = researchIdentity({
+    mpn: 'LM337T',
+    mpn_evidence: { confidence: 'high', sources: [datasheet] },
+    manufacturer: 'Fairchild',
+    manufacturer_evidence: { confidence: 'medium', sources: [datasheet] },
+    aliases: [{ value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: 'medium' }],
+    cross_references: [
+      { mpn: 'KA337', relation: 'equivalent', sources: [datasheet], confidence: 'low' },
+    ],
+  })
+  const examined = processing([examineJob(proposal(600, identity))])
+  const researched = processing([
+    examineJob(proposal(600, identity)),
+    researchJob(proposal(620, amendment)),
+  ])
+  const scenarios = [
+    { name: 'Examine before Match', input: { processing: examined }, outputs: [identity] },
+    {
+      name: 'Match merged Examine',
+      input: {
+        processing: examined,
+        match: match({ merged: merged('LM317T', 'National Semiconductor') }),
+      },
+      outputs: [identity],
+    },
+    {
+      name: 'Match merged Research',
+      input: {
+        processing: researched,
+        match: match({ merged: merged('LM337T', 'Fairchild', 'research', 620) }),
+      },
+      outputs: [identity, amendment],
+    },
+  ]
+  for (const scenario of scenarios) {
+    const all = fields(scenario.input)
+    const values = all.flatMap((field) => [field, ...field.alternatives])
+    for (const level of scenario.outputs.flatMap((output) => identityLevels(output))) {
+      assert.ok(
+        values.some(
+          (value) => value.text.includes(level.text) && value.confidence === level.confidence,
+        ),
+        `${scenario.name}: ${level.text} at ${level.confidence} is not placed`,
+      )
+    }
+  }
 })

@@ -235,6 +235,8 @@ export interface Candidate {
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
+  /** Why the value can't be imported as given, whatever the spec: its edit is refused for this. */
+  unimportable?: string
   /** Whether a spec holding the value holds it as this candidate gave it; by value when absent. */
   confirms?: (spec: CapturePartSpecDto) => boolean
   /**
@@ -643,6 +645,9 @@ function mpnCandidate(
   const differs =
     merged.mpn !== undefined && partNumber(merged.mpn.value) !== partNumber(chosen.value)
   const company = chosen.company
+  const unresolved = company
+    ? undefined
+    : 'Choose the manufacturer company in Capture before confirming its MPN.'
 
   const sameCompany = (spec: CapturePartSpecDto) =>
     company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk
@@ -698,8 +703,9 @@ function mpnCandidate(
                 : {}),
             },
           }
-        : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
+        : { blocked: unresolved! },
     ...(differs ? { identityCorrection: true as const } : {}),
+    ...(unresolved ? { unimportable: unresolved } : {}),
     ...(maker
       ? { maker: { step: maker.step, proposal_id: maker.proposal_id, confirms: sameCompany } }
       : {}),

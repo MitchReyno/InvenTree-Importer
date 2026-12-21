@@ -529,6 +529,16 @@ No blocking findings. 4 wording notes, batch-fixed under the doc-drift rule with
 - **Refactors.** `examineCandidates` now uses `stockFactConfirm`, and `examineValue` uses `examinePick`. The 112 records tests and the 3,470 frontend tests pass unchanged.
 - **Adversarial.** Tried pinning a facts record as an identity and an identity as facts, and a facts record missing its confidence: `brief-proposals.test.ts` refuses each as `invalid_contract`, the failure a malformed retained proposal already gave. Tried a Research pick searched by MPN only and by NSN only (unsearched), a manufacturer with no MPN (not unsearched), every `decided` case for packaging, condition and date code (rule 1 wins), and a Low name (provisional, never asked). The value-outcome mutations are in the entry above. With figures on every asked field, `ProcessingInputV7` is 0.62 MB inlined; the deep validation test passes.
 
+### PR-A review round 1 (GPT-6.2 Sol on `4dcf263cf`)
+
+Three blocking findings, all fixed with regressions that fail on `4dcf263cf`:
+
+- A searched pair whose manufacturer names no catalogue company was accepted, though Review refuses its edit. `Candidate` gains `unimportable`, which `lotFields` maps to `edit_refuses` on both fields; design D2 lists the case.
+- On a shared draft Part, a lot could read a sibling's merged identity and so never mark its own Research amendment `shared_draft`. `lotContext` now orders the lot's own subject and Match lot first, keeping the same set; tested in both orders.
+- Examine candidates naming only a type or description, and every Examine candidate once Research gave the pick, lost their levels. Examine's candidates are now alternatives whatever gives the pick, and any candidate or maker no field holds is a shown-only `candidate` field. This is the field-coverage class of rounds 23 to 26. The rule they share is that every level in the lot's current outputs is placed once; the schema walk checks paths, so each case now has a vector.
+
+Impact check of the fixes: `grep -rn 'candidatesOf(\|\.\.\.candidate\b'` finds no reader that spreads a whole `Candidate`; Review spreads only `evidence`, and the other `candidatesOf` matches are unrelated local functions. Review's own Part record still takes the first linked lot, unchanged. The reorder keeps `partLots` the same set, so `sharedDraft` is unchanged, including for an excluded lot.
+
 ## Open items
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.

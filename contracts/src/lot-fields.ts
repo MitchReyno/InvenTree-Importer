@@ -46,6 +46,7 @@ export type LotFieldName =
   | 'parameter'
   | 'alias'
   | 'cross_reference'
+  | 'candidate'
 
 /**
  * Why no operator action can bring a value into the import, so it is only shown (rule 2): it has
@@ -137,8 +138,13 @@ interface LotContext {
 function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
   const { capture } = input
   const active = capture.lots.filter((item) => !item.retired && !item.excluded)
+  // The lot's own outputs and Match state come before its siblings', so a shared Part's lot
+  // reads its own identity rather than whichever linked lot comes first.
+  const linked = active
+    .filter((item) => item.part_subject_id === lot.part_subject_id)
+    .map((item) => item.id)
   const partLots = lot.part_subject_id
-    ? active.filter((item) => item.part_subject_id === lot.part_subject_id).map((item) => item.id)
+    ? [...linked.filter((id) => id === lot.id), ...linked.filter((id) => id !== lot.id)]
     : [lot.id]
   const found = capture.parts.find((part) => part.id === lot.part_subject_id)
   // An agent-made lot with no Part yet proposes one, as Review's record for it does.
@@ -148,7 +154,9 @@ function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
     revision: '0',
     choice: { mode: 'unset' },
   }
-  const matchLots = (input.match?.lots ?? []).filter((item) => partLots.includes(item.lot_id))
+  const matchLots = (input.match?.lots ?? [])
+    .filter((item) => partLots.includes(item.lot_id))
+    .sort((left, right) => partLots.indexOf(left.lot_id) - partLots.indexOf(right.lot_id))
   const matchLot = matchLots.find((item) => item.lot_id === lot.id)
   const settled =
     matchLot !== undefined &&
@@ -219,14 +227,19 @@ export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
 
 type Examine = { id: string; value: ExamineIdentityV2Dto }
 
-/** The other candidates of Examine's identity, for a field whose value is Examine's. */
+/** Whether two values of an identity field name the same part number or company. */
+const similarIdentity =
+  (field: 'mpn' | 'manufacturer') =>
+  (left: string, right: string): boolean =>
+    field === 'mpn' ? partNumber(left) === partNumber(right) : companiesAgree(left, right)
+
+/** The other candidates of Examine's identity, besides the field's shown value. */
 function identityAlternatives(
   examine: Examine,
   field: 'mpn' | 'manufacturer',
   shown: string | undefined,
 ): LotFieldValue[] {
-  const similar = (left: string, right: string) =>
-    field === 'mpn' ? partNumber(left) === partNumber(right) : companiesAgree(left, right)
+  const similar = similarIdentity(field)
 
   const out: LotFieldValue[] = []
 
@@ -408,6 +421,8 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
     : []
   // Match searches an MPN with its manufacturer, so a manufacturer alone has no pair to cover.
   const unsearched = keys.length > 0 && !confirmedSearched(keys, context.searched)
+  // Review refuses the pair's edit when its manufacturer names no catalogue company.
+  const refused = candidates.find((candidate) => candidate.field === 'mpn')?.unimportable
   const fields: LotField[] = []
   for (const field of ['mpn', 'manufacturer'] as const) {
     const pick = picks[field]
@@ -430,6 +445,9 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
     if (pick?.step === 'research' && context.sharedDraft) {
       notImportable.push('shared_draft')
     }
+    if (pick && refused) {
+      notImportable.push('edit_refuses')
+    }
     const base = {
       key: field,
       field,
@@ -438,11 +456,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       operator,
       asks: fromExamine,
       editable: true,
-      alternatives: fromExamine
-        ? examine
-          ? identityAlternatives(examine, field, pick?.value)
-          : []
-        : researchChoiceAlternatives(context, field, pick?.proposal_id),
+      alternatives: identityFieldAlternatives(context, examine, field, pick, fromExamine),
       ...(fromExamine && examine?.value.questions?.[field]
         ? { question: examine.value.questions[field] }
         : {}),
@@ -475,7 +489,85 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       conflict: pick.conflict,
     })
   }
-  return fields
+  return [...fields, ...unplacedCandidates(examine, fields)]
+}
+
+/**
+ * A field's other values: Research's catalogue alternatives when Research gave it, and Examine's
+ * candidates and maker whatever the pick, so no candidate's level is lost.
+ */
+function identityFieldAlternatives(
+  context: LotContext,
+  examine: Examine | undefined,
+  field: 'mpn' | 'manufacturer',
+  pick: IdentityPick | undefined,
+  fromExamine: boolean,
+) {
+  const research = fromExamine ? [] : researchChoiceAlternatives(context, field, pick?.proposal_id)
+  if (!examine) {
+    return research
+  }
+  const similar = similarIdentity(field)
+  const examined = identityAlternatives(examine, field, pick?.value).filter(
+    (value) => !research.some((other) => similar(other.text, value.text)),
+  )
+  return [...research, ...examined]
+}
+
+/** Examine's candidates and maker that no MPN or manufacturer field holds, each shown only. */
+function unplacedCandidates(examine: Examine | undefined, fields: readonly LotField[]) {
+  if (!examine) {
+    return []
+  }
+  const held = new Set(fields.map((field) => field.field))
+  const base = {
+    field: 'candidate' as const,
+    step: 'examine' as const,
+    proposal_id: examine.id,
+    determined: true,
+    asks: false,
+    operator: false,
+    shownOnly: 'no_import_target' as const,
+    notImportable: [],
+    editable: false,
+    conflict: false,
+    alternatives: [],
+  }
+  const out: LotField[] = []
+  for (const [index, candidate] of examine.value.candidates.entries()) {
+    if (
+      (candidate.mpn && held.has('mpn')) ||
+      (candidate.manufacturer && held.has('manufacturer'))
+    ) {
+      continue
+    }
+    const text = [candidate.mpn, candidate.manufacturer, candidate.type, candidate.description]
+      .filter((part): part is string => Boolean(part))
+      .join(' · ')
+    out.push({
+      ...base,
+      key: `candidate:${examine.id}:${index}`,
+      value: text,
+      text,
+      confidence: candidate.confidence,
+      sources: count(candidate.sources),
+      path: 'examine-identity/2:candidates[]',
+      ...(candidate.reason ? { reason: candidate.reason } : {}),
+    })
+  }
+  const maker = examine.value.maker
+  if (maker && !held.has('manufacturer')) {
+    out.push({
+      ...base,
+      key: `candidate:${examine.id}:maker`,
+      value: maker.name,
+      text: maker.name,
+      confidence: maker.confidence,
+      sources: count(maker.sources),
+      path: 'examine-identity/2:maker',
+    })
+  }
+  return out
 }
 
 // Facts
