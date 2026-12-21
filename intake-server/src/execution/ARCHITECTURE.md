@@ -136,11 +136,18 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a stock photo (`stock_attachment`), a new Part's image, and a gaps fill on an existing Part: its image and its datasheet (`part_image`, `datasheet_fill`). Each was confirmed by downloading the file through the media proxy and matching the approved digest;
 - the apply worker killed after a stock create's result committed and before its link was sent. After `pnpm dev` restarted, `verify_effect` on the stock line and `resume_effect` on the link, then on the photo, completed the run with one stock item carrying one key.
 
-**Not qualified on a real server.** These rest on the fake alone:
+**Not yet qualified end to end** through a designated `/4` deployment. For some, task 1's real-server recordings (`tests/fixtures/inventree-1.5.0/`, checked by `tests/inventory/inventree-1.5.0-recordings.test.ts` and its parity test) cover the endpoint behaviour they rely on, as each item says:
 
-- a new Part's tags, parameters (`parameter`), manufacturer and supplier records (`manufacturer`, `supplier`) and datasheet (`part_attachment`); new locations and companies (`create_location`, `create_company`) and company logos; parameter fills on an existing Part (`parameter_fill`);
-- `resend_link` and `settle_without_link`, a lost create or upload, a key already taken, an attribution conflict, `link_item_missing` and `attachment_parent_missing`;
-- uploads near the 10 MiB limit, cancellation, and the writer identity check refusing a changed user;
+- a new Part's tags; recorded: a Part create stores its tags;
+- a new Part's parameters and parameter fills on an existing Part (`parameter`, `parameter_fill`); recorded: a parameter create and a parameter update;
+- a new Part's manufacturer and supplier records (`manufacturer`, `supplier`); recorded: their Part lists, not their creates;
+- a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload;
+- new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
+- a key already taken; recorded: the link refused for a key another item holds;
+- `link_item_missing` and `attachment_parent_missing`; recorded: the 404 for a deleted stock item, Part or attachment;
+- an upload over the 10 MiB limit; recorded: the refusal;
+- the writer identity check refusing a changed user; `tests/execution/designation.functional.test.ts` covers it with an identity stub, and the writer's and reader's `user/me` replies and a 401 for an unknown token are recorded;
+- `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
 - any server other than the local stack, including the upload deadline over a slower link.
 
 ## Reproducible checks

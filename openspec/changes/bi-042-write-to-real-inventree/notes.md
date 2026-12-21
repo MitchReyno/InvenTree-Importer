@@ -138,7 +138,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test waits for a designated deployment that runs `/4`. Task 8's local qualification ran the run end to end by hand ("Local qualification run"); no automated scenario test was added.
+- A full "run stays queued" scenario test (a changed writer refused with `writer_identity_changed` before any mutation) waits for a designated deployment that runs `/4`. It is still outstanding: task 8 exercised successful designated dispatch and crash recovery, not a changed writer, and `tests/execution/designation.functional.test.ts` covers the refusal with an identity stub and a `manual-no-dispatch` runner.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed; that decision is Mitch's, and the qualification's recommendation follows.
   - **Recommendation (2026-12-22T02:29+11:00, task 8), not decided:** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption whose recovery is delayed until someone has used the lot. The stock item and its key are still right, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. The hold itself was not exercised on the real server.
@@ -737,6 +737,21 @@ Made by the coordinator, on `7f81ac5a`, before the first review round.
 - Each "qualified" bullet traces to an evidence file. All 5 digests matched: the Part 5 and Part 1 images, the datasheet, and stock photos 2 and 3. The crash read-backs show one stock item, 7.
 - Nothing exercised is listed as unqualified: the datasheet fill on an existing Part is qualified, a new Part's `part_attachment` is not.
 - 8.4 stays unticked until the evidence is on the PR.
-- The evidence was scanned for tokens and passwords; none were found. Only words like "reader token" appear. One log line holds a local path, to be stripped before upload.
+- The evidence was scanned for tokens and passwords; none were found. Only words like "reader token" appear. Three lines hold local paths, all to be stripped before upload: `8.3-crash-watch.log:2` (the Node path) and `reset-up.log:26–27` (the handoff directory).
 
 **Found:** no change needed. The seed failure is filed as #1149 (Low).
+
+### Round 1 (PR-G, reviewed head `87bda68c`), 2026-12-22T02:38+11:00
+
+Codex found two blocking findings and one non-blocking; all three are fixed in one commit.
+
+1. **Blocking:** the open item said task 8 ran the "run stays queued" scenario by hand. Both runs dispatched writes, and the changed-writer refusal is tested only with `manual-no-dispatch`. The item now says task 8 exercised successful designated dispatch and crash recovery, and keeps the changed-writer queued run outstanding.
+2. **Blocking:** both architecture documents said every unqualified case rests on the fake alone. Task 1's recordings cover some of the endpoint behaviour, and the changed-writer refusal has a designation test with an identity stub. Each item in "Qualification on a real server" now names what is recorded, checked against `tests/fixtures/inventree-1.5.0/` and `inventree-1.5.0-recordings.test.ts`; only the resend, settle, lost-reply, conflict and cancellation cases still say "fake alone". `intake-server/ARCHITECTURE.md` now says the rest is not yet qualified end to end and that recordings cover some of it.
+3. **Non-blocking:** the pre-review pass named one local path in the evidence; there are three. The entry now names all three. The evidence files were left for the coordinator to strip.
+
+**Impact check:** `git grep -iE` across `openspec/` and every `ARCHITECTURE.md` for "fake alone", "rests on the fake", "rests on the `/4` fake" and "stays queued". The matches that concern this change:
+- `intake-server/ARCHITECTURE.md:22` and `intake-server/src/execution/ARCHITECTURE.md:139`: fixed (finding 2).
+- BI-042 `notes.md:141`: fixed (finding 1).
+- BI-042 `design.md:293` and `specs/inventory-target-protection/spec.md:273`: required behaviour, still correct; unchanged.
+
+The remaining matches are about agent sessions and slots, in `intake-server/src/processing/ARCHITECTURE.md:80`, main specs, archived changes, BI-029, BI-072 and `revalidate-stale-lots-in-session`. They don't concern this change and are unchanged.
