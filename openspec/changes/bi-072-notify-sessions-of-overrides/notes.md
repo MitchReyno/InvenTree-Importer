@@ -1,6 +1,6 @@
 # Notes: notify sessions of overrides
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions, what planning found in the code, and the adversarial passes before review.
+Task 1 (PR-A, the contract additions) is implemented; the other tasks have not started. This file holds Mitch's decisions, what planning and implementation found in the code, and the adversarial passes before review.
 
 ## Decisions
 
@@ -275,6 +275,57 @@ No blocking findings, so the review loop stops here. All 8 non-blocking findings
 7. **D8 states that approval's refusal rolls back the backstop's writes,** and that the next preparation writes them again.
 8. **The history wording issue** is filed as #1129.
 
+## Implementation (PR-A)
+
+### What task 1.1 found (2026-12-22)
+
+- **`lotFields`** (`contracts/src/lot-fields.ts`) reads only current outputs: `lotOutput` and `currentOutput` keep entries with `current` set. D1's "latest `examine-facts/1`, current or stale" is therefore not something `lotFields` gives by itself. Whoever builds the model for `valueNotices` and the `values` entry (tasks 5 and 9) must pass a Processing read in which the lot's latest facts record counts as current. The contract function takes the field it is given and does not choose.
+- **The selected agent value** for each of the six fields is the `LotField` whose `key` is the field's name. Research's catalogue choice, when Review does not choose it, is placed under `research_mpn` and `research_manufacturer` as shown-only and is not the selected value; `valueInForce` refuses a field under another key.
+- **BI-071's operator-state input** is not a value. `LotField.operator` is a boolean worked out inside `lotFields` (`quantityGiven`, `decidedStockFact`, `operatorIdentity`). For MPN and manufacturer it is true on any Match decision, a new-Part decision included, while D1 says a new-Part decision leaves the agent's value in force. So `valueInForce` takes the operator's value as a separate input and does not read `LotField.operator`. `operatorFactValue` reads the four facts' operator values from Capture by BI-071's rule (`quantityGiven`, `decided`). The operator's MPN and manufacturer (a Part spec, a draft's name, a Match decision's Part) are left to task 5's caller, which has the catalogue and Match reads.
+- **`canonicalRecord`** is in `contracts/src/json.ts`, which the contracts README keeps server-only, and `valueInForce` sits in the browser-safe barrel beside `lotFields`. `valueRef` and `overridePair` therefore use `keySortedJson` and `sha256Hex`, the encoding BI-071's `fieldBasis` uses. For these values (strings, plain objects, null, no numbers) the bytes are the same as `canonicalRecord`'s; the tests pin the bytes with Node's SHA-256 over hand-written JSON.
+- **Exhaustive readers of `RevisionChange` and `BriefEntry`.**
+  - `grep -rn "case 'lot_left'\|case 'facts'"` over `contracts/src`, `intake-server/src`, `intake-server/tests` and `frontend/src` found two matches. `intake-server/src/processing/brief/brief-removal.service.ts:79` (`deliverable`, a switch over `BriefEntry`) applies. `intake-server/tests/processing/facts-identity-sequence.integration.test.ts:249` does not: it switches over the test's own event kinds.
+  - After the kinds were added, `pnpm typecheck` failed only in `brief-removal.service.ts` (TS2366, a missing return), and `pnpm lint:readability`, which runs the exhaustive-switch rule over `frontend/src`, `intake-server/src`, `contracts/src`, `media-decoder/src` and `test-kit/src`, found nothing else.
+  - No exhaustive `switch` over `RevisionChange` exists. Its readers branch on single kinds and pass over the rest: `processing/currentness.service.ts:214,221`, `agents/session/synthetic-turn.ts:183,478` and `agents/session/synthetic-lead/synthetic-lead.ts:823,830`.
+  - `frontend/src/processing/brief-view.ts` groups entries with `ofKind` and is not exhaustive, so it builds unchanged and leaves `values` entries out until task 9 lists them (D5).
+- **The capture estimate after a same-item mark** (D9). BI-071's accepted estimate is the facts record's quantity, but only while it equals the capture estimate: `factFields` places an agent lot's quantity only when `estimateShown`, and `lotEstimate` (`contracts/src/records-proposed.ts:849`) gives `current` only when the current facts value equals `lot.estimated_quantity`. `followItemCountEstimate` (`intake-server/src/capture/evidence-observations.service.ts:1028`) moves `estimated_quantity` without a new facts record, so the facts quantity is then `withdrawn` and `lotFields` places no agent quantity. The two can't disagree: Review shows no estimate rather than a different one. But for an agent lot inheriting its estimate, a same-item mark that moves the estimate removes the agent quantity from the model until the lead republishes. Read through `lotFields`, the quantity in force would then fall to none and its reference would change, which D1's "latest facts" reading and D9's invariant ("a same-item correction that leaves the operator's quantity as it was leaves every reference as it was") rule out. This is an open item for tasks 5 and 9 (below); PR-A's function only takes the field it is given.
+
+### Readings chosen where the design left a shape open
+
+- **`valueInForce`'s input** is `{ field, agent, operator, observations }`: the `lotFields` field for that key (or none), the operator's value in the record's form with how it came (`edit`, `answer`, `match`), and the batch's catalogue observations. A new-Part Match decision is its own operator state (`{ via: 'match', decision: 'new_part' }`), so the agent's value stays in force (D1).
+- **The record's form.** Quantity and MPN are their text. Packaging, date code and condition are what `stockFactConfirm` (Review's Keep) sets; when Keep is blocked, the agent's value as given. A manufacturer is `{ company_pk }` when Match's company rule (`observedManufacturer`, now exported from `records-proposed.ts`) finds it in the catalogue, otherwise `{ name }`, the name a confirmation drafts. Companies compare by key only, so the operator choosing the same company through another observation is not an override. "Could not determine" is `{ unknown: true }`.
+- **`operatorFactValue`** follows BI-071 exactly, including a lot quantity left `unset`, which `quantityGiven` counts as given; it is read as `{ cleared: true }`. Only a set stock default counts when inherited, as `decided` reads it.
+- **`overridePair`** is the SHA-256 of `{ agent, operator }` with sorted keys. **`valueOverride`**, D1's override condition, is in the module beside `valueInForce`, so task 5 and the sequence test use one rule.
+- **The field-to-coarse-field mapping** is `coarseField`. `LOT_VALUE_FIELDS` and `RELIED_VALUE_FIELDS` live in `processing.ts`, beside `ProcessingField`, so `sessions.ts` and `brief.ts` use them without an import cycle.
+- **`flag`'s arguments are one object**, with `kind`, `lot_id`, `fields` and `text` to raise and `withdraw` to withdraw, all optional. A union at the top of a tool's input schema is refused by providers (Anthropic's tool `input_schema` must be an object without a top-level `anyOf`), and `contractSchema` (`agents/tools/server.ts`) hands the contract's schema to the agent as it is. The handler (task 3) refuses any other mix. The schema still refuses long or blank text, an empty `fields` list and other kinds.
+- **`flag`'s result** is `flag` on `SessionToolResult`: the flag as it stands (`id`, `kind`, `lot_id`, `fields`, `text`, `state`), with `created` false when the call returned an existing flag or withdrew one.
+- **`override` values** are display text, or null when there is none to show (cleared, or not determined). The server words them in task 5.
+- **The `values` brief entry** is one entry per lot with exactly four values, each with `field`, `value` (typed per field, `{ cleared }`, `{ unknown }` or null), `from` (`operator`, or `agent` with stage and proposal, or null), `used` (BI-071's `ValueUse`, now also exported as `VALUE_USES`) and `ref`. Packaging accepts an unread seal (`unknown`), Examine's typed form when Keep can't confirm it. One value per field is the server's to keep: JSON Schema's `uniqueItems` compares whole items.
+- **`relies_on.values`** holds one to four `{ lot_id, field, ref }`. "Unique by lot and field" and "the output's own lot" are `publish`'s check (D4, task 9), for the same reason.
+- **`notices_settling`** reads "the notices of the operator’s recent changes settle", so a queued session says "The queued session continues once the notices of the operator’s recent changes settle."
+- **`brief-removal`** passes a `values` entry through unchanged, as the task's no-op. A values entry names a facts proposal, never evidence. D5 asks for it to be treated as the `facts` entry; task 9, which first builds the entry, decides whether that needs more than the whole-entry `namesRemoved` check that already runs.
+- **The issue codes** `question_unanswered` and `agent_problem_open` need no contract change, as task 1 says; task 3 adds them.
+- **Builders.** `@invimport/contracts/testing` gains `overrideChange`, `valueChange` and `lotValues`, which work out `pair` and `ref` with the module's functions, and `TEST_IDS.proposal`. Their tests are in `contracts/src/testing/notices.test.ts`, beside them, as the obligation check requires of a new file.
+- **Generated files.** `contracts/generated/openapi.json` and `api.d.ts` grow by about 13,800 lines, because brief entries and revision changes are inlined wherever they appear.
+
+### Coordinator's adversarial pass before review (PR-A)
+
+**What was tried:**
+
+- Agent quantity text against the operator's quantity. Both are the canonical `Quantity` string, so confirming the agent's count is no override.
+- The packaging and text limits in the brief against Examine's `packagingFound` and `stageText`. They match at 256 characters.
+- `blocks_approval` on a `/2` ask, and `false` on a `/7` ask. Both are refused and tested.
+- `valueRef` across reordered keys, and its independence from who gave the value.
+- The inherited-default cases for each stock fact and for quantity.
+
+**What was found and fixed:**
+
+- **The "operator gave it" rule was written twice.** `value-in-force.ts` had its own selection reader beside `decided` in `records-stock.ts`, and its own quantity reader beside `quantityGiven` in `lot-fields.ts`. Both rules now live in `records-stock.ts`:
+  - `heldSelection` is the decided selection, with cleared and unknown kept apart. `decided` is its text form.
+  - `heldQuantity` is the operator's quantity. `quantityGiven` and `operatorFactValue` both read it.
+- **Behaviour is unchanged.** `quantityGiven` was true for a non-inherit lot quantity, and for an inherit lot made by the operator whose default is neither unset nor inherit. `heldQuantity` gives a value in exactly those cases.
+- **Gates re-run after the fold:** contracts tests, typecheck, `lint:readability`, `lint:unused`, `contracts:check`. All pass.
+
 ## Open items
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
@@ -292,3 +343,5 @@ No blocking findings, so the review loop stops here. All 8 non-blocking findings
 - The history wording found above, as a candidate known issue.
 
 - BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
+
+- From task 1.1: for an agent lot inheriting its estimate, a same-item mark that moves `lot.estimated_quantity` withdraws the agent quantity from `lotFields` until the lead republishes, so a quantity in force read through `lotFields` would change its reference (Implementation (PR-A) above). Tasks 5 and 9 must read the facts value in force without that withdrawal, or the plan must accept the extra notice; raise with Mitch if the design changes.

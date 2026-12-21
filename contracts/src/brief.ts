@@ -1,4 +1,4 @@
-import { Type, type Static, type TProperties } from '@sinclair/typebox'
+import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typebox'
 import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { CaptureDefaults, CaptureQuantity, LotExclusion } from './capture.ts'
 import { InventoryMapping } from './effects.ts'
@@ -9,6 +9,8 @@ import {
   EvidenceRegion,
 } from './evidence-observations.ts'
 import { ExamineFactsV1, ExamineIdentityV2, ResearchIdentityV1 } from './processing.ts'
+import { SEAL_STATES } from './capture-stock.ts'
+import { VALUE_USES } from './value-outcome.ts'
 import { StepInstructionsText } from './step-instructions.ts'
 import { MatchLot } from './match.ts'
 
@@ -271,6 +273,58 @@ export const BriefFactsEntry = object({
   proposal: ExamineFactsV1,
 })
 
+const valueText = Type.String({ minLength: 1, maxLength: 256 })
+/** A packaging as Review's Keep confirms it, or as Examine gave it when Keep can't. */
+const packagingValue = object({
+  kind: valueText,
+  seal: Type.Optional(
+    Type.Union([...SEAL_STATES, 'unknown' as const].map((seal) => Type.Literal(seal))),
+  ),
+})
+
+const lotValue = <F extends string, V extends TSchema>(field: F, value: V) =>
+  object({
+    field: Type.Literal(field),
+    /** In the record's form; null when nobody has given it. */
+    value: Type.Union([
+      value,
+      object({ cleared: Type.Literal(true) }),
+      object({ unknown: Type.Literal(true) }),
+      Type.Null(),
+    ]),
+    from: Type.Union([
+      object({ kind: Type.Literal('operator') }),
+      object({
+        kind: Type.Literal('agent'),
+        stage: Type.Union([Type.Literal('examine'), Type.Literal('research')]),
+        proposal_id: Id,
+      }),
+      Type.Null(),
+    ]),
+    /** How BI-071's rule uses it now; a value from a stale record is not used. */
+    used: Type.Union(VALUE_USES.map((use) => Type.Literal(use))),
+    /** Name this in `relies_on.values` when an output uses the value. */
+    ref: Digest,
+  })
+
+/**
+ * Research: a lot's quantity, packaging, date code and condition in force, each with who gave it,
+ * how it is used and the reference an output names when it uses it.
+ */
+export const BriefValuesEntry = object({
+  kind: Type.Literal('values'),
+  lot_id: Id,
+  values: Type.Array(
+    Type.Union([
+      lotValue('quantity', Quantity),
+      lotValue('packaging', packagingValue),
+      lotValue('date_code', valueText),
+      lotValue('condition', valueText),
+    ]),
+    { minItems: 4, maxItems: 4, uniqueItems: true },
+  ),
+})
+
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */
 export const BriefKeepOutEntry = object({
   kind: Type.Literal('keep_out'),
@@ -326,6 +380,7 @@ export const BriefEntry = Type.Union([
   BriefPartEntry,
   BriefIdentityEntry,
   BriefFactsEntry,
+  BriefValuesEntry,
   BriefVocabularyEntry,
   BriefKeepOutEntry,
   BriefMatchEntry,
@@ -454,6 +509,7 @@ export type BriefSectionNameDto = Static<typeof BriefSectionName>
 export type BriefEntryDto = Static<typeof BriefEntry>
 export type BriefQuestionEntryDto = Static<typeof BriefQuestionEntry>
 export type BriefAnswerEntryDto = Static<typeof BriefAnswerEntry>
+export type BriefValuesEntryDto = Static<typeof BriefValuesEntry>
 export type SessionBriefDto = Static<typeof SessionBrief>
 export type SealedBriefDto = Static<typeof SealedBrief>
 export type BriefPageDto = Static<typeof BriefPage>

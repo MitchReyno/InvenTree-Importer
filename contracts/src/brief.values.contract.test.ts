@@ -1,0 +1,62 @@
+import { assert, test } from 'vitest'
+import { validate } from './index.ts'
+
+const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
+const digest = (c: string) => c.repeat(64)
+
+const facts = { kind: 'agent', stage: 'examine', proposal_id: id(21) }
+const values = {
+  kind: 'values',
+  lot_id: id(4),
+  values: [
+    { field: 'quantity', value: '5000', from: facts, used: 'accepted', ref: digest('a') },
+    {
+      field: 'packaging',
+      value: { kind: 'reel', seal: 'sealed' },
+      from: { kind: 'operator' },
+      used: 'accepted',
+      ref: digest('b'),
+    },
+    { field: 'date_code', value: { unknown: true }, from: facts, used: 'held', ref: digest('c') },
+    { field: 'condition', value: null, from: null, used: 'blank', ref: digest('d') },
+  ],
+}
+const page = (entry: object) => ({
+  schema_version: 'bench-intake-brief-page/1',
+  index: 1,
+  entries: [entry],
+})
+const withValue = (index: number, changes: object) => ({
+  ...values,
+  values: values.values.map((item, at) => (at === index ? { ...item, ...changes } : item)),
+})
+
+test('a values entry gives each of the lot’s four facts in force, who gave it, its use and reference', () => {
+  validate('BriefPage', page(values))
+  validate('BriefPage', page(withValue(0, { value: { cleared: true } })))
+  // A packaging Keep can't confirm keeps its typed form, its seal unread.
+  validate('BriefPage', page(withValue(1, { value: { kind: 'cut tape', seal: 'unknown' } })))
+  validate('BriefPage', page(withValue(3, { value: 'unopened', from: facts, used: 'provisional' })))
+  validate(
+    'BriefPage',
+    page(withValue(2, { from: { kind: 'agent', stage: 'research', proposal_id: id(22) } })),
+  )
+})
+
+test('a values entry refuses a missing or extra field, an identity field and a bad reference', () => {
+  assert.throws(() => validate('BriefPage', page({ ...values, values: values.values.slice(0, 3) })))
+  assert.throws(() =>
+    validate('BriefPage', page({ ...values, values: [...values.values, values.values[0]] })),
+  )
+  assert.throws(() => validate('BriefPage', page(withValue(0, { field: 'mpn' }))))
+  assert.throws(() => validate('BriefPage', page(withValue(0, { ref: 'a'.repeat(63) }))))
+  assert.throws(() => validate('BriefPage', page(withValue(0, { used: 'confirmed' }))))
+  assert.throws(() => validate('BriefPage', page(withValue(0, { value: '5,000' }))))
+  assert.throws(() =>
+    validate('BriefPage', page(withValue(0, { from: { kind: 'agent', stage: 'examine' } }))),
+  )
+  assert.throws(() =>
+    validate('BriefPage', page(withValue(1, { value: { kind: 'reel', seal: 'wet' } }))),
+  )
+  assert.throws(() => validate('BriefPage', page(withValue(0, { reason: 'counted' }))))
+})

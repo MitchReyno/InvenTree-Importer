@@ -62,13 +62,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none.
 
-- [ ] 1.1 Confirm `lotFields`, BI-071's operator-state input and `canonicalRecord` are as design D1 assumes, and list every exhaustive reader of `RevisionChange` and `BriefEntry` (`grep -rn "case 'lot_left'\|case 'facts'"` and the typed-rule failures after adding the kinds); confirm whether BI-071's accepted estimate reads the capture estimate that `followItemCountEstimate` moves (`capture/capture.service.ts:778`) or the facts record, so a same-item mark cannot make them differ.
+- [x] 1.1 Confirm `lotFields`, BI-071's operator-state input and `canonicalRecord` are as design D1 assumes, and list every exhaustive reader of `RevisionChange` and `BriefEntry` (`grep -rn "case 'lot_left'\|case 'facts'"` and the typed-rule failures after adding the kinds); confirm whether BI-071's accepted estimate reads the capture estimate that `followItemCountEstimate` moves (`capture/capture.service.ts:778`) or the facts record, so a same-item mark cannot make them differ.
 
-- [ ] 1.2 RED: add the vectors and schema cases above, and run them failing.
+- [x] 1.2 RED: add the vectors and schema cases above, and run them failing.
 
-- [ ] 1.3 GREEN: add the change kinds, `relies_on.values`, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), `blocks_approval`, the `flag` shapes, the issue codes and the builders; add no-op cases to the exhaustive readers.
+- [x] 1.3 GREEN: add the change kinds, `relies_on.values`, the brief entry, `valueInForce`, `valueRef`, the field-to-coarse-field mapping (MPN and manufacturer to `identity`, the four facts fields to `quantity`), `blocks_approval`, the `flag` shapes, the issue codes and the builders; add no-op cases to the exhaustive readers.
 
-- [ ] 1.4 Verify the contract, typecheck and build gates.
+- [x] 1.4 Verify the contract, typecheck and build gates.
 
 ## 2. Only a reading or region change makes the identity stale
 
