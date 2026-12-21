@@ -234,9 +234,25 @@ The reviewer verified round 3's fixes, but found 1 blocking and 5 non-blocking f
 - **Search:** `grep -n "before that write's own stale rows\|told late\|at the next writer" design.md specs/*/spec.md tasks.md notes.md`. Updated in D8, risks, the spec requirement and its scenario, task 5's outcome and RED list, and open items.
 - **"One override item per lineage per call":** still holds, because both passes of a call collect into one item. A writer now makes two calls, with distinct ordinals.
 
+### Review round 5 (Opus subagent on `3be2d28f2`)
+
+The reviewer found 2 blocking and 5 non-blocking findings, all fixed.
+
+- **B1. Round 4's before-and-after rule never reached the implementation steps.** Task 5.3 now calls `valueNotices` twice per writer, with two override passes per call. Task 9.3 places the reliance half between the passes. Task 9 adds a RED case: a quantity edit staling a values-naming Research catalogue output after a Match decision, which tells the lead in that write.
+  - **Why the round 4 impact check missed it:** it searched for the old wording, not for the steps that implement the rule. This round searched `grep -n "valueNotices" tasks.md`, and checked every match against D8.
+- **B2. A same-item mark can move the operator's quantity.** It does so when the operator's quantity equalled the old count (`capture.service.ts:765-779`, confirmed). It is now an operator value change, judged in the write like any edit:
+  - D3 tells the Research outputs that use the quantity;
+  - the lead gets an override, which is accepted because D6 already asks it to republish.
+  - Updated: D1, D9, the invariant, a stage-pipeline scenario, and RED cases in tasks 5 and 9.
+- **N1:** Match's call after `settleAnswer` cannot tell an override of Research work the settlement ended. Research gets the `match` item instead. This is recorded as an exception in D8 and the invariant, and task 5.1 confirms it.
+- **N2:** the deferred limit is narrowed. Operator observation edits run inside `edit`, and the second call tells their exposures. Only staleness that no writer call follows (evidence removal outside a capture command) is late. Task 5.1 confirms the scope and where evidence removal runs.
+- **N3:** within a call, the second pass drops the first pass's pairs in memory.
+- **N4:** D1's rejected alternative is reworded.
+- **N5:** the proposal now states the before-and-after judging.
+
 ## Open items
 
-- Deferred limit: an override exposed by staleness outside a write (evidence removal, a regroup, a removed observation) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+- Deferred limit: an override exposed by staleness no writer call follows (evidence removal outside a capture command) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 
 - **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
 

@@ -157,6 +157,12 @@ Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, 
 - **WHEN** the operator corrects that observation's visible count
 - **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
 
+#### Scenario: A same-item mark moves a confirmed quantity
+
+- **GIVEN** a lot whose operator quantity 10 was confirmed from the lead's facts and equals its count, and a Research output naming the quantity
+- **WHEN** the operator marks two of its observations as the same item
+- **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
+
 #### Scenario: A reading is corrected
 
 - **GIVEN** the same lot, whose identity cites an observation reading "74HC00"

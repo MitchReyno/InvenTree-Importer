@@ -72,7 +72,7 @@ Not verified: what caused the identity change in the batch of 2026-12-17 that th
 
 In scope:
 
-1. One derived rule, `valueNotices`, that works out overrides and changed reliance from BI-071's field model and the operator's values, and sends the notices.
+1. One derived rule, `valueNotices`, that works out overrides and changed reliance from BI-071's field model and the operator's values, and sends the notices. Each write judges overrides before and after its own stale rows, so one it hides and one it exposes are both told in that write.
 2. `override` notices to the session that gave a value (MPN, manufacturer, quantity, packaging, date code, condition) when the operator's value differs (NS-4, NS-5).
 3. Per-value reliance for quantity, packaging, date code and condition: `relies_on.values` with references from a new `values` brief entry; outputs relying on a changed value go stale with a `value` notice (NS-1, NS-6).
 4. Only a reading or region change makes the identity stale; a count or same-item correction reaches the facts (NS-3, interim for reading and region).
