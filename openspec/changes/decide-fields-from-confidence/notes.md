@@ -468,6 +468,17 @@ This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer
 - A lot linked to a Part with no spec uses `PartDecision` with `field_basis`.
 - A manufacturer is drafted as a separate edit before the start.
 
+### Review round 53 (Opus subagent on `40f6756eb`)
+
+1 blocking, fixed. A lot linked to a Part with no spec (`add_part`) was routed to today's `PartDecision`, which cannot take an MPN or manufacturer. The scoped Review-confirmation requirement also wrongly covered it. That lot now uses the new Part-start form, which sends a `part` create with the manufacturer and `field_basis`. The requirements are rescoped by whether the Part has a spec, with a new scenario and tests in 3.3, 3.4 and 6.1. This is the same identity-answer class, under the round 52 rule.
+
+4 non-blocking, all fixed:
+
+1. Two scenarios now say the Part has a spec.
+2. The basis holds manufacturer names, not catalogue resolution, so a draft does not change it.
+3. The `field_basis` check covers both fields, refuses when either is no longer asked, has a `field_question_changed` refusal body, and loads Processing lazily.
+4. The proposal's impact section and task 3's scope name the new contract, check and form.
+
 ## Open items
 
 - DF-8 and DF-9, before the interface PR (task 7).

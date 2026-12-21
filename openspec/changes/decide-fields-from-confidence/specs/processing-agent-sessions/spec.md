@@ -60,7 +60,7 @@ A value the field's operator edit would refuse SHALL be shown under the question
 
 #### Scenario: Candidates before Match settles
 
-- **GIVEN** a lot whose MPN Examine gave at Low with two candidates, before Match has searched either
+- **GIVEN** a lot whose Part has a spec and whose MPN Examine gave at Low with two candidates, before Match has searched either
 - **WHEN** the operator opens the question
 - **THEN** both candidates are offered, and choosing one opens Review's identity confirmation prefilled with it
 
@@ -192,7 +192,7 @@ An answer to a field question SHALL make the typed value its chosen option stand
 
 #### Scenario: An answered MPN
 
-- **GIVEN** a lot whose MPN Examine could not determine, with its question shown
+- **GIVEN** a lot whose Part has a spec and whose MPN Examine could not determine, with its question shown
 - **WHEN** the operator answers with 1N4148W-7-F made by Diodes Inc. in Review's identity confirmation
 - **THEN** both are the operator's, the lot's identity revision advances, and Match searches again with that MPN and manufacturer
 
@@ -204,13 +204,19 @@ An answer to a field question SHALL make the typed value its chosen option stand
 
 ### Requirement: An identity answer can start the Part
 
-On a lot with no Part, an MPN or manufacturer answer SHALL open a Part-start form for the lot, prefilled with the chosen MPN and manufacturer and Research's category when there is one, with a category picker otherwise. Starting the Part SHALL make the identity the operator's. The start SHALL carry the question's `basis` and be refused, creating no Part, when the question has changed.
+On a lot with no Part, or linked to a Part with no spec, an MPN or manufacturer answer SHALL open a Part-start form for the lot, prefilled with the chosen MPN and manufacturer and Research's category when there is one, with a category picker otherwise. Starting the Part SHALL make the identity the operator's. The start SHALL carry the question's `basis` and be refused, creating no Part, when the question has changed.
 
 #### Scenario: A held MPN on a new lot
 
 - **GIVEN** a fresh agent-made lot whose MPN Examine gave at Low with two candidates, while Low values hold, so Research has not run
 - **WHEN** the operator chooses a candidate, gives the category and starts the Part
 - **THEN** the Part is started with that MPN and manufacturer as the operator's, the MPN no longer holds Research, and Match searches again unless it already searched that pair
+
+#### Scenario: An operator's new Part with no spec
+
+- **GIVEN** a lot the operator added with a new Part that has no spec, whose MPN Examine gave at Low
+- **WHEN** the operator chooses a candidate in the Part-start form, gives the category and saves
+- **THEN** the Part's spec is created with that MPN and manufacturer as the operator's
 
 #### Scenario: A stale Part start
 
@@ -220,7 +226,7 @@ On a lot with no Part, an MPN or manufacturer answer SHALL open a Part-start for
 
 ### Requirement: MPN and manufacturer are answered in Review
 
-On a lot with a Part, MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.
+On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.
 
 #### Scenario: A manufacturer not in the catalogue
 

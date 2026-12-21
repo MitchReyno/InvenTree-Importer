@@ -93,9 +93,9 @@ None.
 
 ## Impact and dependencies
 
-- **contracts:** the outcome rule and its vectors; question material and an identity's undetermined fields as optional additions to the existing kinds; the settings fields; projection fields for outcomes.
-- **intake-server:** publish checks; field questions worked out from the field model, their figures and the answer route; answer effects; the facts' currentness; Match's gate; Review's material issues; preparation; the Examine pack and guide rows; the agent settings columns.
-- **frontend:** Review › Records, Processing › Examine, Settings › Agents and the approval check.
+- **contracts:** the outcome rule and its vectors; `CaptureEdit`'s optional `field_basis` and its refusal; question material and an identity's undetermined fields as optional additions to the existing kinds; the settings fields; projection fields for outcomes.
+- **intake-server:** publish checks; field questions worked out from the field model, their figures and the answer route; answer effects; the `field_basis` check in the capture service; the facts' currentness; Match's gate; Review's material issues; preparation; the Examine pack and guide rows; the agent settings columns.
+- **frontend:** Review › Records (including a new Part-start form for identity answers), Processing › Examine, Settings › Agents and the approval check.
 - **Cutover:** existing batches are removed before the server switches to the new packs.
 
 ## Open decisions and assumptions
