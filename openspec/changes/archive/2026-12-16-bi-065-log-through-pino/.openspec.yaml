@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-12-15
+x-planning:
+  id: BI-065
+  previousName: log-through-pino

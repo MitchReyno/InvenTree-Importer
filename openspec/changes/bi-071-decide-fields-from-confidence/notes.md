@@ -1,0 +1,628 @@
+# Notes: decide fields from confidence
+
+## Decisions
+
+### DF-1 to DF-7 (2026-12-20)
+
+Mitch answered the brief's open decisions, and four more the plan raised, on 2026-12-20:
+
+- **DF-1. Low values** are provisional by default; a setting makes them holding.
+- **DF-2. Importance** is a setting for each field. MPN and manufacturer are always important. Quantity holds approval only, never later agent stages. In Mitch's words: "quantity should hold review only and not further agent stages. The only other thing is key identity field should be always important, such as mpn and manufacturer". Quantity is important by default; packaging, date code, condition and NOS signals are not.
+- **DF-3. Question material rides on the fact**, as the brief's discussion preferred.
+- **DF-4. BI-050 stays separate.** It should build its provisional Match answers on this change's provisional state and Confirm when its plan is next updated.
+- **DF-5. A doubtful identity does not hold Match's search.** Match searches with the markings and candidates; Research, Images and approval wait; the operator's answer becomes Match's keys. This departs from the brief's agreed table, which listed Match among the stages an identity holds, and the board's "Holds Match" label becomes "Holds Research and Images".
+- **DF-6. Every agent value shows an outcome; only Examine asks and holds.** Research and Images values are accepted or provisional; a Low one is provisional.
+- **DF-10. Identify-mode Research runs** for a lot whose MPN Examine could not determine; full-mode Research, Images and approval stay held. Raised by the adversarial pass; Mitch chose it on 2026-12-20.
+- **DF-7. Provisional values** appear as a blocking approval check in Review, not in Needs you. This settles the brief's open question on Needs you. Narrowed by DF-11.
+- **DF-12 (2026-12-21).** On a lot whose Part has no spec, an identity answer opens Review's Part start (`start_part`), prefilled with the choice, and the operator gives the category if Research has not ("Open Part start (Recommended)").
+- **DF-11 (2026-12-21).** Only provisional values in fields that ask block approval. Other provisional values, such as Research Part values the operator cannot decline, show unconfirmed and are planned only once confirmed, as today ("Don't block (Recommended)").
+
+The brief's question of where a provisional value's reason is read is settled by assumption in the proposal: in the chip's popover.
+
+## Planning
+
+### What the plan found in the code (2026-12-20)
+
+- Review already treats every `/7` value as proposed until confirmed, and Confirm sends the operator's own capture edit. "Accepted" therefore changes what Review fills and what preparation plans, not only the display (design D9).
+- Preparation reads capture's rows through `materializeWithMedia`, not the records projection, so it needs the rule too.
+- `processing_question.message_id` is unique, so one publish could not open a question for each doubtful field without a migration. Moot since round 3: field questions are not stored (design D5).
+- `ExamineRecord.provisional` in the frontend already means "a question about it is open"; the plan renames its label to "Question open" (design D10).
+
+### Adversarial pass before review round 1 (2026-12-20)
+
+Tried against the plan: a later stage settling a field Examine asked about, agent asks sharing a message under the new index, an undetermined quantity that is not important, an undetermined MPN with identify-mode Research, a setting saved mid-turn, a preparation made before a setting change, an answer racing a newer record, and answers to a finished lead. Found and folded in:
+
+- an Examine question outliving a field Research settled: superseded by that publish (design D5, new scenario);
+- a unique (`message_id`, `field`) treating null fields as distinct: the index uses `coalesce(field, '')`;
+- a `/7` lot approvable with no quantity: `quantity_required` stays for a lot with no accepted or operator quantity;
+- identify-mode Research held by an undetermined MPN: asked as DF-10, and Mitch chose to let it run;
+- every field answer resuming the finished lead: recorded as a risk.
+
+The mid-turn setting, the stale preparation and the race were already covered (design D3, D9 and "Races").
+
+### Review round 1 (GPT-6.2 Sol on `793058a58`)
+
+7 blocking and 1 non-blocking, all fixed:
+
+1. A field question could break the step contract: one option, none, or more than six, and fact alternatives have no reason. The step now follows from the number of values (design D5, "A field question's step").
+2. Confirming a value in Review left its question open for a later answer to overwrite. An operator's value, and the operator's Match decision for MPN and manufacturer, now supersede it in the same transaction ("The operator settles a field without answering").
+3. The identity's MPN and manufacturer were taken from the first candidate, unlike Review's merged identity. They now use the same selection (`examineValue`, design D2).
+4. The sequence-test invariant forbade all Research during a hold, against DF-10. It is now mode-aware.
+5. One transaction does not pin one settings value under read committed. Each operation reads the settings once; preparation and approval read them with the row lock (design D3), with a regression in task 5.
+6. PR-B and PR-C left questions without holds in between. They are one bundle now (PR-B), and the later bundles are renumbered.
+7. "Identify then continue" contradicted the new hold. It is modified so full mode waits while an identity field holds; the Match decision settles the fields, so "Unresolved identification" cannot leave a lot stuck.
+
+Non-blocking: the brief's open decisions now say they are settled and point here.
+
+Impact check of the fixes: readers of the field question's state (the opener, the answer service, Review's Confirm, Capture edits, Match answers, Needs you, the gate) are all named in design D5 and the state table; the Match-decision rule is a new sibling of the operator-edit rule and both are in one requirement; the merged-identity helper is now the one reader of identity values; the settings read moved to the start of preparation and approval, before any rule call.
+
+### Review round 2 (GPT-6.2 Sol on `1b5aa2bc6`)
+
+6 blocking, all fixed:
+
+1. A Low value under the default setting was required both to fill (provisional) and not to fill (asked). The outcome now has two parts, how the value is used and whether it is asked (design D1).
+2. The undetermined-manufacturer check ignored `maker.name`, which the selection prefers.
+3. Options kept only display labels, so structured values could not be answered exactly, and candidate reasons exceeded the option detail. The question's spec now stores each option's typed value; details are cut to 160 characters.
+4. A High value that cannot be imported as given (an over-long date code, a condition that does not map) would have been accepted. It is now provisional, with the reason.
+5. The invariant required an open question for a field Research had settled. It is now stated against the field model.
+6. A Low NSN had no defined path. Only Examine's seven identity and fact fields ask; the NSN is accepted or provisional.
+
+**The loop was not converging.** Findings 2, 3 and 5 repeat round 1's classes (field selection, question construction, invariants against the question lifecycle). The shared cause was each reader selecting and validating fields itself. Rule adopted: one field model, `examineFields`, is the only place that says what a field's value, alternatives, material and importability are and whether it asks; the publish check, the opener, the rule, the projections, preparation and the sequence test all read it (design D1). Mitch is told in the session's report.
+
+Impact check of the fixes: every reader named in D1 now takes the model; the opener's option values are a new stored field (state table); the import mappings move from Review's Confirm path into the model, and Confirm keeps calling them; the review-records requirement no longer ties filling to asking; the sequence-test invariants are restated over the model.
+
+### Review round 3 (GPT-6.2 Sol on `4e91c5710`)
+
+7 blocking, all fixed:
+
+1. Generated questions could not pass retained-message validation, which ties a question to a `question` message.
+2. An accepted Research amendment could change a draft Part shared with other lots without the operator's decision. Such a value now cannot be imported as given, so it stays provisional (design D2, new scenario).
+3. A provisional Research amendment left Examine's question open with an obsolete candidate.
+4. Review gives Research's catalogue choice precedence over the merged identity, and the model did not. The model now uses `mpnCandidate`, so the value shown, held on and planned is one value (new requirement "The field model chooses each value once").
+5. A stored MPN question would have set the record-wide provisional mark on the identity and its successors.
+6. Start fresh treats an old attempt's questions as superseded, which kept questions could not survive.
+7. PR-B changed approval semantics while the old "confirm to use" copy stayed until PR-C. PR-B now ships a minimal accurate display (task 5.4).
+
+**The second non-converging round.** Findings 1, 3, 5 and 6 came from one design choice: storing each field question as an agent-question row, which ties it to a session message, an attempt and the record-wide provisional mark. Mitch chose on 2026-12-21 to derive field questions instead ("Derive them (Recommended)"). `fieldQuestion` works them out from the field model on every read; an answer carries the `basis` it was shown with, is refused as changed when the basis differs, and is stored only as the operator's capture edit. The lead is not sent field answers; `bi-072-notify-sessions-of-overrides` owns telling it (added to the design's risks).
+
+Impact check of the fixes: readers of question rows are unchanged, because no new rows exist. The answer route reuses Review's Confirm edits and the capture lock. The dedupe now reads the model as well as question rows. Needs you lists field questions from the projection. The approval issue was renamed `field_unanswered`; every mention was searched (`grep -rn field_question_open`, none left). The sequence invariants were restated over `fieldQuestion` and `basis`. The migration no longer touches the question tables.
+
+### Review round 4 (GPT-6.2 Sol on `c67fc9535`)
+
+5 blocking and 2 non-blocking, all fixed:
+
+1. Field-question figures had no delivery path, since question figures join stored question rows. `publish` now queues the renders, and a new route serves a figure by proposal, field and index (design D5).
+2. An accepted Research MPN that Match had not searched with could reach the plan without the search. It is now provisional until confirmed (design D2, new requirement "Values the app cannot use as given").
+3. Review's `set_mpn` needs both an MPN and a company, so it could not answer an MPN alone. Identity answers now go on the lot as operator keys, and `confirmedIdentifiers` takes an MPN without a manufacturer for `/7` lots (design D6).
+4. A value that matched several rows of the outcome table had no defined outcome. The table is now ordered rules, the first that applies winning, with combined vectors.
+5. Review's "Needs answer" count and filter read only question rows. They now read asked fields as well (design D5).
+
+- Non-blocking: the notify brief's two bullets contradicted each other, and are merged. The proposal no longer mentions a question migration.
+
+Findings 1 and 5 are more readers of stored questions, the class round 3's decision removed. Their fixes follow the same rule: every reader of open questions also reads asked fields. Search used: `grep -rln processing_question intake-server/src` outside tests, then the callers of each open-count function. Matches:
+
+- the figure route (`figure-renders.repository.ts`): fixed, with a new route;
+- the header count (`header/processing.service.ts` via `jobOpenCounts`): fixed, it counts asked fields;
+- Processing's per-lot count (`selectAttemptOpenCounts`): fixed, it counts asked fields;
+- `lotsNeedingAnswer` and `openQuestionsByLot`: fixed, they count asked fields;
+- the dedupe: fixed, it reads the model;
+- the job and member counters (`supersede.service.ts`, `lot-groups.service.ts`): unchanged, agent-only on purpose;
+- `session-attempts.repository.ts` (the session's retained-bytes budget), `attempts.repository.ts` (the provisional mark), `attempt-lots.repository.ts` (a member's open question), grants and schema: unchanged, because field questions never reach sessions or attempts.
+
+Impact check of the fixes: the ordered rule changes no outcome except the combinations that were undefined. The catalogue scenario was rewritten so the searched MPN is the same, because otherwise the new rule would make it provisional. The operator-key change touches `correctionStands` and `correctedIdentity`, which already advance the revision on a new key.
+
+### Review round 5 (GPT-6.2 Sol on `0614ff31a`)
+
+4 blocking, all fixed:
+
+1. Capture has no lot-level operator MPN or manufacturer, so independent identity answers had nothing to store into.
+2. Match does not search a bare MPN, so an answer giving only the MPN could not search.
+3. `identityCorrection` compares against the merged MPN rather than the keys Match actually searched, so it misses an MPN Research found after an NSN-only search. Coverage now uses `confirmedSearched` over the latest settled request's keys.
+4. The worked example said a held value fills its field. Corrected: it does not.
+
+**The third non-converging round.** Findings 1 and 2 repeat round 4's identity-answer class. Mitch chose on 2026-12-21 to answer MPN and manufacturer together through Review's existing identity confirmation ("Existing Review edit (Recommended)"). The identity question shows Examine's material and opens that confirmation prefilled. An operator who knows neither field answers Match's unresolved question, as today. No new identity edit kind is added (design D6).
+
+Impact check of the fixes: the field-answer route now serves quantity and stock fields only; `set_mpn` and its `base` check are unchanged; `confirmedIdentifiers` is no longer touched; `confirmedSearched` is reused as is; and the sequence test's "answering a field question" event now covers an identity answer through `set_mpn`.
+
+### Review round 6 (GPT-6.2 Sol on `760ebe185`)
+
+2 blocking, both fixed:
+
+1. Confirming an identity with a drafted manufacturer records no correction, because `confirmedIdentifiers` needs a manufacturer PK, so Match never searched. This is today's behaviour too. BI-071 relies on it, so it is fixed here rather than filed: for `/7` lots an MPN key with a drafted manufacturer name counts, and `strongKey` already treats it as strong.
+2. Review's `base` check does not catch a newer Examine identity. An identity answer now carries the question's `basis`, checked as the other answers' are.
+
+These are the last two integration points of the round-5 decision. Impact check: `confirmedIdentifiers` has five call sites in `correction.service.ts` (`confirmsMergedIdentity`, `correctionStands`, `correctedIdentity`, `recordIdentityCorrections`, `followCorrections`; found with `grep -n 'confirmedIdentifiers(' intake-server/src`). Each now sees drafted keys for `/7` lots, which is the intended effect, and a drafted key is followed and lapses as a PK key is. Pre-`/7` lots keep today's rule. Review's own confirmations, the ones not opened from a question, send no `basis` and behave as today.
+
+### Review round 7 (GPT-6.2 Sol on `f2e3a1bd4`)
+
+3 blocking, all fixed:
+
+1. An identity nobody can identify could hold a lot for ever. Take a lot found by its NSN with no readable maker: Match settles clear, so no Match question opens, and no answer could release the hold. Mitch chose on 2026-12-21 that an undetermined MPN or manufacturer stops being held once Match settles ("Release when Match settles (Recommended)"). The lot imports nothing for that field, and its question line stays.
+2. Confirming an identity that Match has already searched does not search again. Specs and design now say the earlier search stands.
+3. The identity answer's `basis` covered only one field, but the confirmation writes both. It now covers both, and a test checks the case where the other field is amended.
+
+Impact check: the hold change touches D1 rule 2, the hold note, DF-10's entry, and the stage-pipeline requirements "Asked and holding values", "A doubtful identity holds…" and "Identify then continue". The scenarios that assumed an undetermined MPN holds after Match settles ("An unreadable MPN" and "The manufacturer is still unknown") are rewritten to a Low value held by the setting. The approval issue `field_unanswered` follows the hold, so it no longer fires for these fields after Match settles. `grep -n "could not determine"` over the specs found no other scenario that depends on the old hold.
+
+### Review round 8 (GPT-6.2 Sol on `809dd70bf`)
+
+2 blocking and 1 non-blocking, all fixed:
+
+1. A Low MPN held by the setting, with a manufacturer nobody can read, could still stay held for ever after a clear search, because `set_mpn` needs a manufacturer. The importer cannot import an MPN without its manufacturer, so once Match settles with the manufacturer blank, the MPN is neither held nor provisional. It stays asked (design D2, new scenario).
+2. The rewritten identify-mode scenario held on an MPN that the amendment makes Research's, and Research values never hold. The scenario now holds on Examine's Low manufacturer, which the amendment leaves unchanged.
+
+- Non-blocking: task 4.2 now states when undetermined fields are released.
+
+This is the round-7 class (an identity hold with no way out) in its last combination. Impact check: every combination of the two identity fields was enumerated against the release rules:
+
+- both doubtful: confirm;
+- MPN doubtful, maker blank: released at settle;
+- MPN blank, maker doubtful: released at settle, and the maker can be confirmed only with an MPN, so it is released at settle too, by the same rule;
+- both blank: released at settle.
+
+The third case shows the rule must cover a manufacturer without an MPN as well. The design states it in both directions.
+
+### Review round 9 (GPT-6.2 Sol on `dd79d0bbd`)
+
+1 blocking, fixed:
+
+1. The round-8 release rule sat beside the outcome table instead of in it. So a Low MPN with a blank manufacturer was held by rule 3 and released by D2 at once. The release also said both fields stay asked, which contradicted the asked rule for Research values. The release is now D1 rule 2, ahead of every rule except the operator's own value. It adds a "shown only" use: displayed, but not imported, held or provisional. Whether a field is asked is left to the asked rule. Contract vectors cover High, Medium and Low values from Examine and Research.
+
+Impact check: every reader of "used" was checked for the new "shown only" value, by searching the design for "fills" and "blocks":
+
+- Review's fill (D9): fills nothing, displayed;
+- preparation: not planned;
+- approval: does not block;
+- the gate: does not hold.
+
+The specs' outcome requirements now name the release as taking precedence.
+
+### Review round 10 (GPT-6.2 Sol on `9e9419d1e`)
+
+2 blocking and 1 non-blocking, all fixed:
+
+1. A NOS question had no answer for "not NOS". Every signal list maps to one NOS tag. The question is now a choice of "New old stock" and "Not new old stock": the first adds the tag through Review's Confirm, and the second sets the lot's own tags without NOS. Either way the lot then has its own tags, which counts as the operator's value (design D5 and D6).
+2. The main requirement "Identity amendments update the lot" still required confirmation for an unshared draft Part. It is now modified to fill by outcome, and the shared-Part safeguard stays in its own requirement.
+
+- Non-blocking: "only held blocks" was corrected. Held holds stages, and held and provisional both block approval.
+
+Impact check: the NOS change touches the step table, the answer route and the asked test. Today's `examineTags` mapping is unchanged. An operator's own tag selection made for another reason also counts as settling NOS. That is deliberate: the operator has chosen the tags while the proposal was shown. Task 4's acceptance list now names the three identity requirements added or modified since round 7.
+
+### Review round 11 (GPT-6.2 Sol on `8c4a838fd`)
+
+2 blocking, both fixed:
+
+1. The step requirement made a NOS question with one value a typed answer. It now says a NOS question is always the two-answer choice, and the option IDs name the two fixed answers.
+2. "Not new old stock" could close the question while a NOS tag inherited from the batch's default tags stayed on the stock record. A NOS tag in the lot's effective tags through the defaults now counts as the operator's value, so such a lot is never asked. Overriding a default for one lot stays today's tag behaviour.
+
+Impact check: `effectiveLotStock` is read, not changed. The asked test for NOS now reads effective tags. The default-tags case is an operator value, so rule 1 covers it.
+
+### Review round 12 (GPT-6.2 Sol on `3bbf5ca46`)
+
+1 blocking, fixed. The lot-forming requirement said an estimate is "used" only when accepted, which read as contradicting D1, where a provisional quantity fills Review's field. The requirement now separates the two: filling Review's quantity goes by outcome, and planning it for import needs it accepted. The round-11 NOS fixes were confirmed sound.
+
+Impact check: the requirement's three scenarios already match. Medium is provisional, filled and confirmed before approval; High with sources is accepted and planned. No other requirement uses "used" for the quantity (`grep -rn "used as the lot" openspec/changes/bi-071-decide-fields-from-confidence`).
+
+### Review round 13 (GPT-6.2 Sol on `0e28a75c9`)
+
+1 blocking, fixed. Images outputs carry no confidence level, but the design counted them among the valued stages. They now get no outcome and keep today's confirmation before preparation (design D2, new scenario "An image stays for the operator").
+
+Impact check: no reader of `valueOutcome` reads Images outputs, and the approval-preparation image requirements are unchanged. Searched the change for "Images values" and "another stage"; the one spec sentence that matched was corrected.
+
+### Review round 14 (GPT-6.2 Sol on `37e0f00f5`)
+
+1 blocking, fixed. A Research value for an existing Part beyond what a fill applies (`existingPartUnsupported`) would have been provisional. Review cannot confirm or replace it, so approval would block on it for ever. D1 rule 2 ("shown only") now covers every value no operator action can bring into the import. Rule 5's "cannot be imported as given" keeps the values the operator can confirm or replace.
+
+Impact check: rule 2 has the same readers as after round 9:
+
+- fill: nothing;
+- plan: not planned;
+- approval: does not block;
+- gate: does not hold.
+
+`existingPartUnsupported` is read, not changed.
+
+### Review round 15 (GPT-6.2 Sol on `a26522657`)
+
+The round-15 review first ran on the round-13 SHA (`37e0f00f5`) because the round-14 commit had not landed. It was rerun on `a26522657`.
+
+1 blocking, fixed. The render sweep keeps a render only while a question figure or an Images proposal image references it, so a field question's figure would be swept after a day. Examine's `publish` now records each field-question figure in `processing_proposal_figure`, and the sweep's reference check and requeue count it (design D5, state table, migration).
+
+Impact check: `VIEW_REFERENCED` is shared by the sweep and by `lockRequeueCandidates`, so both gain the table in one place. The new table is written only by `publish`, read by the figure route and the sweep, and removed with its proposal.
+
+### Review round 16 (GPT-6.2 Sol on `f9fa709b0`)
+
+1 blocking, fixed. Derived questions were not charged in `publish`'s room check or the batch's retained-result total. A batch could therefore accept publications that later made its Processing snapshot too large to read. Each field with question material is now charged a fixed projection allowance, and each figure row `FIGURE_PROJECTION_BYTES`, whether or not the setting makes the field asked (design D5).
+
+Impact check: `selectBatchResultBytes` is read by `requireRoom` for every kind of result, so all publish paths see the new charge. Charging regardless of the setting keeps a later setting change from overflowing a batch.
+
+### Review round 17 (GPT-6.2 Sol on `cf02cc0e8`)
+
+1 blocking, fixed. The round-16 allowance left out the prompt that the derived question repeats. The allowance is now the largest serialized derived question, prompt included, as escaped UTF-8 JSON. It is defined beside `fieldQuestion` and checked by a test that serializes a question at every limit.
+
+### Review round 18 (GPT-6.2 Sol on `fb6713a11`)
+
+1 blocking, fixed. Treating any lot-level tag selection as a NOS answer meant confirming an unrelated tag, such as the NSN, settled a held NOS question. Tags cannot record "not NOS". Mitch chose on 2026-12-21 that NOS is a suggestion, not a field that asks ("Suggest, don't ask (Recommended)"). Signals at High with sources add the tag. Any others are shown only, with an Add action, and are never asked, held or blocking. NOS leaves the important-fields setting (new requirement "NOS is a suggestion").
+
+Impact check: removed NOS from the asking fields in the design, the specs, the settings and the proposal; removed the NOS step row, the D6 answer and the two-answer requirement with its scenarios; added the rule-2 case and the suggestion's tasks. Search used: `grep -rn NOS` over the change, every match outside `notes.md` reviewed.
+
+### Review round 19 (GPT-6.2 Sol on `ed7717d68`)
+
+2 blocking, both fixed by one change. Adding NOS automatically at High let a High NOS with no sources through, and nothing defined how the operator removes an added NOS. NOS is now a suggestion at every level, never added automatically, the way agent tags are suggestions today. The operator's tags therefore stay the operator's.
+
+### Review round 20 (GPT-6.2 Sol on `67f3d1d84`)
+
+2 blocking, both fixed:
+
+1. Search coverage applied only to Research MPNs. Examine selects the MPN and manufacturer independently, while Match searches each candidate's own pair, so two High Examine values could form a pair Match never searched. Coverage now applies to the selected pair from any stage (design D2, new scenario).
+2. The NOS removal sequence had no scenario. Added: Add, remove, read again, prepare.
+
+### Review round 21 (GPT-6.2 Sol on `e85155615`)
+
+3 blocking, all fixed:
+
+1. Gap fills for an existing Part conflicted: D9 accepts them automatically, but the main spec needs the operator's confirmation. They keep confirmation and are shown only until confirmed (new requirement "Existing Part gap fills still need confirmation").
+2. The round-20 commit left out the task vectors for the two-candidate pair and for NOS removal, because a script stopped before the tasks edit. Both are added to tasks 1.2 and 5.1.
+
+From now on each fix script is checked with `grep` before committing, since a partial run had committed half a fix.
+
+### Review round 22 (GPT-6.2 Sol on `498b4cbb8`)
+
+2 blocking, both fixed:
+
+1. A High NSN, which becomes the `nsn:` stock tag, could be accepted and then come back after the operator removed it. This is the same class as round 19's NOS finding. The shared cause is that tags cannot record an operator's removal. The rule now covers every agent stock tag: NOS and NSN are suggestions at every level (requirement renamed "Agent tags are suggestions", new scenario).
+2. The field-question budget had no requirement. Added "Field questions count toward the batch's results".
+
+Impact check: `examineTags` gives exactly two agent tags, NOS and NSN, and both are now covered (`grep -n "tags.push" contracts/src/records-stock.ts`). Research gives no stock tags.
+
+### Review round 23 (GPT-6.2 Sol on `08984bd49`)
+
+1 blocking, fixed. The design listed observation readings among the values with outcomes, but the field model does not take them. Readings are evidence, not imported values: they now get no outcome, keep showing their level as today, and never block approval (design D2, new scenario).
+
+### Review round 24 (GPT-6.2 Sol on `6fee953bb`)
+
+2 blocking, both fixed:
+
+1. "Any Research value SHALL be provisional" read as covering every Research value. It now says any Low Research value.
+2. The field model took Examine's records and Research's identity amendments, but not Research's catalogue output: the description, parameters, datasheet and links. The model now takes that output, each value selected as Review selects it today. It is renamed `lotFields`, since it is no longer only Examine's. This is the field-model coverage class of rounds 2 and 23: the shared rule is that every value with a level enters through the one model.
+
+Impact check: the rename was applied across `design.md` and `tasks.md` (`grep -rn examineFields` now matches only these notes). Research values reach the model through the same `applicable` checks Review uses, so values for an existing Part beyond a fill stay out, as rule 2 already says.
+
+### Review round 25 (GPT-6.2 Sol on `db73401a1`)
+
+2 blocking, both fixed by one rule. The model listed Research's values by name, and the list left out the Part name and wrongly included the datasheet, which has no level. The model now takes every Research value with a confidence level, so the rule is "has a level", not a list. Outputs without a level (Images outputs, Research's datasheet, notes and conflicts, and observation readings) get no outcome and keep today's handling (new requirement "Outputs without a level keep today's handling"). The over-long requirement left by round 24 is split by the same move.
+
+### Review round 26 (GPT-6.2 Sol on `1d464d6c8`)
+
+2 blocking, both fixed:
+
+1. Research's type has a level but no Part field takes it. A Low type could have blocked approval with no action to settle it. Rule: a value with a level but no import target (no `candidatesOf` candidate, or not applicable to the chosen record) is shown only. It is displayed with its level and is never planned, asked, held or blocking (design D2, rule 2, new scenario).
+2. The review-records gap-fill scenario still gave the datasheet a level; it now says sourced.
+
+Rounds 23 to 26 found the same class: an agent output the field model did not place. The rule now covers every output in two tests. Does it have a level? Does it have an import target? No level means today's handling. A level and an import target mean an outcome. A level and no import target mean shown only. Any further case is a check of those two tests, not a new rule.
+
+### Review round 27 (GPT-6.2 Sol on `1aff2904c`)
+
+1 blocking, fixed. "Accepted and provisional values" read as covering every Low Research value, which contradicted the shown-only rule. Its first sentence now applies only to values not settled by the operator, held or shown only, matching D1's rule order.
+
+### Review round 28 (GPT-6.2 Sol on `4818555a9`)
+
+1 blocking, fixed. A High value that cannot be imported as given, such as a 120-character date code, still read as accepted. The requirement now lists every provisional case first, in D1's rule 5, and accepts only a High value that meets none of them. This states D1's precedence in full rather than one case at a time.
+
+### Review round 29 (GPT-6.2 Sol on `f69592021`)
+
+1 blocking, fixed. This build does not apply stock details: `STOCK_DETAILS_APPLIED` is false, and `bi-043-import-parity-with-cli` task 5 owns applying them. So an accepted date code would show as accepted and not be imported. Preparation now plans agent stock details only where the build applies stock details, exactly as it plans the operator's, and Review keeps today's "not applied yet" notice (design D9, new scenario). Outcomes, questions and holds are unchanged, so no delivery order between the changes is needed.
+
+Impact check: readers of `STOCK_DETAILS_APPLIED` are `projectRecords` (`stockDetails`) and `BatchSettingsPanel`. Both already treat agent and operator details alike once agent values fill fields. The quantity is not a stock detail and is planned in both builds.
+
+### Review round 30 (GPT-6.2 Sol on `0b708dd37`)
+
+1 blocking, fixed. Tying agent details to the build constant would leave them out silently once `bi-043-import-parity-with-cli` task 5 makes the check per deployment and blocks where a deployment cannot apply them. Accepted agent details now share the operator's preparation path and checks, whatever those are, so they block exactly when the operator's would. Whichever change lands second adds the tests for the other's state.
+
+Open item for `bi-043-import-parity-with-cli`: its task 5 should include agent-accepted stock details in its capability tests if BI-071 PR-B lands first.
+
+### Review round 31 (GPT-6.2 Sol on `a09bd040b`)
+
+1 blocking, fixed. A lot's review binds to fact bytes that hold capture's lot, not agent values. A newer output could therefore change an accepted date code without voiding the review. The lot's and Part's facts now carry the agent values they use, with their proposal IDs, added only when present (design D9, new requirement). Also added: an explicit scenario for a deployment that cannot apply stock details.
+
+Impact check: the readers of subject bytes are `currentReviews`, dismissals (`lotDismissalFacts`, the Part's `factDigest`) and the warning dispositions. All of them now change when a used agent value changes. That is intended, because a dismissal was given against the old value. `/6` lots and lots with no used agent values keep their bytes.
+
+### Review round 32 (GPT-6.2 Sol on `b00ead7bc`)
+
+1 blocking, fixed. Quantity answers required a whole number, but the `Quantity` scalar allows decimals (2.5 metres of cable). Answers now use the same validation as Review's quantity edit (design D6, new scenario, task 3.3).
+
+### Review round 33 (GPT-6.2 Sol on `68bb1c8c8`)
+
+1 blocking, fixed. The main dedupe also covers answered questions, but a derived question leaves no row once answered. A later stage could therefore ask again about a field the operator had settled. The dedupe now also refuses while the operator's value stands (rule 1), unless the ask brings new evidence or a conflict (design D5, new scenario, task 3.3).
+
+### Review round 34 (GPT-6.2 Sol on `8754f87ca`)
+
+1 blocking, fixed. Once a derived question is answered, there is no stored evidence baseline. Comparing a later ask against the current model would wrongly refuse new evidence that arrived after the answer. Once the operator has given a value, an ask now passes only when it names a conflict. The operator's value is the baseline: agreeing evidence changes nothing the operator must decide. No answer state is stored (design D5, scenarios, task 3.3).
+
+### Review round 35 (GPT-6.2 Sol on `2e0630f04`)
+
+1 blocking, fixed. The new dedupe rule did not say it keeps today's exceptions. Previews, and asks naming the open question they replace, are still not checked (design D5, requirement, scenario, task 3.3).
+
+### Review round 36 (GPT-6.2 Sol on `eee741996`)
+
+1 blocking, fixed. Round 31 changed what a review's stored dependency bytes hold, but the state table had no row for them. Added a row for `manual_review.dependency_bytes` and its digest.
+
+### Review round 37 (GPT-6.2 Sol on `a525357f8`)
+
+1 blocking, fixed. Binding reviews to proposal IDs meant a republish with the same date code voided the review, against task 5.1. Reviews now bind to each used value's field, value and used state, not its provenance. A republish that keeps the values keeps the review (D9, state table, requirement, new scenario, task 5.1).
+
+### Review round 38 (GPT-6.2 Sol on `cbcc38986`)
+
+1 blocking, fixed. Research's aliases and cross-references have levels but were not in the model's inputs. This is the coverage class of rounds 23 to 26, so the fix tests the rule directly. The model's input is now every level-bearing value in the lot's current outputs. A contract test walks every registered output schema for `confidence` properties and fails if `lotFields` does not place one. Aliases and cross-references are shown only (new scenario, task 1.2).
+
+### Review round 39 (GPT-6.2 Sol on `21724279e`)
+
+1 blocking, fixed. A question could offer "Keep" or an alternative that the field's capture edit refuses, such as an unmappable condition or an overlong date code. Questions now offer only values that can be imported as given. Others are named in the prompt, and a typed answer the capture edit refuses is refused as invalid (design D5, requirement, scenario, task 3.3). Non-blocking, fixed: cross-references do not feed Match's search, only aliases do. A stale "list of NOS signals" in D5's option note is also removed.
+
+### Review round 40 (GPT-6.2 Sol on `609accbdb`)
+
+2 blocking, both fixed:
+
+1. The condition scenario's assumption named the remaining alternative, which reads as the app's choice. An unofferable value is now never the assumption. The scenario gives a typed answer with no assumption and names both readings.
+2. Filtering by D1's importability dropped identity candidates before Match settled, because importability includes search coverage. Offers now use the narrower "the field's operator edit accepts it" test, and the identity confirmation brings the search (D5, requirement, scenario, task 3.3).
+
+### Review round 41 (GPT-6.2 Sol on `2599284ca`)
+
+2 blocking, both fixed:
+
+1. Naming unofferable readings in the prompt could pass the prompt's 500-character limit. They now go in a bounded `read_as` list: at most eight entries of 80 characters, counted in `FIELD_QUESTION_PROJECTION_BYTES`.
+2. A typed step must have an assumption. With nothing offered, it is "Left blank until answered".
+
+### Review round 42 (GPT-6.2 Sol on `ce6a7bd58`)
+
+1 blocking, fixed. The assumption followed only whether the value was offered, so a held value could read "Uses 50 until answered". The assumption now follows the outcome: "Uses" only when the value is used and offered, "Held" when it is held, "Left blank" otherwise (design D5, requirement, task 3.3). Non-blocking, fixed: task 3.3 still said refused values are named in the prompt.
+
+### Review round 43 (GPT-6.2 Sol on `73cf8c263`)
+
+1 blocking, fixed. Round 41's "Left blank when nothing is offered" fallback contradicted round 42's rule that the assumption follows the outcome. The fallback is removed: the assumption always follows the outcome. Added a scenario and test for a held, undetermined quantity with no alternatives.
+
+### Review round 44 (GPT-6.2 Sol on `55fc857c4`)
+
+1 blocking, fixed. Rounds 42 to 44 found the same class: the assumption mixed the value's outcome with how the step presents it. The rule now depends only on the value. It names the agent's value when that value is used and the field's operator edit accepts it, whatever the step's shape. It says held when the value is held, and left blank otherwise. Task 3.3 tests each combination: a single value as a number step under both Low settings, an undetermined held quantity, and an unmappable provisional condition.
+
+### Review round 45 (GPT-6.2 Sol on `ce846d6d6`)
+
+1 blocking, fixed. For stock fields, rule 1 did not cover the operator values Review already treats as decided: cleared, unknown, or inherited from a set batch default. Rule 1 now uses `decided` from `records-stock.ts` (design D1, two scenarios, tasks 1.2 and 5.1).
+
+### Review round 46 (GPT-6.2 Sol on `18fa9f069`)
+
+1 blocking, fixed. Applied to tags, round 45's `decided` rule would hide the NOS and NSN suggestions after the operator removed a tag. The rule now covers only the scalar stock fields: packaging, date code and condition. Agent tags stay suggestions whatever the operator's tag selection (D1, task 1.2).
+
+### Review round 47 (GPT-6.2 Sol on `328b5751b`)
+
+1 blocking, fixed. The "High claim with nothing behind it" scenario used a quantity without sources, which publishing refuses. It now uses a date code, which may omit sources. From round 48, Mitch asked for reviews by an Opus subagent instead of Codex.
+
+### Review round 48 (Opus subagent on `de8d20f2a`)
+
+1 blocking, fixed by Mitch's decision DF-11. A provisional Research Part value, such as a Medium parameter, blocked approval, but the operator could not decline it: a spec value cannot be empty. Only fields that ask now block. Other provisional values show unconfirmed and are planned once confirmed (D8, requirement, scenario, task 5.1). This is the class of round 14: every blocker needs an operator action that clears it without importing the value.
+
+3 non-blocking, 2 fixed:
+
+- The setting-change scenario no longer names which refusal approval gives.
+- "An unreadable MPN" now gives the manufacturer.
+
+The third, that rule 1 does not cover Part fields, is moot under DF-11: Part fields use Review's existing `current(spec)` test.
+
+### Review round 49 (Opus subagent on `014750308`)
+
+1 blocking, fixed. DF-11 did not reach three design statements: the sequence-test invariant (design D9 verification), the outcome summary (D1) and preparation's reason (D9). Each now says that only provisional values in fields that ask block. Impact search: `grep -rni "provisional[^.]*block|block[^.]*provisional|confirmed before approval|confirmed at approval|unconfirmed values[^.]*block"` over the change. Matches and actions:
+
+- design.md lines 48, 173 and 223: fixed.
+- proposal.md lines 10, 50 and 89: fixed. Line 88 was also fixed.
+- README.md line 113: qualified.
+- README.md line 70: kept, since the brief's decision list stays as recorded.
+- The approval-preparation requirements: already correct.
+- tasks.md lines 160 and 168: correct.
+
+5 non-blocking, all fixed:
+
+1. D8 now names Examine's MPN and manufacturer. A new scenario shows that a provisional Research MPN does not block. DF-11 covers identity values chosen from Research, because those fields do not ask.
+2. The proposal and brief wording now follows DF-11.
+3. The popover says "Not imported unless confirmed" for provisional values in fields that do not ask (D10).
+4. A lot whose Part has not been started keeps today's `part_choice_required` and Confirm all (D9).
+5. A duplicate line in these notes is removed.
+
+### Review round 50 (Opus subagent on `5c248cab8`)
+
+1 blocking, fixed. The review-records requirement said accepted values fill an agent-made Part's spec without confirmation. D9 keeps today's Confirm all for a Part with no spec, and that rule had no requirement. New requirement "An agent-made Part starts with Confirm all", with a scenario and a 5.1 vector. "An accepted parameter" and "A doubtful Research parameter" now start from an already started Part, with the value from a later Research output.
+
+Open item: accepted values skip confirmation only for Parts already started, or for a later Research output. The first Confirm all still confirms every proposed value. Starting a Part from accepted values alone would need provisional names and categories handled. Left for a later change, if Mitch wants it.
+
+5 non-blocking, all fixed:
+
+- "A Research MPN does not block" moved under "Other provisional values wait for confirmation", with a spec that has no MPN, and added to 5.1.
+- The popover copy has a scenario and a task 8.1 test.
+- D9's reason is reworded.
+- D1's decision list is updated.
+- D2's "They" is now "Other Research values".
+
+### Review round 51 (Opus subagent on `6912da9cb`)
+
+1 blocking, fixed by Mitch's decision DF-12. An identity answer went through `set_mpn`, which needs a Part, but a fresh agent-made lot has none until Confirm all. With Low set to hold, Research never ran, so the lot was stuck. Answer now opens Review's Part start on a Part-less lot, prefilled with the choice (D6, new requirement and scenario, task 3.3). This is the identity-answer class of rounds 3 to 5: an answer needs a write target the lot really has.
+
+3 non-blocking, all fixed:
+
+1. Confirm all leaves held values out, and the values it writes count as the operator's (review-records requirement, 5.1 vectors).
+2. Scenarios now say whether their Part is started.
+3. The sequence test gains Confirm all and Part-start events, and an invariant for Parts with no spec (task 6.1).
+
+Impact search: `grep -n "set_mpn\|identity edit\|identity confirmation"` over the change. D6 and its requirement are updated. Other matches describe started Parts and stand.
+
+### Review round 52 (Opus subagent on `ca67d5796`)
+
+2 blocking, both fixed:
+
+1. DF-12 promised "Review's existing Part start", but no form starts a Part for a lot with no Part. `PartDecision` renders only for a lot with a Part, and `start_part` is sent only by Confirm all. D6 now names a new Part-start form, with a category picker, as task 3.4 work (final display in 8.2). The requirement and its scenarios say the same.
+2. No change could carry a `basis`. `CaptureEdit` now gains an optional `field_basis`, checked in `capture.service.ts` under the capture lock (tasks 1.3 and 3.4, tests in 3.3). A new scenario covers a stale start.
+
+This is the identity-answer class of rounds 3 to 6 and 51. The rule: each answer path names a write that exists today, or says it is new and gives it a task. Impact search: `grep -n "existing\|today's" design.md` over D6. Each claim of existing behaviour was checked against `records.ts`, `capture.ts` and `RecordDetail.tsx`.
+
+4 non-blocking, all fixed:
+
+- D9's Confirm all wording now matches the requirement.
+- The Review-confirmation requirement is scoped to lots with a Part.
+- A lot linked to a Part with no spec uses `PartDecision` with `field_basis`.
+- A manufacturer is drafted as a separate edit before the start.
+
+### Review round 53 (Opus subagent on `40f6756eb`)
+
+1 blocking, fixed. A lot linked to a Part with no spec (`add_part`) was routed to today's `PartDecision`, which cannot take an MPN or manufacturer. The scoped Review-confirmation requirement also wrongly covered it. That lot now uses the new Part-start form, which sends a `part` create with the manufacturer and `field_basis`. The requirements are rescoped by whether the Part has a spec, with a new scenario and tests in 3.3, 3.4 and 6.1. This is the same identity-answer class, under the round 52 rule.
+
+4 non-blocking, all fixed:
+
+1. Two scenarios now say the Part has a spec.
+2. The basis holds manufacturer names, not catalogue resolution, so a draft does not change it.
+3. The `field_basis` check covers both fields, refuses when either is no longer asked, has a `field_question_changed` refusal body, and loads Processing lazily.
+4. The proposal's impact section and task 3's scope name the new contract, check and form.
+
+### Review round 54 (Opus subagent on `48e2d34f8`)
+
+1 blocking, fixed. The `field_basis` check recomputed `fieldQuestion` for both fields. But a field that is not asked has no question, so with only the MPN asked, the check either refused every answer or missed a manufacturer change. `field_basis` now carries one identity basis, both fields' values and source proposal IDs from `lotFields` plus each asked step's digest, recomputed from a fresh `lotFields` (D6, task 1.3, 3.3 vectors). This is the identity-answer class. The rule: an answer path must name a check the code can work out for every field it writes.
+
+2 non-blocking:
+
+1. Fixed: `recordOwnParts` runs only after `start_part`.
+2. Deferred limit, Low: a Part with no spec linked to several lots. The `part` create sets the identity for every linked lot, but `field_basis` checks only the answering lot. Reaching this needs an operator Part shared across lots with different Examine identities. Owner: a follow-up issue filed at delivery if PR-B does not fix it.
+
+### Review round 55 (Opus subagent on `07b27e27a`)
+
+1 blocking, fixed. The client could not build the identity basis the server checks. The projections carry no manufacturer proposal ID and clip values, and the plan defined the basis two ways. A question's `basis` is now an opaque digest from one `contracts` function, `fieldBasis`. For identity questions it covers both fields. The projection carries it, the edit echoes it, and the capture check recomputes it (D5, D6, spec, tasks 1.3 and 3.3). This is the identity-answer class. Added to its rule: the token is one the client echoes, never builds.
+
+2 non-blocking, fixed: the deferred limit is now in the design's risks with PR-B task 3.7, and `field_basis` has a single definition.
+
+### Review round 56 (Opus subagent on `fd9f5cafe`)
+
+No blocking findings, so the loop has converged. 4 non-blocking, all fixed as wording and doc changes after the clean round:
+
+1. The stale-answer requirement now says the answer echoes the question's `basis`.
+2. The shared-Part limit now also covers `set_mpn` on a started Part.
+3. `fieldBasis` uses a small synchronous SHA-256 kept in `contracts` (64 hex characters, no package), written in task 1.3.
+4. D5's "They" now names its subject.
+
+### Follow-up check (Opus subagent on `80ccf5499`)
+
+No blocking findings. 4 wording notes, batch-fixed under the doc-drift rule without a further round:
+
+- why the SHA-256 is hand-written;
+- known-answer vectors in RED task 1.2;
+- the question requirement says it carries an opaque `basis`, and the stale-answer requirement also refuses when the field is no longer asked;
+- "runs in the browser" is scoped to fixtures and tests.
+
+## Implementation
+
+### PR-A: the rule and the contract additions
+
+- **2026-12-21T16:22+11:00, task 1.3. Brief entries are typed by kind.** With question figures on each fact, `ProcessingInputV7`'s inlined schema (1.55 MB on `main`, within 5% of the limit) overflowed V8's stack when its original-schema validator ran: issue lists on rejection, the deep test and the fallback if the schema rewrite fails. Examine's outputs reach it only through the brief's `identity` and `facts` entries, which were typed as every retained proposal kind. Mitch chose on 2026-12-21 to type them by what they hold: identity entries `examine-identity/2` or `research-identity/1`, facts `examine-facts/1`. Nothing agents read changes, proposals stay as published, and the inlined input is 0.62 MB with figures on every field. Rejected: stripping the material from brief proposals (breaks "as published"), listing issues from the shared validator when the original overflows (leaves the input at the edge), and dropping figures (narrows D4).
+- **2026-12-21T16:22+11:00, task 1.3. `field_basis` joins `CaptureEdit` with its check.** The `FieldBasis` shape is in `contracts` now, but `CaptureEdit` gains it in task 3.4, beside the `capture.service.ts` check. Adding it in PR-A would let the server accept a basis it does not check. Tasks 1.3 and 3.4 say so.
+- **2026-12-21T16:22+11:00, task 1.3. Shared helpers move into `contracts`.** `confirmedSearched` moves from Match's `correction.service.ts` into `contracts/src/identifiers.ts`, calling `partNumber` where it called `mpnKey`, its alias in `keys.ts`, so the field model and Match share one coverage rule. Review's Confirm mappings for the date code, packaging and condition become `stockFactConfirm`, and Examine's MPN and manufacturer pick becomes `examinePick`. Review keeps calling both, so the model and Review select and map one way.
+- **2026-12-21T16:22+11:00, task 1.3. Rule 5's "unsearched" covers only an MPN pair.** D2 defines coverage over the selected MPN with its manufacturer. A manufacturer with no MPN before Match settles has no pair to search, so it is not "unsearched"; once Match settles it is shown only (rule 2).
+- **2026-12-21T16:22+11:00, task 1.2. Vectors written after the first draft.** `lotFields` and `valueOutcome` were drafted before their vectors. Thirteen mutations were reintroduced to prove the vectors detect them. Two survived (a Medium value held under the hold setting, and an unsettled guard that turned out to be redundant): a vector was added for the first and the guard removed. The SHA-256 length's high word survives as an equivalent mutant below 512 MiB.
+
+### PR-A pre-review impact check and adversarial pass
+
+- **Readers.** Brief identity and facts entries are read by the brief service, the frontend's `BriefIdentities` and the session history fixtures. Pins come from `pinsOf`: Examine's identity and Research's amendments, which `identityProposals` already validates as `ExamineIdentityV2` and `ResearchIdentityV1`. The facts entry comes from `currentLotFacts`, whose query filters on `examine-facts/1`. Notes (`research/1`) are never pinned. One frontend fixture put a `bench-intake-proposal/6` into an identity entry, a state the server cannot produce; it now holds an `examine-identity/2`.
+- **Siblings.** `grep -rn 'RetainedSessionProposal\b'` over `contracts/src`, `intake-server/src` and `frontend/src` finds `SessionEnvelope`'s proposal payload and the session history proposal entry (`sessions.ts`), `retainedSessionProposal` (`retained.service.ts`) and Images review (`images-review.service.ts`). Each carries whatever kind a session published, so each keeps the full union. Only the brief entries hold a fixed set.
+- **Refactors.** `examineCandidates` now uses `stockFactConfirm`, and `examineValue` uses `examinePick`. The 112 records tests and the 3,470 frontend tests pass unchanged.
+- **Adversarial.** Tried pinning a facts record as an identity and an identity as facts, and a facts record missing its confidence: `brief-proposals.test.ts` refuses each as `invalid_contract`, the failure a malformed retained proposal already gave. Tried a Research pick searched by MPN only and by NSN only (unsearched), a manufacturer with no MPN (not unsearched), every `decided` case for packaging, condition and date code (rule 1 wins), and a Low name (provisional, never asked). The value-outcome mutations are in the entry above. With figures on every asked field, `ProcessingInputV7` is 0.62 MB inlined; the deep validation test passes.
+
+### PR-A review round 1 (GPT-6.2 Sol on `4dcf263cf`)
+
+Three blocking findings, all fixed with regressions that fail on `4dcf263cf`:
+
+- A searched pair whose manufacturer names no catalogue company was accepted, though Review refuses its edit. `Candidate` gains `unimportable`, which `lotFields` maps to `edit_refuses` on both fields; design D2 lists the case.
+- On a shared draft Part, a lot could read a sibling's merged identity and so never mark its own Research amendment `shared_draft`. `lotContext` now orders the lot's own subject and Match lot first, keeping the same set; tested in both orders.
+- Examine candidates naming only a type or description, and every Examine candidate once Research gave the pick, lost their levels. Examine's candidates are now alternatives whatever gives the pick, and any candidate or maker no field holds is a shown-only `candidate` field. This is the field-coverage class of rounds 23 to 26. The rule they share is that every level in the lot's current outputs is placed once; the schema walk checks paths, so each case now has a vector.
+
+Impact check of the fixes: `grep -rn 'candidatesOf(\|\.\.\.candidate\b'` finds no reader that spreads a whole `Candidate`; Review spreads only `evidence`, and the other `candidatesOf` matches are unrelated local functions. Review's own Part record still takes the first linked lot, unchanged. The reorder keeps `partLots` the same set, so `sharedDraft` is unchanged, including for an excluded lot.
+
+### PR-A review round 2 (GPT-6.2 Sol on `4fb83bc19`)
+
+Two blocking findings, both the field-coverage class again: an amendment's MPN and manufacturer levels were lost once Research's catalogue choice gave the pick, and removing repeated alternatives dropped a candidate naming the shown MPN at another level. Rounds 1 and 2 both found this class, so the loop was not converging on it; Mitch was told, with the proposal below, which this commit carries.
+
+- **Design change so the class cannot recur.** `lotFields` ends with a sweep (`otherLevels`) that walks every output it reads (the lot's current outputs and the Part's `research/1`, without the `catalogue` copy `proposalsBySubject` adds) and places each level no field or alternative holds as a shown-only `other` value. A placed value takes the level at its path and confidence that it names (case ignored, each `·` part), else the first not yet taken. This replaces round 1's candidate-only catch-all.
+- **The rule tested directly.** A seeded generator test (`contracts/lot-fields-levels`, 300 runs in `ci`) draws Examine candidates with repeated and overlapping names and levels, a maker, a Research amendment with an alias, a catalogue choice and each pick source. It checks that every level has a placed value of its own, by bipartite matching. It passes at `deep` and, with the sweep removed, fails along with four scenario regressions. Two counterexamples found while writing it were faults in the test (substring matching, greedy matching).
+- **The path walk stays honest.** The schema-walk test now ignores `other` fields, so a builder that stops placing a path still fails it. On its rich fixture the sweep adds only Examine's maker (a repeat of Research's manufacturer) and the amendment's two levels under a catalogue pick.
+
+### PR-A review round 3 (GPT-6.2 Sol on `72ef42b3b`)
+
+The read-only run refused through three resumes; a scratch `workspace-write` run reviewed after one resume and changed no file. One blocking finding, fixed: the sweep matched a value to the first level it named even if another value had taken it, so two amendments repeating an alias at one level showed it again as `other`.
+
+- The sweep now matches placed values to levels by maximum bipartite matching, as the generator does, so the result does not depend on order. A field may take only its own proposal's levels. A value takes a level it names, or any at its path and level when it names none (a fact mapped for the record).
+- The generator draws a second amendment repeating the alias and checks that the number of `other` fields equals the levels the fields' own values leave unmatched, so a repeated placement fails it. Its levels now carry paths, as the sweep's do. Writing it found two more greedy-order cases in the round-2 sweep (two candidates sharing an MPN, one also naming the manufacturer), which the matching fixes; it passes at `deep`. The new regression and the duplicate check fail on `72ef42b3b`.
+
+### PR-A review round 4 (GPT-6.2 Sol on `8db9a7ab7`, scratch `workspace-write`)
+
+Two blocking findings.
+
+- **Fixed: matching could hide a candidate.** A candidate repeating the pick's MPN at the same level, with its own sources and reason, could be matched to the field the first candidate gave, so its evidence was lost. Round 4 is the fourth round on the field-coverage class, and the reviewer named the shared cause: the sweep measured which level a value could stand for, not where it came from. Every placed value now carries `origin` (`<proposal id>#<JSON pointer>`), and the sweep is a set difference over origins with no matching. The generator checks provenance: every level's origin is named, no `other` repeats a named origin, and each named origin's level and name agree with the value. The schema-walk test allows `other` only where a pick can leave a level unshown, so a builder naming a wrong origin fails it (checked by breaking the facts alternatives' origin). The new regression and the generator fail on `8db9a7ab7`; both pass at `deep`.
+- **Fixed after Mitch's decision: Examine's ranked candidates and conflict.** Since round 1 the field lists Examine's other candidates as alternatives whatever gives the pick, but `conflict` comes from Review's source summary, which does not count them (Review's merged-identity candidate has no alternatives). The spec says a value conflicts when it has an alternative that is a different value, so the two disagree. Mitch chose on 2026-12-21 that a lower-ranked candidate is not a conflict. Identity fields now list Examine's other ranked candidates and maker as `candidates`, shown with their levels and offered as answers (D5), and `alternatives` holds only Research's catalogue alternatives. The review-records delta says ranked candidates are not alternatives, with a scenario, and a vector checks a searched High pick with a lower-ranked candidate is accepted.
+
+### PR-A review round 5 (GPT-6.2 Sol on `ceb6033da`, scratch `workspace-write`)
+
+Two blocking findings, both fixed with regressions that fail on `ceb6033da`:
+
+- **Repeated parameter templates.** Research may give one template more than once, and `lotFields` joined each reading to Review's candidate by template, so an unmapped reading could take another's candidate and two fields shared a key. Review's parameter candidates now carry their `entry` index, which `lotFields` matches; a template given once keeps the key `parameter:template:<pk>`, and one given twice keys each reading `parameter:index:<i>`. Tested in both orders. Sibling search (`grep -n "template_pk\|template?.pk" contracts/src/records-proposed.ts contracts/src/lot-fields.ts`): Review's own `candidatesOf` and `parameterFills` also take the first reading for a repeated template. That predates this change, so it is filed as #1136 (Medium) with `TODO(#1136)` at the loop.
+- **A kept fill confirmation.** A confirmation counted as the operator's value even after Match stopped reporting the parameter missing, where Review shows `needs_recheck`. It now counts only for a `gap_fill_unconfirmed` parameter, one Match currently finds missing.
+
+### PR-A review round 6 (GPT-6.2 Sol on `c45e5aa42`, scratch `workspace-write`)
+
+Two blocking findings, both fixed with regressions that fail on `c45e5aa42`:
+
+- **An operator lot's inherited quantity.** An operator-made lot inheriting a set batch default has the operator's quantity (capture's `effectiveLotQuantity`; Review's records projection), but the model counted only the lot's own selection, so a Low Examine estimate was asked and held. `quantityGiven` now follows capture: the lot's own selection, or for a lot the operator made a default that is not unset; an agent lot never takes the default. Stock facts already followed `effectiveLotStock`, which takes defaults for every lot.
+- **A gap fill on an add-stock lot.** The gap-fill rule ignored the lot's decision. Rounds 5 and 6 both found the model's gap-fill rule drifting from Review's, so the model no longer works it out: `parameterFillState` reads the lot's parameter fill from Review's own `existingPartFills`, which keeps `fill_gaps` lots, parameters Match still finds missing, and `needs_recheck` for a kept confirmation. A fill being confirmed or ready is a gap fill; a ready one is the operator's value.
+
+### PR-A review round 7 (GPT-6.2 Sol on `9629dafcc`, scratch `workspace-write`)
+
+Two blocking findings, both the round 5 and 6 class (the model re-deriving what Review owns), fixed with regressions that fail on `9629dafcc`:
+
+- **A repeated template's fill.** A confirmed fill made every reading of a template Research gave twice the operator's. Review's fill takes the template's first reading (#1136), so only that reading (`ResearchValue.fills`) takes the fill state; the others are shown only.
+- **An existing Part Capture does not map.** The model used the lot's Match decision whatever Capture's Part choice, where Review counts a decision only when Capture maps the Part to that Part (`targetAgrees`). `mappedExisting` now applies the same check, so both the gap fill and the identity's `existing_part` follow it. The gap-fill fixture now maps the Part, as Review needs.
+
+Search for other rules the model re-derives (`grep -n "existingTarget\|targetAgrees\|decidedStockFact\|effectiveLotStock\|existingPartFills\|candidatesOf\|examinePick\|stockFactConfirm\|confirmedSearched" contracts/src/lot-fields.ts`): each existing-Part, stock-fact, identity-pick, mapping and search rule now calls Review's, Capture's or Match's helper; the quantity rule mirrors capture's `effectiveLotQuantity`, which lives in the server and has no `contracts` copy.
+
+### PR-A review round 8 (fresh Claude subagent on `be7d59304`)
+
+Codex refused through three resumes in the scratch copy; Mitch chose a fresh read-only Claude reviewer for this round and the rest of the PR. It checked each helper the model calls against Review's and Match's own calls and found no other re-derived rule.
+
+- **Blocking, fixed: a fact Review's Confirm mapping drops.** A blank date code or condition, or a packaging kind that is blank or holds a control character, maps to nothing in Review, which shows no value, but the model placed it as provisional (and asked or held at Low), so PR-B would hold on a value the operator cannot see. Such a value now gets no field and such an alternative leaves `alternatives`; the level sweep shows each as an `other` value. Conflict still counts every alternative, as Review's does. The regression fails on `be7d59304`; a trailing newline is trimmed before the control-character check, so it uses a tab.
+- **Non-blocking, fixed: stale references.** Design D1 and D2 now name `stockFactConfirm`, `examinePick` and `confirmedSearched` in `identifiers.ts`.
+- **Out of scope, added to its owner.** On a shared Part, a lot with no merged identity of its own takes a sibling's Examine pick but its own question material. This is the design's deferred "A Part shared by several lots" risk, owned by PR-B task 3.7, which now names the case.
+
+### PR-A review round 9 (fresh Claude subagent on `afe6024d2`)
+
+One blocking finding, the same class as rounds 5 to 8 (the model re-deriving a selection Review owns), fixed:
+
+- **The quantity Review shows.** The model placed the current facts record's quantity, but Review shows the lot's recorded estimate, and only for an agent lot inheriting it while `lotEstimate` finds it current. An operator edit stops `recordLotEstimate`, so newer facts leave the estimate withdrawn and Review shows none, while the model placed (and at High accepted) the new value. The model now places a quantity the operator has not given only when Review would show it: `inheritsEstimate` (now shared with the records projection) and `lotEstimate` current, or withdrawn for an undetermined one. Anything else falls to the sweep as `other`.
+- **The fixture.** Its agent lot had no `estimated_quantity`, a state Review reads as untyped. The test helper now records the current facts quantity on an agent lot as publishing does (`handlers.service.ts` → `recordLotEstimate`), and a test that gives its own estimate keeps it. The regression (an edited lot whose recorded estimate differs) and the operator-lot case fail on `afe6024d2`.
+- Design D2's Facts bullet now says how each fact is selected, and one more stale `examineValue` became `examinePick`.
+
+Helper search extended: `grep -n "lotEstimate\|inheritsEstimate" contracts/src/lot-fields.ts contracts/src/records-projection.ts` — the model and the projection both call them.
+
+### PR-A review round 10 (fresh Claude subagent on `ad685ff15`)
+
+No blocking findings; the round 9 fix and every other placement were checked against Review's helpers. Three non-blocking findings, all fixed with regressions (N1 and N3 fail on `ad685ff15`):
+
+- **N1, an existing Part read from the lot's own Match row only.** Review's existing-Part record takes an agreeing decision from any lot on the Part, and proposes no Research value for a Part Capture maps to an existing one. `mappedExisting` now takes the first agreeing decision among the Part's lots (own first), `parameterFillState` passes every agreeing decision to `existingPartFills` as Review does, and a Research value on any `set` Part is `existing_part` with or without a decision.
+- **N2, the estimate fixture.** It now skips an operator-edited or retired lot, as `recordLotEstimate` does.
+- **N3, the NOS conflict.** It now uses Review's exact comparison (`summariseSources`), so an alternative repeating the same signals is no conflict.
+- **Out of scope:** a lot on a shared Part reads its own Research first where Review's Part record reads the first lot's. Added to the design's "A Part shared by several lots" risk (PR-B task 3.7).
+
+### PR-A review round 11 (fresh Claude subagent on `9141ddb18`)
+
+No blocking findings; the round 10 fixes were checked for what they newly break and nothing new was found in the rest of the change. Two wording findings, batch-fixed without another round under the doc-drift rule: the `LotContext.existing` comment now says it may be a sibling's decision, and design D1 rule 2 and the pipeline spec now say every Research value beyond a gap fill on a Part Capture maps to an existing one is shown only. The loop stops here.
+
+## Open items
+
+- \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
+
+- Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
+
+- DF-8 and DF-9, before the interface PR (task 7).
+
+- BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
+
+- The lead is no longer told by a stale notice when the operator sets the quantity (design D7). Owned by `bi-072-notify-sessions-of-overrides`, whose brief now lists it.

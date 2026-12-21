@@ -428,8 +428,12 @@ test('a token put in use by Save marks Claude’s list as from an earlier sign-i
   fireEvent.click(screen.getByRole('button', { name: 'Check token' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use this token' }))
   const claude = within(screen.getByRole('group', { name: 'Claude' }))
-  // Checked but unsaved, the token changes no list.
-  expect(claude.queryByText(/from an earlier sign-in/)).not.toBeInTheDocument()
+  // A token whose check listed nothing keeps the saved list, marked, until a read after the save.
+  expect(claude.getByText(/from an earlier sign-in/)).toBeVisible()
+  expect(claude.getByRole('button', { name: 'About Claude’s model list' })).toHaveAttribute(
+    'title',
+    expect.stringMatching(/The list for the subscription is read after you save\.$/),
+  )
 
   const next = deferred<AgentModelCatalogDto>()
   api.modelCatalog.mockReturnValue(next.promise)

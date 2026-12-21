@@ -84,6 +84,7 @@ import {
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import type { BridgeProviderStatuses } from '#/agents/shared-vm/coordinator.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
+import { storeCheckList } from '#/agents/credentials/check-list.service.ts'
 import { profileCatalogReaders } from '#/agents/model-catalog/readers.ts'
 import {
   modelCatalogWorker,
@@ -327,8 +328,11 @@ async function main() {
       db.pool,
       config,
       commandBridge
-        ? (command, budgetMs, workDeadline) =>
-            commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline)
+        ? async (command, budgetMs, workDeadline) =>
+            storeCheckList(
+              db.pool,
+              await commandBridge.credentialCommand(command, budgetMs, undefined, workDeadline),
+            )
         : commandNotConfigured,
     )
     // The scheduler takes over recovered work, so it must accept a connection first.

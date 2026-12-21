@@ -64,6 +64,7 @@ import {
   type StatusProvider,
 } from './provider-status.ts'
 import {
+  COMMAND_ANSWER_LIMIT,
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
   commandAnswer,
@@ -711,7 +712,7 @@ export async function startSessionBridge(
       // disconnect reports `timeout`/`lost` rather than a proven zero-write `service_unavailable`.
       attempted = true
       await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
-      const frame = await frames.read(COMMAND_FRAME_LIMIT)
+      const frame = await frames.read(COMMAND_ANSWER_LIMIT)
       if (deadline.aborted || clock.now() >= deadlineAt) {
         throw new Error('command_timeout')
       }

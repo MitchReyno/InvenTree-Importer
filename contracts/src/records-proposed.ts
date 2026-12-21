@@ -29,6 +29,7 @@ import type {
   BatchRecordDto,
   FillSourceDto,
   RecordConfirmChangeDto,
+  RecordOriginDto,
   RecordProposedValueDto,
 } from './records.ts'
 
@@ -70,6 +71,44 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
     supplier: null,
     ...(value.description ? { description: value.description } : {}),
   } as CatalogueProposalDto
+}
+
+type Step = Extract<RecordOriginDto, { kind: 'step' }>['step']
+
+export function stepOf(stage: string): Step {
+  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
+}
+
+/** Every retained proposal about each subject, with the step that made it. */
+export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
+  const bySubject = new Map<string, (StepProposal & { step: Step })[]>()
+  for (const job of processing?.jobs ?? []) {
+    for (const retained of job.proposals) {
+      const subject = retained.value.subject_id
+      // Research's typed values are attributed, and assessed, through the catalogue shape.
+      const value = retained.value as { schema_version: string }
+      const proposal =
+        value.schema_version === 'research/1'
+          ? {
+              ...retained,
+              value: {
+                ...retained.value,
+                catalogue: researchCatalogue(retained.value as ResearchV1Dto),
+              } as Proposal['value'],
+            }
+          : retained
+      bySubject.set(subject, [
+        ...(bySubject.get(subject) ?? []),
+        {
+          proposal,
+          step: stepOf(job.stage),
+          // A proposal is current while its job is and it has not itself gone stale.
+          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
+        },
+      ])
+    }
+  }
+  return bySubject
 }
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
@@ -116,10 +155,10 @@ function citingEvidence(
 }
 
 /** Identity text as Match keys it: trimmed, with runs of whitespace as one space. */
-const asKey = (value: string | undefined) => value?.trim().replace(/\s+/gu, ' ')
+export const asKey = (value: string | undefined) => value?.trim().replace(/\s+/gu, ' ')
 
 /** The lot's merged identity MPN and maker, as Match has them now. */
-function mergedOf(lot: MatchLotDto | undefined) {
+export function mergedOf(lot: MatchLotDto | undefined) {
   const fields = lot?.merged ?? []
   return {
     mpn: fields.find((field) => field.field === 'mpn'),
@@ -148,7 +187,7 @@ function observedManufacturer(
     : null
 }
 
-interface PartInput {
+export interface PartInput {
   /** Whether each evidence version is a photo or a document. */
   media: MediaKinds
   part: Part
@@ -163,7 +202,7 @@ interface PartInput {
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
-function currentOutput<T>(input: PartInput, schema: string) {
+export function currentOutput<T>(input: PartInput, schema: string) {
   for (const subject of input.subjects) {
     const found = (input.proposals.get(subject) ?? []).find(
       (entry) =>
@@ -177,11 +216,13 @@ function currentOutput<T>(input: PartInput, schema: string) {
   return undefined
 }
 
-interface Candidate {
+export interface Candidate {
   field: RecordProposedValueDto['field']
   label: string
   value: string
   template_pk?: string
+  /** A parameter's index in Research's list, which may hold one template more than once. */
+  entry?: number
   step: RecordProposedValueDto['step']
   via?: 'match'
   proposal_id: string
@@ -196,6 +237,8 @@ interface Candidate {
    */
   edit: (partId: string, spec: CapturePartSpecDto) => RecordConfirmChangeDto | { blocked: string }
   identityCorrection?: true
+  /** Why the value can't be imported as given, whatever the spec: its edit is refused for this. */
+  unimportable?: string
   /** Whether a spec holding the value holds it as this candidate gave it; by value when absent. */
   confirms?: (spec: CapturePartSpecDto) => boolean
   /**
@@ -255,7 +298,7 @@ function confirmedMaker(
 }
 
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
-function candidatesOf(input: PartInput): Candidate[] {
+export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
   const catalogue = research ? researchCatalogue(research.value) : undefined
   const assessed = new Map(
@@ -333,6 +376,7 @@ function candidatesOf(input: PartInput): Candidate[] {
       }),
     })
   }
+  // TODO(#1136): a template Research gives twice makes two candidates that overwrite each other.
   for (const [index, parameter] of (catalogue?.parameters ?? []).entries()) {
     const template = parameter.template
     const mapping = parameter.category_mapping
@@ -345,6 +389,7 @@ function candidatesOf(input: PartInput): Candidate[] {
       label: clip(input.label(template.observation_id, parameter.name)),
       value: parameter.value,
       template_pk: template.pk,
+      entry: index,
       step: 'research',
       proposal_id: research.id,
       evidence: citingEvidence(input.media, research.id, parameter, parameter.value),
@@ -386,7 +431,7 @@ function proposalById(input: PartInput, id: string) {
 }
 
 /** One stage's MPN or manufacturer for the lot: the value, and the level and sources behind it. */
-interface IdentityValue {
+export interface IdentityValue {
   value: string
   step: 'examine' | 'research'
   proposal_id: string
@@ -428,7 +473,7 @@ function identityEvidence(
 }
 
 /** A merged identity field as the stage value it came from; an operator's is no stage's. */
-function mergedValue(
+export function mergedValue(
   input: PartInput,
   field: MergedIdentityFieldDto | undefined,
 ): IdentityValue | undefined {
@@ -445,6 +490,20 @@ function mergedValue(
   }
 }
 
+/**
+ * The MPN or manufacturer Examine's identity names: the first candidate with an MPN, and the
+ * maker when it has a name, otherwise the first candidate with a manufacturer.
+ */
+export function examinePick(identity: ExamineIdentityV2Dto, field: 'mpn' | 'manufacturer') {
+  if (field === 'manufacturer') {
+    return (
+      asKey(identity.maker?.name) ??
+      identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean)
+    )
+  }
+  return identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+}
+
 /** Examine's own value for a field, from the lot's identity, as Match first merged it. */
 function examineValue(
   input: PartInput,
@@ -459,11 +518,7 @@ function examineValue(
   if (identity?.schema_version !== 'examine-identity/2') {
     return undefined
   }
-  const named =
-    field === 'manufacturer'
-      ? (asKey(identity.maker?.name) ??
-        identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean))
-      : identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+  const named = examinePick(identity, field)
   if (!named) {
     return undefined
   }
@@ -594,6 +649,9 @@ function mpnCandidate(
   const differs =
     merged.mpn !== undefined && partNumber(merged.mpn.value) !== partNumber(chosen.value)
   const company = chosen.company
+  const unresolved = company
+    ? undefined
+    : 'Choose the manufacturer company in Capture before confirming its MPN.'
 
   const sameCompany = (spec: CapturePartSpecDto) =>
     company !== null && !!spec.manufacturer && pkOf(spec.manufacturer.company) === company.pk
@@ -649,8 +707,9 @@ function mpnCandidate(
                 : {}),
             },
           }
-        : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
+        : { blocked: unresolved! },
     ...(differs ? { identityCorrection: true as const } : {}),
+    ...(unresolved ? { unimportable: unresolved } : {}),
     ...(maker
       ? { maker: { step: maker.step, proposal_id: maker.proposal_id, confirms: sameCompany } }
       : {}),
@@ -773,6 +832,14 @@ function factsOf(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
       (entry.proposal.value as { schema_version: string }).schema_version === 'examine-facts/1',
   )
 }
+
+/**
+ * Whether a lot takes Examine's estimate as its quantity: an agent lot inheriting it. Its count is
+ * only an estimate until the operator accepts or replaces it on the lot, so it never takes the
+ * batch default, as approval reads it.
+ */
+export const inheritsEstimate = (lot: Pick<Lot, 'origin' | 'quantity'>) =>
+  lot.origin === 'agent' && lot.quantity.mode === 'inherit'
 
 /**
  * Under `/7` an estimate is the lot's facts record's, so it stands only while the current record

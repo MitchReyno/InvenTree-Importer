@@ -15,6 +15,7 @@ import { checkAgentSettingsPage } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { holdId } from '#/test/credential-api'
 import { credentialVm } from '#/test/credential-vm'
+import { CLAUDE_MODELS } from '#/test/model-catalog'
 
 /** The Claude token in use when the fixture opens. */
 const FIRST_TOKEN = holdId(4096)
@@ -230,7 +231,8 @@ export const fakeCredentialCommands = {
         { provider: input.provider, authentication: input.authentication },
         input.idempotency_key,
         !text.includes('refused'),
-        input.provider === 'claude' ? 14 : 9,
+        input.provider === 'claude' ? CHECKED_MODELS.length : 9,
+        CHECKED_MODELS,
       ),
     )
   },
@@ -296,7 +298,8 @@ export function fakeApplyCredentials(input: AgentSettingsUpdateDto) {
   if (problems.length > 0) {
     throw new IntakeRequestError(422, 'invalid_agent_settings', undefined, undefined, problems)
   }
-  for (const { provider, authentication } of fakeVm.vm.apply(input)) {
+  const applied = fakeVm.vm.apply(input)
+  for (const { provider, authentication } of applied) {
     const version = fakeVm.vm.inUse(provider, authentication)
     if (version === null) {
       continue
@@ -308,4 +311,9 @@ export function fakeApplyCredentials(input: AgentSettingsUpdateDto) {
       fakeVm.codexCheckEndsAt = Date.now() + CODEX_CHECK_MS
     }
   }
+
+  return applied
 }
+
+/** The models a Claude check in the fixture reads: today's current models, without older ones. */
+export const CHECKED_MODELS = CLAUDE_MODELS.filter((model) => !model.older)

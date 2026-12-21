@@ -13,7 +13,8 @@ artifacts:
       Establish the problem, intended outcome, scope, non-goals and impact using
       repository evidence. Keep the CLI's canonical kebab-case change name in the
       change directory, all delivering branches and every commit/PR subject. Link
-      related changes directly. Keep optional decisions in planning.json.
+      related changes directly. Keep optional decisions under x-planning in .openspec.yaml.
+      Preserve an allocated bi-NNN- prefix. Unnumbered work stays valid.
 
       Include an explicit reuse and dependency assessment before recommending
       custom implementation, comparing meaningful options with primary evidence.

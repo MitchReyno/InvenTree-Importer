@@ -147,8 +147,6 @@ jobs:
       - uses: pnpm/action-setup@v5
       - name: Frozen workspace install
         run: pnpm install --frozen-lockfile
-      - name: Check frozen register and planning owners
-        run: node tooling/openspec/retirement.cjs
       - name: Validate change-local decisions
         run: node tooling/openspec/backlog.cjs --validate-only
       - name: Check documentation against the target

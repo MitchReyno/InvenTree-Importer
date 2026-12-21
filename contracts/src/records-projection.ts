@@ -23,12 +23,13 @@ import {
   existingTargets,
   existingPartUnsupported,
   type FillConfirmation,
+  inheritsEstimate,
   lotEstimate,
   lotProposedValues,
   partProposedValues,
   type ConfirmedValue,
+  proposalsBySubject,
   proposedLocations,
-  researchCatalogue,
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
 import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
@@ -164,43 +165,7 @@ export interface RecordsInput {
   mediaKinds?: MediaKinds
 }
 
-function stepOf(stage: string): Step {
-  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
-}
-
 type Proposed = { proposal: Proposal; step: Step; current: boolean }
-
-/** Every retained proposal about each subject, with the step that made it. */
-function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
-  const bySubject = new Map<string, Proposed[]>()
-  for (const job of processing?.jobs ?? []) {
-    for (const retained of job.proposals) {
-      const subject = retained.value.subject_id
-      // Research's typed values are attributed, and assessed, through the catalogue shape.
-      const value = retained.value as { schema_version: string }
-      const proposal =
-        value.schema_version === 'research/1'
-          ? {
-              ...retained,
-              value: {
-                ...retained.value,
-                catalogue: researchCatalogue(retained.value as ResearchV1Dto),
-              } as Proposal['value'],
-            }
-          : retained
-      bySubject.set(subject, [
-        ...(bySubject.get(subject) ?? []),
-        {
-          proposal,
-          step: stepOf(job.stage),
-          // A proposal is current while its job is and it has not itself gone stale.
-          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
-        },
-      ])
-    }
-  }
-  return bySubject
-}
 
 /**
  * The PK a spec reference names, for comparing with a proposal's existing record. A draft names
@@ -1525,16 +1490,12 @@ export function projectRecords({
 
   const partIds = new Set(parts.map((part) => part.id))
   for (const lot of activeLots) {
-    // An AI lot's count is only an estimate until the operator accepts or replaces it on the lot,
-    // so it never takes the batch default, as approval reads it.
-    const inheritsEstimate = lot.origin === 'agent' && lot.quantity.mode === 'inherit'
+    const estimates = inheritsEstimate(lot)
     // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
-    const typedEstimate = inheritsEstimate
-      ? lotEstimate(lot, proposals)
-      : { kind: 'untyped' as const }
+    const typedEstimate = estimates ? lotEstimate(lot, proposals) : { kind: 'untyped' as const }
     const estimated =
-      inheritsEstimate && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
-    const quantity = inheritsEstimate
+      estimates && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
+    const quantity = estimates
       ? estimated
         ? (lot.estimated_quantity ?? null)
         : null

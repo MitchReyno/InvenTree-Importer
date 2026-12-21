@@ -27,6 +27,7 @@ import {
   type GuestCommandAnswer,
   type KeyResult,
   type RetireClient,
+  listedPages,
 } from './credential-command.ts'
 import {
   defaultOf,
@@ -348,7 +349,8 @@ export function keyRunner(
       if (command.action === 'check') {
         let prepared: string | undefined
         try {
-          const { count } = await models(provider, command.key, fetcher, signal)
+          const listed = await models(provider, command.key, fetcher, signal)
+          const count = listed.count
           let checked_at = ''
           const version_id = await store.createSecret({
             kind: 'key',
@@ -372,6 +374,7 @@ export function keyRunner(
             model_count: count,
             checked_at,
             checked: 'provider',
+            models_pages: listed.pages ? listedPages(listed.pages) : null,
           }
         } catch (error) {
           if (prepared) {

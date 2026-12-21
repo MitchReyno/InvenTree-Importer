@@ -1,0 +1,6 @@
+schema: bench-intake
+created: 2026-12-11
+skip_specs: true
+x-planning:
+  id: BI-055
+  previousName: inject-the-clock

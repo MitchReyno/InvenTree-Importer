@@ -8,6 +8,7 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
+import { AgentCatalogModels } from './agent-model-catalog.ts'
 import { SessionHistoryAttempt, SessionLatestStatus, SessionState } from './sessions.ts'
 import { STEP_INSTRUCTIONS_MAX_CHARACTERS } from './step-instructions.ts'
 import type { AgentSelectionDto } from './agent-selection.ts'
@@ -76,6 +77,31 @@ export const AGENT_TEXT_LIMITS = {
   new_batch_instructions: 8192,
   part_description_style: 500,
 } as const
+/** What a Low Examine value in a field that asks does: used with a heads-up, or held until answered. */
+export const LOW_CONFIDENCE_OUTCOMES = ['provisional', 'holding'] as const
+/** The fields the operator may mark important. MPN and manufacturer always are, so are not listed. */
+export const OPTIONAL_IMPORTANT_FIELDS = [
+  'quantity',
+  'packaging',
+  'date_code',
+  'condition',
+] as const
+/**
+ * How the app decides agent values: what a Low value does and which optional fields are
+ * important. Read whenever an outcome is worked out, never sealed into a session.
+ */
+// Kept out of AgentSettings until the server stores and saves it.
+export const AgentDecisionSettings = object({
+  low_confidence: Type.Union(LOW_CONFIDENCE_OUTCOMES.map((outcome) => Type.Literal(outcome))),
+  important_fields: Type.Array(
+    Type.Union(OPTIONAL_IMPORTANT_FIELDS.map((field) => Type.Literal(field))),
+    { maxItems: OPTIONAL_IMPORTANT_FIELDS.length, uniqueItems: true },
+  ),
+})
+export const DEFAULT_DECISION_SETTINGS: Static<typeof AgentDecisionSettings> = {
+  low_confidence: 'provisional',
+  important_fields: ['quantity'],
+}
 const agentSettingsFields = {
   providers: object({ claude: AgentProviderSettings, codex: AgentProviderSettings }),
   /** Null exactly when no provider is on. */
@@ -506,6 +532,8 @@ export const CredentialHold = object({
   expires_at: IsoTime,
   checked: Type.Union([Type.Literal('provider'), Type.Literal('shape_only')]),
   model_count: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+  /** The models the check listed, shown before Save; null when it listed none it could keep. */
+  models: Type.Union([AgentCatalogModels, Type.Null()]),
 })
 export const CredentialHolds = object({ holds: Type.Array(CredentialHold, { maxItems: 16 }) })
 export const CredentialRelease = object({ idempotency_key: Id, hold_id: HoldId })
@@ -600,3 +628,4 @@ export type ProviderStatusDto = Static<typeof ProviderStatus>
 export type ProviderSignInFailuresDto = Static<typeof ProviderSignInFailures>
 export type ProviderStatusQueryDto = Static<typeof ProviderStatusQuery>
 export type CodexSignInCommandResultDto = Static<typeof CodexSignInCommandResult>
+export type AgentDecisionSettingsDto = Static<typeof AgentDecisionSettings>

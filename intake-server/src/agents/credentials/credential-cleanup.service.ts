@@ -1,3 +1,4 @@
+import { removeSpentCheckLists } from './check-list.repository.ts'
 import { pruneVersionRows } from '#/agents/model-catalog/vm-catalog.repository.ts'
 import { notifyBefore } from '#/agents/providers/provider-status-channel.ts'
 import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
@@ -76,6 +77,7 @@ export async function cleanCredentialKind(
   }
   const { pending, orphans } = await transaction(pool, async (client) => {
     await lockVmCredentials(client)
+    await removeSpentCheckLists(client)
     await removeOldTombstones(client, kind, RETENTION_DAYS)
     const rows = await credentialResolutions(client)
     const choice = rows.find(

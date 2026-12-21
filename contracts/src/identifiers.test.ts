@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { companiesAgree, companyKey, partNumber } from './identifiers.ts'
+import { companiesAgree, companyKey, confirmedSearched, partNumber } from './identifiers.ts'
 import { COMPANY_VECTORS, PART_NUMBER_VECTORS } from './testing/vectors/identifiers.ts'
 
 describe('identifiers', () => {
@@ -22,5 +22,37 @@ describe('identifiers', () => {
 
   test.each(PART_NUMBER_VECTORS)('part numbers $left and $right: $same', (vector) => {
     assert.strictEqual(partNumber(vector.left) === partNumber(vector.right), vector.same)
+  })
+
+  test('a confirmed identifier counts as searched only when Match searched it as strongly', () => {
+    const weak = [
+      { kind: 'nsn' as const, nsn: '5961-01-123-4567' },
+      { kind: 'mpn' as const, mpn: '1N4148' },
+    ]
+    const confirmedMpn = {
+      kind: 'mpn' as const,
+      mpn: '1n4148',
+      manufacturer: 'Diodes Inc.',
+      manufacturer_pk: '61',
+    }
+    // A maker added to a weak MPN makes it a strong key Match never searched.
+    assert.strictEqual(confirmedSearched([confirmedMpn], weak), false)
+    // Searched with an agreeing maker already: nothing new.
+    assert.strictEqual(
+      confirmedSearched(
+        [confirmedMpn],
+        [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Incorporated' }],
+      ),
+      true,
+    )
+    // A SKU with its supplier Match didn't search, and one it did.
+    const sku = { kind: 'sku' as const, sku: 'RH-1', supplier: 'Reel House', supplier_pk: '62' }
+    assert.strictEqual(confirmedSearched([sku], weak), false)
+    assert.strictEqual(
+      confirmedSearched([sku], [{ kind: 'sku', sku: 'rh-1', house_number: true }]),
+      true,
+    )
+    // Nothing confirmed changes nothing.
+    assert.strictEqual(confirmedSearched([], weak), true)
   })
 })

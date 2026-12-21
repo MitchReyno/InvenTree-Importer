@@ -205,7 +205,7 @@ exec sleep 600
         'claude',
         claudeVersionRunner({
           store: versions,
-          check: async () => ({ outcome: 'accepted', modelCount: 1 }),
+          check: async () => ({ outcome: 'accepted', modelCount: 1, pages: [] }),
           keeper: { retire: async () => 'retired', release: async () => {} },
         }),
         join(root, 'bench-guest'),

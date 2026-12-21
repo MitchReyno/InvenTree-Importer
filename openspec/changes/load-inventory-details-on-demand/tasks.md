@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Change `load-inventory-details-on-demand` builds on [BI-003](../archive/2026-11-05-batch-settings-overhaul/). See the [proposal and dependency assessment](proposal.md), [design](design.md), [picker acceptance](specs/capture-reference-selection/spec.md) and [Records acceptance](specs/review-records/spec.md).
+Change `load-inventory-details-on-demand` builds on [BI-003](../archive/2026-11-05-bi-003-batch-settings-overhaul/). See the [proposal and dependency assessment](proposal.md), [design](design.md), [picker acceptance](specs/capture-reference-selection/spec.md) and [Records acceptance](specs/review-records/spec.md).
 
 ## Completion and commit ordering
 

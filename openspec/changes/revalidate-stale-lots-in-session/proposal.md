@@ -6,10 +6,10 @@ When a `/7` lot's identity changes after its Research and Images sessions have r
 
 - Examine publishing the lot's identity again stops the lot's Research and Images work, ends its membership in their groups and, once Match settles, queues it as a new job that a new session claims. This happens even when the identity says exactly what it said before, because the identity revision counts the proposal, not what the lot is.
 - An operator's identity correction and another session's amendment take the same path at Match's settlement.
-- A lot whose identity broke before its group's first turn is released at the claim, so a group sealed a second before an identity change costs a second session (the batch in [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/README.md) showed two extra sessions from one such lot).
+- A lot whose identity broke before its group's first turn is released at the claim, so a group sealed a second before an identity change costs a second session (the batch in [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/README.md) showed two extra sessions from one such lot).
 - A session told that its work is stale has one way back: publish it again in full. It cannot say that an earlier output still holds.
 
-[`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) (BI-072) stops count and same-item corrections from staling the identity, and keeps the release for reading and region corrections only as an interim that this change owns (its NS-3 and NS-7).
+[`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072) stops count and same-item corrections from staling the identity, and keeps the release for reading and region corrections only as an interim that this change owns (its NS-3 and NS-7).
 
 After this change:
 
@@ -25,10 +25,10 @@ Mitch decided RV-1 to RV-7 on 2026-12-21 ([notes.md](notes.md#decisions)); the o
 ## Change identity and linked items
 
 - Change: `revalidate-stale-lots-in-session`. Branches `<type>/revalidate-stale-lots-in-session-<suffix>`; subjects `type(revalidate-stale-lots-in-session): …`. It has no BI number, and none is allocated ([docs/openspec.md](../../../docs/openspec.md#capture-and-change-identity)).
-- Needs [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) (BI-072): its reading-or-region identity basis (D6), quiet period (D7), steering (D11), blocking questions and flags (D12) and per-value references (D4). This change replaces its interim release (NS-3) and decides NS-7.
-- Needs [`decide-fields-from-confidence`](../decide-fields-from-confidence/) (BI-071): the identity's `undetermined` fields, which the identity revision counts, and the rule that a lot's review binds to values, not to the output that gave them, which lets a kept output keep the review.
-- [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) (BI-068) lists this change as a prerequisite. After it, an identity change no longer releases a lot, so a released lot rejoining its session (one of BI-068's open questions) arises only from Start fresh and failures.
-- [`match-provisional-answers`](../match-provisional-answers/) (BI-050) changes a lot's decision later; a changed decision reaches a session that keeps its lot as a `match` item, as today, unless the binding no longer continues.
+- Needs [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072): its reading-or-region identity basis (D6), quiet period (D7), steering (D11), blocking questions and flags (D12) and per-value references (D4). This change replaces its interim release (NS-3) and decides NS-7.
+- Needs [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) (BI-071): the identity's `undetermined` fields, which the identity revision counts, and the rule that a lot's review binds to values, not to the output that gave them, which lets a kept output keep the review.
+- [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) lists this change as a prerequisite. After it, an identity change no longer releases a lot, so a released lot rejoining its session (one of BI-068's open questions) arises only from Start fresh and failures.
+- [`match-provisional-answers`](../bi-050-match-provisional-answers/) (BI-050) changes a lot's decision later; a changed decision reaches a session that keeps its lot as a `match` item, as today, unless the binding no longer continues.
 
 ## Current behavior and evidence
 

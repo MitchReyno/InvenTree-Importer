@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-03
+x-planning:
+  id: BI-002
+  previousName: status-signalling-uplift

@@ -1,0 +1,23 @@
+schema: bench-intake
+created: 2026-12-18
+x-planning:
+  type: Feature
+  priority: High
+  size: Unknown
+  decision: Idea
+  conditions: "BI-072 (`notify-sessions-of-overrides`), whose notice delivery it
+    builds on, and `revalidate-stale-lots-in-session`: both change how lots stay
+    in running sessions."
+  evidence: Idea — brief recorded; not yet planned.
+  prerequisites:
+    - bi-072-notify-sessions-of-overrides
+    - revalidate-stale-lots-in-session
+  intent: A Research or Images lot that becomes ready after a session was formed
+    joins an existing session of its batch and stage when the mode and step text
+    match and the session has room, instead of starting a new one. A direct fix
+    already groups lots that arrive seconds apart; this covers a lot that
+    arrives minutes later, after an operator's answer. An earlier full plan
+    (#1009) did not converge in review and is superseded by the brief, which
+    keeps its findings.
+  id: BI-068
+  previousName: join-running-lot-group-sessions

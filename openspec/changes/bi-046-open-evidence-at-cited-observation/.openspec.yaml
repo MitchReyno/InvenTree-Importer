@@ -1,0 +1,17 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  # planning.json estimate: S — passing the inspected observation to the viewer and scrolling its stage.
+  type: Improvement
+  priority: Unassessed
+  size: S
+  decision: Proposed
+  conditions: BI-044 (Done, satisfied).
+  prerequisites:
+    - bi-044-frame-photos-by-shape
+  intent: The evidence viewer opens a tall document page at its top, so an
+    operator inspecting an observation near the bottom has to scroll to find it.
+    The viewer should be told which observation is being inspected and open the
+    page scrolled to it, with the region in view. Deferred from BI-044.
+  id: BI-046
+  previousName: open-evidence-at-cited-observation
