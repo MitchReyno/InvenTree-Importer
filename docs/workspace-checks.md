@@ -29,7 +29,7 @@ pnpm test:formatting                 # real CLI/hooks in disposable Git fixtures
 
 Prettier's root config is shared by CLI, editor and hook: single quotes, no semicolons, 100-column preferred code width, and embedded-template formatting off except for `.ts` and `.tsx` files under `frontend/src`, where it is set to `auto`.
 `.prettierignore` allows only the listed web/code extensions and excludes backend/spikes/docs, mirrored workflow assets, generated output, vectors, fixtures, migrations, the vendored guest browser seccomp profile and local/cache/build/worktree artifacts.
-This preserves original mockups/screenshots under `docs/bench-intake/reference/`, immutable SQL migrations, generated contracts and byte-sensitive evidence.
+This preserves immutable SQL migrations, generated contracts and byte-sensitive evidence.
 It deliberately leaves fixture helper code outside Prettier too. Binary/media files are not formatter inputs. Do not use the editor's **Format Document (Forced)** to bypass ignores on preserved artifacts.
 
 Ruff uses `backend/pyproject.toml` in CLI/editor/hook; the Python commands accept paths (without paths they scan the current directory).

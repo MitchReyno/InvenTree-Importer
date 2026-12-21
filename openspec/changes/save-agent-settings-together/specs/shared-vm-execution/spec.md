@@ -42,7 +42,13 @@ The guest SHALL check a credential with its provider before holding it, with a r
 
 - **GIVEN** a Claude API key that Anthropic accepts
 - **WHEN** the guest checks it
-- **THEN** it calls only Anthropic's models endpoint with that key, holds the key, and answers with the hold ID, the check time and the number of models listed
+- **THEN** it calls only Anthropic's models endpoint with that key, holds the key, and answers with the hold ID, the check time, the number of models listed and the listed models, cut to the fields a catalogue read keeps
+
+#### Scenario: A list too large for the answer
+
+- **GIVEN** a key Anthropic accepts whose model list, cut to the catalogue's fields, would not fit the catalogue frame limit
+- **WHEN** the guest checks it
+- **THEN** it holds the key and answers with the count and no list, and the card waits for Save for that key's list
 
 #### Scenario: A refused key
 
@@ -60,7 +66,7 @@ The guest SHALL check a credential with its provider before holding it, with a r
 
 - **GIVEN** a `claude setup-token` token that Anthropic accepts
 - **WHEN** the guest checks it
-- **THEN** it calls only Anthropic's models endpoint, with the token as a Bearer credential and no beta header, through the Anthropic-only egress socket, holds the token, and answers with the hold ID, the check time and the number of models listed
+- **THEN** it calls only Anthropic's models endpoint, with the token as a Bearer credential and no beta header, through the Anthropic-only egress socket, holds the token, and answers with the hold ID, the check time, the number of models listed and the listed models, cut to the fields a catalogue read keeps
 
 #### Scenario: A revoked Claude subscription token
 

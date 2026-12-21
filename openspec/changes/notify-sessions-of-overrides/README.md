@@ -1,6 +1,6 @@
 # notify-sessions-of-overrides
 
-Status: brief only. No proposal, design or tasks yet. It is the third of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](planning.json).
+Status: proposed. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. It is the third of four changes agreed on 2026-12-18; [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-072](planning.json).
 
 ## Intended outcome
 
@@ -41,11 +41,14 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 - Needs `confidence-and-sources-on-every-value` (a lot's facts recorded apart from its identity) and [`decide-fields-from-confidence`](../decide-fields-from-confidence/) (answers that set an accepted value).
 - Its notice delivery is what [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) builds on: a notice that carries new work to a running or finished session and wakes it.
+- [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on it, replacing the interim release on a reading or region change.
 - A fuller version of per-value reliance was discussed as a "fact ledger": every fact its own record with value, level, sources, origin session and state, and every later stage recording the fact revisions it read. `confidence-and-sources-on-every-value` records Examine's fields with their own levels and sources, as one facts record for each lot; this change adds the reading side.
 
 ## Open decisions
 
-- Which values get per-value reliance beyond identity and quantity.
-- Whether a notice wakes a finished session or waits for its next turn.
-- Which observation edits should still make an identity stale, once reliance is per value.
-- Whether the originating session is told of every override, or only of one that changes the value.
+Mitch decided these four, and four more the plan raised, on 2026-12-21. [notes.md](notes.md#decisions) records them as NS-1 to NS-8:
+
+- Which values get per-value reliance beyond identity and quantity (NS-1: quantity, packaging, date code and condition).
+- Whether a notice wakes a finished session or waits for its next turn (NS-2: it wakes after a quiet period).
+- Which observation edits should still make an identity stale, once reliance is per value (NS-3: reading and region, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/)).
+- Whether the originating session is told of every override, or only of one that changes the value (NS-4: only one that changes it).

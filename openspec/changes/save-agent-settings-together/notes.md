@@ -3497,6 +3497,75 @@ The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Clau
 
 **Round 2 (`c202d17d6`, same Claude reviewer).** No blocking finding. Fixed after it: the Adapters entry says the agent and plugin sets are exact again; this impact record. The loop stops: the commit after `c202d17d6` changes Markdown only.
 
+## 2026-12-21 — Qualification: a Claude API-key turn runs on the VM
+
+After #1095 merged (`3de013f25`) Mitch restarted the dev server, with no VM image refresh, and ran API-key turns. Read-only queries on the dev database: five attempts from 03:53 to 03:56 UTC ran on key version `fa5c19e1`; four finished and were accepted. Every init frame names the eight guest tools, the intake tools and `ANTHROPIC_API_KEY` as key source, the first observation without bare mode. Step 11.2 for the Claude API key passed.
+
+The fifth attempt, `48f9e8da`, finished its work (its proposal was accepted and the result was a success). The CLI then sent a second init frame, which the adapter refused as `agent_protocol_invalid`, so the attempt was recorded as failed. The turn had run a slow shell command tracked as a task, and the second init reports the working directory that command moved to. This is a session-adapter defect that predates this change and is not specific to API keys: #1126 (High). At Mitch's request a separate pull request fixes it.
+
+The old Claude token `9cea410c` is still the guest's default, so clean-up keeps it by design (decision 3's clean-up never chooses the guest default).
+
+## 2026-12-21 — Plan: a checked credential's model list before Save
+
+Mitch chose option 2 for #1013 on 2026-12-19 and approved its design: the check returns the list it already reads, the hold keeps it, the card shows it before Save, and the save publishes it as the new version's list until the regular read replaces it. Added design decision 15, the state-table cells for the hold record, the draft hold reference and the stored model list, the app-settings and shared-vm-execution scenarios, the proposal's scope line and task 20. A check answer may now use the catalogue frame limit, since a list doesn't fit the 8 KiB command frame, and the command protocol version moves up, so the VM image needs `pnpm vm:setup`.
+
+### Model list before Save: plan review round 1 (`816299e33`, Codex)
+
+Codex read no files on the first run; the documented script's run reviewed (12 commands). It also confirmed that the read a save requests runs even for a fresh row, so that check left task 20.1.
+
+| # | Severity     | Finding                                                                                                        | Fixed in the plan                                                                                                              |
+| - | ------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking     | After Save the page marks its catalogue stale, so the earlier list would show until the next catalogue answer. | The page keeps the adopted hold's list for that version until an answer for it lands; a delayed-answer regression.             |
+| 2 | Blocking     | A same-method replacement with no list kept the saved credential's list authoritative, with warnings.          | Any changed credential or method without a held list shows the saved list marked as from an earlier sign-in, with no warnings. |
+| 3 | Blocking     | A Codex key check has only IDs; Codex's catalogue also needs the pinned CLI's names and efforts.               | Codex keys carry no list in this change; recorded as a deferred limit in the design's risks.                                   |
+| 4 | Non-blocking | A list the normaliser refuses had no stated outcome.                                                           | The hold is kept with no list.                                                                                                 |
+
+**Impact check before round 2.** Readers of the changed rules: the page's catalogue views and earlier-sign-in mark (`catalogViews`, `useModelCatalog`'s `signInsSaved`), the warnings on model and effort, Read again (decision 14) and the save's read request (`requestVersionRead`, `catalogReadDue`). Siblings: every way a draft changes a credential without a list (Codex key, ChatGPT sign-in, shape-only token, method switch, same-method replacement) now follows one rule. Ordering: the page's held list stands only until an answer for the adopted version, so a late answer for an older version can't bring back the earlier list and an answer for the new version always wins. Adversarial pass: Discard after a save-in-flight, a save refused for an expired hold (no adopted list is kept), two tabs, the hold list of a method the card no longer shows; nothing further found.
+
+### Model list before Save: plan review round 2 (`aeaa428e4`, Codex)
+
+| # | Severity     | Finding                                                                                                                                 | Fixed in the plan                                                                                                              |
+| - | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking     | The catalogue answer names no version, so the page can't tell an answer for the adopted version from a late one for the version before. | The answer gains `version_id` (VM rows; null for the built-in list and on host profiles); a regression for two saves in a row. |
+| 2 | Non-blocking | The page's kept list had no state-table row.                                                                                            | Row "Adopted list awaiting its read".                                                                                          |
+
+**Impact check before round 3.** `version_id` is a new optional-to-read field: every catalogue answer reader (`useModelCatalog`, `catalogViews`, the pickers, the readiness strip) ignores it except the kept-list rule. Siblings: host profiles and the synthetic profile answer null, so they never clear or match a kept list, and they never hold one, since holds exist only on VM profiles. Ordering: a save's confirmation sets the kept list before its catalogue refetch, so no answer can arrive between them for that version.
+
+### Model list before Save: plan review round 3 (`60b9d3f83`, Codex)
+
+| # | Severity | Finding                                                                                                                        | Fixed in the plan                                                                                                                 |
+| - | -------- | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1 | Blocking | Tab A saves, tab B saves again before A's answer lands: A's kept list waits for an answer naming its version that never comes. | By design, below.                                                                                                                 |
+| 2 | Blocking | The API role can't write the catalogue's list columns, so the save transaction would fail.                                     | Column grants (`models`, `source`, `read_at`) for the API role, with a restricted-role regression; later reads stay the worker's. |
+
+**The loop wasn't converging on finding 1's class.** Rounds 1 to 3 each found a case of the same rule: how long a list kept apart from the catalogue cache stays shown. Instead of a fourth patch, the page keeps no separate list: the save's reply carries the catalogue answer read in its transaction, and the page writes it into the catalogue cache where `signInsSaved` marks lists stale today. Every later answer replaces it under the cache's existing rules, so no lifetime of its own exists to get wrong. Removed: the answer's `version_id` and the state-table row "Adopted list awaiting its read". Told Mitch.
+
+**Impact check before round 4.** Readers of the save reply: the page's save confirmation and its replay after a lost answer (`Try again` with the same save ID), which reads the receipt; a replayed reply carries no catalogue answer, so the page marks the list stale as today and the refetch shows the published row. Siblings: providers saved without a list keep today's stale mark. Ordering: `signInsSaved` cancels reads in flight before writing, as today.
+
+### Model list before Save: plan review round 4 (`4e85bf272`, Codex)
+
+| # | Severity | Finding                                                                            | Fixed in the plan |
+| - | -------- | ---------------------------------------------------------------------------------- | ----------------- |
+| 1 | Blocking | A late save reply could overwrite a newer catalogue answer written into the cache. | By design, below. |
+| 2 | Blocking | A save replayed after a lost reply carried no answer, so the gap came back.        | By design, below. |
+
+**Same class again, so the page-side copy goes.** Rounds 1 to 4 all turned on a list the page placed in its cache or kept beside it, racing newer answers. The plan now adds nothing on the page: after Save it marks and refetches as today, and the refetch already shows the row the save published. The earlier-sign-in mark lasts one catalogue request instead of a VM read. That gives up the instant hand-over rounds 1 to 3 asked for, which the plan itself had promised; the list before Save, the point of option 2, is unchanged. The save reply carries no catalogue answer. Told Mitch.
+
+**Impact check before round 5.** Readers: only the server changes what the refetch returns; `signInsSaved`, its cancel and refetch, replay and other tabs run as today. Sibling: a save with no list behaves as today.
+
+### Model list before Save: plan review round 5 (`43706d211`, Codex)
+
+| # | Severity | Finding                                                                                                                   | Fixed in the plan                                                                                                                    |
+| - | -------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking | The worker replies to the API through `pg_notify`, under 8,000 bytes before sealing, so a list could never reach the API. | The worker writes the list to `agent_credential_check_list` before a small reply; a state-table row; tests through the real channel. |
+| 2 | Blocking | Earlier scenarios still said an earlier list stays marked until a read lands, and that Read again is always offered.      | Those scenarios now cover saves whose check listed no models, and Read again names its exception.                                    |
+
+**Impact check before round 6.** Readers of the check's answer: the API's hold service now reads the list row instead of the reply; the reply's validators (`credential-command.ts`, the channel) see one more field. Siblings: Codex and ChatGPT replies carry no list and write no row. Ordering: the row is written before the reply is sealed, so the API never reads a reply without its row; a reply lost after the row was written leaves a row clean-up removes with its version.
+
+### Model list before Save: plan review round 6 (`9c87ef340`, Codex)
+
+No blocking finding; the loop stops. One non-blocking finding, fixed in the plan: a lost reply leaves a checked-list row with no hold record, which clean-up didn't remove. Clean-up now removes it when it deletes that orphaned version, with a regression in task 20.3.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3518,3 +3587,5 @@ The GPT-6.2 Sol reviewer declined without opening a file; a fresh read-only Clau
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
+- \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.
+- Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
