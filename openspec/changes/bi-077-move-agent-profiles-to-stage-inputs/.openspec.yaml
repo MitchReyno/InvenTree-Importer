@@ -7,16 +7,22 @@ x-planning:
     runId: "50804710796"
   type: Improvement
   priority: Medium
-  # A host stage profile with its instruction, pack and guide migration, stage
-  # tools and image decoding on the host tool server, the synthetic bridge on
-  # /7, and retiring shared-vm-agent/1 with its setting and docs.
+  # Four delivery PRs plus archive: contracts (S), the host profile with its
+  # migration, parity test and photo release (M-L), the synthetic bridge on /7
+  # (M), and the cutover with the launcher, docs and wipe (M). The host tool
+  # server already offers the stage tools and image decoding.
   size: L
   decision: Planned
   prerequisites: []
   conditions: The host profile keeps `native_unverified` until
     bi-010-assess-native-session-admission confines Codex's extra tools on
     subscription turns. bi-011-remove-unused-legacy-code removes the `/6`
-    pipeline after this merges.
+    pipeline, the retired profiles' rows and the plain provider route after
+    this merges. A `/4` pack or guide migration that lands after this change
+    (bi-071 PR-B, bi-072, revalidate-stale-lots-in-session) adds the matching
+    `native-agent/3` rows, enforced by the pack parity test. Scenarios that
+    name `native-agent/2` in bi-040's and bi-029's deltas are updated by
+    whichever change syncs second or by BI-011 (design "Spec ordering").
   intent: Make every agent profile seal `/7` stage inputs, so no configuration
     can start a `/6` session. A host stage profile replaces `native-agent/2`,
     the synthetic route through the VM bridge seals `/7`, and
