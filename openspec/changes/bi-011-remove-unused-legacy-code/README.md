@@ -48,7 +48,7 @@ Waits for `bi-042-write-to-real-inventree` (BI-042) PR-E, which moves `pnpm dev`
 ### Guest protocols
 
 The coordinator and credential worker list each earlier guest greeting so they can report the guest as outdated: `LEGACY_STATUS_PROTOCOLS` (`bench-provider-status/1`, `/2`), `LEGACY_CATALOG_PROTOCOL` (`bench-model-catalog/1`), `LEGACY_COMMAND_PROTOCOLS` (`bench-credential-command/1`–`/3`) and `LEGACY_SERVICE_PROTOCOLS` in `agents/shared-vm/coordinator.ts`.
-Replace the lists with one rule: a greeting that is not the current protocol reports an outdated guest. This keeps the skew report, which BI-034 relies on, without naming each old version.
+Replace the lists with one rule per protocol family: a greeting in a family's name (`bench-provider-status/`, `bench-model-catalog/`, `bench-credential-command/`) at another version reports that service's guest as outdated. The coordinator's admission (`refuseOutdatedPeer` in `coordinator.ts`) keeps naming the service, and the skew report, which BI-034 relies on, no longer needs each old version listed.
 
 ### Versions chosen to keep earlier bytes
 
