@@ -1,8 +1,8 @@
-import { Banner } from './components/ui/Banner'
-import { WritesBlockedNotice } from './components/ui/WritesBlockedNotice'
-import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
-import { Button } from './components/ui/Button'
-import { ReadState } from './components/ui/ReadState'
+import { Banner } from './components/ui/status/Banner'
+import { WritesBlockedNotice } from './components/ui/status/WritesBlockedNotice'
+import { PageTitle, Panel, Paragraph } from './components/ui/foundations/primitives'
+import { Button } from './components/ui/inputs/Button'
+import { ReadState } from './components/ui/status/ReadState'
 import { AppSkeleton } from './components/AppSkeleton'
 import { RouteChunkBoundary } from './components/RouteChunkBoundary'
 import {

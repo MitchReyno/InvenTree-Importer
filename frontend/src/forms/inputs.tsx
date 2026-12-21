@@ -1,6 +1,6 @@
 import styled, { css } from 'styled-components'
 import { color, icon, radius, size, space, typeVar } from '#/theme/generated/tokens'
-import { media } from '#/components/ui/media'
+import { media } from '#/components/ui/foundations/media'
 
 export const Form = styled.form`
   display: grid;

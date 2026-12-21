@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import styled, { css } from 'styled-components'
 import { color, radius, shadow, size, space, typeVar, zIndex } from '#/theme/generated/tokens'
-import { Small } from '#/components/ui/primitives'
+import { Small } from '#/components/ui/foundations/primitives'
 import { Input } from './inputs'
-import { media } from '#/components/ui/media'
-import { hoverTransition } from '#/components/ui/motion'
+import { media } from '#/components/ui/foundations/media'
+import { hoverTransition } from '#/components/ui/foundations/motion'
 import { useModalContainer } from '#/context/ModalContainerContext'
 
 export type AutoValue = { mode: 'auto' } | { mode: 'none' } | { mode: 'manual'; value: string }

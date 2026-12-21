@@ -156,7 +156,7 @@ export function nextStep(
 }
 
 /**
- * The message box under a session's history: `ui/SessionChat`'s composer, with the send kept
+ * The message box under a session's history: `ui/panels/SessionChat`'s composer, with the send kept
  * until it is confirmed; the history shows the message itself, "Sending…" until then. Chat queues in every session state; a cancelled session offers a
  * fresh one instead.
  */

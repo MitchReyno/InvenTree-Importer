@@ -26,9 +26,9 @@ import {
   typeVar,
   zIndex,
 } from '#/theme/generated/tokens'
-import { Small } from '#/components/ui/primitives'
-import { visuallyHidden } from '#/components/ui/VisuallyHidden'
-import { media } from '#/components/ui/media'
+import { Small } from '#/components/ui/foundations/primitives'
+import { visuallyHidden } from '#/components/ui/foundations/VisuallyHidden'
+import { media } from '#/components/ui/foundations/media'
 import { DescribedInput } from './DescribedInput'
 import { Label } from './inputs'
 
