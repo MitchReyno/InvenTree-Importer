@@ -407,6 +407,7 @@ export async function inventreeFakeRequest(
   const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
   const path = url.pathname
   const recordedRoute = routed(RECORDED_ROUTES, request.method, path)
+  // TODO(#1140): the location and supplier list searches Capture's pickers send are unrecorded, so they get 501 here.
   if (!recordedRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
     unmodelled(response, 'route')
     return true
