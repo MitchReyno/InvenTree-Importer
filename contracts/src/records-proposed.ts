@@ -491,17 +491,32 @@ export function mergedValue(
 }
 
 /**
- * The MPN or manufacturer Examine's identity names: the first candidate with an MPN, and the
- * maker when it has a name, otherwise the first candidate with a manufacturer.
+ * The MPN or manufacturer Examine's identity names, with the level of the entry that names it:
+ * the first candidate with an MPN, and the maker when it has a name, otherwise the first candidate
+ * with a manufacturer.
  */
-export function examinePick(identity: ExamineIdentityV2Dto, field: 'mpn' | 'manufacturer') {
+export function examinePickEntry(
+  identity: ExamineIdentityV2Dto,
+  field: 'mpn' | 'manufacturer',
+): { value: string; confidence: ConfidenceDto } | undefined {
   if (field === 'manufacturer') {
-    return (
-      asKey(identity.maker?.name) ??
-      identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean)
-    )
+    const maker = asKey(identity.maker?.name)
+    if (maker && identity.maker) {
+      return { value: maker, confidence: identity.maker.confidence }
+    }
   }
-  return identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+  for (const candidate of identity.candidates) {
+    const value = asKey(field === 'mpn' ? candidate.mpn : candidate.manufacturer)
+    if (value) {
+      return { value, confidence: candidate.confidence }
+    }
+  }
+  return undefined
+}
+
+/** The MPN or manufacturer Examine's identity names, as `examinePickEntry` selects it. */
+export function examinePick(identity: ExamineIdentityV2Dto, field: 'mpn' | 'manufacturer') {
+  return examinePickEntry(identity, field)?.value
 }
 
 /** Examine's own value for a field, from the lot's identity, as Match first merged it. */

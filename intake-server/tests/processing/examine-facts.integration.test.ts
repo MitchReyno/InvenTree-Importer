@@ -136,7 +136,16 @@ describe('examine-facts', () => {
     const led = await ledLot(batch)
     const why = 'The reel label is torn across the count.'
     const unknown = await result(
-      session.propose(lead, facts(led, { quantity: { determined: false, why } })),
+      session.propose(
+        lead,
+        facts(led, {
+          quantity: {
+            determined: false,
+            why,
+            question: { prompt: 'How many LEDs are on the reel?', free_text: true },
+          },
+        }),
+      ),
     )
     assert.strictEqual(unknown.ok, true, JSON.stringify(unknown))
 
@@ -302,6 +311,51 @@ describe('examine-facts', () => {
     )
     assert.strictEqual(otherSet.error, 'validation_failed', JSON.stringify(otherSet))
     assert.deepEqual(pathsOf(otherSet), ['/proposal/relies_on/sources/3'])
+  })
+
+  test('a doubtful field without question material, or a field both given and undetermined, stores nothing', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const session = tools(batch)
+    const lead = await running(batch.fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const issuesOf = (refused: { issues?: { path: string; rule: string }[] }) =>
+      (refused.issues ?? []).map((issue) => `${issue.rule} ${issue.path}`)
+    const low = { ...counted(led, '50'), confidence: 'low' }
+    const before = await lotFacts(batch, led.lot.id)
+
+    const bare = await result(session.propose(lead, facts(led, { quantity: low })))
+    assert.strictEqual(bare.error, 'validation_failed', JSON.stringify(bare))
+    assert.deepEqual(issuesOf(bare), ['question_material_required /proposal/quantity/question'])
+    assert.strictEqual(await lotFacts(batch, led.lot.id), before)
+
+    const contradicted = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: [led.note, led.set, led.relied] },
+          markings: [{ observation_id: led.observation.id, text: ['LED 0603 red'] }],
+          candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
+          undetermined: { mpn: { why: 'The reel label is torn.' } },
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(contradicted.error, 'validation_failed', JSON.stringify(contradicted))
+    assert.deepEqual(issuesOf(contradicted), [
+      'undetermined_contradicted /proposal/undetermined/mpn',
+    ])
+    assert.strictEqual(await lotFacts(batch, led.lot.id), before)
+
+    const asked = {
+      ...low,
+      question: { prompt: 'How many LEDs are on the reel?', free_text: true },
+    }
+    const published = await result(session.propose(lead, facts(led, { quantity: asked })))
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(await lotFacts(batch, led.lot.id), published.id)
   })
 
   test('an operator’s quantity, or a quantity question, stales the facts and leaves the identity', async (t) => {

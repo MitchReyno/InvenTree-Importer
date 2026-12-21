@@ -100,10 +100,10 @@ Each field of `examine-facts/1`, a value or "could not determine", gains an opti
 
 Both kinds keep their versions: they only gain optional fields, which is BI-070's rule for a kind version (its design D5). The brief's `identity` and `facts` entries are typed by the kinds they hold (`examine-identity/2` or `research-identity/1`, and `examine-facts/1`), not every retained kind, so the session input's inlined schema stays within what its validator can run.
 
-The publish check reads the record through `lotFields` and refuses, as correctable, naming each path:
+The publish check (`examineRecordIssues` in `contracts`) reads the record alone, selecting the identity's MPN and manufacturer as `lotFields` does (`examinePickEntry`), and refuses, as correctable, naming each path:
 
 - a Low or undetermined field that asks, without question material (`question_material_required`);
-- an identity that says the MPN or manufacturer is undetermined while the model selects a value for it, from a candidate or from `maker` (`identity_undetermined_contradicted`).
+- an identity that says the MPN or manufacturer is undetermined while the model selects a value for it, from a candidate or from `maker` (`undetermined_contradicted`; an issue's rule holds at most 32 characters).
 
 Material on a field that is not doubtful is accepted and unused.
 

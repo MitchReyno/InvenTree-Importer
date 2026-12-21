@@ -107,7 +107,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the cutover removes every batch; the PR names the rows (design "Migration").
 
-- [ ] 3.1 RED: integration tests for the two publish refusals.
+- [x] 3.1 RED: integration tests for the two publish refusals.
 
 - [ ] 3.2 RED: integration tests for figures (queued and referenced at publish, served by proposal, field and index, kept by the render sweep while unanswered, requeued after a removed photo as question figures are, left out when removed); Review's Needs answer count and filter, the header count, Processing's per-lot count and Needs you listing an asked field and dropping it once answered, and the snapshot budget with the largest field questions: `FIELD_QUESTION_PROJECTION_BYTES` at least the serialized size of a question at every limit (escaping and multi-byte characters), `publish` refused for room when field questions would pass the batch limit, and cumulative publications near the limit leaving the Processing snapshot readable; that a field's question changes or ends with a newer record, a Research value (accepted or provisional), an operator edit, a Review confirmation and a Match decision; that an answer with an old `basis` is refused as changed; and that Needs you lists field questions.
 

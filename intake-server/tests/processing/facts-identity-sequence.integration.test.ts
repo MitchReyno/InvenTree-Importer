@@ -254,7 +254,11 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         }
         const quantity =
           step.quantity === 'undetermined'
-            ? { determined: false, why: 'The label is torn across the count.' }
+            ? {
+                determined: false,
+                why: 'The label is torn across the count.',
+                question: { prompt: 'How many parts are on the reel?', free_text: true },
+              }
             : {
                 value: step.quantity,
                 basis: 'Printed on the reel.',

@@ -623,6 +623,13 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The page draft carries both as `FieldKey`s with labels, so a conflict rebase keeps this tab's change and takes another tab's, as every other field does; task 8 adds the control. A field outside the list is refused as `invalid_contract` by the update's schema, before the page's own validation.
 - Implementation order: the code before the RED test, since the contract change forced every fixture first; each test was then shown to fail with its line removed (the service's save of both fields, and the draft's `FIELD_KEYS` entries).
 
+### PR-B task 3.1: the publish refusals
+
+- The check is `examineRecordIssues` in `contracts`, called from `publishedProposal` before anything is stored. It reads the record alone, as the requirement words it ("each field that asks … that it gives at Low or could not determine"), so material is required whether or not the operator has since given the field. The identity's Low applies to the value `examinePickEntry` selects, the selector `examinePick` and the field model now share.
+- The contradiction's rule is `undetermined_contradicted`: `identity_undetermined_contradicted` is longer than an issue's 32-character rule limit. Design D4 now says so.
+- The publish check landed with 3.1's tests; 3.5 keeps the answer effects.
+- Fixtures that publish a doubtful field gained material: the undetermined-quantity cases in `examine-facts.integration.test.ts` and `facts-identity-sequence.integration.test.ts`. The synthetic lead and the publication test give Low candidates with no MPN or manufacturer, which select nothing, so they need none.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

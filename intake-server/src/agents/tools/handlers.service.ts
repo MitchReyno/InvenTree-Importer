@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
   Id,
+  examineRecordIssues,
   MAX_ANSWER_SUMMARY_BYTES,
   conforms,
   validate,
@@ -1174,6 +1175,14 @@ function publishedProposal(
   const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
+  }
+  const issues = examineRecordIssues(proposal)
+  if (issues.length) {
+    throw new ToolRefusal(
+      'validation_failed',
+      'Give question material for each Low or undetermined field, and give a field or say it is undetermined, not both.',
+      issues,
+    )
   }
   return proposal
 }
