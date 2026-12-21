@@ -863,12 +863,12 @@ interface ResearchValue {
 function researchValues(research: Research, candidates: readonly Candidate[]): ResearchValue[] {
   const value = research.value
 
-  const ofField = (field: string, template?: string) =>
+  const ofField = (field: string, entry?: number) =>
     candidates.find(
       (candidate) =>
         candidate.proposal_id === research.id &&
         candidate.field === field &&
-        candidate.template_pk === template,
+        candidate.entry === entry,
     )
 
   const out: ResearchValue[] = []
@@ -917,12 +917,17 @@ function researchValues(research: Research, candidates: readonly Candidate[]): R
       ...(candidate ? { candidate } : {}),
     })
   }
-  for (const [index, parameter] of (value.parameters ?? []).entries()) {
+  const parameters = value.parameters ?? []
+  for (const [index, parameter] of parameters.entries()) {
     const template = parameter.template?.pk
-    const candidate = template ? ofField('parameter', template) : undefined
+    const candidate = ofField('parameter', index)
+    // A template given once keys the field by it; one repeated keys each reading by its index.
+    const once =
+      template !== undefined &&
+      parameters.filter((other) => other.template?.pk === template).length === 1
     out.push({
       field: 'parameter',
-      key: template ? `parameter:template:${template}` : `parameter:index:${index}`,
+      key: once ? `parameter:template:${template}` : `parameter:index:${index}`,
       path: 'research/1:parameters[]',
       pointer: `/parameters/${index}`,
       text: parameter.value,
@@ -953,7 +958,7 @@ function researchFields(context: LotContext, candidates: readonly Candidate[]): 
     const operator =
       shownOnly === undefined && context.spec !== undefined && given.candidate
         ? given.candidate.current(context.spec) !== undefined
-        : given.field === 'parameter' && researchFillConfirmed(context, given)
+        : shownOnly === 'gap_fill_unconfirmed' && researchFillConfirmed(context, given)
     const alternatives = (given.alternatives ?? []).map((other, index) => ({
       value: other.value,
       text: other.value,

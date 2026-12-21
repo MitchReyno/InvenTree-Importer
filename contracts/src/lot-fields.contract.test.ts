@@ -1031,22 +1031,62 @@ describe('Research', () => {
     const all = fields({ processing: jobs, match: decided })
     assert.strictEqual(byKey(all, 'parameter:template:201').shownOnly, 'gap_fill_unconfirmed')
     assert.strictEqual(byKey(all, 'name').shownOnly, 'existing_part')
-    const confirmed = fields({
-      processing: jobs,
-      match: decided,
-      fillConfirmations: [
-        {
-          lot_id: lot,
-          part_pk: '77',
-          template_pk: '201',
-          value: '-1.2 V',
-          source: { kind: 'research', proposal_id: id(720) } as never,
-        },
-      ],
-    })
+    const confirmedFill = [
+      {
+        lot_id: lot,
+        part_pk: '77',
+        template_pk: '201',
+        value: '-1.2 V',
+        source: { kind: 'research', proposal_id: id(720) } as never,
+      },
+    ]
+    const confirmed = fields({ processing: jobs, match: decided, fillConfirmations: confirmedFill })
     const fill = byKey(confirmed, 'parameter:template:201')
     assert.isTrue(fill.operator)
     assert.strictEqual(valueOutcome(fill, PROVISIONAL).used, 'accepted')
+    // A kept confirmation counts only while Match still finds the parameter missing.
+    const rechecked = structuredClone(decided)
+    rechecked.lots[0].candidates[0] = { ...rechecked.lots[0].candidates[0], missing: [] } as never
+    const stale = byKey(
+      fields({ processing: jobs, match: rechecked, fillConfirmations: confirmedFill }),
+      'parameter:template:201',
+    )
+    assert.isFalse(stale.operator)
+    assert.strictEqual(stale.shownOnly, 'existing_part')
+    assert.strictEqual(valueOutcome(stale, PROVISIONAL).used, 'shown')
+  })
+
+  test.each([
+    { order: 'the mapped reading first', mapped: 0 },
+    { order: 'the unmapped reading first', mapped: 1 },
+  ])('a template given twice keys each reading by its index, with $order', ({ mapped }) => {
+    const reading = (value: string, mapping: object | null) => ({
+      name: 'Output voltage',
+      value,
+      template: ref(903),
+      category_mapping: mapping,
+      sources: [datasheet],
+      confidence: 'high',
+    })
+    const readings = [reading('-1.2 V', ref(905)), reading('-1.25 V', null)]
+    const twice = research({
+      category: {
+        choice: 'existing',
+        reference: ref(901),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      parameters: mapped === 0 ? readings : [...readings].reverse(),
+    })
+    const all = fields({ processing: processing([researchJob(proposal(720, twice))]) })
+    const mappedField = byKey(all, `parameter:index:${mapped}`)
+    const other = byKey(all, `parameter:index:${1 - mapped}`)
+    assert.strictEqual(mappedField.text, '-1.2 V')
+    assert.isUndefined(mappedField.shownOnly)
+    assert.strictEqual(other.text, '-1.25 V')
+    assert.strictEqual(other.shownOnly, 'no_import_target')
+    const keys = all.map((field) => field.key)
+    assert.strictEqual(new Set(keys).size, keys.length, 'keys are unique')
   })
 
   test('aliases and cross-references are shown only', () => {

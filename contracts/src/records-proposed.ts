@@ -221,6 +221,8 @@ export interface Candidate {
   label: string
   value: string
   template_pk?: string
+  /** A parameter's index in Research's list, which may hold one template more than once. */
+  entry?: number
   step: RecordProposedValueDto['step']
   via?: 'match'
   proposal_id: string
@@ -374,6 +376,7 @@ export function candidatesOf(input: PartInput): Candidate[] {
       }),
     })
   }
+  // TODO(#1136): a template Research gives twice makes two candidates that overwrite each other.
   for (const [index, parameter] of (catalogue?.parameters ?? []).entries()) {
     const template = parameter.template
     const mapping = parameter.category_mapping
@@ -386,6 +389,7 @@ export function candidatesOf(input: PartInput): Candidate[] {
       label: clip(input.label(template.observation_id, parameter.name)),
       value: parameter.value,
       template_pk: template.pk,
+      entry: index,
       step: 'research',
       proposal_id: research.id,
       evidence: citingEvidence(input.media, research.id, parameter, parameter.value),
