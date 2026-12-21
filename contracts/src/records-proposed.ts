@@ -199,6 +199,8 @@ export interface PartInput {
   matchLots: readonly MatchLotDto[]
   capture: CaptureSnapshotDto
   label: (observationId: string, fallback: string) => string
+  /** A `/7` value held for an answer, which Confirm all leaves out (design D9). */
+  held?: (candidate: Candidate) => boolean
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
@@ -788,7 +790,7 @@ export function partProposedValues(input: PartInput): {
       }
       const state = own === undefined ? 'proposed' : 'suggestion'
       values.push(proposedValue(candidate, state, candidate.edit(input.part.id, spec)))
-      if (state === 'proposed' && candidate.apply(next) !== next) {
+      if (state === 'proposed' && !input.held?.(candidate) && candidate.apply(next) !== next) {
         next = candidate.apply(next)
       }
     }
@@ -806,7 +808,10 @@ export function partProposedValues(input: PartInput): {
     return { values: [] }
   }
   // No spec yet: Confirm all starts one, which needs an existing category.
-  const first = startingSpec(input, candidates)
+  const first = startingSpec(
+    input,
+    candidates.filter((candidate) => !input.held?.(candidate)),
+  )
   const blocked = first
     ? 'Confirm all to start this Part from these values, then confirm each change.'
     : 'Research hasn’t proposed an existing category yet; choose the Part in Review.'

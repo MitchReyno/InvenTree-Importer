@@ -1,14 +1,17 @@
 import type { Pool, PoolClient } from 'pg'
 import {
   fieldQuestions,
+  acceptedPartSpec,
   lotFields,
   lotOutcomes,
+  partLeadLot,
   operatorGiven,
   valueOutcome,
   type AgentDecisionSettingsDto,
   type AskedField,
   type AskingField,
   type BatchMatchDto,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type FieldAnswerDto,
   type FieldBasisDto,
@@ -262,16 +265,21 @@ export async function lotAgentOutcomes(
     fillConfirmations: readonly FillConfirmation[]
     mediaKinds?: MediaKinds
   },
-): Promise<Map<string, FieldOutcome[]>> {
+): Promise<{
+  outcomes: Map<string, FieldOutcome[]>
+  /** Each selected lot's created Part's spec with the accepted values it lacks, by Part. */
+  specs: Map<string, CapturePartSpecDto>
+}> {
   const outcomes = new Map<string, FieldOutcome[]>()
+  const specs = new Map<string, CapturePartSpecDto>()
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return outcomes
+    return { outcomes, specs }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
-    return outcomes
+    return { outcomes, specs }
   }
   const settings = await readAgentSettings(client, binding, options.lock)
   const input = {
@@ -284,5 +292,23 @@ export async function lotAgentOutcomes(
   for (const lotId of lotIds) {
     outcomes.set(lotId, lotOutcomes(input, lotId, settings))
   }
-  return outcomes
+  // A Part takes its values from its first active lot, as its record does, selected or not.
+  const partIds = new Set(
+    lotIds.flatMap((lotId) => {
+      const partId = capture.lots.find((lot) => lot.id === lotId)?.part_subject_id
+      return partId ? [partId] : []
+    }),
+  )
+  for (const partId of [...partIds].sort()) {
+    const lead = partLeadLot(capture, partId)
+    if (!lead) {
+      continue
+    }
+    const leadOutcomes = outcomes.get(lead) ?? lotOutcomes(input, lead, settings)
+    const spec = acceptedPartSpec(input, lead, leadOutcomes)
+    if (spec) {
+      specs.set(partId, spec)
+    }
+  }
+  return { outcomes, specs }
 }

@@ -1,4 +1,6 @@
 import type { CaptureSnapshotDto } from './capture.ts'
+import type { CapturePartSpecDto } from './capture-catalogue.ts'
+import type { FieldOutcome } from './value-outcome.ts'
 import { effectiveLotStock } from './capture-stock.ts'
 import { tagKey } from './capture-primitives.ts'
 import { companiesAgree, confirmedSearched, partNumber } from './identifiers.ts'
@@ -1233,4 +1235,46 @@ function amendmentFields(context: LotContext): LotField[] {
     }
   }
   return fields
+}
+
+/**
+ * The lot's created Part spec with each accepted Research parameter it lacks, applied as Confirm
+ * applies one (design D9); undefined when the Part isn't being created or nothing is added.
+ */
+export function acceptedPartSpec(
+  input: LotFieldsInput,
+  lotId: string,
+  outcomes: readonly FieldOutcome[],
+): CapturePartSpecDto | undefined {
+  const lot = input.capture.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return undefined
+  }
+  const context = lotContext(input, lot)
+  if (!context.spec) {
+    return undefined
+  }
+  const candidates = candidatesOf(context.part)
+  let next = context.spec
+  for (const { field, outcome } of outcomes) {
+    if (field.field !== 'parameter' || outcome.from !== 'agent' || outcome.used !== 'accepted') {
+      continue
+    }
+    const candidate = candidates.find(
+      (item) =>
+        item.field === 'parameter' &&
+        field.origin === originOf(item.proposal_id, `/parameters/${item.entry}`),
+    )
+    if (candidate && candidate.current(next) === undefined) {
+      next = candidate.apply(next)
+    }
+  }
+  return next === context.spec ? undefined : next
+}
+
+/** The lot whose values a Part's record and plan use: its first active lot, in Capture's order. */
+export function partLeadLot(capture: CaptureSnapshotDto, partId: string) {
+  return capture.lots.find(
+    (item) => item.part_subject_id === partId && !item.retired && !item.excluded,
+  )?.id
 }

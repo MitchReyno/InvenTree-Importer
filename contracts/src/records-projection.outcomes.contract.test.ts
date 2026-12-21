@@ -14,9 +14,11 @@ import {
   examineFacts,
   examineIdentity,
   examineJob,
+  id,
   lot,
   match,
   material,
+  merged,
   photoRef,
   processing,
   proposal,
@@ -274,5 +276,141 @@ describe('a /7 lot’s other values', () => {
     )
     assert.isNull(record.decision)
     assert.isUndefined(record.asked)
+  })
+})
+
+describe('a /7 Part’s values', () => {
+  const spec = {
+    name: 'Regulator',
+    category: ref(901),
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  }
+  const output = (confidence: string, extra: object = {}) =>
+    research({
+      category: {
+        choice: 'existing',
+        reference: ref(901),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      parameters: [
+        {
+          name: 'Output voltage',
+          value: '-1.2 V',
+          template: ref(903),
+          category_mapping: ref(905),
+          sources: [datasheet],
+          confidence,
+        },
+      ],
+      ...extra,
+    })
+
+  function partRecords(
+    snapshot: CaptureSnapshotDto,
+    jobs: object[],
+    settings: AgentDecisionSettingsDto = PROVISIONAL,
+    identity: object = examineIdentity({}),
+    matchShape: Parameters<typeof match>[0] = {},
+  ) {
+    const read = processing([
+      examineJob(proposal(600, identity), proposal(640, examineFacts(quantity('high')))),
+      ...jobs,
+    ])
+    const result = projectRecords({
+      capture: recordEstimate(snapshot, read, lot),
+      processing: read,
+      lotGroups: null,
+      match: match(matchShape),
+      settings,
+    })
+    validate('BatchRecords', result)
+    return result.records
+  }
+
+  test('a High Research parameter fills a created Part’s spec and is no longer proposed', () => {
+    const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
+      researchJob(proposal(720, output('high'))),
+    ])
+    const parameter = records.find((item) => item.type === 'parameter')
+    assert.ok(parameter, 'the accepted parameter has no record')
+    assert.deepInclude(parameter.fields[0].origin, { kind: 'step', used: 'accepted' })
+    const part = records.find((item) => item.key === `part:${id(10)}`)!
+    assert.isUndefined(part.proposed_values?.find((value) => value.field === 'parameter'))
+  })
+
+  test('a Medium Research parameter stays proposed and unconfirmed, and is not planned', () => {
+    const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
+      researchJob(proposal(720, output('medium'))),
+    ])
+    assert.isUndefined(records.find((item) => item.type === 'parameter'))
+    const part = records.find((item) => item.key === `part:${id(10)}`)!
+    assert.deepInclude(
+      part.proposed_values?.find((value) => value.field === 'parameter'),
+      {
+        used: 'provisional',
+      },
+    )
+  })
+
+  test('a Research MPN on a started Part with no MPN neither blocks nor is planned', () => {
+    const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
+      researchJob(
+        proposal(
+          720,
+          output('high', {
+            manufacturer: {
+              mpn: 'LM337T',
+              company: {
+                choice: 'existing',
+                reference: ref(909),
+                sources: [datasheet],
+                confidence: 'high',
+              },
+              sources: [datasheet],
+              confidence: 'high',
+            },
+          }),
+        ),
+      ),
+    ])
+    assert.isUndefined(records.find((item) => item.type === 'manufacturer_part'))
+    assert.isNull(records.find((item) => item.key === `stock_item:${lot}`)!.decision)
+  })
+
+  test('on an unstarted Part, Confirm all leaves a held MPN out, which stays proposed and held', () => {
+    const lowMpn = examineIdentity({
+      candidates: [
+        {
+          mpn: 'LM317T',
+          manufacturer: 'National Semiconductor',
+          confidence: 'low',
+          sources: [photoRef],
+        },
+      ],
+      questions: { mpn: material },
+    })
+    const records = partRecords(
+      capture({ lot: { part_subject_id: null } }),
+      [researchJob(proposal(720, output('high')))],
+      HOLDING,
+      lowMpn,
+      { merged: merged('LM317T', 'National Semiconductor') },
+    )
+    const part = records.find((item) => item.key === `part:proposed:${lot}`)
+    assert.ok(part, 'no proposed Part for the agent lot')
+    assert.strictEqual(part.decision?.code, 'part_choice_required')
+    assert.deepInclude(
+      part.proposed_values?.find((value) => value.field === 'mpn'),
+      {
+        used: 'held',
+      },
+    )
+    const started = part.confirm_all as { spec?: { manufacturer: unknown } } | undefined
+    assert.ok(started?.spec, 'Confirm all starts no Part')
+    assert.isNull(started.spec.manufacturer)
   })
 })

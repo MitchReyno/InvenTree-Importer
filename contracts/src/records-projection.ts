@@ -34,7 +34,8 @@ import {
 import { stockRecordView } from './records-stock.ts'
 import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
 import type { AgentDecisionSettingsDto } from './agents.ts'
-import { lotOutcomes } from './value-outcome.ts'
+import { lotOutcomes, type FieldOutcome } from './value-outcome.ts'
+import { acceptedPartSpec, partLeadLot } from './lot-fields.ts'
 import {
   agentOrigin,
   agentStockFields,
@@ -42,6 +43,7 @@ import {
   estimateUse,
   agentIssue,
   lotAgentUse,
+  outcomeFor,
   usedValues,
 } from './records-outcomes.ts'
 import {
@@ -50,6 +52,7 @@ import {
   type BatchRecordsDto,
   type RecordDraftOfferDto,
   type RecordOriginDto,
+  type RecordProposedValueDto,
 } from './records.ts'
 
 type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
@@ -869,6 +872,30 @@ export function projectRecords({
       : undefined
   }
 
+  const outcomeCache = new Map<string, FieldOutcome[]>()
+
+  const outcomesOf = (lotId: string) => {
+    let found = outcomeCache.get(lotId)
+    if (!found) {
+      found =
+        match && processing?.pipeline === 'match'
+          ? lotOutcomes(
+              { capture, processing, match, fillConfirmations, mediaKinds },
+              lotId,
+              settings,
+            )
+          : []
+      outcomeCache.set(lotId, found)
+    }
+    return found
+  }
+
+  /** A Part's outcomes: its first active lot's, or for an agent lot with no Part, the lot's own. */
+  const partOutcomes = (partId: string) => {
+    const lead = partLeadLot(capture, partId) ?? partId
+    return capture.lots.some((lot) => lot.id === lead) ? outcomesOf(lead) : []
+  }
+
   const proposedFor = (part: (typeof parts)[number]) =>
     partProposedValues({
       media: mediaKinds,
@@ -878,10 +905,16 @@ export function projectRecords({
       matchLots: matchLotsOf(part.id),
       capture,
       label,
+      held: (candidate) => outcomeFor(partOutcomes(part.id), candidate)?.used === 'held',
     })
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
-  const proposedOf = (part: (typeof parts)[number], { values, confirmAll } = proposedFor(part)) => {
+  const proposedOf = (
+    part: (typeof parts)[number],
+    { values: proposed, confirmAll } = proposedFor(part),
+    fills: (value: RecordProposedValueDto) => boolean = () => false,
+  ) => {
+    const values = usedValues(partOutcomes(part.id), proposed, fills)
     return {
       ...(values.length ? { proposed_values: values.slice(0, 64) } : {}),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
@@ -1075,7 +1108,29 @@ export function projectRecords({
 
   for (const part of parts) {
     if (part.choice.mode === 'create') {
-      const spec = part.choice.spec
+      const own = part.choice.spec
+      const lead = partLeadLot(capture, part.id)
+      // Accepted Research parameters the spec lacks fill it, as the plan holds them (design D9).
+      const spec =
+        (lead &&
+          match &&
+          processing?.pipeline === 'match' &&
+          acceptedPartSpec(
+            { capture, processing, match, fillConfirmations, mediaKinds },
+            lead,
+            outcomesOf(lead),
+          )) ||
+        own
+
+      const added = (templatePk: string | undefined) =>
+        templatePk !== undefined &&
+        !own.parameters.some(
+          (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
+        ) &&
+        spec.parameters.some(
+          (item) => !isDraftReference(item.template) && item.template.pk === templatePk,
+        )
+
       const proposed = proposedFor(part)
       // A lot's proposal can set its Part's values (suggested tags), so those count too.
       const origin = confirmedOrigins(
@@ -1106,7 +1161,11 @@ export function projectRecords({
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
-        ...proposedOf(part, proposed),
+        ...proposedOf(
+          part,
+          proposed,
+          (value) => value.field === 'parameter' && added(value.template_pk),
+        ),
       })
       if (spec.manufacturer) {
         record({
@@ -1172,7 +1231,21 @@ export function projectRecords({
           state: 'new',
           target: { kind: 'parameter', part_subject_id: part.id, template_pk: template.pk },
           part_ids: [part.id],
-          fields: [field('value', parameter.value, origin.parameter(template.pk, parameter.value))],
+          fields: [
+            field(
+              'value',
+              parameter.value,
+              added(template.pk)
+                ? agentOrigin(
+                    origin.parameter(template.pk, parameter.value),
+                    outcomeFor(partOutcomes(part.id), {
+                      field: 'parameter',
+                      template_pk: template.pk,
+                    }),
+                  )
+                : origin.parameter(template.pk, parameter.value),
+            ),
+          ],
         })
       }
     } else if (part.choice.mode === 'set') {
@@ -1215,7 +1288,8 @@ export function projectRecords({
       revision: '0',
       choice: { mode: 'unset' as const },
     }
-    const { values, confirmAll } = partProposedValues({
+    const lotOutcomes = outcomesOf(lot.id)
+    const { values: proposed, confirmAll } = partProposedValues({
       media: mediaKinds,
       part: draft as (typeof parts)[number],
       startFor: [lot.id],
@@ -1224,7 +1298,11 @@ export function projectRecords({
       matchLots: (match?.lots ?? []).filter((item) => item.lot_id === lot.id),
       capture,
       label,
+      // A held value stays proposed, but Confirm all starts the Part without it (design D9).
+      held: (candidate) => outcomeFor(lotOutcomes, candidate)?.used === 'held',
     })
+    // Nothing fills an unstarted Part's fields: starting its spec is the operator's write.
+    const values = usedValues(lotOutcomes, proposed, () => false)
     if (!values.length) {
       continue
     }
@@ -1504,11 +1582,6 @@ export function projectRecords({
 
   const partIds = new Set(parts.map((part) => part.id))
 
-  const outcomesOf = (lotId: string) =>
-    match && processing?.pipeline === 'match'
-      ? lotOutcomes({ capture, processing, match, fillConfirmations, mediaKinds }, lotId, settings)
-      : []
-
   for (const lot of activeLots) {
     const outcomes = outcomesOf(lot.id)
     const estimates = inheritsEstimate(lot)
@@ -1568,8 +1641,12 @@ export function projectRecords({
       estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
     })
     const proposedValues = [...lotValues, ...stock.values]
-    const values = usedValues(outcomes, proposedValues)
     const filled = agentStockFields(outcomes, stock.fields, proposedValues)
+    const values = usedValues(
+      outcomes,
+      proposedValues,
+      (value) => value.field === 'quantity' || filled.some((item) => item.name === value.field),
+    )
     const asked = askedLines(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,

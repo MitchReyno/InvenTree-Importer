@@ -1,0 +1,203 @@
+import { assert, describe, test } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import {
+  validate,
+  type CapturePartSpecDto,
+  type CaptureSnapshotDto,
+  type LotAgentUse,
+} from '@invimport/contracts'
+import { materialize, type LotStageInputs } from '#/review/model.ts'
+import { EMPTY_REVIEW_CONTEXT } from '#/capture/review-context.service.ts'
+
+describe('a /7 lot’s agent values in its plan', () => {
+  const context = randomUUID()
+
+  function observation(model: string, pk: string, mapping?: object) {
+    return {
+      id: randomUUID(),
+      model,
+      pk,
+      target_context_id: context,
+      label: `${model} ${pk}`,
+      observed_at: '2026-12-01T00:00:00.000Z',
+      ...(mapping ? { mapping } : {}),
+    }
+  }
+  const ref = (value: ReturnType<typeof observation>) => ({
+    observation_id: value.id,
+    target_context_id: context,
+    model: value.model,
+    pk: value.pk,
+  })
+
+  const category = observation('category', '81', { kind: 'category' })
+  const template = observation('parameter_template', '201', {
+    kind: 'parameter_template',
+    model_type: 'part.part',
+    enabled: true,
+  })
+  const link = observation('category_parameter', '301', {
+    kind: 'category_parameter',
+    category_id: '81',
+    template_id: '201',
+  })
+  const location = observation('location', '43')
+
+  /** An agent-made lot taking its estimate, on a Part the operator started. */
+  function snapshot() {
+    const partId = randomUUID()
+    const lotId = randomUUID()
+    const spec: CapturePartSpecDto = {
+      name: 'Regulator',
+      category: ref(category),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    } as unknown as CapturePartSpecDto
+    const value = {
+      id: randomUUID(),
+      source_id: randomUUID(),
+      title: 'Bench bag',
+      revision: '9',
+      archived: false,
+      updated_at: '2026-12-01T00:00:00.000Z',
+      actor_id: randomUUID(),
+      target_context_id: context,
+      defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(location) } },
+      parts: [{ id: partId, label: 'Regulator', revision: '2', choice: { mode: 'create', spec } }],
+      lots: [
+        {
+          id: lotId,
+          label: 'Regulator tube',
+          revision: '2',
+          contribution_key: randomUUID(),
+          part_subject_id: partId,
+          quantity: { mode: 'inherit' },
+          location: { mode: 'inherit' },
+          origin: 'agent',
+          estimated_quantity: '50',
+        },
+      ],
+      notes: [],
+      observations: [category, template, link, location],
+      cursor: { stream_id: randomUUID(), sequence: '4' },
+    } as unknown as CaptureSnapshotDto
+    validate('CaptureSnapshot', value)
+    return { capture: value, partId, lotId, spec }
+  }
+
+  const stage = (lotId: string, agent: LotAgentUse) =>
+    new Map<string, LotStageInputs>([[lotId, { images: [], fills: [], agent }]])
+
+  const facts = (material: ReturnType<typeof materialize>, subjectId: string) =>
+    JSON.parse(
+      material.subjects.find((item) => item.subjectId === subjectId)!.bytes.toString('utf8'),
+    ) as Record<string, unknown>
+
+  const codes = (material: ReturnType<typeof materialize>) =>
+    material.issues.map((item) => item.code)
+
+  test('without an accepted estimate the lot needs its quantity, as before', () => {
+    const { capture, lotId } = snapshot()
+    assert.include(codes(materialize(capture, [lotId])), 'quantity_required')
+  })
+
+  test('an accepted estimate is planned as the quantity and bound, with nothing to accept', () => {
+    const { capture, lotId } = snapshot()
+    const agent: LotAgentUse = {
+      values: [{ key: 'quantity', value: '50', used: 'accepted' }],
+      quantity: '50',
+      held: [],
+      unconfirmed: [],
+    }
+    const material = materialize(
+      capture,
+      [lotId],
+      new Map(),
+      EMPTY_REVIEW_CONTEXT,
+      new Set(),
+      null,
+      stage(lotId, agent),
+    )
+    assert.notInclude(codes(material), 'quantity_required')
+    assert.deepEqual(facts(material, lotId).effectiveQuantity, { mode: 'set', value: '50' })
+    assert.deepEqual((facts(material, lotId).stageInputs as { agent: unknown }).agent, agent)
+  })
+
+  test('a held value is asked about first, and an unconfirmed one blocks after it', () => {
+    const { capture, lotId } = snapshot()
+    const held = materialize(
+      capture,
+      [lotId],
+      new Map(),
+      EMPTY_REVIEW_CONTEXT,
+      new Set(),
+      null,
+      stage(lotId, {
+        values: [],
+        held: ['quantity'],
+        unconfirmed: ['packaging'],
+      }),
+    )
+    assert.include(codes(held), 'field_unanswered')
+    assert.notInclude(codes(held), 'value_unconfirmed')
+    // A held estimate leaves the lot with no quantity, which it still needs.
+    assert.include(codes(held), 'quantity_required')
+
+    const unconfirmed = materialize(
+      capture,
+      [lotId],
+      new Map(),
+      EMPTY_REVIEW_CONTEXT,
+      new Set(),
+      null,
+      stage(lotId, {
+        values: [{ key: 'packaging', value: 'Tube', used: 'provisional' }],
+        quantity: '50',
+        held: [],
+        unconfirmed: ['packaging'],
+      }),
+    )
+    assert.deepEqual(
+      codes(unconfirmed).filter((code) => code !== 'location_required'),
+      ['value_unconfirmed'],
+    )
+  })
+
+  test('a created Part is planned and reviewed with its accepted values, and unchanged without', () => {
+    const { capture, partId, lotId, spec } = snapshot()
+    const plain = materialize(capture, [lotId])
+    const parameters = [{ template: ref(template), category_mapping: ref(link), value: '-1.2 V' }]
+    const accepted = { ...spec, parameters } as unknown as CapturePartSpecDto
+    const withAgent = materialize(
+      capture,
+      [lotId],
+      new Map(),
+      EMPTY_REVIEW_CONTEXT,
+      new Set(),
+      null,
+      new Map(),
+      new Map([[partId, accepted]]),
+    )
+    const part = facts(withAgent, partId).part as { choice: { spec: { parameters: unknown[] } } }
+    assert.deepEqual(part.choice.spec.parameters, parameters)
+    assert.deepEqual(
+      materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        null,
+        new Map(),
+        new Map(),
+      ).subjects.map((item) => item.digest.toString('hex')),
+      plain.subjects.map((item) => item.digest.toString('hex')),
+    )
+    assert.notDeepEqual(
+      withAgent.subjects.map((item) => item.digest.toString('hex')),
+      plain.subjects.map((item) => item.digest.toString('hex')),
+    )
+  })
+})

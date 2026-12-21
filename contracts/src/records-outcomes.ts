@@ -20,17 +20,36 @@ const FIELD_WORDS: Record<AskingField, string> = {
   condition: 'condition',
 }
 
-/** The model's field a proposed value stands for; tags and context values have none. */
-function fieldKey(value: RecordProposedValueDto) {
+const MODEL_KEYS: Record<string, string> = {
+  quantity: 'quantity',
+  packaging: 'packaging',
+  batch: 'date_code',
+  condition: 'condition',
+  mpn: 'mpn',
+  name: 'name',
+  description: 'description',
+  category: 'category',
+}
+
+/**
+ * The agent's outcome for the field a proposed value or Review candidate stands for: none for the
+ * operator's own context, a field the model doesn't place (tags, notes), or one the operator gave.
+ */
+export function outcomeFor(
+  outcomes: readonly FieldOutcome[],
+  value: { field: string; template_pk?: string; step?: string },
+) {
   if (value.step === 'context') {
     return undefined
   }
-  if (value.field === 'batch') {
-    return 'date_code'
-  }
-  return ['quantity', 'packaging', 'condition', 'mpn'].includes(value.field)
-    ? value.field
-    : undefined
+  const key = MODEL_KEYS[value.field]
+  return outcomes.find(
+    (item) =>
+      item.outcome.from === 'agent' &&
+      (value.field === 'parameter'
+        ? item.field.field === 'parameter' && item.field.template_pk === value.template_pk
+        : key !== undefined && item.field.key === key),
+  )?.outcome
 }
 
 /** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */
@@ -113,20 +132,24 @@ function conditionOf(value: RecordProposedValueDto): StockConditionDto | undefin
 }
 
 /**
- * The proposed values as their outcomes use them: an accepted value fills its field, so it is no
- * longer proposed; any other agent value says how it is used.
+ * The proposed values as their outcomes use them: an accepted value that `fills` its field is no
+ * longer proposed; one that fills nothing (an unstarted Part's) stays as it was; any other agent
+ * value says how it is used.
  */
 export function usedValues(
   outcomes: readonly FieldOutcome[],
   values: readonly RecordProposedValueDto[],
+  fills: (value: RecordProposedValueDto) => boolean,
 ): RecordProposedValueDto[] {
   return values.flatMap((value) => {
-    const key = value.state === 'proposed' ? fieldKey(value) : undefined
-    const outcome = key ? agentOutcome(outcomes, key) : undefined
+    const outcome = value.state === 'proposed' ? outcomeFor(outcomes, value) : undefined
     if (!outcome || outcome.used === 'blank') {
       return [value]
     }
-    return outcome.used === 'accepted' ? [] : [{ ...value, ...use(outcome) }]
+    if (outcome.used === 'accepted') {
+      return fills(value) ? [] : [value]
+    }
+    return [{ ...value, ...use(outcome) }]
   })
 }
 

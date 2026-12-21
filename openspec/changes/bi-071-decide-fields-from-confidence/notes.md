@@ -755,6 +755,22 @@ The survey found that no agent value fills a record field today. A field shows c
   - Mutations caught: dropping the lock, not planning the estimate, dropping the issue.
 - **Not yet covered:** an end-to-end approval refused after a settings change, through the real routes. That needs the pipeline fixture in `tests/records/records-proposed.integration.test.ts` with an agent lot that takes its estimate. Task 5.2 stays unticked until it is written.
 
+### PR-B task 5C: a Part's values by their outcomes
+
+- **The Part's lot.** A Part's record and plan take their outcomes from its first active lot in Capture's order (`partLeadLot`), whichever lots are selected. An agent lot with no Part uses its own.
+- **Unstarted Part.** Every value stays proposed. A held value is marked `used: 'held'` and left out of Confirm all (`PartInput.held`), both when starting a spec and when applying proposals to a created one.
+- **Created Part.** `acceptedPartSpec` applies each accepted Research parameter the spec lacks, through the Review candidate's own `apply`, so Confirm and the plan apply a value the same way.
+  - Records render the Part from that spec, marking the added parameters `used: 'accepted'` and no longer proposing them.
+  - Preparation plans and reviews from a capture copy holding it (`withAgentSpecs` in `review/model.ts`), so a Part with no additions keeps its bytes.
+  - An accepted value that fills nothing stays proposed as it was: a started Part's Research MPN, or any value on an unstarted Part.
+- **One pairing.** `outcomeFor` pairs a proposed value or a candidate with its field, by model key, or by template for a parameter.
+- **A fix before commit.** My first edit of `usedValues` cut the helpers between it and `fieldKey`. Restored from a backup and redone as targeted replacements.
+- Tests:
+  - four Part cases in `records-projection.outcomes.contract.test.ts`;
+  - `review/model.agent-values.test.ts`: planning, issue order, a held estimate still needing a quantity, and the Part's spec with its bytes unchanged without additions.
+  - Mutations caught: dropping the held filter, `acceptedPartSpec` adding nothing, keeping an accepted parameter proposed, preparation ignoring the accepted spec.
+- **Task 5.2's end-to-end approval refusal after a settings change** is left to task 6's sequence test, which drives preparation and approval with settings events. A preparable lot whose values change with the settings needs a lead's custom outputs on the full pipeline fixture, and the sequence test builds that state. What it relies on is already pinned: the settings change alters the lot's review digest (5B), and approval re-derives the material and refuses a changed review.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

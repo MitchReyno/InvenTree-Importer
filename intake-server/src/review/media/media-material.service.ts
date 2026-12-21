@@ -4,6 +4,7 @@ import {
   lotAgentUse,
   lotLocationGroups,
   mediaKindsOf,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type MediaKinds,
 } from '@invimport/contracts'
@@ -87,7 +88,7 @@ async function lotStageInputs(
   snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
   options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<Map<string, LotStageInputs>> {
+): Promise<{ inputs: Map<string, LotStageInputs>; specs: Map<string, CapturePartSpecDto> }> {
   const batchId = snapshot.id
   const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
@@ -97,11 +98,17 @@ async function lotStageInputs(
     snapshot.lots.map((lot) => lot.id),
   )
   const fills = allFills.filter((fill) => selected.has(fill.lot_id))
-  const outcomes = await lotAgentOutcomes(client, config, snapshot, [...selected].sort(), {
-    lock: options.lock,
-    fillConfirmations: allFills,
-    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
-  })
+  const { outcomes, specs } = await lotAgentOutcomes(
+    client,
+    config,
+    snapshot,
+    [...selected].sort(),
+    {
+      lock: options.lock,
+      fillConfirmations: allFills,
+      ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+    },
+  )
   const selections = options.mediaEnabled ? await currentImageSelections(client, batchId) : []
   const inputs = new Map<string, LotStageInputs>()
   for (const lotId of [...selected].sort()) {
@@ -126,7 +133,7 @@ async function lotStageInputs(
       inputs.set(lotId, { images, fills: lotFills, ...(agent ? { agent } : {}) })
     }
   }
-  return inputs
+  return { inputs, specs }
 }
 
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
@@ -143,7 +150,16 @@ export async function materializeWithMedia(
       mediaEnabled: false,
       lock,
     })
-    const base = materialize(snapshot, selectedIds, new Map(), context, new Set(), null, stage)
+    const base = materialize(
+      snapshot,
+      selectedIds,
+      new Map(),
+      context,
+      new Set(),
+      null,
+      stage.inputs,
+      stage.specs,
+    )
     if (base.companies?.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
@@ -187,6 +203,11 @@ export async function materializeWithMedia(
     return base
   }
   const linkedMediaSubjects = new Set(media.evidence.flatMap((value) => value.linked_subject_ids))
+  const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
+    mediaEnabled: true,
+    lock,
+    mediaKinds: mediaKindsOf(media.evidence),
+  })
   const material = materialize(
     snapshot,
     selectedIds,
@@ -194,11 +215,8 @@ export async function materializeWithMedia(
     context,
     linkedMediaSubjects,
     lotLocationGroups(media.evidence),
-    await lotStageInputs(client, config, snapshot, selectedIds, {
-      mediaEnabled: true,
-      lock,
-      mediaKinds: mediaKindsOf(media.evidence),
-    }),
+    stage.inputs,
+    stage.specs,
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

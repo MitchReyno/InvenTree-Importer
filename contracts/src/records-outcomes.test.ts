@@ -119,6 +119,7 @@ test('an accepted value leaves the proposals; a suggestion beside the operatorâ€
       outcome('condition', 'provisional', { reasons: ['medium'] }),
     ],
     values,
+    () => true,
   )
   assert.deepEqual(
     used.map((value) => [value.field, value.used]),
@@ -161,4 +162,12 @@ test('a lot binds the values that fill its fields, and plans only an accepted es
   })
   assert.strictEqual(lotAgentUse([text(outcome('quantity', 'accepted'), '50')])?.quantity, '50')
   assert.isUndefined(lotAgentUse([text(outcome('condition', 'shown'), 'Used')]))
+})
+
+test('an accepted value that fills nothing stays proposed as it was', () => {
+  const value = proposed('mpn', 'LM317T')
+  assert.deepEqual(
+    usedValues([outcome('mpn', 'accepted')], [value], () => false),
+    [value],
+  )
 })

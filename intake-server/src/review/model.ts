@@ -2,7 +2,12 @@ import { captureContextRecords } from '#/capture/context-input.ts'
 import { validatePartSpec, PartSpecError } from '#/capture/part-spec.ts'
 import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { InventoryPartSpecDto } from '@invimport/contracts'
-import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
+import type {
+  CapturePartSpecDto,
+  CaptureSnapshotDto,
+  ManualEffectDto,
+  ManualIssueDto,
+} from '@invimport/contracts'
 import {
   agentIssue,
   type LotAgentUse,
@@ -272,9 +277,27 @@ function lotFactsVersion(hasMedia: boolean, hasStageInputs: boolean) {
   return hasMedia ? 'manual-lot-review/2' : 'manual-lot-review/1'
 }
 
+function withAgentSpecs(
+  snapshot: CaptureSnapshotDto,
+  specs: ReadonlyMap<string, CapturePartSpecDto>,
+): CaptureSnapshotDto {
+  if (!specs.size) {
+    return snapshot
+  }
+  return {
+    ...snapshot,
+    parts: snapshot.parts.map((part) => {
+      const spec = specs.get(part.id)
+      return spec && part.choice.mode === 'create'
+        ? { ...part, choice: { ...part.choice, spec } }
+        : part
+    }),
+  }
+}
+
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
-  snapshot: CaptureSnapshotDto,
+  captured: CaptureSnapshotDto,
   selectedIds: string[],
   mediaDigests: ReadonlyMap<string, string> = new Map(),
   context: CaptureReviewContext = EMPTY_REVIEW_CONTEXT,
@@ -284,7 +307,11 @@ export function materialize(
   lotGroups: LotLocationGroups | null = null,
   /** `/7` lots' confirmed images and fills; a lot with neither keeps its earlier fact bytes. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
+  /** `/7` created Parts' specs with the accepted agent values they lack (design D9). */
+  agentSpecs: ReadonlyMap<string, CapturePartSpecDto> = new Map(),
 ): ManualMaterial {
+  // The plan, and the Part's review, use the spec with its accepted values.
+  const snapshot = withAgentSpecs(captured, agentSpecs)
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
   const supplier = supplierDraft(snapshot)
