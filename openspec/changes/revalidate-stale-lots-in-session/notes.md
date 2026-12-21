@@ -324,6 +324,72 @@ The round 1 fixes were verified. Round 2 found one blocking and thirteen non-blo
 - **An output the session ignored.** It is not sent again until something new goes stale on that lineage. That bounds wakes by the session's own outputs.
 - **Invariant windows.** The scoped invariants and the claim-eligibility invariant, which needs both `lotMayRun` and Match's gate, were read against D5's settle-then-notify order. Found no remaining always-true claim.
 
+### Review round 3 (Opus subagent on `12b3e0e21`)
+
+The round 2 fixes were verified. Round 3 found one blocking and ten non-blocking findings, all fixed in the plan; none goes to the issue register.
+
+**Blocking**
+
+1. **A question asked in the hold window was never listed.** The window is after Match settled revision 4 and before the session acknowledged it. Such a question was recorded under revision 3 and never listed in a decision notice, breaking the open-question invariant. The fix is the coordinator's choice, option (a), applied in D8, the D3 readers table, the sessions spec ("A question while the lot is held"), task 5's RED cases and the sequence-test events:
+
+   - A Research or Images session's `ask` about a lot is refused as correctable while `identityPinCurrent` fails for that lot, with "This lot's identity changed. Acknowledge its new identity (read_inbox) before asking about it."
+   - BI-072's `flag` about a lot follows the same rule.
+   - `close_question` is allowed, since closing is what the notice asks for.
+   - The lead has no working revision for a lot, so its `ask` and `flag` are not refused and record the Match row's revision.
+
+   Now every stored lot-session question carries the revision the session had acknowledged, which equals the row's at that moment. A question under an older revision was therefore asked before the change and is listed once the lot may run, so the invariant holds. A new invariant says no `/7` question about a lot was stored while its session's check failed.
+
+**Non-blocking**
+
+1. **The pipe in the hold key split the state-table cell.** The key now reads `<search or stale>`. Remark had added an empty seventh column to the whole state table in round 2; it is removed. Every table in the change was checked for literal pipes: none is left, and each table's rows now have the same cell count.
+2. **The state table's decision-item row** now carries D5's conditions: a newly listed output, or an unstarted lineage whose identity this request replaced; and a binding that continues, judged against the row's current outcome.
+3. **Task 5's Outcome** now says the session's effective revision, and the row's for the lead.
+4. **Task 4 RED cases added:** a same-revision search listing only already-listed outputs sends nothing; a kept copy staled again sends an item (D5 states it).
+5. **The basis for `bindingContinues` at request time.** D5 now says it is the row's current outcome. A New Part decision that continues the lineage is covered by settlement's continuation `match` item.
+6. **Two invariants** now add "or its binding did not continue".
+7. **"Claimed again once the identity settles"** now uses a different MPN, so the item is the new revision's `match` item. A same-content republish to a finished session sends `identity_decision` (`processing/match/queue.service.ts:195-205`).
+8. **An unstarted member at the same revision** now gets the same-revision item when the request replaced the row's identity, one rule in D5. D4's first-turn sentence names the item, and task 4 has the case.
+9. **Holds.** `holdStoppedLots` sends only on a lineage's transition to not allowed. It sends none while the lineage has a hold for the lot newer than its latest decision item, read from the lineage's inbox. The sessions spec's singular "the hold" now holds; there is a scenario "One hold until the session is told to decide" and a new invariant.
+10. **A session's own amendment.** `requestSearch` takes `requestedBy`, the lineage of the Research proposal behind the request, from the three calls in `processing/match/identity-work.service.ts` (`:389` `askWithoutSearch`, `:501` `applyAmendment`, `:699` `applyNote`). That lineage gets no hold, since Match's gate already holds it (`processing/match/gate.service.ts:75-84`). Added to D5, the sessions spec ("The session's own amendment"), task 4 and an invariant.
+
+**Pre-review impact check of the fixes**
+
+- **`ask` and `flag` refusal (B1).**
+  - `grep -rn "addQuestion(" intake-server/src`: one writer, `agents/tools/handlers.service.ts:3462` (`ask`), so the refusal covers every question write.
+  - `flag` is BI-072's and unbuilt; the rule is recorded for its handler.
+  - `grep -rn "pinnedIdentityCurrent(" intake-server/src/agents/tools/handlers.service.ts`: `:2980` (`publish`), the sibling the new refusal mirrors. `requireDeliveredSources` at `:1644` reads the sealed pins, already in D3.
+  - Order: the check runs under the capture lock `withSession` takes, before the insert, as `publish`'s does.
+- **`requestedBy` (NB10).** `grep -rn "requestSearch(" intake-server/src`, the 12 call sites listed in round 2:
+  - The three in `processing/match/identity-work.service.ts` (`:389`, `:501`, `:699`) pass it; the fix applies.
+  - The rest (`stable-identity.service.ts:240`, `:250`; `match.service.ts:199`, `:375`, `:462`; `correction.service.ts:256`, `:331`, `:347`; `choice.service.ts:100`) come from the lead, the operator or a sweep, and pass none, so every group holding the lot is eligible.
+- **The hold transition (NB9).** The rule reads the lineage's inbox items (`identity_hold`, `match`, `identity_decision`), which are never deleted. `grep -rn "identity_hold\|identity_decision" intake-server/src` has no matches (unbuilt), so nothing else writes those kinds. `match` items are written only by `sendMatchItem` (`grep -rn "sendMatchItem(" intake-server/src`: `processing/match/queue.service.ts:211`, the definition at `:268`).
+- **The same-revision rule (NB2, NB4, NB5, NB8).** It is evaluated after `requestSearch`'s row write, reading the row's current outcome. `grep -rn "bindingContinues(" intake-server/src`: `processing/match/modes.service.ts:57` (the definition), `:220`, `:356`, `processing/match/queue.service.ts:130`, `processing/match/gate.service.ts:140`. These are unchanged; the rule reuses the function.
+- **Tables (NB1).** Checked every Markdown table in the change by counting cells per row (`grep -n "^|" <file> | awk -F'|' '{print NF}'`) for design.md, tasks.md, proposal.md, notes.md and the specs. Each table is consistent after the fix.
+
+### Coordinator's adversarial pass before review round 4 (2026-12-21)
+
+**Gap: a hold not closed by an item.** The round-3 hold dedupe suppresses a hold while the lineage has an `identity_hold` for the lot newer than its latest `match` or `identity_decision` item. Some holds were never followed by either. The sequence:
+
+1. A started lineage has no output on the lot yet; Research is still working on it.
+2. A correction holds it.
+3. The lead republishes the same content. The revision is the same, nothing is newly listed and the lineage has started, so no `identity_decision` item is sent. No `match` item is sent either: the revision is unchanged and `workingUnder` holds.
+4. A later correction sends no hold, so the session works blind and is never told the lot can run again.
+
+Fix (one rule, design D5, state table, sessions spec, task 4, sequence test):
+
+- A lineage holding an unanswered hold for the lot now also gets the same-revision `identity_decision` item. The item is sent even when its list of outputs and questions is empty; its reason then says the lot can be worked on again and there is nothing to decide.
+- `claimPinnedIdentity`'s basis repair sends the same item when it makes the identity current again without a search.
+- The item's conditions are now: a newly listed output, an unstarted lineage whose identity was replaced, or a lineage holding an unanswered hold for the lot.
+- New spec scenario "Same content after a hold, nothing to decide".
+- New task 4 RED case.
+- New invariant: every `identity_hold` delivered to a lineage is followed by a `match` or `identity_decision` item for the lot once the lot may run, unless the lineage is no longer live or its binding did not continue.
+- No repeated wakes: each item answers exactly one hold, and the next hold needs a new transition to not allowed.
+
+The coordinator also checked these and found them sound:
+
+- **`ask` refused mid-hold, then a same-content republish.** Once the stale identity is replaced, `identityPinCurrent` holds again (same revision, current identity), so `ask` is allowed from then on.
+- **BI-072's blocking-question response to an override notice on a lot that is not held.** Unaffected: the refusal applies only while the session's identity check for that lot fails.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.

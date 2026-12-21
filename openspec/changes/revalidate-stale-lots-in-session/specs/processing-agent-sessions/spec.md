@@ -25,8 +25,8 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 #### Scenario: Claimed again once the identity settles
 
 - **GIVEN** that waiting one-lot Research session, after a reading correction staled its lot's identity
-- **WHEN** the lead publishes the lot's identity again and Match settles it
-- **THEN** the worker claims the session, which receives the `match` item for the lot and runs, and is not queued again before that turn
+- **WHEN** the lead publishes the lot's identity again with a different MPN and Match settles it
+- **THEN** the worker claims the session, which receives the `match` item for the lot's new revision and runs, and is not queued again before that turn
 
 ### Requirement: The session is told what went stale and why
 
@@ -61,6 +61,24 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 - **GIVEN** a Research session whose output P on lot A cites Examine's identity, while the operator's identity correction for A stands
 - **WHEN** Examine publishes A's identity again and the operator's identity stays in force at the same revision
 - **THEN** P is no longer current, and the session receives one item naming A's identity at the same revision and P as an output to keep or revise
+
+#### Scenario: One hold until the session is told to decide
+
+- **GIVEN** a running Research session holding lot A, whose identity a reading correction has just staled, sending the session a hold
+- **WHEN** the lead publishes A's identity with a different MPN before Match settles
+- **THEN** the session gets no second hold, and gets one decision item once Match settles
+
+#### Scenario: Same content after a hold, nothing to decide
+
+- **GIVEN** a running Research session holding lot A, with no output on A yet, held after a reading correction staled A's identity
+- **WHEN** the lead publishes A's identity with the same content
+- **THEN** the session gets one item saying A can be worked on again with nothing to decide, and a later correction of A sends it a new hold
+
+#### Scenario: The session's own amendment
+
+- **GIVEN** a Research session and an Images session both holding lot A
+- **WHEN** the Research session amends A's identity and the app merges it
+- **THEN** the Images session gets a hold for A and the Research session does not, since it already waits on its own amendment
 
 #### Scenario: The hold alone does not wake a session
 
@@ -164,13 +182,19 @@ An identity change SHALL close no question. A `/7` session SHALL be able to clos
 
 ### Requirement: Sessions work under an identity revision
 
-A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one. It SHALL NOT publish or keep an output for a lot unless the lot's identity is current at that revision.
+A `/7` Research or Images session SHALL work under the identity revision it was sealed with until it acknowledges a `match` item carrying a later one. It SHALL NOT publish or keep an output for a lot, ask about it or flag it unless the lot's identity is current at that revision.
 
 #### Scenario: Changed between a read and a publish
 
 - **GIVEN** a Research session that read lot A at identity revision 3
 - **WHEN** the operator corrects A's identity, and the session then publishes for A
 - **THEN** the output is refused as stale, and nothing is stored
+
+#### Scenario: A question while the lot is held
+
+- **GIVEN** a Research session working under lot A's revision 3, after Match settled A at revision 4 and before the session reads its `match` item
+- **WHEN** the session asks the operator about lot A
+- **THEN** it is refused, telling the session to acknowledge A's new identity first, and no question is stored; after `read_inbox` the same question is accepted under revision 4
 
 #### Scenario: Acknowledged, then published
 
