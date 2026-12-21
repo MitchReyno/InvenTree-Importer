@@ -172623,7 +172623,8 @@
           "checked_at",
           "expires_at",
           "checked",
-          "model_count"
+          "model_count",
+          "models"
         ],
         "properties": {
           "hold_id": {
@@ -172686,6 +172687,78 @@
                 "type": "null"
               }
             ]
+          },
+          "models": {
+            "anyOf": [
+              {
+                "maxItems": 200,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "older",
+                    "default",
+                    "efforts",
+                    "default_effort",
+                    "usable"
+                  ],
+                  "properties": {
+                    "id": {
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "type": "string"
+                    },
+                    "older": {
+                      "type": "boolean"
+                    },
+                    "default": {
+                      "type": "boolean"
+                    },
+                    "efforts": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                        "type": "string"
+                      }
+                    },
+                    "default_effort": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "usable": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -172709,7 +172782,8 @@
                 "checked_at",
                 "expires_at",
                 "checked",
-                "model_count"
+                "model_count",
+                "models"
               ],
               "properties": {
                 "hold_id": {
@@ -172767,6 +172841,78 @@
                     {
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "models": {
+                  "anyOf": [
+                    {
+                      "maxItems": 200,
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "older",
+                          "default",
+                          "efforts",
+                          "default_effort",
+                          "usable"
+                        ],
+                        "properties": {
+                          "id": {
+                            "minLength": 1,
+                            "maxLength": 128,
+                            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "maxLength": 80,
+                            "type": "string"
+                          },
+                          "older": {
+                            "type": "boolean"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "efforts": {
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                              "type": "string"
+                            }
+                          },
+                          "default_effort": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "usable": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     },
                     {
                       "type": "null"
@@ -172901,7 +173047,8 @@
                   "checked_at",
                   "expires_at",
                   "checked",
-                  "model_count"
+                  "model_count",
+                  "models"
                 ],
                 "properties": {
                   "hold_id": {
@@ -172959,6 +173106,78 @@
                       {
                         "minimum": 0,
                         "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "models": {
+                    "anyOf": [
+                      {
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "name",
+                            "older",
+                            "default",
+                            "efforts",
+                            "default_effort",
+                            "usable"
+                          ],
+                          "properties": {
+                            "id": {
+                              "minLength": 1,
+                              "maxLength": 128,
+                              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]*(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            "name": {
+                              "minLength": 1,
+                              "maxLength": 80,
+                              "type": "string"
+                            },
+                            "older": {
+                              "type": "boolean"
+                            },
+                            "default": {
+                              "type": "boolean"
+                            },
+                            "efforts": {
+                              "maxItems": 12,
+                              "type": "array",
+                              "items": {
+                                "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                                "type": "string"
+                              }
+                            },
+                            "default_effort": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^[a-z][a-z0-9_-]{0,31}(?![\\s\\S])",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "usable": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        }
                       },
                       {
                         "type": "null"

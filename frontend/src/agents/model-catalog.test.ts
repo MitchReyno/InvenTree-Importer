@@ -25,16 +25,23 @@ function builtin(fields: Partial<AgentProviderCatalogDto>, reads?: CatalogReads)
 }
 
 test('a list that is fine is read again; one that failed or never worked is tried again', () => {
-  expect(listRead(claude({}))).toEqual({ name: 'Read again', busy: false, warn: false })
+  expect(listRead(claude({}))).toEqual({
+    name: 'Read again',
+    busy: false,
+    warn: false,
+    offered: true,
+  })
   expect(listRead(claude({ state: 'failed', failure: 'timeout' }))).toEqual({
     name: 'Try again',
     busy: false,
     warn: true,
+    offered: true,
   })
   expect(listRead(builtin({ state: 'never_read', failure: 'timeout' }))).toEqual({
     name: 'Try again',
     busy: false,
     warn: true,
+    offered: true,
   })
 })
 
@@ -42,16 +49,21 @@ test('a list from an earlier sign-in keeps its state through its reread: busy wh
   // As the server answers it: the state names the list shown, `reading` the read (`catalogState`
   // and `readUnderway` in `intake-server/src/agents/model-catalog/api.service.ts`).
   const rereading = claude({ state: 'stale_sign_in', read_underway: true })
-  expect(listRead(rereading)).toEqual({ name: 'Read again', busy: true, warn: false })
+  expect(listRead(rereading)).toEqual({
+    name: 'Read again',
+    busy: true,
+    warn: false,
+    offered: true,
+  })
   const failed = claude({ state: 'stale_sign_in', read_underway: false, failure: 'timeout' })
-  expect(listRead(failed)).toEqual({ name: 'Try again', busy: false, warn: true })
+  expect(listRead(failed)).toEqual({ name: 'Try again', busy: false, warn: true, offered: true })
   const retried = claude({ state: 'stale_sign_in', read_underway: true, failure: 'timeout' })
-  expect(listRead(retried)).toEqual({ name: 'Try again', busy: true, warn: true })
+  expect(listRead(retried)).toEqual({ name: 'Try again', busy: true, warn: true, offered: true })
 })
 
 test('a setup token’s built-in list is the provider’s answer, so it is read again without a warning', () => {
   const view = builtin({ state: 'not_listed', failure: 'not_listed' })
-  expect(listRead(view)).toEqual({ name: 'Read again', busy: false, warn: false })
+  expect(listRead(view)).toEqual({ name: 'Read again', busy: false, warn: false, offered: true })
 })
 
 test('one read at a time: a read the server runs, or one just asked for, is busy', () => {
@@ -61,6 +73,7 @@ test('one read at a time: a read the server runs, or one just asked for, is busy
     name: 'Try again',
     busy: true,
     warn: true,
+    offered: true,
   })
   // The other provider's read leaves this one free.
   expect(catalogViews(modelCatalog(), true, undefined, ASKED).codex.asked).toBe(false)
@@ -71,10 +84,10 @@ test('one read at a time: a read the server runs, or one just asked for, is busy
 test('a first read that has run long can be started over, and is busy again once asked', () => {
   const first = builtin({ state: 'reading' })
   expect(first.waiting).toBe(true)
-  expect(listRead(first)).toEqual({ name: 'Read again', busy: true, warn: false })
+  expect(listRead(first)).toEqual({ name: 'Read again', busy: true, warn: false, offered: true })
 
   const overdue = builtin({ state: 'reading' }, OVERDUE)
-  expect(listRead(overdue)).toEqual({ name: 'Read again', busy: false, warn: false })
+  expect(listRead(overdue)).toEqual({ name: 'Read again', busy: false, warn: false, offered: true })
   expect(catalogLine(overdue, NOW)).toBe(
     'Reading Claude’s models… This is taking longer than usual.',
   )

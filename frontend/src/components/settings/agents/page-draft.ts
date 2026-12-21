@@ -25,7 +25,7 @@ export const METHODS = [
 /** A credential the agent VM checked and holds unsaved. The browser keeps this reference only. */
 export type HeldCredential = Pick<
   CredentialHoldDto,
-  'hold_id' | 'checked_at' | 'expires_at' | 'model_count'
+  'hold_id' | 'checked_at' | 'expires_at' | 'model_count' | 'models'
 >
 
 /** What the draft does to one sign-in method's credential when the page saves. */

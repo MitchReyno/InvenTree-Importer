@@ -8,6 +8,7 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
+import { AgentCatalogModels } from './agent-model-catalog.ts'
 import { SessionHistoryAttempt, SessionLatestStatus, SessionState } from './sessions.ts'
 import { STEP_INSTRUCTIONS_MAX_CHARACTERS } from './step-instructions.ts'
 import type { AgentSelectionDto } from './agent-selection.ts'
@@ -506,6 +507,8 @@ export const CredentialHold = object({
   expires_at: IsoTime,
   checked: Type.Union([Type.Literal('provider'), Type.Literal('shape_only')]),
   model_count: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+  /** The models the check listed, shown before Save; null when it listed none it could keep. */
+  models: Type.Union([AgentCatalogModels, Type.Null()]),
 })
 export const CredentialHolds = object({ holds: Type.Array(CredentialHold, { maxItems: 16 }) })
 export const CredentialRelease = object({ idempotency_key: Id, hold_id: HoldId })

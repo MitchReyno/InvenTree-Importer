@@ -36187,6 +36187,15 @@ export interface components {
             expires_at: string;
             checked: "provider" | "shape_only";
             model_count: number | null;
+            models: {
+                id: string;
+                name: string;
+                older: boolean;
+                default: boolean;
+                efforts: string[];
+                default_effort: string | null;
+                usable: boolean | null;
+            }[] | null;
         };
         CredentialHolds: {
             holds: {
@@ -36197,6 +36206,15 @@ export interface components {
                 expires_at: string;
                 checked: "provider" | "shape_only";
                 model_count: number | null;
+                models: {
+                    id: string;
+                    name: string;
+                    older: boolean;
+                    default: boolean;
+                    efforts: string[];
+                    default_effort: string | null;
+                    usable: boolean | null;
+                }[] | null;
             }[];
         };
         CredentialRelease: {
@@ -36233,6 +36251,15 @@ export interface components {
                 expires_at: string;
                 checked: "provider" | "shape_only";
                 model_count: number | null;
+                models: {
+                    id: string;
+                    name: string;
+                    older: boolean;
+                    default: boolean;
+                    efforts: string[];
+                    default_effort: string | null;
+                    usable: boolean | null;
+                }[] | null;
             };
         } | {
             /** @constant */

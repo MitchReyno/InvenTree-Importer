@@ -125,15 +125,11 @@ test('a provider card’s switch, sign-in and default model save with the steps,
   // The key is checked in the card's dialog, so the help names no host environment variable.
   expect(signInHelp('Codex').queryByText('OPENAI_API_KEY')).not.toBeInTheDocument()
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
-  // Codex's API-key list isn't read until the switch saves, so the ID is typed.
-  pick(
-    screen.getByRole('combobox', { name: 'Research' }),
-    'Use “gpt-6.1-sol” with Codex',
-    'gpt-6.1-sol',
-  )
+  // Codex's API-key list isn't read until the switch saves, so the saved list is offered.
+  pick(screen.getByRole('combobox', { name: 'Research' }), 'GPT-6.1-Sol gpt-6.1-sol', 'gpt-6.1-sol')
   pick(
     within(codex).getByRole('combobox', { name: 'Default model' }),
-    'Use “gpt-6-luna” with Codex',
+    'GPT-6-Luna gpt-6-luna',
     'gpt-6-luna',
   )
   await saved(() =>

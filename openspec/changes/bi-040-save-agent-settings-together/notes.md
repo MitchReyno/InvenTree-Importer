@@ -3566,6 +3566,53 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 No blocking finding; the loop stops. One non-blocking finding, fixed in the plan: a lost reply leaves a checked-list row with no hold record, which clean-up didn't remove. Clean-up now removes it when it deletes that orphaned version, with a regression in task 20.3.
 
+## 2026-12-21 — Task 20.1: readers of the check answer, the hold and the catalogue rows
+
+Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`, `model_count`/`modelCount`, `claudeApiModels(`, `requestVersionRead(`, `agent_vm_model_catalog`, `agent_credential_in_use`, `credentialCommandServer`, `replyAnswer`, across `intake-server/src`, `contracts/src` and `frontend/src`.
+
+- **Guest answers.** `api-key.ts` (`models()`, the `check` action) and `claude-token-check.ts` (`checkClaudeToken`) build the held answer; both have the pages in hand. The guest's catalogue reads already trim pages (`trimModelsPage`) and validate them with `claudeApiModels` before sending (`api-key.ts` `keyCatalogReader`, `credential-catalog.ts`), so a check does the same. Codex keys get no pages (`openAiModels` IDs only; decision 15).
+- **Frames and protocol.** `COMMAND_FRAME_LIMIT` is used by the guest server (`credential-command.ts`, request read and answer send) and the coordinator (`coordinator.ts`, command send and answer read). Only the answer direction moves to `CATALOG_FRAME_BYTES`. `COMMAND_PROTOCOL` is read by the coordinator's greeting; `/3` joins `LEGACY_COMMAND_PROTOCOLS` so a guest still on it is refused as outdated.
+- **Answer validators.** The coordinator (`commandAnswer` → `keyAnswer` and the token decoder) and the API (`replyAnswer` → `guestCommandAnswer`) share one validator, so the guest's `models_pages` and the worker's `listed` need two shapes: the worker accepts the guest's, the API the worker's.
+- **Worker.** `session-worker-main.ts` passes `commandBridge.credentialCommand` as the channel's runner; the list row is written there, between the bridge's answer and the sealed reply.
+- **API.** `credential-holds.service.ts` `checkedHold` builds the hold reply; `agent-page.service.ts` adopts, retires, selects and calls `requestVersionRead` in the save transaction, where the publish goes. Grants in `processing/grants.ts`.
+- **Clean-up.** `credential-cleanup.repository.ts` works on hold rows only. Departure from decision 15's wording: a list row goes when its hold is `deleted`, or when no hold names it ten minutes after it was written (the API records the hold within the request's deadline, so such a row can never get one). This needs no guest call.
+- **Catalogue.** `catalogReadDue` reads a requested row first, so the save's request replaces the published list (`model-catalog.service.ts`). The frontend's `signInsSaved` marks and refetches.
+
+## 2026-12-21 — Task 20: implementation notes and pre-review impact check
+
+- **Design reference:** the Bench Intake Redesign artifact has no model row state for a list read at check time. The nearest boards are S9 (Read again) and R5 (model list states), so the card uses S9's popover with no action and the picker uses R5's quiet note in the list. Departure recorded here and on the PR.
+- **Method switch:** before this change a switch of sign-in method with no save showed "Reading…" (the #1013 marker in `agents/model-catalog.ts`). The page now asks for the saved method's lists and applies the draft on top (`draft-lists.ts`), so a switch shows the saved list marked as from an earlier sign-in with "The list for the API key is read after you save." That marker is removed.
+- **Expired hold:** a hold the server said ran out is treated as no change, so its list goes away, as the spec's Discard and expiry case asks.
+- **Sequence test:** `check-list.sequence.integration.test.ts` (harness `intake/check-list-sequence`, 12 seeds in CI) generates checks, unlisted checks, saves and worker reads that begin before a save and land after it. After every step no version's row moves to an earlier list or loses a list without a later read, and a save that adopts a listed hold shows that list, not as from an earlier sign-in. It stands in for the plan's extension of the catalogue sequence test, which drives the scope rows, not the version rows.
+- **Impact check (readers, siblings, ordering, clearing):**
+  - Readers of the held answer: `rg "outcome: 'held'"` outside tests finds only the guest (`credential-command.ts`, `api-key.ts`); every worker reply passes `storeCheckList`, and the API's `checkedHold` now requires `listed`.
+  - Readers of `CredentialHold`: the hold reply, `GET` holds, the frontend `CardCredential` and `HeldCredential`; `sameCredential` and `saveRequest` read only `hold_id`.
+  - Replays: a check's reply is replayed from `idempotency_record`, whose 256 KiB limit fits a 64 KiB list.
+  - Ordering: the list row is written before the reply, and the publish runs after `selectCredentialVersion` and before `requestVersionRead` in the save transaction, so the read that follows always replaces it.
+  - Clearing: clean-up removes a list with its deleted hold, or an orphan after 10 minutes; adoption never deletes it, and the published catalogue row is the version's own.
+- **Checks:** intake typecheck; new unit, integration and sequence tests; the affected PostgreSQL and functional files; frontend typecheck, lint, build and every frontend test, with load-related timeouts rerun alone and passing. Five server mutants and two frontend mutants were caught.
+
+## 2026-12-21 — Task 20 review round 1 (Codex, 729b6e9d3)
+
+- Codex read no files on the first run, so it was resumed with a corrective message, after which it read the diff and the plan.
+- No blocking findings. Two non-blocking ones, both fixed before merge:
+  - A Codex key replaced without a list kept the saved key's "Key can't use" marks. `draftLists` now clears `usable` on an after-Save list, since it was read for the saved key.
+  - A picker whose provider's first read is still running left out the after-Save note. The waiting branch now adds it, as the card line already did.
+- Impact check of the fixes: `usable` is read only by `modelOption` and `chosenOption`, and a held Claude list never carries it. The waiting branch's note uses the same helper as the other notes.
+- Also in this commit: the Settings fixture's Claude checks list the current models, and its save publishes an adopted hold's list (`fakeModelCatalog().published`, citing `publishCheckList`), for the demo.
+
+## 2026-12-21 — Task 20 review round 2 (Codex, cbb9ef20c)
+
+- Codex again read no files at first and was resumed. No blocking findings, and no regressions from the round 1 fixes. Two non-blocking findings, both fixed before merge:
+  - The Settings fixture's simulated read landed a subscription list over a published API-key list. It now keeps the key's method and the API source, as the server reads a key's version.
+  - A saved list whose reread failed kept its failure state under a credential change, without the earlier-sign-in mark. It is now marked, and keeps Try again.
+- Impact check: the failed-list change is read by `catalogLine`, the card's list warning, `listRead` (Try again stays, since the reread failed) and the picker's earlier-sign-in note, which replaces the failure note for this case. The fixture change affects only the fixture page and its test.
+
+## 2026-12-21 — Task 20 review round 3 (Codex, 14dc71d29)
+
+- Codex declined its shell at first and was resumed. No blocking findings; the failed-list fix behaves as intended.
+- One low, fixture-only finding: under `?models=setup_token` a saved key's read landed the setup token's built-in list. This is the same class as round 2's fixture finding (the simulated read ignored the version's method). So rather than patch the case, the fixture now decides every landed read by the method in one place (`landedList`): a key's version lands the current list from the API, a setup token's the same again, any other the current list. Tested in both fixture states.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3589,3 +3636,4 @@ No blocking finding; the loop stops. One non-blocking finding, fixed in the plan
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
 - \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.
 - Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
+- \#1131 — a provider usage limit is reported as a connection failure. High.

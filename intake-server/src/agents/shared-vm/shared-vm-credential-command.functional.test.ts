@@ -121,7 +121,7 @@ describe('shared-vm-credential-command', () => {
     const log = captureLogs(t)
     const runner = claudeVersionRunner({
       store: versions,
-      check: async () => ({ outcome: 'accepted', modelCount: 1 }),
+      check: async () => ({ outcome: 'accepted', modelCount: 1, pages: [] }),
       keeper: { retire: async () => 'retired', release: async () => {} },
     })
     const store = {
