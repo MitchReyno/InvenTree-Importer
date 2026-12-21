@@ -17,11 +17,6 @@ import {
 } from './credentials/credential-versions.ts'
 
 export const STATUS_PROTOCOL = 'bench-provider-status/3'
-/** Earlier guests' greetings; the coordinator refuses each and reports its guest outdated. */
-export const LEGACY_STATUS_PROTOCOLS = [
-  'bench-provider-status/1',
-  'bench-provider-status/2',
-] as const
 /** In the credential container's private `/tmp`; reached only through `docker exec`. */
 export const STATUS_SOCKET = '/tmp/bench-status/status.sock'
 /** The guest's own bound on one read, cleanup included; the coordinator gives up a little later. */
