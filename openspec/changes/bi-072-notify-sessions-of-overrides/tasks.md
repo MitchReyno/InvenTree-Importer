@@ -274,7 +274,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 9.2 RED: add the cases above and run them failing.
 
-- [ ] 9.3 GREEN: the brief entry, the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
+- [ ] 9.3 GREEN: the brief entry (each slot built through the `BriefValuesEntry` schema check, since the blank slot's TypeScript type leaves `value` and `from` optional), the publish checks, the reliance half of `valueNotices` (between the override half's two passes, so an override its stale rows expose is told in the same item), the skip, the same-item branch's `fieldsSuperseded` call and the backstops.
 
 - [ ] 9.4 Verify the named files, `pnpm test`, `pnpm test:frontend`, `pnpm build`, `pnpm lint:frontend` and the impact analysis before commit.
 

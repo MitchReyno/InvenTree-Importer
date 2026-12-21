@@ -296,7 +296,8 @@ const examined = object({
 /**
  * One of a lot's four facts in force, in the record's form, with who gave it and how BI-071's rule
  * uses it: nothing is blank; the operator's value is accepted; Examine's is accepted, provisional
- * or held, and one it could not determine is held or blank. `ref` is what `relies_on.values` names.
+ * or held, or blank when its record is stale or withdrawn (D1); one it could not determine is held
+ * or blank. `ref` is what `relies_on.values` names.
  */
 const lotValue = <F extends string, V extends TSchema>(field: F, value: V) => {
   const slot = <T extends TSchema, R extends TSchema, U extends TSchema>(
@@ -312,7 +313,7 @@ const lotValue = <F extends string, V extends TSchema>(field: F, value: V) => {
       object({ kind: Type.Literal('operator') }),
       Type.Literal('accepted'),
     ),
-    slot(value, examined, uses(['accepted', 'provisional', 'held'])),
+    slot(value, examined, uses(['accepted', 'provisional', 'held', 'blank'])),
     slot(unknownValue, examined, uses(['held', 'blank'])),
   ])
 }

@@ -55753,7 +55753,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -55814,7 +55814,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -55869,7 +55869,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -55924,7 +55924,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -64756,7 +64756,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -64817,7 +64817,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -64872,7 +64872,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -64927,7 +64927,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -67999,7 +67999,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -68060,7 +68060,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -68115,7 +68115,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -68170,7 +68170,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -70223,7 +70223,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -70284,7 +70284,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -70339,7 +70339,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -70394,7 +70394,7 @@ export interface components {
                                 stage: "examine";
                                 proposal_id: string;
                             };
-                            used: "accepted" | "provisional" | "held";
+                            used: "accepted" | "provisional" | "held" | "blank";
                             ref: string;
                         } | {
                             /** @constant */
@@ -72436,7 +72436,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -72497,7 +72497,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -72552,7 +72552,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -72607,7 +72607,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -74657,7 +74657,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -74718,7 +74718,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -74773,7 +74773,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -74828,7 +74828,7 @@ export interface components {
                             stage: "examine";
                             proposal_id: string;
                         };
-                        used: "accepted" | "provisional" | "held";
+                        used: "accepted" | "provisional" | "held" | "blank";
                         ref: string;
                     } | {
                         /** @constant */
@@ -77016,7 +77016,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -77077,7 +77077,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -77132,7 +77132,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -77187,7 +77187,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -79357,7 +79357,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -79418,7 +79418,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -79473,7 +79473,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -79528,7 +79528,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -82050,7 +82050,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -82111,7 +82111,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -82166,7 +82166,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -82221,7 +82221,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -84397,7 +84397,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -84458,7 +84458,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -84513,7 +84513,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */
@@ -84568,7 +84568,7 @@ export interface components {
                                     stage: "examine";
                                     proposal_id: string;
                                 };
-                                used: "accepted" | "provisional" | "held";
+                                used: "accepted" | "provisional" | "held" | "blank";
                                 ref: string;
                             } | {
                                 /** @constant */

@@ -122,8 +122,9 @@ test('a value change’s reference is valueRef of the value in force, never of i
   assert.notStrictEqual(state('clear'), state('unknown'))
 })
 
-test('lotValues builds each slot from the value in force, in the fields’ order', () => {
+test('lotValues builds each slot from the value in force and BI-071’s use, in the fields’ order', () => {
   const entry = lotValues({
+    settings: { low_confidence: 'provisional', important_fields: ['quantity', 'date_code'] },
     values: {
       packaging: { operator: operatorValue('packaging', { mode: 'set', value: { kind: 'reel' } }) },
       date_code: { agent: agentField('date_code') },
@@ -154,10 +155,25 @@ test('lotValues builds each slot from the value in force, in the fields’ order
       ['condition', null, 'blank', sha256(`{"field":"condition","lot_id":"${lot}","value":null}`)],
     ],
   )
-  const blank = lotValues({
-    values: { date_code: { agent: agentField('date_code'), used: 'blank' } },
+  // An undetermined date code that doesn't matter is blank, by the default settings.
+  const unimportant = lotValues({ values: { date_code: { agent: agentField('date_code') } } })
+  assert.strictEqual(unimportant.values[2].used, 'blank')
+  // D1: Examine's value from a stale or withdrawn record stays in force, shown as not used.
+  const stale = lotValues({
+    values: { quantity: { agent: agentField('quantity', '10'), stale: true } },
   })
-  assert.strictEqual(blank.values[2].used, 'blank')
+  assert.deepEqual([stale.values[0].value, stale.values[0].used], ['10', 'blank'])
+  // The operator's value is accepted whether or not Examine's record is stale.
+  const given = lotValues({
+    values: {
+      quantity: {
+        agent: agentField('quantity', '10'),
+        operator: operatorValue('quantity', { mode: 'set', value: '12' }),
+        stale: true,
+      },
+    },
+  })
+  assert.deepEqual([given.values[0].value, given.values[0].used], ['12', 'accepted'])
 })
 
 test('no builder makes a state the server could not: each is a named refusal', () => {
@@ -257,24 +273,39 @@ test('no builder makes a state the server could not: each is a named refusal', (
     [() => valueChange(null as never), /ValueChange refuses/],
     [() => overrideChange({ extra: 1 } as never), /OverrideChange refuses/],
     [() => lotValues({ values: { mpn: {} } } as never), /LotValues refuses/],
-    // A use the rule never gives the value's source.
-    [
-      () =>
-        lotValues({ values: { quantity: { agent: agentField('quantity', '10'), used: 'shown' } } }),
-      /LotValues refuses/,
-    ],
+    // `used` is the rule's, never an option; `stale` needs an Examine value.
     [
       () =>
         lotValues({
-          values: {
-            quantity: {
-              operator: operatorValue('quantity', { mode: 'set', value: '10' }),
-              used: 'provisional',
-            },
-          },
-        }),
+          values: { quantity: { agent: agentField('quantity', '10'), used: 'shown' } },
+        } as never),
       /LotValues refuses/,
     ],
+    [() => lotValues({ values: { quantity: { stale: true } } }), /LotValues refuses.*stale/],
+    // An operator value is a value or a new-Part decision, never both or neither.
+    [
+      () =>
+        overrideChange({
+          input: input('quantity', agentField('quantity', '500'), {
+            via: 'edit',
+            value: '5,000',
+            decision: 'new_part',
+          } as never),
+        }),
+      /OverrideChange refuses/,
+    ],
+    [
+      () =>
+        overrideChange({
+          input: input('mpn', agentField('mpn', 'LM317T'), {
+            via: 'edit',
+            decision: 'new_part',
+          } as never),
+        }),
+      /OverrideChange refuses/,
+    ],
+    // A Match decision's manufacturer is a catalogue company, never a drafted name.
+    [() => operatorValue('manufacturer', { name: 'Acme' }, 'match'), /OperatorValue refuses/],
   ]
   for (const [build, refused] of refusals) {
     assert.throws(build, refused)

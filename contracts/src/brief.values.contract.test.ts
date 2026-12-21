@@ -49,6 +49,8 @@ test('a values entry’s value, source and use agree, as BI-071’s rule gives t
     [0, { value: { unknown: true }, from: operator, used: 'accepted' }],
     [0, { value: '10', from: facts, used: 'held' }],
     [2, { value: { unknown: true }, from: facts, used: 'blank' }],
+    // D1: a value in force from a stale or withdrawn facts record is shown as not used.
+    [0, { value: '10', from: facts, used: 'blank' }],
   ]
   for (const [index, changes] of valid) {
     validate('BriefPage', page(withValue(index, changes)))
@@ -63,7 +65,6 @@ test('a values entry’s value, source and use agree, as BI-071’s rule gives t
     // Examine never clears a value, and its four facts are never only shown.
     [0, { value: { cleared: true } }],
     [0, { used: 'shown' }],
-    [0, { used: 'blank' }],
     [2, { used: 'accepted' }],
   ]
   for (const [index, changes] of refused) {

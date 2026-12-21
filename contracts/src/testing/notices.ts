@@ -1,4 +1,9 @@
 import { Type, type TObject, type TSchema } from '@sinclair/typebox'
+import {
+  AgentDecisionSettings,
+  DEFAULT_DECISION_SETTINGS,
+  type AgentDecisionSettingsDto,
+} from '../agents.ts'
 import { BriefValuesEntry, type BriefValuesEntryDto } from '../brief.ts'
 import { CaptureQuantity, type CaptureSnapshotDto } from '../capture.ts'
 import { CapturePartSpec, ManufacturerDraftValue } from '../capture-catalogue.ts'
@@ -26,7 +31,7 @@ import {
   type OverrideChangeDto,
   type ValueChangeDto,
 } from '../sessions.ts'
-import type { ValueUse } from '../value-outcome.ts'
+import { valueOutcome, type ValueUse } from '../value-outcome.ts'
 import {
   valueInForce,
   valueOverride,
@@ -36,6 +41,7 @@ import {
   type RecordValue,
   type ReliedField,
   type ValueField,
+  type ValueInForce,
   type ValueInput,
 } from '../value-in-force.ts'
 import { checkedArgument, checkedPart } from './checked.ts'
@@ -106,16 +112,30 @@ function checkedAgent(label: string, field: ValueField, agent: LotField) {
   return agent
 }
 
+/** `OperatorValue`'s two shapes, closed, so a value and a decision cannot be mixed. */
+const OperatorShape = Type.Union([
+  object({
+    via: Type.Union([Type.Literal('edit'), Type.Literal('answer'), Type.Literal('match')]),
+    value: Type.Unknown(),
+  }),
+  object({ via: Type.Literal('match'), decision: Type.Literal('new_part') }),
+])
+/** A Match decision links a Part, whose manufacturer is a catalogue company. */
+const MATCHED_MANUFACTURER = object({ company_pk: PositivePk })
+
 /** Refuses an operator value Capture's readers could not give. */
 function checkedOperator(label: string, field: ValueField, operator: OperatorValue) {
-  checkedArgument(label, operator)
+  checkedPart(label, OperatorShape, operator)
   if (operator.via === 'match' && !IDENTITY.includes(field)) {
     refused(label, `/operator/via: a Match decision gives no ${field}`)
   }
   if ('decision' in operator) {
-    return operator.decision === 'new_part' ? operator : refused(label, '/operator/decision')
+    return operator
   }
   checkedPart(label, OPERATOR_VALUES[field], operator.value)
+  if (operator.via === 'match' && field === 'manufacturer') {
+    checkedPart(label, MATCHED_MANUFACTURER, operator.value)
+  }
   return operator
 }
 
@@ -294,52 +314,80 @@ export function valueChange(options: { lot_id?: string; input?: ValueInput } = {
   })
 }
 
-/** One fact's sides, and how BI-071's rule uses the value in force. */
+/** One fact's sides; `stale` when the value in force is Examine's from a stale or withdrawn record. */
 interface SlotInput {
   agent?: LotField
   operator?: OperatorValue
-  used?: ValueUse
+  stale?: true
 }
 
 const LotValuesOptions = object({
   lot_id: Type.Optional(Id),
+  settings: Type.Optional(AgentDecisionSettings),
   values: Type.Optional(
     Type.Object(
       Object.fromEntries(
-        RELIED_VALUE_FIELDS.map((field) => [field, Type.Optional(Type.Object({}))]),
+        RELIED_VALUE_FIELDS.map((field) => [
+          field,
+          Type.Optional(
+            object({
+              agent: Type.Optional(Type.Object({})),
+              operator: Type.Optional(Type.Object({})),
+              stale: Type.Optional(Type.Literal(true)),
+            }),
+          ),
+        ]),
       ),
       { additionalProperties: false },
     ),
   ),
 })
 
-/** What the rule gives each source when the caller names no use. */
-function defaultUse(from: ReturnType<typeof valueInForce>['from'], value: unknown): ValueUse {
-  if (!from) {
+/**
+ * How BI-071's rule uses the value in force (design D1). The operator's is rule 1's `accepted`;
+ * with no value it is blank; Examine's from a stale or withdrawn record has no field in
+ * `lotFields`, so it is blank; otherwise `valueOutcome` decides, told whether the operator gave it.
+ */
+function slotUse(
+  input: ValueInput,
+  from: ValueInForce['from'],
+  stale: boolean,
+  settings: AgentDecisionSettingsDto,
+): ValueUse {
+  if (!from || (from.kind === 'agent' && stale)) {
     return 'blank'
   }
-  return from.kind === 'agent' && value !== null && typeof value === 'object' && 'unknown' in value
-    ? 'held'
-    : 'accepted'
+  if (!input.agent) {
+    return 'accepted'
+  }
+  return valueOutcome({ ...input.agent, operator: from.kind === 'operator' }, settings).used
 }
 
 /**
- * A Research brief's values entry for the default lot, each slot built from `valueInForce`:
- * Examine's quantity of 10 accepted, and no packaging, date code or condition.
+ * A Research brief's values entry for the default lot, each slot built from `valueInForce` and
+ * BI-071's `valueOutcome` under `settings` (the defaults unless given): Examine's quantity of 10,
+ * and no packaging, date code or condition.
  */
 export function lotValues(
-  options: { lot_id?: string; values?: Partial<Record<ReliedField, SlotInput>> } = {},
+  options: {
+    lot_id?: string
+    settings?: AgentDecisionSettingsDto
+    values?: Partial<Record<ReliedField, SlotInput>>
+  } = {},
 ): BriefValuesEntryDto {
   const label = 'LotValues'
   checkedArgument(label, options)
   checkedPart(label, LotValuesOptions, options)
   const lot = options.lot_id ?? TEST_IDS.lot
+  const settings = options.settings ?? DEFAULT_DECISION_SETTINGS
   const defaults: Partial<Record<ReliedField, SlotInput>> = {
     quantity: { agent: agentField('quantity', '10') },
   }
   const values = RELIED_VALUE_FIELDS.map((field) => {
     const slot = options.values?.[field] ?? defaults[field] ?? {}
-    checkedArgument(label, slot)
+    if (slot.stale && !slot.agent) {
+      refused(label, `/values/${field}/stale names no Examine value`)
+    }
     const input = checkedInput(label, {
       field,
       agent: slot.agent,
@@ -355,7 +403,7 @@ export function lotValues(
         : from.kind === 'operator'
           ? { kind: 'operator' }
           : { kind: 'agent', stage: from.step, proposal_id: from.proposal_id },
-      used: slot.used ?? defaultUse(from, value),
+      used: slotUse(input, from, slot.stale === true, settings),
       ref: valueRef(lot, field, value),
     }
   })
