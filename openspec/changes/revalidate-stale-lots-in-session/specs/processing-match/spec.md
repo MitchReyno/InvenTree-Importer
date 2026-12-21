@@ -2,7 +2,7 @@
 
 ### Requirement: The identity revision follows what the identity says
 
-A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, or which of them could not be determined. Which proposal, stage or operator gave a value, and match notes, SHALL NOT count.
+A lot's identity revision SHALL advance only when what its identity says changes: its MPN, manufacturer, aliases with their kinds, which of them could not be determined, or, for an operator's identity, its other identifiers such as a SKU. Which proposal, stage or operator gave a value, and match notes, SHALL NOT count.
 
 #### Scenario: The same identifiers from a new identity
 
@@ -21,6 +21,18 @@ A lot's identity revision SHALL advance only when what its identity says changes
 - **GIVEN** a lot at identity revision 3 from Examine's identity
 - **WHEN** the operator confirms the same MPN and manufacturer
 - **THEN** the lot stays at revision 3
+
+#### Scenario: The operator corrects the MPN
+
+- **GIVEN** a lot at identity revision 3 whose operator identity gives MPN 74HC00
+- **WHEN** the operator corrects the MPN to 74HCT00
+- **THEN** the lot moves to revision 4, and outputs published under revision 3 are no longer current
+
+#### Scenario: The operator changes only a SKU
+
+- **GIVEN** a lot at identity revision 3 whose operator identity gives MPN 74HC00 and supplier SKU 296-1563-5-ND
+- **WHEN** the operator changes the SKU to 296-1564-5-ND
+- **THEN** the lot moves to revision 4
 
 #### Scenario: A new alias
 

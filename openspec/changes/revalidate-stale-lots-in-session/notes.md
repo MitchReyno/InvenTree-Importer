@@ -62,7 +62,7 @@ Options at the time: A, close identity questions automatically (the draft's reco
 
 Status: decided 2026-12-21 — A.
 
-- **A. Every identity change keeps the lot (chosen):** Examine's, an operator's correction or Part choice, and another session's amendment.
+- **A. Every identity change keeps the lot (chosen):** Examine's republished identity, an operator's identity correction, and another session's amendment. The question Mitch answered named operator identity corrections, not Part choices. Afterwards the coordinator told him that a Part choice relinking the lot to a different Part is a Match decision, not an identity change, and still requeues the stage; he did not object. So a Part choice that changes the lot's Capture binding still requeues (design D4).
 - B. Only the brief's cases keep the lot.
 
 Design D4. Task 4.
@@ -83,12 +83,12 @@ Design D8. Task 5.
 
 ### What the plan found in the code (2026-12-21)
 
-Checked against `main` at `714d79591`. Paths are under `intake-server/src`.
+Checked against `main` at `714d79591`. Paths are under `intake-server/src` unless they start with a package or with `intake-server/`.
 
 - **Release happens in two places, not one.** `onLeadIdentity` ends the successors' work at once (`releaseSuccessor`, then `supersedeJobAttempts`), and the requeue comes later from Match's settlement: `reconcileOutcomeStages` continues a session only when `continuable` (`processing/match/queue.service.ts:126`) finds the lot's identity proposals are its sealed ones plus its own amendments, and otherwise queues the stage again. That second path is also how an operator's identity correction and another session's amendment release a lot today.
 - **After the first turn, a lot already waits.** `memberClaim` releases only before the group's first turn; afterwards a broken pin makes the lot wait (`memberBlock`, block `identity`) until the next identity releases it. So the group behaviour this change needs (one lot waiting while others run) exists.
 - **The continuation exists.** `sendMatchItem` already moves a running session to a new outcome, mode and identity revision when it acknowledges the item (`effectiveMatch`), and every `/7` grouped lot input seals `match.identity_revision` (`processing/lot-claim.service.ts:407`). The change widens who gets it rather than adding a path.
-- **Pins are immutable and one per output.** `processing_proposal_match` has the proposal as its primary key and an immutable trigger (`migrations/0051_identify.sql:89-98`). An output cannot be re-pinned, so a kept output must be a new proposal (RV-1).
+- **Pins are immutable and one per output.** `processing_proposal_match` has the proposal as its primary key and an immutable trigger (`intake-server/migrations/0051_identify.sql:89-98`). An output cannot be re-pinned, so a kept output must be a new proposal (RV-1).
 - **An `identity` change kind exists** (`contracts/src/sessions.ts:489-502`: revision from and to, and changed fields), used by the amendment merge (`tellIdentity`, `processing/match/identity-work.service.ts:329`). The decision notice reuses it.
 - **Research outputs cite identity proposals.** The synthetic Research cites its pinned identities as `proposal` sources (`agents/session/synthetic-turn.ts:221`), and `requireDeliveredSources` refuses a cited proposal outside the sealed pins (`agents/tools/handlers.service.ts:1644`). So a retired identity cascades staleness to Research outputs, and citation acceptance has to move with the identity revision (design D3).
 - **A region correction keeps the evidence version** (`observation_version_mismatch`, `capture/evidence-observations.service.ts:1148-1150`), which settles the brief's unverified point about pinned media sets (design D10).
@@ -143,7 +143,7 @@ Tried against it, and what was folded in:
 - **The operator answering a question asked before the identity changed.** Checked `answerSessionQuestion` and `answerPlan` (`processing/sessions/session-answers.service.ts:76-91`, `:156-250`): the only capture edits are a quantity from a number step and a note; it checks the question is open, at the expected question revision, of the current attempt and input, before writing. So an answer cannot commit an identity edit; it commits as today, and Mitch chose no confirmation step (RV-7).
 - **An answer and a close at once.** Both lock the question row after the capture lock (the answer through `lockQuestion` after `lockProcessingAttempt`; the close runs in `withSession` with `capture: true`). Whichever commits first wins; the answer then fails `stale_question` (its `state === 'open'` check) and the close is refused naming the answer. Both orders are in the sequence test's events and in spec scenarios. Lock order to confirm in task 5.1.
 - **Who may close.** First draft said "its own lineage". An open question of an earlier attempt already reads as superseded (`history-entries.service.ts:308`), and `replaces` accepts only the current attempt's (`handlers.service.ts:2058-2068`), so `close_question` follows the same rule.
-- **A new state or not.** Using `superseded` plus a closure row keeps every reader of `processing_question.state` (CHECK in `migrations/0006_processing.sql:89`: open, answered, superseded) and `ask`'s dedupe (`question-dedupe.service.ts:58`: only open and answered are live) as they are, so a closed question can be asked again. Task 5.1 lists every reader to confirm.
+- **A new state or not.** Using `superseded` plus a closure row keeps every reader of `processing_question.state` (CHECK in `intake-server/migrations/0006_processing.sql:89`: open, answered, superseded) and `ask`'s dedupe (`question-dedupe.service.ts:58`: only open and answered are live) as they are, so a closed question can be asked again. Task 5.1 lists every reader to confirm.
 - **A lead question with no identity yet.** Records no revision and is never marked; stated in D8.
 - **A decision notice listing a question already closed.** Closing it again returns its closure; nothing is stored.
 - **A lot that leaves the session (a skipped stage) with open questions.** Unchanged from today; the sequence invariant about listed questions excludes lots that left.
@@ -175,8 +175,99 @@ Tried and found sound:
 - **An answer racing a close.** The question row lock decides: the later answer gets `stale_question`, and the later close is refused naming the answer (D8).
 - **A Part choice that changes the binding.** It still requeues the stage. Linking the lot to a different Part is a Match decision that changes the Capture binding, not an identity change: `bindingContinues` (`processing/match/modes.service.ts:57`) refuses any relink except a lot with no Part moving onto its own draft under New Part. D4 now says this explicitly as a consequence of RV-6, and task 4 has a control case for it.
 
+### Review round 1 (Opus subagent on `2a2386006`)
+
+Four blocking and thirteen non-blocking findings. All were fixed in the plan; none goes to the issue register (unbuilt behaviour, fixed before implementation). One deliberate limit (non-blocking 13) is in the open items.
+
+**Blocking**
+
+1. **No single "lot may run" rule.** D3's table left out two SQL readers of the sealed pins that its own grep returns. The first is `groupMemberPinFailuresSql` (`processing/inputs.repository.ts:212`), which feeds `attemptNotHeld` (`processing/match/held.repository.ts:105-125`). The second is `selectLineagesPinningProposals` (`:71`), which feeds `addPinned` (`processing/currentness.service.ts:304-318`). Also, `memberClaim` checks the pins before `memberBlock` (`agents/session/group/group-turn.service.ts:103-130`), so D3's pending-`match`-item exception never reached the claim. Fix (D3, task 3):
+
+   - one rule in `processing/stable-identity.service.ts`: `identityPinCurrent` for stores, and `lotMayRun` for waits, claims and wakes (the row's identity is current, and either the revision equals the session's or a current `match` item carries the row's revision);
+   - an SQL twin, `lotMayRunSql`, replaces `groupMemberPinFailuresSql` in `attemptNotHeld`, and one decision table runs against both forms (`processing/lot-may-run.integration.test.ts`);
+   - `memberClaim` runs it first; `lookAtPin`, `claimGate` and `groupNeedsWake` use it;
+   - `addPinned` reads each lot session's lot's current identity sources;
+   - both SQL readers and `lookAtPin` are in D3's table;
+   - an integration case claims a finished one-lot group through the worker's claim query after a correction and a republish;
+   - new sequence invariants: "no session queued for resume twice without a turn" and "no live membership unclaimable while its lot may run".
+
+   Non-blocking 2 is folded in: the exception requires the row's identity to be current.
+2. **Operator identity content.** D1 said the content was "computed from immutable proposals". But an operator identity is `{kind: 'operator', revision}` (`contracts/src/match.ts:162-176`), whose fields come from the operator's keys (`mergeIdentity` → `operatorFields`, `processing/match/identity.service.ts:185-213`; `read.service.ts:114-121`), and `nextIdentityRevision` (`state.service.ts:198`) gets no keys. So an operator MPN correction would have kept the revision, and `operatorFields` drops SKU keys. Fix (D1, task 2, match spec):
+   - D1's content now includes `other_keys`: an operator identity's non-MPN core keys.
+   - `requestSearch` computes the content from the identity and `input.coreKeys ?? input.keys` and stores its digest as `processing_match.identity_content_digest`. The digest is stored because the retained request's keys include match notes' keys (`state.service.ts:104-113`, `:146-150`), so the row's operator core keys can't be recovered from it.
+   - New vectors and scenarios: two operator identities differing in MPN and in SKU advance the revision; an operator confirming only Examine's MPN and manufacturer keeps it.
+3. **Decision list relative to the last acknowledgement.** After two changes in a row, the second item listed nothing. Fix (D5, D13, task 4, the sessions spec "Two changes in a row"): the list is each kind's newest output for the lineage and lot that is not current and has no current successor, whatever was acknowledged. A new invariant says every such output is listed in the latest decision notice; a new sequence event is two changes with an inbox read between them.
+4. **RV-6 recorded too widely.** The RV-6 record now matches what Mitch answered: Examine's identity, an operator's identity correction, an amendment. A Part choice that relinks the binding is a Match decision and still requeues; the coordinator told Mitch so and he did not object. Updated: RV-6 here, README's decisions line, D4 (which now names `tellPartChoice` as the draft-Part identifier correction it is) and task 4's RED case. The design was unchanged.
+
+**Non-blocking**
+
+1. **Operator correction standing over a republished Examine identity.** The citing outputs went stale with no decision item. Fix: `requestSearch` sends the same-revision decision item whenever the revision does not advance and the lineage has outputs to decide on, from one place (D5). New spec scenario: "An operator correction that stands".
+2. Folded into blocking 1.
+3. **Hold callers.** `holdStoppedLots` now evaluates `lotMayRun` at the end of `requestSearch`, of every currentness entry point calling `cascadeAll` (`fieldsSuperseded`, `observationRemoved`, `evidenceRemoved`, `observationCorrected`, `lotRegroupedNotices`), and of `claimPinnedIdentity`'s repair (D5, task 4).
+4. **Key collision.** The same-revision item is keyed `identity_decision:<lot>:<generation>:<lineage>`, distinct from `tellDependents`' `identity:<proposal>:<lineage>` (`processing/stable-identity.service.ts:192`).
+5. **Pack rows.** Task 6 now needs BI-072 PR-E merged (its pack replaces the same Research rows, BI-072 tasks.md PR-E), and 6.1 states the rebase rule.
+6. **"One value patched".** The scenario's MPN change voided the review on its own. It now uses an identity replaced at the same revision with the identifiers unchanged.
+7. **"Keep after a moved region".** The plain keep would have been refused. The session now restates `relies_on` at the observation's new revision.
+8. **State-table invariant for `processing_question.identity_revision`.** It now reads null only for a question asked before the lot had a Match row.
+9. **`patched_fields`.** Now in D6 (derived at read from `patch_bytes`: the sorted distinct first path segments), the contract tests and proposal Impact.
+10. **Migration paths.** Now `intake-server/migrations/...` in design D6, proposal (and its path note) and notes.
+11. **Outcome-only `match` items.** Later decisions and late matches carry the outputs list and `KEEP_GUIDANCE` too. This is intended: an outcome change makes outputs pinned to the old outcome not current (D5).
+12. **NSN.** Outside D1's core. An NSN-only change keeps the revision but changes the core keys digest, so `outcomePinned` (`state.service.ts:183-195`) no longer holds and Match settles again (D1).
+13. **The lead's open questions.** These are not listed in any notice. They are marked in Review and closable; this is stated as a limit in D5 and the open items.
+
+**Pre-review impact check of the fixes**
+
+- **`lotMayRun` / `lotMayRunSql` (blocking 1).**
+  - Search: `grep -rn "pinned_proposal_ids\|pinnedIdentityCurrent(\|claimPinnedIdentity(\|groupMemberPinFailuresSql\|selectLineagesPinningProposals" intake-server/src`, without tests. Every match, and whether the fix applies:
+    - `processing/session-input.ts:78`, `:170`, `:193`, `:261`: sealing, no (still sealed for the brief).
+    - `processing/currentness.service.ts:313`: `addPinned`, yes.
+    - `processing/lot-claim.service.ts:402`: reads the row's own identity, no.
+    - `processing/inputs.repository.ts:71`: yes, through `addPinned`.
+    - `processing/inputs.repository.ts:212`: yes, replaced by `lotMayRunSql`.
+    - `processing/match/modes.service.ts:320`: question amendment, no.
+    - `processing/match/queue.service.ts:85`: `workingUnder`, yes (revision compare, already in D3).
+    - `processing/start-fresh-eligibility.service.ts:72`, `:227`, `:291`: yes (already in D3).
+    - `processing/match/held.repository.ts:4`, `:114`: yes.
+    - `processing/stable-identity.service.ts:468`, `:481`, `:485`: the definitions; `claimPinnedIdentity`, yes.
+    - `processing/match/validation.service.ts:88`, `match/gate.service.ts:91`, `match/identity-work.service.ts:548`, `match/answers.service.ts:147`: Match's own identity, no.
+    - `processing/sessions/session-replacement.service.ts:188`: yes (already in D3).
+    - `agents/tools/handlers.service.ts:1644`, `:2980`: yes (already in D3).
+    - `agents/session/lot-delivery.service.ts:94`: yes.
+    - `agents/session/claim-gate.service.ts:53`, `:75`: yes.
+    - `agents/session/group/group-turn.service.ts:70`, `:94`, `:118`: yes, all three.
+    - `agents/session/synthetic-turn.ts:221`, `:367`, `:590`: yes (already in D3).
+  - Readers of `lookAtPin`: `agents/session/continuation.service.ts:441`, `:485`, both through `memberClaim`.
+  - Order: `memberClaim` now runs `lotMayRun` before `memberBlock`, so the retired check, then may-run, then Match's gate.
+  - Set and cleared: the predicate reads the Match row (written by `requestSearch` under the capture lock) and the inbox cursor (acknowledged by `read_inbox`). Each can change between the worker's query and the claim, which re-checks under its locks, as today.
+- **`identity_content_digest` (blocking 2).**
+  - Search: `grep -rn "nextIdentityRevision(\|identityCore(" intake-server/src`. Matches: `processing/match/state.service.ts:70`, `:102`, `:198`, `:202`; all in `requestSearch`'s path, so the fix applies to all.
+  - Callers of `requestSearch`: `grep -rn "requestSearch(" intake-server/src` gives 13 matches:
+
+    - `processing/stable-identity.service.ts:240`, `:250`;
+    - `processing/match/match.service.ts:199`, `:375`, `:462`;
+    - `processing/match/identity-work.service.ts:389`, `:501`, `:699`;
+    - `processing/match/correction.service.ts:256`, `:331`, `:347`;
+    - `processing/match/choice.service.ts:100`;
+    - the definition at `processing/match/state.service.ts:82`.
+
+    Each passes `keys`, and `coreKeys` where there are notes (enforced at `state.service.ts:98-100`), so the content can always be computed. The column is set only there and never cleared; it is read only by `nextIdentityRevision`.
+- **Outputs to decide on (blocking 3).** Search: `grep -rn "sendMatchItem(" intake-server/src`. Matches: `processing/match/queue.service.ts:211`, the only caller (fix applies), and `:268`, the definition. The new `identity_decision` item uses the same selection. A Part choice (`choice.service.ts:100`) or a later decision that requests a search at the same revision can now get both an `identity_decision` item and a `match` item listing the same output. Harmless: keeping an output that already has a current kept copy returns that copy.
+- **Hold callers (non-blocking 3).** Search: `grep -rn "cascadeAll(\|requestSearch(\|claimPinnedIdentity(" intake-server/src`.
+  - `cascadeAll` calls: `processing/currentness.service.ts:368` (`fieldsSuperseded`), `:461` (`observationRemoved`), `:562` (`lotRegroupedNotices`), `:640` (`evidenceRemoved`), `:732` (`observationCorrected`): yes, at each entry point's end. `processing/stable-identity.service.ts:183` (`onLeadIdentity`'s retirement) and `:502` (the basis repair): covered by `requestSearch` running last (`:240`/`:250`) and by the repair's own call. The `requestSearch` calls listed above are covered by its own call.
+  - Order: in `onLeadIdentity`, the retirement and cascade (`:178-183`) run before `requestSearch` (`:240-257`). Because the hold is evaluated after `requestSearch`'s row write, a same-content replacement of a current identity sends no hold.
+- **Key prefix (non-blocking 4).** Search: ``grep -rn '`identity:${' intake-server/src``. Matches: `processing/stable-identity.service.ts:155` (`/6` notice), `:192` (`tellDependents`), `:328` (`releaseSuccessor`), `processing/match/identity-work.service.ts:347` (`tellIdentity`). None uses `identity_decision:`, so no collision.
+- **RV-6 record (blocking 4).** Search: `grep -rn "Part choice" openspec/changes/revalidate-stale-lots-in-session`. Matches after the fix: design D4's paragraph on relinks, notes (RV-6 and the coordinator's pass), task 4's control case. All now say a relinking Part choice requeues.
+
+### Coordinator's adversarial pass before review round 2 (2026-12-21)
+
+- **The new `identity_content_digest` column.** It has a state-table row. A null digest, written before the migration, advances the revision at the row's next identity. That is safe, since batches are removed at the cutover.
+- **An output the session chose not to keep.** It is listed again only at the next identity change, not on every wake, so it cannot loop.
+- **One output listed in two items.** This happens when a same-revision item and an outcome-only `match` item both name it. It is harmless: keeping an output that already has a current kept copy returns that copy.
+- **The `lotMayRun` SQL twin.** Its reads of the effective revision and the pending `match` items are left to task 3, with the shared decision table as the guard. Accepted.
+
 ## Open items
 
+- The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
 - RV-1 to RV-7 were decided on 2026-12-21.
 - Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
 - Not verified: where BI-071 records an undetermined identity field (task 2.1).

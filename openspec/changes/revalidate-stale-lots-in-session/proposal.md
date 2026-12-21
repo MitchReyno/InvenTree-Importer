@@ -32,7 +32,7 @@ Mitch decided RV-1 to RV-7 on 2026-12-21 ([notes.md](notes.md#decisions)); the o
 
 ## Current behavior and evidence
 
-Paths are under `intake-server/src` unless they start with another package. Checked on 2026-12-21 against `main` at `714d79591`.
+Paths are under `intake-server/src` unless they start with another package or with `intake-server/` (its migrations are in `intake-server/migrations/`). Checked on 2026-12-21 against `main` at `714d79591`.
 
 **How an identity change releases a lot.**
 
@@ -43,7 +43,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 **What the identity revision counts.** `identityCore` (`processing/match/state.service.ts:70`) is the `MatchIdentity` without notes: an Examine identity's `proposal_id` and its amendments' IDs (`contracts/src/match.ts:162`). `nextIdentityRevision` (`:198`) advances whenever that differs, so every Examine publish is a new revision. An operator identity's own `revision` already advances only when the confirmed identifiers change (`processing/match/correction.service.ts:166-184`).
 
-**What an output pins.** A `research/1` or `images/1` records the lot's outcome and identity revision at publish (`recordPublishedUnder`, `handlers.service.ts:1208`) in `processing_proposal_match`, one immutable row per proposal (`migrations/0051_identify.sql:89-98`). Reads treat it as current only while both equal the lot's Match row and it has no stale row (`selectInForceLotProposal`, `processing/proposals.repository.ts:81`; `selectLotProposals`, `:139`). A session's effective outcome, mode and identity revision come from the latest `match` item it acknowledged, else its sealed input (`effectiveMatch`, `processing/match/modes.service.ts:83`).
+**What an output pins.** A `research/1` or `images/1` records the lot's outcome and identity revision at publish (`recordPublishedUnder`, `handlers.service.ts:1208`) in `processing_proposal_match`, one immutable row per proposal (`intake-server/migrations/0051_identify.sql:89-98`). Reads treat it as current only while both equal the lot's Match row and it has no stale row (`selectInForceLotProposal`, `processing/proposals.repository.ts:81`; `selectLotProposals`, `:139`). A session's effective outcome, mode and identity revision come from the latest `match` item it acknowledged, else its sealed input (`effectiveMatch`, `processing/match/modes.service.ts:83`).
 
 **Corrections and holds.** A reading, region, count or same-item correction stales the proposals citing the observation, cascades to what was built on them, and tells the lead, those sessions and every session holding the observation's lot (`observationCorrected`, `processing/currentness.service.ts:687`). A Match question holds one lot of a running group with a `match_hold` control item (`holdInGroups`, `lot-groups.service.ts:158`), delivered on the group's control lane ahead of lot items (`laneConditions`, `agents/session/group/group-lanes.repository.ts:19-24`); a lot that cannot run parks its lane, so its items do not wake the session (`groupNeedsWake`, `agents/session/lot-delivery.service.ts:84`).
 
@@ -107,8 +107,8 @@ None.
 
 ## Impact and dependencies
 
-- **contracts:** the `identity_hold` change kind; `keep_output`'s arguments, patch and result, and a shared patch applier; `close_question`'s arguments and result; an optional `identity_revision` and closure on the retained question; an optional `unchanged` on the publish result; an optional `kept_from` on the retained proposal; the tool name in the session tool list.
-- **intake-server:** the identity core in `requestSearch`; Examine's publish skipping an identical identity; one pin check over the identity revision and its readers; `onLeadIdentity`, `claimGroupLots`, `continuable` and `reconcileOutcomeStages` keeping the lot; the hold and notices; each `/7` question's identity revision, `close_question` and its `processing_question_closure` table, and the answer item's revision lines; the `keep_output` handler and the `processing_proposal_kept` table; Research's and Images' pack rows; docs.
+- **contracts:** the `identity_hold` change kind; `keep_output`'s arguments, patch and result, and a shared patch applier; `close_question`'s arguments and result; an optional `identity_revision` and closure on the retained question; an optional `unchanged` on the publish result; optional `kept_from` and `patched_fields` (derived from the stored patch at read) on the retained proposal; the tool names in the session tool list.
+- **intake-server:** the identity core in `requestSearch`, with `processing_match.identity_content_digest` so an operator identity's content counts; Examine's publish skipping an identical identity; one rule for whether a lot may run (`lotMayRun`, with an SQL twin for the worker's claim query) and a store check over the identity revision, with their readers; `onLeadIdentity`, `claimGroupLots`, `continuable` and `reconcileOutcomeStages` keeping the lot; the hold from every path that stops an identity, the stale notices and the decision notices (including a same-revision `identity_decision` item); each `/7` question's identity revision, `close_question` and its `processing_question_closure` table, and the answer item's revision lines; the `keep_output` handler and the `processing_proposal_kept` table; Research's and Images' pack rows; docs.
 - **frontend:** session history and the Review record name a kept output's source and patched fields; Review marks a question asked before the identity changed and shows a closed question's reason.
 - **Cutover:** existing batches are removed before each pack migration runs.
 

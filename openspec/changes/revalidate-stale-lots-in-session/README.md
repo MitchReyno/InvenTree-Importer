@@ -43,7 +43,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 ## Open decisions
 
-Planning drafted each with a recommendation, and added a sixth (RV-6: which identity changes keep the lot). [notes.md](notes.md#decisions) records them as RV-1 to RV-6, all decided by Mitch on 2026-12-21: a `keep_output` tool, taking a patch of the changed fields; a revision that follows what the identity says; a lot before its first turn waits in its group; the session closes only the questions the identity change answered, made invalid or made redundant; every identity change keeps the lot. The revision raised RV-7, decided the same day: an answer to a question asked before the identity changed commits as today.
+Planning drafted each with a recommendation, and added a sixth (RV-6: which identity changes keep the lot). [notes.md](notes.md#decisions) records them as RV-1 to RV-6, all decided by Mitch on 2026-12-21: a `keep_output` tool, taking a patch of the changed fields; a revision that follows what the identity says; a lot before its first turn waits in its group; the session closes only the questions the identity change answered, made invalid or made redundant; every identity change keeps the lot (Examine's, an operator's identity correction, an amendment), while a Part choice that relinks the lot is a Match decision and still requeues. The revision raised RV-7, decided the same day: an answer to a question asked before the identity changed commits as today.
 
 - How a session marks an earlier output valid for a new revision: a new tool, or a `publish` that cites the earlier output.
 - Whether a partial redo keeps the unaffected values of the earlier output current.

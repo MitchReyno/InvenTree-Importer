@@ -22,6 +22,12 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 - **WHEN** the lot's identity goes stale
 - **THEN** the session stays waiting without a concurrency slot until its lot can run again
 
+#### Scenario: Claimed again once the identity settles
+
+- **GIVEN** that waiting one-lot Research session, after a reading correction staled its lot's identity
+- **WHEN** the lead publishes the lot's identity again and Match settles it
+- **THEN** the worker claims the session, which receives the `match` item for the lot and runs, and is not queued again before that turn
+
 ### Requirement: The session is told what went stale and why
 
 When a lot's identity stops being current, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one notice naming the identity change and the outputs, questions and flags to decide on.
@@ -44,6 +50,18 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 - **WHEN** the lead publishes A's identity with the same MPN, manufacturer and aliases, and Match settles it
 - **THEN** the session receives one item naming A's identity at the same revision with no changed field, and P as an output to keep or revise
 
+#### Scenario: Two changes in a row
+
+- **GIVEN** a Research session that acknowledged the `match` item for lot A's revision 4, which listed output P, and has not yet kept or revised P
+- **WHEN** a second change moves A to revision 5 and Match settles it
+- **THEN** the `match` item for revision 5 lists P as an output to keep or revise
+
+#### Scenario: An operator correction that stands
+
+- **GIVEN** a Research session whose output P on lot A cites Examine's identity, while the operator's identity correction for A stands
+- **WHEN** Examine publishes A's identity again and the operator's identity stays in force at the same revision
+- **THEN** P is no longer current, and the session receives one item naming A's identity at the same revision and P as an output to keep or revise
+
 #### Scenario: The hold alone does not wake a session
 
 - **GIVEN** a finished Images session holding only lot A
@@ -56,8 +74,8 @@ A `/7` Research or Images session SHALL be able to keep an earlier `research/1` 
 
 #### Scenario: Keep after a moved region
 
-- **GIVEN** an Images session told that lot A's region moved and its crop output C is no longer current, and A's new identity has settled
-- **WHEN** the session keeps C with no patch
+- **GIVEN** an Images session told that lot A's region moved and its crop output C, citing that observation at revision 3, is no longer current, and A's new identity has settled
+- **WHEN** the session keeps C with no patch and `relies_on` citing the observation at revision 4
 - **THEN** a new output equal to C apart from its reliance is stored, pinned to A's current outcome and identity revision, and named as kept from C
 
 #### Scenario: A cited observation changed
@@ -90,7 +108,7 @@ A session that finds part of an earlier output wrong SHALL be able to keep it wi
 
 #### Scenario: One value patched
 
-- **GIVEN** a reviewed lot whose Research output gives an accepted description and an accepted Part name, and whose MPN changed from 74HC00 to 74HCT00
+- **GIVEN** a reviewed lot whose Research output gives an accepted description and an accepted Part name, and whose identity was replaced at the same revision after a reading correction, leaving its MPN and manufacturer as they were
 - **WHEN** the session keeps the output with a patch setting a new name
 - **THEN** the new output has the earlier description and the new name, it is current, and the lot's review is voided by the changed name alone
 
