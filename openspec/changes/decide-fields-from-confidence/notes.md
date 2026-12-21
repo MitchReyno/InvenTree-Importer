@@ -503,6 +503,15 @@ No blocking findings, so the loop has converged. 4 non-blocking, all fixed as wo
 3. `fieldBasis` uses a small synchronous SHA-256 kept in `contracts` (64 hex characters, no package), written in task 1.3.
 4. D5's "They" now names its subject.
 
+### Follow-up check (Opus subagent on `80ccf5499`)
+
+No blocking findings. 4 wording notes, batch-fixed under the doc-drift rule without a further round:
+
+- why the SHA-256 is hand-written;
+- known-answer vectors in RED task 1.2;
+- the question requirement says it carries an opaque `basis`, and the stale-answer requirement also refuses when the field is no longer asked;
+- "runs in the browser" is scoped to fixtures and tests.
+
 ## Open items
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.

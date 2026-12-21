@@ -34,7 +34,7 @@ A `/7` Examine identity SHALL be able to say that its MPN or manufacturer could 
 
 ### Requirement: A doubtful field's question is worked out from its fact
 
-For each field the rule marks as asked, the app SHALL show a question worked out from the field's current value, alternatives and question material each time it is read, without storing it and without the session asking. The question SHALL exist exactly while the field is asked: a newer record, a later stage's value or an operator's value SHALL change or end it at once.
+For each field the rule marks as asked, the app SHALL show a question worked out from the field's current value, alternatives and question material each time it is read, without storing it and without the session asking. The question SHALL exist exactly while the field is asked: a newer record, a later stage's value or an operator's value SHALL change or end it at once. The question SHALL carry an opaque `basis` that an answer echoes.
 
 #### Scenario: A Low quantity
 
@@ -248,7 +248,7 @@ On a lot whose Part has a spec, MPN and manufacturer questions SHALL be answered
 
 ### Requirement: A stale field answer is refused
 
-An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
+An answer to a field question, including an identity answer through Review's confirmation, SHALL echo the `basis` of the question it was shown, and SHALL be refused, with the current question shown, if the basis worked out now differs or the field is no longer asked. A typed quantity SHALL be accepted when Review's quantity edit would accept it, decimals included, and refused as invalid otherwise.
 
 #### Scenario: The question changed
 
