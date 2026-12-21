@@ -66,7 +66,7 @@ Findings 3 to 5 are about delivering new work to a running session and knowing i
 
 ## Relation to other work
 
-- Needs [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/).
+- Needs [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/): both change how lots stay in running sessions.
 - The direct fix's quiet period and slot check stay in place. A join is tried first for a late lot, and the claim's wait covers the rest.
 
 ## Open decisions

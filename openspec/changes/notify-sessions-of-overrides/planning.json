@@ -2,10 +2,11 @@
   "legacyIds": ["BI-072"],
   "type": "Feature",
   "priority": "High",
-  "size": "Unknown",
-  "decision": "Idea",
+  "size": "L",
+  "decision": "Proposed",
   "conditions": "BI-070 (`confidence-and-sources-on-every-value`) and BI-071 (`decide-fields-from-confidence`).",
-  "evidence": "Idea — brief recorded; not yet planned.",
+  "evidence": "Proposed — plan drafted 2026-12-21; Mitch decided NS-1 to NS-8 the same day.",
   "prerequisites": ["confidence-and-sources-on-every-value", "decide-fields-from-confidence"],
-  "intent": "When the operator overturns an agent's value, or an answer makes a different value the accepted one, the session that gave the value is told, and then every session that used it. Reliance is recorded per value, for identity and quantity first, so a changed quantity reaches a running session as a notice and release is left for real identity changes."
+  "intent": "When the operator overturns an agent's value, or an answer makes a different value the accepted one, the session that gave the value is told, and then every session that used it, which may answer with a question or flag that blocks approval. Reliance is recorded per value for quantity, packaging, date code and condition, so a changed fact reaches a running session as a notice through today's steering; release is left for reading, region and identity changes until `revalidate-stale-lots-in-session`.",
+  "estimate": "L — one derived rule over BI-071's field model with about a dozen callers; per-value reliance with a brief entry and publish checks; an identity basis migration; a wake rule; blocking questions and a flag tool with Review's display; pack migrations with cutovers; a sequence test; a live VM check with two steering checks and a small conditional fix; in seven delivery PRs."
 }
