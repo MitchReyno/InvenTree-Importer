@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { check, fc } from '@invimport/test-kit/sequence'
 import { ClaudeTurns, repeatsClaudeInit } from '#/agents/session/claude-turns.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 
@@ -192,5 +193,89 @@ describe('claude-turns', () => {
       refusal(() => subscription.read(result({ is_error: true, api_error_status: 401 }))).code,
       'agent_turn_failed',
     )
+  })
+
+  type Event =
+    | { kind: 'init'; variant: 'base' | 'drift'; cwd: string }
+    | { kind: 'assistant'; tool: string }
+    | { kind: 'result'; ok: boolean }
+  const EVENT = fc.oneof(
+    fc.record({
+      kind: fc.constant('init' as const),
+      variant: fc.constantFrom('base' as const, 'drift' as const),
+      cwd: fc.constantFrom('/sessions/a', '/sessions/a/tmp.1', '/sessions/a/tmp.2'),
+    }),
+    fc.record({
+      kind: fc.constant('assistant' as const),
+      tool: fc.constantFrom('mcp__intake__status', 'advisor'),
+    }),
+    fc.record({ kind: fc.constant('result' as const), ok: fc.boolean() }),
+  )
+
+  /** What `ClaudeTurns` should do with one event, from the model's state alone. */
+  function expected(
+    model: { admitted?: 'base' | 'drift'; open: boolean },
+    event: Event,
+  ): { outcome: string; open: boolean; admitted?: 'base' | 'drift' } {
+    switch (event.kind) {
+      case 'init': {
+        const repeats = model.admitted === undefined || model.admitted === event.variant
+        if (model.open || !repeats) {
+          return { ...model, outcome: 'agent_protocol_invalid' }
+        }
+        return { admitted: model.admitted ?? event.variant, open: true, outcome: 'started' }
+      }
+      case 'assistant':
+        return {
+          ...model,
+          outcome: event.tool === 'advisor' ? 'agent_tool_refused' : 'read',
+        }
+      case 'result':
+        if (model.admitted === undefined) {
+          return { ...model, outcome: 'agent_protocol_invalid' }
+        }
+        return event.ok
+          ? { ...model, open: false, outcome: 'succeeded' }
+          : { ...model, outcome: 'agent_turn_failed' }
+    }
+  }
+
+  function apply(cli: ClaudeTurns, event: Event) {
+    try {
+      switch (event.kind) {
+        case 'init':
+          cli.begin({
+            ...admitted,
+            cwd: event.cwd,
+            uuid: event.cwd,
+            ...(event.variant === 'drift' ? { fast_mode_state: 'on' } : {}),
+          })
+          return 'started'
+        case 'assistant':
+          cli.read(assistant([{ type: 'tool_use', name: event.tool }]))
+          return 'read'
+        case 'result':
+          cli.read(
+            event.ok ? result() : result({ is_error: true, subtype: 'error_during_execution' }),
+          )
+          return event.ok ? 'succeeded' : 'read'
+      }
+    } catch (error) {
+      return (error as NativeSessionError).code
+    }
+  }
+
+  test('in any order of inits, frames and results, a turn closes only at its own successful result', async () => {
+    await check('intake/claude-turns', 'events', [fc.array(EVENT, { maxLength: 24 })], (events) => {
+      const cli = turns()
+      let model: { admitted?: 'base' | 'drift'; open: boolean } = { open: false }
+      for (const [index, event] of events.entries()) {
+        const next = expected(model, event)
+        const outcome = apply(cli, event)
+        assert.strictEqual(outcome, next.outcome, `step ${index}: ${JSON.stringify(event)}`)
+        assert.strictEqual(cli.open, next.open, `step ${index}: ${JSON.stringify(event)}`)
+        model = { admitted: next.admitted, open: next.open }
+      }
+    })
   })
 })
