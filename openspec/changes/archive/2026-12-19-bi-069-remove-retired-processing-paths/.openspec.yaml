@@ -1,0 +1,6 @@
+schema: bench-intake
+created: 2026-12-18
+retire_capabilities: true
+x-planning:
+  id: BI-069
+  previousName: remove-retired-processing-paths

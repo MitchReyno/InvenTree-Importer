@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-11-19
+x-planning:
+  id: BI-017
+  previousName: simplify-vm-agent-web-and-setup

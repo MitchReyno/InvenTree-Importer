@@ -185,7 +185,7 @@ export const agentBatchPauses = pgTable('agent_batch_pause', {
 
 /**
  * A settled turn's redacted raw output; written after settlement, swept after 14 days.
- * @planned task 5.2 the capture-agent-raw-output API reads select through it
+ * @planned task 5.2 the bi-029-capture-agent-raw-output API reads select through it
  */
 export const agentSessionRawOutput = pgTable(
   'agent_session_raw_output',

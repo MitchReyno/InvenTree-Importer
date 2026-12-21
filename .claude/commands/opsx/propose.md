@@ -77,7 +77,7 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
 4. **Create the change directory**
 
-   Choose one schema form below. If a registered store is selected, append `--store "<store-id>"` to that command and each later OpenSpec command shown below that accepts `--store`.
+   Check for existing owners and announce the slug and numbering choice. For numbered repository work use `pnpm openspec:new <slug>` with the chosen schema options and use the returned `bi-NNN-<slug>` as `<name>` thereafter. Never dispatch again after an uncertain result. See `docs/openspec.md` for recovery. For unnumbered work or another store choose one native form below. If a registered store is selected, append `--store "<store-id>"` to that command and each later OpenSpec command shown below that accepts `--store`.
 
    Using the configured default:
 

@@ -1,0 +1,22 @@
+schema: bench-intake
+created: 2026-11-07
+x-planning:
+  type: Maintenance
+  priority: Medium
+  size: Unknown
+  decision: Proposed
+  conditions: Unknown — not assessed. Running it after BI-008's styling uplift
+    (PR-K), which retires the legacy UI primitives itself, would avoid
+    overlapping that work.
+  intent: Sweep the backend, frontend, contracts, scripts and skills for unused
+    legacy code and remove it. Candidates include superseded components,
+    compatibility shims, fallback adapters and dead configuration; old-link
+    redirects that a current spec requires stay unless that spec changes. Until
+    real batches exist, database contents need not stay readable, so a path kept
+    only to load pre-change rows is removed and those rows are dropped. Once
+    real batches exist, keep a legacy path only where a migration cannot
+    preserve records continuing functionality needs, and otherwise migrate the
+    data and delete the old path. Code kept for a planned item is not legacy and
+    stays.
+  id: BI-011
+  previousName: remove-unused-legacy-code

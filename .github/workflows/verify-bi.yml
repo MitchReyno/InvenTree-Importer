@@ -2,9 +2,9 @@ name: Verify BI ownership
 on:
   push:
     branches: [main]
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -17,6 +17,7 @@ permissions:
   pull-requests: read
 jobs:
   verify:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/ci.yml')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -36,7 +37,9 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/node_modules
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || inputs.pr }}
+          SECOND_PR: ${{ github.event.workflow_run.pull_requests[1].number }}
+          CI_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]]
           gh auth setup-git --hostname github.com
@@ -48,7 +51,10 @@ jobs:
               exit 0
             fi
           else
-            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+            if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ || -n "$SECOND_PR" ]]; then
+              echo "Need exactly one PR. Run manually on main with its number."
+              exit 1
+            fi
             git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
           fi
           node tooling/openspec/verify.cjs

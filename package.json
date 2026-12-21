@@ -80,6 +80,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "github-slugger": "2.0.0",
     "globals": "17.13.0",
+    "ignore": "6.0.2",
     "knip": "6.42.1",
     "parse5": "8.0.1",
     "prettier": "3.9.10",

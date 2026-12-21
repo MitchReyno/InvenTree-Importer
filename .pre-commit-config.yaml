@@ -42,17 +42,10 @@ repos:
         name: remark (format and lint changed Markdown)
         entry: node tooling/docs/format-changed-markdown.cjs
         language: system
-        files: \.(?:md|markdown|mdown|mkdn|mkd|mkdown)$
-      # Same checks as the Lint / Markdown CI job. Retirement and backlog always run because CI
-      # runs them on every change. docs:check always runs because any tracked path can be a link
-      # target. Prose lint runs when Markdown or its lint config changes.
-      - id: openspec-retirement
-        name: Check frozen register and planning owners
-        entry: node tooling/openspec/retirement.cjs --staged
-        language: system
-        always_run: true
-        pass_filenames: false
-        stages: [pre-commit]
+        files: (?i)\.(?:md|markdown|mdown|mkdn|mkd|mkdown|mdwn|ron)$
+      # Same checks as the Lint / Markdown CI job. Backlog always runs because CI runs it on
+      # every change. docs:check always runs because any tracked path can be a link target.
+      # Prose lint inspects the staged diff, including deletions, using CI's path selection.
       - id: openspec-backlog
         name: Validate change-local decisions
         entry: node tooling/openspec/backlog.cjs --validate-only --staged
@@ -71,7 +64,7 @@ repos:
         name: Lint Markdown
         entry: node tooling/docs/lint-tracked-markdown.cjs
         language: system
-        files: (?:\.(?:md|markdown|mdown|mkdn|mkd|mkdown)$|(?:^|/)\.remark|^\.gitignore$|^package\.json$|^pnpm-lock\.yaml$|^pnpm-workspace\.yaml$|^\.node-version$)
+        always_run: true
         pass_filenames: false
         stages: [pre-commit]
       # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.

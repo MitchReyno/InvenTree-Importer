@@ -1,11 +1,13 @@
 'use strict'
 
 // Remark treats an explicit path with glob syntax as a pattern, so a tracked name such as
-// `docs/[draft].md` can lint a different file or none. Pass those names on stdin instead.
+// `docs/[draft].md` or `docs/@(draft).md` can lint a different file or none. Pass those names
+// on stdin instead. Stdin skips Remark's ignore walk, so apply the root `.gitignore` only.
 
 const { spawnSync } = require('node:child_process')
-const { readFileSync } = require('node:fs')
+const { existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
+const ignore = require('ignore')
 
 // Same list `remark .` discovers, matched case-sensitively.
 const remarkExtensions = new Set([
@@ -18,7 +20,8 @@ const remarkExtensions = new Set([
   'mkdown',
   'ron',
 ])
-const globMagic = /[*?[\]{}]/
+// Parentheses cover extglob forms such as `@(draft)` that Remark's glob treats as magic.
+const globMagic = /[*?[\]{}()]/
 
 function isRemarkMarkdown(path) {
   const dot = path.lastIndexOf('.')
@@ -28,15 +31,12 @@ function isRemarkMarkdown(path) {
   return remarkExtensions.has(path.slice(dot + 1))
 }
 
-function ignoredByGit(root, path) {
-  const result = spawnSync('git', ['check-ignore', '--no-index', '-q', '--', path], { cwd: root })
-  if (result.error) {
-    throw result.error
+function rootIgnore(root) {
+  const file = join(root, '.gitignore')
+  if (!existsSync(file)) {
+    return null
   }
-  if (result.status !== 0 && result.status !== 1) {
-    throw new Error('git check-ignore failed with status ' + result.status)
-  }
-  return result.status === 0
+  return ignore().add(readFileSync(file, 'utf8'))
 }
 
 function ignoredByLintPattern(path) {
@@ -72,6 +72,7 @@ function runRemarkStdin(root, args, path) {
 }
 
 function remarkFiles(root, args, files, { lintIgnores = false } = {}) {
+  const matcher = rootIgnore(root)
   const plain = []
   const magic = []
   for (const path of files) {
@@ -87,8 +88,7 @@ function remarkFiles(root, args, files, { lintIgnores = false } = {}) {
     status = runRemark(root, args, plain) || status
   }
   for (const path of magic) {
-    // Stdin skips Remark's ignore walk, so apply the same skips the path form uses.
-    if (ignoredByGit(root, path) || (lintIgnores && ignoredByLintPattern(path))) {
+    if (matcher?.ignores(path) || (lintIgnores && ignoredByLintPattern(path))) {
       continue
     }
     status = runRemarkStdin(root, args, path) || status

@@ -50,7 +50,18 @@ function github(overrides = {}) {
     wait: async () => {},
     get(path, body) {
       if (path.startsWith('git/trees')) {
-        return { tree: [{ path: workflow, sha: config.definition }] }
+        return {
+          tree: [
+            { path: workflow, sha: config.definition },
+            {
+              path: 'tooling/openspec/sequence.json',
+              sha: execFileSync('git', ['hash-object', '--stdin'], {
+                input: JSON.stringify(config, null, 2) + '\n',
+                encoding: 'utf8',
+              }).trim(),
+            },
+          ],
+        }
       }
       if (path.endsWith('/dispatches')) {
         state.calls++
@@ -151,13 +162,13 @@ test('publish one scaffold, resume it and refuse conflicting writers', async (t)
   assert.equal(service.state.calls, 1)
 })
 const { inventory, select } = require('../openspec/backlog.cjs')
-test('legacy inventory misses YAML-only identities', (t) => {
+test('inventory resolves YAML-only identities', (t) => {
   const root = project(t)
   fs.writeFileSync(
     join(root, 'openspec/changes/bi-074-start/.openspec.yaml'),
     'schema: bench-intake\nx-planning:\n  id: BI-074\n',
   )
-  assert.throws(() => select(inventory(root, [], []), 'BI-074'), /Unknown/)
+  assert.equal(select(inventory(root), 'BI-074')[0].name, 'bi-074-start')
   const { readPlanning } = require('../openspec/planning.cjs')
   assert.equal(readPlanning(root)[0].id, 'BI-074')
 })
@@ -211,60 +222,13 @@ test('lookup follows unfinished owners and keeps replacements separate', () => {
   assert.throws(() => owners([{ name: 'bi-012-x' }]))
   assert.throws(() => owners([{ name: 'bi-012-bi-013-x', id: 'BI-012' }]))
 })
-const { plan } = require('../openspec/migration.cjs')
-test('rehearse the full import twice and compare to independent legacy lookup', (t) => {
-  const { records } = require('../openspec/backlog.cjs')
-  const { register } = require('../openspec/retirement.cjs')
-  const root = join(__dirname, '../..')
-  const moves = plan(root, '2026-12-21')
-  assert.deepEqual(plan(root, '2026-12-21'), moves)
-  const original = inventory(root, [], records(fs.readFileSync(join(root, register), 'utf8')))
-  const tmp = project(t)
-  fs.rmdirSync(join(tmp, 'openspec/changes/bi-074-start'))
-  for (const move of moves) {
-    fs.mkdirSync(join(tmp, move.to), { recursive: true })
-    fs.writeFileSync(join(tmp, move.to, '.openspec.yaml'), move.yaml)
-  }
-  const rows = readPlanning(tmp)
-  assert.equal(rows.length, original.length)
-  for (const old of original) {
-    const row = lookup(rows, old.name)[0]
-    assert.deepEqual(row.legacyIds, old.legacyIds ?? [])
-    if (row.id) {
-      assert.equal(lookup(rows, row.id)[0], row)
-    } else {
-      assert.equal(row.path, old.path)
-    }
-    for (const key of [
-      'decision',
-      'delivery',
-      'priority',
-      'intent',
-      'blocker',
-      'evidence',
-      'size',
-    ]) {
-      if (key in old) {
-        assert.deepEqual(row[key], old[key])
-      }
-    }
-    if (old.estimate) {
-      assert.ok(
-        fs.readFileSync(join(tmp, row.path, '.openspec.yaml'), 'utf8').includes(old.estimate),
-      )
-    }
-    if (old.conditions) {
-      assert.ok(row.conditions.includes(old.conditions))
-    }
-    for (const key of ['priorChange', 'replacement']) {
-      if (old[key]) {
-        assert.equal(row[key], lookup(rows, old[key])[0].name)
-      }
-    }
-    assert.deepEqual(
-      row.prerequisites,
-      old.prerequisites?.map((name) => lookup(rows, name)[0].name),
-    )
+test('all imported IDs have one owner and retain old lookup', () => {
+  const rows = readPlanning(join(__dirname, '../..'))
+  for (let n = 1; n <= 74; n++) {
+    const id = 'BI-' + String(n).padStart(3, '0')
+    const owner = lookup(rows, id)[0]
+    assert.equal(lookup(rows, owner.previousName)[0], owner)
+    assert.equal(owner.name, id.toLowerCase() + '-' + owner.previousName)
   }
   assert.equal(lookup(rows, 'BI-012').at(-1).id, 'BI-074')
   assert.equal(lookup(rows, 'BI-007')[0].decision, 'Cancelled')
@@ -284,9 +248,10 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
   cli('new', 'change', name, '--schema', 'bench-intake')
   const dir = join(cwd, 'openspec/changes', name)
   const file = join(dir, '.openspec.yaml')
-  fs.copyFileSync('openspec/changes/identify-openspec-changes/.openspec.yaml', file)
+  const fixture = 'openspec/changes/archive/2026-12-21-identify-openspec-changes'
+  fs.copyFileSync(join(fixture, '.openspec.yaml'), file)
   for (const artifact of ['proposal.md', 'design.md', 'notes.md']) {
-    fs.copyFileSync('openspec/changes/identify-openspec-changes/' + artifact, join(dir, artifact))
+    fs.copyFileSync(join(fixture, artifact), join(dir, artifact))
   }
   fs.writeFileSync(join(dir, 'tasks.md'), '- [x] Probe\n')
   const bytes = render(fs.readFileSync(file, 'utf8'), { id: 'BI-099', size: 'M' }, 'Probe only')
@@ -302,106 +267,49 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
     bytes,
   )
 })
-const { checkTarget, transition, entry, policy } = require('../openspec/verify.cjs')
+const { checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
 test('only an intact main invocation may verify a fresh merge', () => {
   const pr = {
     state: 'open',
     base: { repo: { full_name: repo }, ref: 'main', sha: 'base' },
     head: { sha: 'head' },
-    merge_commit_sha: 'merge',
   }
-  checkTarget(pr, 'base', 'head', 'merge', 'base head')
+  const target = { base: 'base', head: 'head', merge: 'merge', parents: 'base head' }
+  const refs = []
+  let live = 'merge'
+  const get = (path) => {
+    refs.push(path)
+    if (path === 'pulls/1124') return pr
+    assert.equal(path, 'git/ref/pull/1124/merge')
+    return { object: { type: 'commit', sha: live } }
+  }
+  confirmTarget('1124', target, 'head', get)
+  confirmTarget('1124', target, undefined, get)
+  assert.equal(refs.length, 4)
+  assert.throws(() => confirmTarget('1124', target, 'wrong', get), /Stale/)
+  live = 'updated'
+  assert.throws(() => confirmTarget('1124', target, 'head', get), /Stale/)
+  assert.throws(
+    () => confirmTarget('1124', target, 'head', (path) => (path === 'pulls/1124' ? pr : {})),
+    /Stale/,
+  )
   for (const values of [
     ['old', 'head', 'merge', 'old head'],
     ['base', 'head', 'other', 'base head'],
     ['base', 'head', 'merge', 'head base'],
   ]) {
-    assert.throws(() => checkTarget(pr, ...values))
+    assert.throws(() => checkTarget(pr, ...values, 'merge'))
   }
   const yaml = require('yaml').parse(fs.readFileSync(entry, 'utf8'))
-  assert.deepEqual(yaml.on.pull_request_target.branches, ['main'])
+  assert.equal(yaml.on.pull_request_target, undefined)
+  assert.deepEqual(yaml.on.workflow_run, { workflows: ['CI'], types: ['completed'] })
+  assert.match(yaml.jobs.verify.if, /workflow_run.event == 'pull_request'/)
+  assert.match(yaml.jobs.verify.steps.at(-1).env.CI_HEAD, /workflow_run.head_sha/)
+  assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
-  assert.equal(yaml.jobs.verify.if, undefined)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
   assert.match(yaml.jobs.verify.steps.at(-1).run, /node tooling\/openspec\/verify.cjs/)
   assert.deepEqual(Object.values(yaml.permissions), ['read', 'read', 'read'])
-  const script = 'tooling/openspec/verify.cjs'
-  const { marker, register } = require('../openspec/retirement.cjs')
-  const original = { mode: '100644', oid: config.definition }
-  const base = new Map([entry, workflow, script, marker, register].map((name) => [name, original]))
-  assert.equal(transition(base, base), 'Dormant')
-  for (const name of [entry, workflow, script]) {
-    const altered = new Map(base)
-    altered.delete(name)
-    assert.throws(() => transition(base, altered))
-    altered.set(name, { ...original, oid: 'changed' })
-    assert.throws(() => transition(base, altered))
-  }
-  const moves = plan(join(__dirname, '../..'), '2026-12-21')
-  const candidate = new Map(base)
-  candidate.delete(marker)
-  candidate.delete(register)
-  candidate.set(policy, JSON.stringify({ ...config, date: '2026-12-21' }))
-  candidate.set(script, { mode: '100644', oid: 'post-cutover' })
-  for (const move of moves) {
-    candidate.set(move.to + '/.openspec.yaml', move.yaml)
-  }
-  const verify = () =>
-    transition(
-      base,
-      candidate,
-      (files, path) => files.get(path),
-      () => moves,
-    )
-  assert.equal(verify(), 'Verified transition')
-  const record = moves.find((move) => move.from.includes('/archive/'))
-  base.set(record.from + '/notes.md', original)
-  assert.throws(verify, /artifact/)
-  candidate.set(record.to + '/notes.md', { mode: '120000' })
-  assert.throws(verify, /artifact/)
-  candidate.set(record.to + '/notes.md', original)
-  assert.equal(verify(), 'Verified transition')
-  const first = moves[0]
-  candidate.set(first.to + '/.openspec.yaml', 'edited')
-  assert.throws(verify, /Unreconciled/)
-  candidate.set(first.to + '/.openspec.yaml', first.yaml)
-  candidate.set(first.to + '/planning.json', '{}')
-  assert.throws(verify, /Obsolete/)
-})
-test('push verification reads the before checkout and only fetches candidate objects', (t) => {
-  const cwd = project(t)
-  const env = { ...process.env, GITHUB_EVENT_NAME: 'push' }
-  for (const key of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE']) {
-    delete env[key]
-  }
-  const git = (...args) =>
-    execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim()
-  const { marker, register } = require('../openspec/retirement.cjs')
-  for (const name of [entry, workflow, marker, register, 'tooling/openspec/verify.cjs']) {
-    const file = join(cwd, name)
-    fs.mkdirSync(require('node:path').dirname(file), { recursive: true })
-    fs.writeFileSync(file, 'base')
-  }
-  git('init', '-qb', 'main')
-  git('add', '.')
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'base')
-  git('switch', '-c', 'candidate')
-  fs.writeFileSync(join(cwd, 'readme'), 'test')
-  git('add', '.')
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', 'candidate')
-  env.GITHUB_SHA = git('rev-parse', 'HEAD')
-  git('switch', 'main')
-  git('fetch', '.', 'candidate')
-  const run = () =>
-    execFileSync(process.execPath, [require.resolve('../openspec/verify.cjs')], {
-      cwd,
-      env,
-      encoding: 'utf8',
-      stdio: 'pipe',
-    })
-  assert.equal(JSON.parse(run()).result, 'Dormant')
-  env.GITHUB_SHA = git('rev-parse', 'main')
-  assert.throws(run, /Invalid push/)
 })
 test('failed staging releases its claim and a known run can be resumed', async (t) => {
   const root = fs.realpathSync(project(t))
