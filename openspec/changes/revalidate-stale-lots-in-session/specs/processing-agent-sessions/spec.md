@@ -30,7 +30,7 @@ For `/7` work, an identity change by anyone SHALL NOT end a lot's membership of 
 
 ### Requirement: The session is told what went stale and why
 
-When a lot's identity stops being current, each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs.
+When a lot's identity stops being current for a session (stale, or moved to a revision the session has not reached), each group holding it SHALL get an `identity_hold` to stop work on that lot at the end of its turn, and the items naming the cause and the outputs it staled SHALL wait with the lot. When the lot can run again, the session SHALL get one decision item naming the identity change and the outputs, questions and flags to decide on; a continuation `match` item MAY also list the same outputs.
 
 #### Scenario: The hold reaches a running turn
 

@@ -383,7 +383,7 @@ Fix (one rule, design D5, state table, sessions spec, task 4, sequence test):
 - New spec scenario "Same content after a hold, nothing to decide".
 - New task 4 RED case.
 - New invariant: every `identity_hold` delivered to a lineage is followed by a `match` or `identity_decision` item for the lot once the lot may run, unless the lineage is no longer live or its binding did not continue.
-- No repeated wakes: each item answers exactly one hold, and the next hold needs a new transition to not allowed.
+- No repeated wakes: each item answers exactly one hold, and the next hold needs a new cause. (Superseded by round 6's trigger; the earlier wording said "a new transition to not allowed".)
 
 The coordinator also checked these and found them sound:
 
@@ -524,6 +524,16 @@ The round 5 fixes were verified. Round 6 found no blocking findings, so the revi
   - `specs/processing-stage-pipeline/spec.md:17`;
   - `tasks.md:134`.
   - Each was checked as listed in finding 1. `:237` (D9's requeue) and `:278` (retries) don't depend on the trigger.
+
+### Focused verification of the round 6 batch (Opus subagent on `00b0ed844`)
+
+No blocking findings. The reviewer walked every hold order against the new trigger and the unchanged hold rule. Every hold is answered once the lot may run, and no real identity change goes untold.
+
+Three non-blocking findings, fixed by the coordinator:
+
+- **Old wording:** the leftover "transition to not allowed" in D5 and the notes now reads "a new cause".
+- **Invariant too weak:** the "every hold has its cause" invariant and its state-table cell now require that the request moved the revision. The weaker form would have let a regression of round 6's fix pass the sequence test.
+- **Spec wording:** the sessions spec now says "current for a session".
 
 ## Open items
 
