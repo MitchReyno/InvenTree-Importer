@@ -1,7 +1,7 @@
 import { Component, Suspense, type ReactNode } from 'react'
-import { Banner } from './ui/Banner'
-import { Button } from './ui/Button'
-import { ReadState } from './ui/ReadState'
+import { Banner } from './ui/status/Banner'
+import { Button } from './ui/inputs/Button'
+import { ReadState } from './ui/status/ReadState'
 import { AppSkeleton } from './AppSkeleton'
 
 type BoundaryProps = {

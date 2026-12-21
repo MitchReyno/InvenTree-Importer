@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
-import { Toast } from '#/components/ui/Toast'
+import { Toast } from '#/components/ui/overlays/Toast'
 
 const ConfirmationContext = createContext<(message: string) => void>(() => {})
 

@@ -1,7 +1,7 @@
 import styled from 'styled-components'
 import { pageWidth, space } from '#/theme/generated/tokens'
 import { PageStack } from '#/components/ui'
-import { media } from './ui/media'
+import { media } from './ui/foundations/media'
 
 /** A page's content at the design's width, centred, with the page padding inside it. */
 export const PageContent = styled(PageStack)<{ $width: 'content' | 'review' }>`
