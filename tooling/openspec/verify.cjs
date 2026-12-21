@@ -237,13 +237,19 @@ function replayStart(first, base, anchor, get) {
   ])
   for (const commit of advances.trim().split('\n').filter(Boolean)) {
     const files = filesAt(commit)
-    checkAdvance(revision(commit + '^1'), commit, files)
-    preserved(anchor, files)
+    // An invalid push cannot move the boundary or prevent exact restoration.
+    try {
+      checkAdvance(revision(commit + '^1'), commit, files)
+      preserved(anchor, files)
+    } catch (error) {
+      console.warn('Ignoring invalid checkpoint at ' + commit + ': ' + error.message)
+      continue
+    }
     const prs = get('commits/' + commit + '/pulls')
     if (
       !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
     )
-      throw Error('No merged main PR for checkpoint')
+      continue
     start = commit
   }
   return start
@@ -275,7 +281,13 @@ function verifyHistory(base, merge, get = api) {
   }
   const rows = (files) => inventoryAt(files, metadata)
   const start = replayStart(first, base, anchor, get)
-  let previous = rows(start === first ? anchor : filesAt(start))
+  const trusted = start === first ? anchor : filesAt(start)
+  const lastCheckpoint = trusted.get(checkpoint)
+  const restoring = !isDeepStrictEqual(filesAt(base).get(checkpoint), lastCheckpoint)
+  if (restoring && !isDeepStrictEqual(filesAt(merge).get(checkpoint), lastCheckpoint)) {
+    throw Error('Restore last verified checkpoint')
+  }
+  let previous = rows(trusted)
   const known = new Map(previous.filter((r) => r.id).map((r) => [r.id, r.name]))
   const commits = git([
     'log',
@@ -318,7 +330,7 @@ function verifyHistory(base, merge, get = api) {
     }
   }
   compare(previous, current, prove)
-  if (!isDeepStrictEqual(filesAt(base).get(checkpoint), candidate.get(checkpoint))) {
+  if (!isDeepStrictEqual(lastCheckpoint, candidate.get(checkpoint))) {
     checkAdvance(base, merge, candidate)
   }
   return 'Verified ownership'

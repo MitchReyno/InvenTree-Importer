@@ -201,6 +201,13 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write('unrelated', 'extra')
   const mixed = commit()
   assert.throws(() => replay(accepted, mixed, 0), /checkpoint/)
+  write(checkpoint, 'malformed')
+  const broken = commit()
+  assert.throws(() => replay(broken, broken, 0), /checkpoint/)
+  write(checkpoint, pin(introduction))
+  const exactRepair = commit()
+  assert.equal(replay(broken, exactRepair, 0), 'Verified ownership')
+  assert.equal(replay(exactRepair, exactRepair, 0), 'Verified ownership')
   git('switch', '-q', '--detach', repaired)
   git('fetch', '.', restored)
   const push = (sha) =>
