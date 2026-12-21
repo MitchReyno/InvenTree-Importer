@@ -95,6 +95,10 @@ Compare the tested merge tree with its current target parent and a push with its
 Verify historical imports once against the trusted migration base. Later PRs cannot self-declare imports. Local lookup remains offline. In CI revalidate each post-cutover allocation at its first introduction since the latest reviewed checkpoint. Cache successful proof only within the run.
 Never trust a claim solely because a failed push left it on main. Reject an unverified claim that remains in the candidate. Allow removal or exact restoration from the last verified state.
 
+Use GitHub Actions push records as evidence for the integrated import and checkpoints. Verify the repository, pinned workflow identity, main branch, exact commit, event, conclusion, job and verification step. The push runs the previous verifier.
+Search checkpoints newest first. Require a standalone advancement and a merged main PR as well as a successful push. A verified checkpoint covers the earlier interval, so its push evidence replaces older proof. Otherwise require the original verified import.
+Restore a damaged checkpoint to the last verified file. Stop for reviewed recovery when no verified boundary remains. Refresh before the earliest required push or allocation evidence expires.
+
 A checkpoint pins an already integrated first-parent revision and its verified ownership state. Store the revision and inventory fingerprint in a dedicated checkpoint file. Git retains the underlying records.
 Before evidence expires, propose a checkpoint-only PR naming the current target. The trusted parent verifies the entire interval from the previous checkpoint, including allocation proof, before accepting advancement. Never take the starting point from candidate input.
 Require independent review and explicit merge approval. Reject rollback, deletion, mixed changes, unverified history or missing proof. Keep the original import and sequence protected. Stop for reviewed recovery if evidence expires before verification.

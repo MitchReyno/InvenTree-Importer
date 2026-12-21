@@ -25,7 +25,7 @@ The user decided the switch set, precedence and defaults in conversation on 2026
 
 Change name: `split-dev-profile-settings`. Branch `refactor/split-dev-profile-settings`, subjects `refactor(split-dev-profile-settings): …`.
 
-Linked BI items: None. This is developer-tooling ergonomics requested directly, not a tracked product item. It builds on BI-009 (`local-inventree-dev`, Done), whose `local-inventree` target it re-exposes under a new name.
+Linked BI items: None. This is developer-tooling ergonomics requested directly, not a tracked product item. It builds on BI-009 (`bi-009-local-inventree-dev`, Done), whose `local-inventree` target it re-exposes under a new name.
 
 ## Current behavior and evidence
 

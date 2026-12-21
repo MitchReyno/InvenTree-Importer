@@ -1,0 +1,6 @@
+schema: bench-intake
+created: 2026-11-06
+skip_specs: true
+x-planning:
+  id: BI-009
+  previousName: local-inventree-dev

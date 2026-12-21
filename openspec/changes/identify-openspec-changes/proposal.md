@@ -6,7 +6,7 @@ People should be able to ask for BI-074, find its plan and see its number in the
 
 ## Change identity and linked items
 
-`identify-openspec-changes` succeeds [guide-documentation](../archive/2026-12-20-guide-documentation/README.md).
+`identify-openspec-changes` succeeds [bi-074-guide-documentation](../archive/2026-12-20-bi-074-guide-documentation/README.md).
 That change froze the register and stopped assigning numbers. This proposal replaces that decision. This proposal has no BI identifier and keeps its name throughout delivery.
 
 ## Current behavior and evidence

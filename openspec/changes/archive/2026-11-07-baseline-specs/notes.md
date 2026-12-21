@@ -12,7 +12,7 @@ Delivered in PR-A on `docs/baseline-specs`: 15 new capabilities (159 requirement
 
 - **2026-11-07T14:27+11:00, task 3:** the source documents lagged the code in many places. The SSE stream became a WebSocket carrying cursor hints. The selection model differs from the source: no candidate table and no `accepted_candidate` mode. The outbox has no claim lease, and every `/1` attempt takes the actor lane. Most identity tables were never built. Each case is recorded as "differs from implementation" in the design and kept out of the specs.
 - **2026-11-07T14:27+11:00, task 3:** experience content in chapter 5 had no capability of its own and overlapped the redesign's reserved UI capabilities. The experience group produced 16 candidate requirements routed to the owning capabilities. They were folded in only where the owner verified them and found them not already covered.
-- **2026-11-07T14:27+11:00, task 4:** the first run of the overlap check found that `redesign-batch-workspace` and `simplify-intake-entry` both modify `header-workflow-status`. Their requirement names don't collide, but their sync order decides the final text.
+- **2026-11-07T14:27+11:00, task 4:** the first run of the overlap check found that `bi-008-redesign-batch-workspace` and `bi-006-simplify-intake-entry` both modify `header-workflow-status`. Their requirement names don't collide, but their sync order decides the final text.
 
 ## Decisions made during implementation
 
@@ -25,5 +25,5 @@ Delivered in PR-A on `docs/baseline-specs`: 15 new capabilities (159 requirement
 
 - Unbuilt intent recorded in the design is not registered in the functionality index: the T11 identity gate, T12 release qualification, lot exclusion, enriching previously confirmed stock, and the deployment baseline.
 - Three code-enforced checks have no dedicated test: `processing_channel_unconfigured`, `processing_capacity` and `agent_home_customizations_refused`.
-- `openspec validate --specs --strict` warns about two over-long requirement descriptions in the existing `capture-batch-settings` spec. They predate this change, and `redesign-batch-workspace` owns that capability, so they are left to it.
+- `openspec validate --specs --strict` warns about two over-long requirement descriptions in the existing `capture-batch-settings` spec. They predate this change, and `bi-008-redesign-batch-workspace` owns that capability, so they are left to it.
 - None further. Archived after #123 merged, with the specs already synced (the overlap check reported all 159 operations applied).

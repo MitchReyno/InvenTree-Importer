@@ -58,7 +58,7 @@ Task 3 splits `lot-groups.functional.test.ts` and `stage-briefs.integration.test
 
 The photo-preview loop was the only child start in lot-groups. A functional file that starts no process fails the placement guard. The first run of `lot-groups-more.functional.test.ts` passed all 22 cases and then failed that guard. Preview 1 stays in `lot-groups.functional.test.ts` and preview 2 runs from `lot-groups-more.functional.test.ts`, both through `lotLeavingDuringSharedPreview`. Both files then passed, 22 and 23 cases, in 139s and 145s. The stage-briefs halves passed, 21 and 20 cases, in 70s and 68s.
 
-`lot-groups-more.functional.test.ts` stays on the all-pg list with the original file. The settings-revoke example in `provision-grants-once` now names `stage-briefs-more.integration.test.ts`.
+`lot-groups-more.functional.test.ts` stays on the all-pg list with the original file. The settings-revoke example in `bi-033-provision-grants-once` now names `stage-briefs-more.integration.test.ts`.
 
 Adversarial pass before review. Scope is task 3. A blocking finding is a case that ran twice or not at all, a file the placement or shard list misses, or a half that cannot run on its own worker. Duration shards, production waits, and shrinking one case are out of scope.
 

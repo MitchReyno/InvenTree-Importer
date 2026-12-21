@@ -1,0 +1,19 @@
+schema: bench-intake
+created: 2026-12-19
+skip_specs: true
+x-planning:
+  # planning.json estimate: L — shared tooling and a cross-application documentation pass.
+  type: Improvement
+  priority: Medium
+  size: L
+  decision: Done
+  conditions: None. The existing Markdown job and project workflow can be extended
+    independently of product changes.
+  prerequisites: []
+  delivery:
+    mergedImplementation: "#1102"
+    acceptance: The accepted rollout covers all 76 maintained guides. Scope, links
+      and anchors are enforced, required reading is shorter and planning lookup
+      preserves legacy IDs after register retirement.
+  id: BI-074
+  previousName: guide-documentation
