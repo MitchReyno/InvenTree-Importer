@@ -36,7 +36,7 @@ When the operator's value for a lot's MPN, manufacturer, quantity, packaging, da
 
 ### Requirement: An override is told once for each pair of values
 
-An `override` notice SHALL be sent once for each session, lot, field and pair of agent and operator values, however many writes, retries or republishes reach it, and one write SHALL give each session at most one item. A session that publishes the same value again after its notice SHALL NOT be told again, and a new value on either side SHALL be told once.
+An `override` notice SHALL be sent once for each session, lot, field and pair of agent and operator values, however many writes, retries or republishes reach it, and one write SHALL give each session at most one override item and one value item for each time it works out notices, apart from the parts of a long item. A session that publishes the same value again after its notice SHALL NOT be told again, and a new value on either side SHALL be told once.
 
 #### Scenario: The lead publishes the same value again
 
@@ -58,7 +58,7 @@ An `override` notice SHALL be sent once for each session, lot, field and pair of
 
 ### Requirement: Override and value notices wait for a quiet period before waking a session
 
-An idle session SHALL be woken by `override` and `value` notices only once the newest of them pending for it is a minute old, or the oldest is five minutes old. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
+An idle session SHALL be woken by `override` and `value` notices, which include every part of them and the stale outputs they name, only once the newest of them pending for it is a minute old, or the oldest is five minutes old. A turn ending with only such notices pending SHALL NOT queue the session sooner. Any other pending item SHALL wake it as before and deliver them with it. A running session SHALL receive them during its turn, and its tool results SHALL count them as pending.
 
 #### Scenario: Several edits in Review
 
@@ -77,6 +77,12 @@ An idle session SHALL be woken by `override` and `value` notices only once the n
 - **GIVEN** a finished lead with an `override` notice pending for 10 seconds
 - **WHEN** the operator sends it a chat message
 - **THEN** the lead is resumed at once and receives both
+
+#### Scenario: A value notice naming stale outputs
+
+- **GIVEN** a finished Research session with an output naming lot A's packaging
+- **WHEN** the operator changes lot A's packaging
+- **THEN** the session's `value` notice, which names the stale output, does not wake it until a minute later
 
 #### Scenario: A running session
 
@@ -118,13 +124,19 @@ An `override` or `value` notice SHALL tell the session that it may ask a questio
 
 ### Requirement: A session can ask a question that blocks approval
 
-A `/7` lot session SHALL be able to mark a question about one of its live lots as blocking approval. While such a question is open, the lot SHALL NOT be approved. It SHALL stop blocking once answered, or once it closes unanswered because it was replaced or the session's work on the lot ended.
+A `/7` session SHALL be able to mark a question about a live lot it works on as blocking approval: a lot session its own lots, the Examine lead any live lot of its batch. While such a question is open, the lot SHALL NOT be approved. It SHALL stop blocking once answered, or once it closes unanswered because it was replaced or the session's work on the lot ended.
 
 #### Scenario: A blocking question
 
 - **GIVEN** Research told that lot A's packaging changed to a reel
 - **WHEN** it asks whether the reel's SKU should replace the cut-tape one, marked as blocking approval
 - **THEN** Review shows the question with lot A's approval blocked until the operator answers
+
+#### Scenario: The lead blocks a lot
+
+- **GIVEN** the lead told that the operator set lot A's quantity to 480
+- **WHEN** it asks whether lot B, split from the same reel, should change too, marked as blocking approval of lot B
+- **THEN** lot B's approval is blocked until the operator answers
 
 #### Scenario: A question without the mark
 
@@ -134,7 +146,7 @@ A `/7` lot session SHALL be able to mark a question about one of its live lots a
 
 ### Requirement: A session can flag a suggestion or a problem on its lot
 
-A `/7` lot session SHALL be able to flag a suggestion or a problem on a lot it reads, naming fields and up to 500 characters of text, and to withdraw a problem its lineage raised. An open problem SHALL block the lot's approval until the operator resolves it with a reason or its lineage withdraws it. A lot SHALL hold at most 8 open flags, and a flag repeating one the lineage already raised SHALL return the existing flag.
+A `/7` session SHALL be able to flag a suggestion or a problem on a lot it works on (a lot session its own lots, the Examine lead any live lot of its batch), naming fields and up to 500 characters of text, and to withdraw a problem its lineage raised. An open problem SHALL block approval until the operator resolves it with a reason or its lineage withdraws it. A lot SHALL hold at most 8 open suggestions and 8 open problems, and a repeated flag SHALL return the existing one.
 
 #### Scenario: A problem elsewhere in the lot
 
@@ -151,14 +163,20 @@ A `/7` lot session SHALL be able to flag a suggestion or a problem on a lot it r
 #### Scenario: A suggestion
 
 - **GIVEN** the lead told that the operator set lot A's condition to used
-- **WHEN** it flags a suggestion to check lot B, photographed beside A, for the same wear
-- **THEN** Review shows the suggestion on lot A with a Dismiss action, and approval is not blocked
+- **WHEN** it flags a suggestion on lot B, photographed beside A, to check it for the same wear
+- **THEN** Review shows the suggestion on lot B with a Dismiss action, and approval is not blocked
 
 #### Scenario: A repeated flag
 
 - **GIVEN** an open problem on lot A from Research
 - **WHEN** the same session flags the same problem again
 - **THEN** the existing flag is returned and no second flag is added
+
+#### Scenario: Suggestions do not crowd out a problem
+
+- **GIVEN** lot A with 8 open suggestions
+- **WHEN** Research flags a problem on lot A
+- **THEN** the problem is added and blocks approval, and a ninth suggestion is refused
 
 #### Scenario: A lot the session does not read
 

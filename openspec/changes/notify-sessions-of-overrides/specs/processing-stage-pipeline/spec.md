@@ -16,6 +16,12 @@ For `/7` work, a Research output SHALL name each of its lot's quantity, packagin
 - **WHEN** Examine publishes lot A's facts again with 5000, and the operator then confirms 5000
 - **THEN** the quantity's reference is still R1 and the output stays current
 
+#### Scenario: A count correction, then the same facts
+
+- **GIVEN** that output, and lot A's facts record citing an observation with a visible count of 10
+- **WHEN** the operator corrects the count to 12, which makes the facts record stale, and Examine then publishes the facts again with 5000
+- **THEN** the quantity's reference is R1 throughout, the output stays current, and Research gets no `value` notice
+
 ### Requirement: Publishing checks the values relied on
 
 A `/7` Research output SHALL be refused as stale when a value it names has changed since the reference it cites. It SHALL be refused as correctable when it names `quantity` among its fields without naming a value, or cites a facts record as a source. Examine and Images outputs SHALL NOT name values.
@@ -131,7 +137,7 @@ Every `/7` `examine-identity/2` SHALL keep, when published, its lot as it was: e
 
 ### Requirement: Changed facts leave the identity alone
 
-Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL still release the lot's Research and Images work that has run.
+Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL still release the lot's Research and Images work that has run. A count or same-item correction SHALL be told to the lot's Research and Images sessions only where it made their work stale.
 
 #### Scenario: Quantity corrected while Research runs
 
@@ -144,6 +150,12 @@ Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, 
 - **GIVEN** the same lot
 - **WHEN** Examine publishes a new `examine-identity/2` for it
 - **THEN** the earlier identity is retired and Match searches again, as before, and the lot's facts stay current.
+
+#### Scenario: A count correction tells only what it staled
+
+- **GIVEN** a lot with a Research session whose outputs do not cite the lot's observations, and an Images session whose crop cites one
+- **WHEN** the operator corrects that observation's visible count
+- **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
 
 #### Scenario: A reading is corrected
 

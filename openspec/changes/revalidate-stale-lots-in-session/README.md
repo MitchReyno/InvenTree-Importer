@@ -1,6 +1,6 @@
 # revalidate-stale-lots-in-session
 
-Status: brief only. No proposal, design or tasks yet. Split out of [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) on 2026-12-21, when Mitch decided its NS-3 and NS-7 ([notes](../notify-sessions-of-overrides/notes.md#decisions)). Legacy ID: [`revalidate-stale-lots-in-session`](planning.json).
+Status: brief only. No proposal, design or tasks yet. Split out of [`notify-sessions-of-overrides`](../notify-sessions-of-overrides/) on 2026-12-21, when Mitch decided its NS-3 and NS-7 ([notes](../notify-sessions-of-overrides/notes.md#decisions)).
 
 ## Intended outcome
 
@@ -25,7 +25,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 - **The release path.** When Examine publishes an identity for a `/7` lot whose Research or Images work has run, `onLeadIdentity` (`processing/stable-identity.service.ts:93`) releases that work: `releaseSuccessor` (line 308) marks its current proposals stale (`source_superseded`), tells the session in a revision, and the job is queued again from the new identity. `queueLotWork` with `requeue` (`processing/lot-work.service.ts:81`) makes whatever holds the lot leave it: `supersedeJobAttempts` (`processing/supersede.service.ts:21`) supersedes the job's attempts and their open questions, and in a lot group `leaveGroup` and `endGroupMembership` (`processing/lot-groups.service.ts:98`) end the membership and send the group a `lot_left` notice. The lot comes back as a new unclaimed job and is sealed into a new session.
 - **The identity revision follows the proposal.** `nextIdentityRevision` (`processing/match/state.service.ts:198`) advances the lot's identity revision whenever `identityCore` (line 70) differs, and an Examine identity names its proposal (`contracts/src/match.ts`, `MatchIdentity`), so every republish is a new revision even when the MPN, manufacturer and keys are the same.
-- **A stale identity before a first turn.** `claimGroupLots` (`processing/group/group-turn.service.ts:137`) releases a lot whose pin broke before its first turn.
+- **A stale identity before a first turn.** `claimGroupLots` (`agents/session/group/group-turn.service.ts:137`) releases a lot whose pin broke before its first turn.
 - **Notices that settle and arrive in turn.** `notify-sessions-of-overrides` adds `override` and `value` notices, the quiet period before they wake an idle session, a live check that steered notices reach a running agent (and, if needed, that an item accepted as a turn ends stays pending), and the session's ways to respond (a question that blocks approval, a suggestion, a flagged problem). Delivery itself is today's steering, `read_inbox` and resume.
 - **Outputs pin the identity.** Research and Images outputs record the Match outcome and identity revision they were published under (`recordPublishedUnder` in `agents/tools/handlers.service.ts`), and the claim and Review check those pins.
 

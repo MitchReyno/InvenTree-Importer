@@ -30,7 +30,7 @@ This is the third of four changes agreed on 2026-12-18. [`confidence-and-sources
 - Legacy ID: [BI-072](planning.json).
 - Needs [`confidence-and-sources-on-every-value`](../archive/2026-12-20-confidence-and-sources-on-every-value/) (BI-070, archived): a lot's facts apart from its identity.
 - Needs [`decide-fields-from-confidence`](../decide-fields-from-confidence/) (BI-071, in review): the field model (`lotFields`), "the operator gave the field" (its D1 rule 1) and field answers.
-- [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) (BI-068) builds on this change's delivery, including items in tool results; design "Reuse by BI-068" says what it can take and what it still owns.
+- [`join-running-lot-group-sessions`](../join-running-lot-group-sessions/) (BI-068) builds on this change's delivery; design "Reuse by BI-068" says what it can take and what it still owns.
 - [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) builds on this change and owns the interim release on a reading or region change (NS-3) and the unchanged identity republish (NS-7).
 
 ## Current behavior and evidence
