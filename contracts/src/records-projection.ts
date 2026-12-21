@@ -40,7 +40,8 @@ import {
   agentStockFields,
   askedLines,
   estimateUse,
-  outcomeDecision,
+  agentIssue,
+  lotAgentUse,
   usedValues,
 } from './records-outcomes.ts'
 import {
@@ -1548,7 +1549,7 @@ export function projectRecords({
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
     const decision = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
-      : (outcomeDecision(outcomes) ??
+      : (agentIssue(lotAgentUse(outcomes)) ??
         (estimated && !estimateOutcome
           ? {
               code: 'quantity_required' as const,

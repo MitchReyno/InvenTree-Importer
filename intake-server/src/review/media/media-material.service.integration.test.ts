@@ -1,0 +1,118 @@
+import { assert, describe, test } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { running } from '#test/support/stage-sessions.ts'
+import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
+import { transaction } from '#/db/database.ts'
+import type { ManualConfig } from '#/review/authority.service.ts'
+import { materializeWithMedia } from './media-material.service.ts'
+
+useSystemClock()
+
+async function lowValues(batch: Batch, low_confidence: 'provisional' | 'holding') {
+  const { fixture } = batch
+  const saved = await readAgentSettings(fixture.api.pool, fixture.config)
+  await saveAgentSettings(fixture.api.pool, fixture.config, {
+    ...singleProvider({
+      expected_revision: saved.revision,
+      selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
+    }),
+    low_confidence,
+  })
+}
+
+/** A formed `/7` batch whose lead published the LED lot's facts with `quantity`. */
+async function ledFacts(t: Parameters<typeof formedBatch>[0], value: string, confidence: string) {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const lead = await running(batch.fixture, batch.leadAttempt)
+  const led = await ledLot(batch)
+  const published = await result(
+    tools(batch).propose(lead, facts(led, estimate(led, value, confidence))),
+  )
+  assert.strictEqual(published.ok, true, JSON.stringify(published))
+  return { batch, led }
+}
+
+/** The LED lot's material as preparation reads it: its issues and its review facts. */
+async function material(batch: Batch, lotId: string, lock = false) {
+  const config = { ...batch.fixture.config, origin: '', credentialRef: '' } as ManualConfig
+  const snapshot = await snapshotOf(batch.fixture, batch.batchId)
+  const read = await transaction(batch.fixture.api.pool, (client) =>
+    materializeWithMedia(client, config, snapshot, [lotId], lock),
+  )
+  const subject = read.subjects.find((item) => item.subjectId === lotId)
+  assert.ok(subject, 'no review facts for the lot')
+  const bound = JSON.parse(subject.bytes.toString('utf8')) as {
+    effectiveQuantity: { mode: string; value?: string }
+    stageInputs?: { agent?: { values: unknown[]; quantity?: string } }
+  }
+  return {
+    issues: read.issues.filter((issue) => issue.lot_id === lotId).map((issue) => issue.code),
+    bound,
+    digest: subject.digest.toString('hex'),
+  }
+}
+
+describe('preparation of a /7 lot’s agent values', () => {
+  test('an accepted estimate is planned as the lot’s quantity and bound by its review', async (t) => {
+    const { batch, led } = await ledFacts(t, '50', 'high')
+    const read = await material(batch, led.lot.id)
+    assert.deepEqual(read.bound.effectiveQuantity, { mode: 'set', value: '50' })
+    assert.notInclude(read.issues, 'quantity_required')
+    assert.notInclude(read.issues, 'value_unconfirmed')
+    assert.deepInclude(read.bound.stageInputs?.agent?.values ?? [], {
+      key: 'quantity',
+      value: '50',
+      used: 'accepted',
+    })
+  })
+
+  test('a Low estimate blocks as unconfirmed or unanswered by the settings, and a change voids the review', async (t) => {
+    const { batch, led } = await ledFacts(t, '50', 'low')
+    await lowValues(batch, 'provisional')
+    const provisional = await material(batch, led.lot.id)
+    assert.include(provisional.issues, 'value_unconfirmed')
+    assert.notInclude(provisional.issues, 'field_unanswered')
+    assert.notStrictEqual(provisional.bound.effectiveQuantity.value, '50')
+
+    await lowValues(batch, 'holding')
+    const held = await material(batch, led.lot.id)
+    assert.include(held.issues, 'field_unanswered')
+    // The review binds the values the lot uses, so a setting that changes them needs it again.
+    assert.notStrictEqual(held.digest, provisional.digest)
+  })
+
+  test('a settings save waits for the preparation that locked them', async (t) => {
+    const { batch, led } = await ledFacts(t, '50', 'high')
+    const { fixture } = batch
+    const config = { ...fixture.config, origin: '', credentialRef: '' } as ManualConfig
+    const snapshot = await snapshotOf(fixture, batch.batchId)
+    let saved = false
+    await transaction(fixture.api.pool, async (client) => {
+      await materializeWithMedia(client, config, snapshot, [led.lot.id], true)
+      const save = lowValues(batch, 'holding').then(() => {
+        saved = true
+      })
+      // The save is queued behind this transaction's share lock on the settings row.
+      for (let tries = 0; tries < 100; tries += 1) {
+        const waiting = await fixture.db.pool.query<{ count: number }>(
+          `SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE wait_event_type='Lock' AND datname=current_database()`,
+        )
+        if (waiting.rows[0].count > 0) {
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      assert.isFalse(saved, 'the save did not wait for the preparation')
+      void save
+    })
+    for (let tries = 0; tries < 100 && !saved; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.isTrue(saved, 'the save never completed')
+  })
+})

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import {
   fieldQuestions,
   lotFields,
+  lotOutcomes,
   operatorGiven,
   valueOutcome,
   type AgentDecisionSettingsDto,
@@ -11,6 +12,9 @@ import {
   type CaptureSnapshotDto,
   type FieldAnswerDto,
   type FieldBasisDto,
+  type FieldOutcome,
+  type FillConfirmation,
+  type MediaKinds,
   type FieldQuestionDto,
   type LotField,
   type ProcessingQuestionFigureDto,
@@ -208,13 +212,10 @@ export async function identityHoldsStages(client: PoolClient, lotId: string): Pr
   ) {
     return false
   }
-  const profileId = await leadInputProfile(client, doubtful.batch_id)
-  if (!profileId) {
+  const config = await batchReadConfig(client, binding, doubtful.batch_id)
+  if (!config) {
     return false
   }
-  // The batch is read as its own: its binding and its lead's profile. The read uses the runner
-  // channel's secret only to report the runner's status, which the hold doesn't look at.
-  const config: ProcessingConfig = { ...binding, profileId, channelSecret: '' }
   const { snapshot } = await captureInTransaction(client, config, doubtful.batch_id)
   const { fields, settings } = await lotFieldState(client, config, snapshot, lotId)
   return (
@@ -231,4 +232,57 @@ export function matchFor(
   processing: ProcessingSnapshotDto,
 ) {
   return processing.pipeline === 'match' ? batchMatchIn(client, config, capture) : undefined
+}
+
+/**
+ * A batch's Processing read config: its binding and its lead's profile. The read uses the runner
+ * channel's secret only to report the runner's status, which these reads don't look at.
+ */
+export async function batchReadConfig(
+  client: PoolClient,
+  binding: CaptureBinding,
+  batchId: string,
+): Promise<ProcessingConfig | undefined> {
+  const profileId = await leadInputProfile(client, batchId)
+  return profileId ? { ...binding, profileId, channelSecret: '' } : undefined
+}
+
+/**
+ * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
+ * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
+ * first, so a save waits for the transaction that plans with it. Empty for an earlier batch.
+ */
+export async function lotAgentOutcomes(
+  client: PoolClient,
+  binding: CaptureBinding,
+  capture: CaptureSnapshotDto,
+  lotIds: readonly string[],
+  options: {
+    lock: boolean
+    fillConfirmations: readonly FillConfirmation[]
+    mediaKinds?: MediaKinds
+  },
+): Promise<Map<string, FieldOutcome[]>> {
+  const outcomes = new Map<string, FieldOutcome[]>()
+  const config = await batchReadConfig(client, binding, capture.id)
+  if (!config) {
+    return outcomes
+  }
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  if (!match) {
+    return outcomes
+  }
+  const settings = await readAgentSettings(client, binding, options.lock)
+  const input = {
+    capture,
+    processing,
+    match,
+    fillConfirmations: options.fillConfirmations,
+    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+  }
+  for (const lotId of lotIds) {
+    outcomes.set(lotId, lotOutcomes(input, lotId, settings))
+  }
+  return outcomes
 }

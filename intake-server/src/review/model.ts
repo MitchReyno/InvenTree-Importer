@@ -4,6 +4,8 @@ import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects
 import type { InventoryPartSpecDto } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
+  agentIssue,
+  type LotAgentUse,
   defaultLocationDraft as sharedDefaultLocationDraft,
   mappedPartSpec,
   resolveLotLocation,
@@ -68,6 +70,8 @@ export interface LotStageInputs {
     recipe_sha256: string
   }[]
   fills: { part_pk: string; template_pk: string; value: string }[]
+  /** The agent values the lot uses and what blocks it (design D9); absent when there are none. */
+  agent?: LotAgentUse
 }
 
 export interface ManualMaterial {
@@ -374,7 +378,14 @@ export function materialize(
       continue
     }
     const part = snapshot.parts.find((value) => value.id === lot.part_subject_id)
-    const quantity = lot.quantity.mode === 'inherit' ? snapshot.defaults.quantity : lot.quantity
+    const agent = stageInputs.get(lotId)?.agent
+    // An accepted agent quantity is planned as given; the field model decides whose quantity it is.
+    const quantity: CaptureSnapshotDto['defaults']['quantity'] =
+      agent?.quantity !== undefined
+        ? { mode: 'set', value: agent.quantity }
+        : lot.quantity.mode === 'inherit'
+          ? snapshot.defaults.quantity
+          : lot.quantity
     const resolution = resolveLotLocation(snapshot, lot, lotGroups)
     const location = resolution.status === 'resolved' ? resolution.location : unresolvedLocation
     const draftLocation =
@@ -400,11 +411,20 @@ export function materialize(
         ),
       )
     }
+    const agentBlock = agentIssue(agent)
+    if (agentBlock) {
+      issues.push(issue(agentBlock.code, agentBlock.detail, lotId))
+    }
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
       )
-    } else if (lot.origin === 'agent' && lot.quantity.mode === 'inherit') {
+    } else if (
+      lot.origin === 'agent' &&
+      lot.quantity.mode === 'inherit' &&
+      agent?.quantity === undefined &&
+      !agentBlock
+    ) {
       // An AI lot's count is only an estimate: the operator accepts or replaces it on the lot,
       // never through the batch default.
       issues.push(

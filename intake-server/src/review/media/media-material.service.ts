@@ -1,6 +1,13 @@
 import { mediaBatch } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
-import { lotLocationGroups, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  lotAgentUse,
+  lotLocationGroups,
+  mediaKindsOf,
+  type CaptureSnapshotDto,
+  type MediaKinds,
+} from '@invimport/contracts'
+import { lotAgentOutcomes } from '#/processing/field-questions.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
@@ -76,13 +83,26 @@ export function requireBoundedClosure(
  */
 async function lotStageInputs(
   client: PoolClient,
-  batchId: string,
+  config: ManualConfig,
+  snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
-  mediaEnabled: boolean,
+  options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
 ): Promise<Map<string, LotStageInputs>> {
+  const batchId = snapshot.id
   const selected = new Set(selectedIds)
-  const fills = await fillConfirmations(client, batchId, [...selected])
-  const selections = mediaEnabled ? await currentImageSelections(client, batchId) : []
+  // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
+  const allFills = await fillConfirmations(
+    client,
+    batchId,
+    snapshot.lots.map((lot) => lot.id),
+  )
+  const fills = allFills.filter((fill) => selected.has(fill.lot_id))
+  const outcomes = await lotAgentOutcomes(client, config, snapshot, [...selected].sort(), {
+    lock: options.lock,
+    fillConfirmations: allFills,
+    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+  })
+  const selections = options.mediaEnabled ? await currentImageSelections(client, batchId) : []
   const inputs = new Map<string, LotStageInputs>()
   for (const lotId of [...selected].sort()) {
     const images = (selections.find((selection) => selection.lotId === lotId)?.images ?? []).map(
@@ -101,8 +121,9 @@ async function lotStageInputs(
           ? a.template_pk.localeCompare(b.template_pk)
           : a.part_pk.localeCompare(b.part_pk),
       )
-    if (images.length || lotFills.length) {
-      inputs.set(lotId, { images, fills: lotFills })
+    const agent = lotAgentUse(outcomes.get(lotId) ?? [])
+    if (images.length || lotFills.length || agent) {
+      inputs.set(lotId, { images, fills: lotFills, ...(agent ? { agent } : {}) })
     }
   }
   return inputs
@@ -118,7 +139,10 @@ export async function materializeWithMedia(
 ): Promise<ManualMaterial> {
   const context = await loadReviewContext(client, snapshot.id)
   if (!config.mediaEnabled) {
-    const stage = await lotStageInputs(client, snapshot.id, selectedIds, false)
+    const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
+      mediaEnabled: false,
+      lock,
+    })
     const base = materialize(snapshot, selectedIds, new Map(), context, new Set(), null, stage)
     if (base.companies?.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
@@ -170,7 +194,11 @@ export async function materializeWithMedia(
     context,
     linkedMediaSubjects,
     lotLocationGroups(media.evidence),
-    await lotStageInputs(client, snapshot.id, selectedIds, true),
+    await lotStageInputs(client, config, snapshot, selectedIds, {
+      mediaEnabled: true,
+      lock,
+      mediaKinds: mediaKindsOf(media.evidence),
+    }),
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

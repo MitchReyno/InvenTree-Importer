@@ -740,6 +740,21 @@ The survey found that no agent value fills a record field today. A field shows c
   - blocking on a field that doesn't ask;
   - the reader using default settings.
 
+### PR-B task 5B: preparation by the same outcomes
+
+- `lotAgentUse` and `agentIssue` (`records-outcomes.ts`) give the values a lot uses, the estimate to plan, and the blocking issue with its wording. Records and preparation both use them, so a record and its preparation cannot disagree.
+- **Reads.** `lotAgentOutcomes` reads each selected lot's outcomes as Records does: the batch's current outputs, Match, every lot's confirmed fills (a shared Part's fills come from each of its lots) and the media kinds when media is on. Its config comes from `batchReadConfig`, which `identityHoldsStages` now shares.
+- **The settings lock** follows `materializeWithMedia`'s `lock` flag. Read-only callers (the workspace and operator-review reads) pass `false`, so a read-only transaction never takes it. Prepare and approve take the share lock, so a save waits for them.
+- **Planning.** An accepted agent quantity is planned as given. The field model decides whose quantity it is: an agent lot never takes the batch default. `field_unanswered` or `value_unconfirmed` is raised as Records raises it, and `quantity_required` stays whenever the lot has no quantity. The old "Accept or replace the estimate" issue stays only for an earlier batch, an agent lot with no outcome.
+- **The review binding** is `stageInputs.agent`: the values used, each as key, text and used state, without the proposal. It is present only when there are any, so a lot with none keeps its earlier fact bytes and version.
+- The frontend's issue filter lists the two codes as blocking. Their actions (opening the question or the value) come with the display, task 5.4.
+- Tests: `review/media/media-material.service.integration.test.ts`.
+  - An accepted estimate is planned and bound.
+  - A Low estimate blocks as unconfirmed, or as unanswered under holding, and that settings change alters the review digest.
+  - A settings save waits for the preparation that locked the row.
+  - Mutations caught: dropping the lock, not planning the estimate, dropping the issue.
+- **Not yet covered:** an end-to-end approval refused after a settings change, through the real routes. That needs the pipeline fixture in `tests/records/records-proposed.integration.test.ts` with an agent lot that takes its estimate. Task 5.2 stays unticked until it is written.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

@@ -151,24 +151,54 @@ function list(fields: readonly AskingField[]) {
 }
 
 /**
+ * What a `/7` lot's agent values do to its review and plan: the values that fill a field (bound by
+ * the lot's review facts, without their proposals, so a republish that keeps them keeps the
+ * review), the accepted estimate to plan as its quantity, and the fields that block approval.
+ */
+export interface LotAgentUse {
+  values: { key: string; value: string; used: 'accepted' | 'provisional' }[]
+  quantity?: string
+  held: AskingField[]
+  unconfirmed: AskingField[]
+}
+
+export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | undefined {
+  const agent = outcomes.filter((item) => item.outcome.from === 'agent')
+  const values = agent.flatMap(({ field, outcome }) =>
+    outcome.used === 'accepted' || outcome.used === 'provisional'
+      ? [{ key: field.key, value: field.text, used: outcome.used }]
+      : [],
+  )
+  const quantity = agent.find(
+    (item) => item.field.key === 'quantity' && item.outcome.used === 'accepted',
+  )?.field.text
+  const held = agent
+    .filter((item) => item.outcome.used === 'held')
+    .map((item) => item.field.field as AskingField)
+  const unconfirmed = agent
+    .filter((item) => item.outcome.used === 'provisional' && item.field.asks)
+    .map((item) => item.field.field as AskingField)
+  if (!values.length && !held.length && !unconfirmed.length) {
+    return undefined
+  }
+  return { values, ...(quantity !== undefined ? { quantity } : {}), held, unconfirmed }
+}
+
+/**
  * Review's two `/7` issues for a lot (design D8): a held value asks before approval, and a
  * provisional value in a field that asks is confirmed or replaced first.
  */
-export function outcomeDecision(
-  outcomes: readonly FieldOutcome[],
-): BatchRecordDto['decision'] | undefined {
-  const agent = outcomes.filter((item) => item.outcome.from === 'agent')
-  const held = agent.filter((item) => item.outcome.used === 'held')
-  if (held.length) {
-    const fields = held.map((item) => item.field.field as AskingField)
+export function agentIssue(
+  use: LotAgentUse | undefined,
+): { code: 'field_unanswered' | 'value_unconfirmed'; detail: string } | undefined {
+  if (use?.held.length) {
     return {
       code: 'field_unanswered',
-      detail: `Answer the ${fields.length > 1 ? 'questions' : 'question'} about this lot’s ${list(fields)} before approving it.`,
+      detail: `Answer the ${use.held.length > 1 ? 'questions' : 'question'} about this lot’s ${list(use.held)} before approving it.`,
     }
   }
-  const unconfirmed = agent.filter((item) => item.outcome.used === 'provisional' && item.field.asks)
-  if (unconfirmed.length) {
-    const fields = unconfirmed.map((item) => item.field.field as AskingField)
+  if (use?.unconfirmed.length) {
+    const fields = use.unconfirmed
     return {
       code: 'value_unconfirmed',
       detail:
