@@ -16,7 +16,7 @@ The intended outcome, approved by Mitch:
 
 Change name: `fit-vm-turns-to-capacity`. Branch `fix/fit-vm-turns-to-capacity`, subjects `fix(fit-vm-turns-to-capacity): …` (or `feat`/`docs`).
 
-Linked item: [BI-027](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity). It follows [BI-026](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once) (`concurrent-vm-relay-turns`, merged in #298).
+Linked item: [BI-027](../../bi-027-qualify-vm-turn-capacity/). It follows [BI-026](../../bi-026-qualify-vm-relay-concurrency/) (`concurrent-vm-relay-turns`, merged in #298).
 
 ## Current behavior and evidence
 
@@ -48,16 +48,16 @@ Non-goals:
 
 No external package applies: capacity, gating and the lane protocol are the coordinator's, relay's and runner's own policies, and the VM size is Lima's (`limactl edit --cpus --memory`, Lima 2.3.0, checked 2026-11-27 with `limactl edit --help`).
 
-| Option | Goal fit and strengths | Limitations and cost | Evidence | Decision |
-| --- | --- | --- | --- | --- |
-| **Cap from the guest's reported memory, at the slot claim** | One source of truth (the coordinator's latest greeting); sessions past it stay queued without a slot; follows a resize automatically | Unknown until a guest greets, so the cap starts at 1; trusts the paired supervisor's `/proc/meminfo` | `guest-turn.ts` greeting, `slots.ts` claim | Chosen |
-| Cap configured per installation (env or Settings) | No guest change | A second value to keep in step with the VM; wrong after a resize | — | Rejected |
-| Cap in the coordinator only (requeue when full) | No DB change | Sessions claim slots and requeue every minute, holding slots up to 45 s | `coordinator.ts` requeue path | Rejected |
-| **Lanes on demand: plaintext lane offer, coordinator says `go`** | No idle containers; route known before launch; older relays still work (TLS sniffed) | Protocol change: relay and coordinator deploy together; pre-TLS bytes on a loopback port | `relay.mjs`, `coordinator.ts` | Chosen |
-| Ready lane starts only the paired supervisor | Keeps routing by greeting | Still one idle container per relay; reorders `tool-turn.sh` and the supervisor's worker connect | `tool-turn.sh` | Rejected |
-| Close a ready lane after an idle bound | Small change | Next turn finds no relay and fails `agent_vm_unavailable`; relaunch churn | — | Rejected |
-| **Retry counter in a new `agent_session.startup_timeouts` column** | Survives restarts; bounded | A migration | `0042` pattern | Chosen |
-| Count in worker memory | No migration | Lost on restart, so not a real bound | — | Rejected |
+| Option                                                             | Goal fit and strengths                                                                                                               | Limitations and cost                                                                                 | Evidence                                   | Decision |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------ | -------- |
+| **Cap from the guest's reported memory, at the slot claim**        | One source of truth (the coordinator's latest greeting); sessions past it stay queued without a slot; follows a resize automatically | Unknown until a guest greets, so the cap starts at 1; trusts the paired supervisor's `/proc/meminfo` | `guest-turn.ts` greeting, `slots.ts` claim | Chosen   |
+| Cap configured per installation (env or Settings)                  | No guest change                                                                                                                      | A second value to keep in step with the VM; wrong after a resize                                     | —                                          | Rejected |
+| Cap in the coordinator only (requeue when full)                    | No DB change                                                                                                                         | Sessions claim slots and requeue every minute, holding slots up to 45 s                              | `coordinator.ts` requeue path              | Rejected |
+| **Lanes on demand: plaintext lane offer, coordinator says `go`**   | No idle containers; route known before launch; older relays still work (TLS sniffed)                                                 | Protocol change: relay and coordinator deploy together; pre-TLS bytes on a loopback port             | `relay.mjs`, `coordinator.ts`              | Chosen   |
+| Ready lane starts only the paired supervisor                       | Keeps routing by greeting                                                                                                            | Still one idle container per relay; reorders `tool-turn.sh` and the supervisor's worker connect      | `tool-turn.sh`                             | Rejected |
+| Close a ready lane after an idle bound                             | Small change                                                                                                                         | Next turn finds no relay and fails `agent_vm_unavailable`; relaunch churn                            | —                                          | Rejected |
+| **Retry counter in a new `agent_session.startup_timeouts` column** | Survives restarts; bounded                                                                                                           | A migration                                                                                          | `0042` pattern                             | Chosen   |
+| Count in worker memory                                             | No migration                                                                                                                         | Lost on restart, so not a real bound                                                                 | —                                          | Rejected |
 
 ## Capabilities
 

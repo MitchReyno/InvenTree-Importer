@@ -21,7 +21,7 @@ An older launcher on a newer personal image still runs, because the image keeps 
 - **Unmanaged VM.** `pnpm dev` only warns that the image is stale, and the warning compares the host's image, not the one loaded in the VM, so no warning doesn't prove the VM is current. Switch versions in the order below, with `pnpm vm:setup` as the refresh step.
 - **Standalone launchers.** Before restarting a manual relay or provider script, load the runner image built from the same checkout.
 
-**One checkout drives a VM at a time.** Two checkouts share the VM's runner tag, and nothing yet stops a second checkout's `pnpm dev` or `pnpm vm:setup` from retagging the image under the first one's running relays; enforcing this is planned as `vm-checkout-ownership` (BI-039).
+**One checkout drives a VM at a time.** Two checkouts share the VM's runner tag, and nothing yet stops a second checkout's `pnpm dev` or `pnpm vm:setup` from retagging the image under the first one's running relays; enforcing this is planned as `bi-039-vm-checkout-ownership` (BI-039).
 Before another checkout, such as an older worktree, refreshes the VM, stop the first checkout's relays.
 
 Every version switch on a VM, in place or across checkouts (a pull, a revert, a rollback or another checkout), follows one order:
@@ -73,7 +73,7 @@ Guest OS packages are resolved during the build, so rebuilding the Dockerfiles c
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn.
 The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles.
 For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers.
-Rolling back across credential versions (`save-agent-settings-together`) first needs `bridge/credential-rollback.sh VM GUEST_DIRECTORY IMAGE`, run from this release's checkout with this release's image.
+Rolling back across credential versions (`bi-040-save-agent-settings-together`) first needs `bridge/credential-rollback.sh VM GUEST_DIRECTORY IMAGE`, run from this release's checkout with this release's image.
 It closes and drains the turn keeper and removes both credential management containers. It converts only once Docker confirms both gone; a Docker listing that still fails after its retries, or a container still listed, stops it with admission closed.
 It then rebuilds `claude-store` and `codex-state/account`, threads included, from the guest defaults, which the older image reads.
 Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories.

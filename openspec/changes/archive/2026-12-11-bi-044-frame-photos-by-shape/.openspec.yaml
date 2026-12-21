@@ -1,0 +1,5 @@
+schema: bench-intake
+created: 2026-12-11
+x-planning:
+  id: BI-044
+  previousName: frame-photos-by-shape

@@ -9,7 +9,7 @@
 - **2.3a's expectation was corrected.** Lots whose last Match write is older than the skipped lot's look still go first, as they do today. The property that holds is that lots Match wrote after the look don't overtake it, and that is what the test checks.
 - **Memory pruning.** Looks are dropped on expiry only, not when a lot leaves the drifted set, so the memory holds at most the lots looked at in the last 60 s. The design's state table said "or when the lot leaves the drifted set".
 - **Scheduler file.** The scheduler is `src/processing/match/sweep-schedule.ts` with its unit tests in `sweep-schedule.test.ts`, not `sweep.test.ts`, so it has no database dependency.
-- **An injected clock.** At Mitch's request the scheduler and the drift memory take a `Clock` (`src/time/clock.ts`: monotonic `now()` and `after(ms, fire)`, with `systemClock` for entry points). Tests use `manualClock` and `fastClock` from `tests/support/clocks.ts`. This is the first piece of [BI-055](../../../docs/PLANNED_FUNCTIONALITY.md); that change can adopt or reshape it.
+- **An injected clock.** At Mitch's request the scheduler and the drift memory take a `Clock` (`src/time/clock.ts`: monotonic `now()` and `after(ms, fire)`, with `systemClock` for entry points). Tests use `manualClock` and `fastClock` from `tests/support/clocks.ts`. This is the first piece of [BI-055](https://github.com/MitchReyno/InvenTree-Importer/blob/40142e3c56c71979c13ca30a4faa0a2cd71f01b1/docs/PLANNED_FUNCTIONALITY.md); that change can adopt or reshape it.
 - **Closing the listener discards its connection.** `stop()` releases the listening client as broken instead of sending `UNLISTEN`, so a session still subscribed can never return to the pool.
 - **First pass.** The sweep runs its first pass directly when it starts, not on a zero-delay timer.
 - **API role budget moved into task 3.** `tests/support/processing.ts` gives the `api` role `DEFAULT_POOL_CONNECTIONS + MATCH_SWEEP_CONNECTIONS` now, because test 3.5.5 holds every HTTP connection and the sweep's LISTEN was refused at the old limit of 4. The rest of task 4.2 is unchanged.
@@ -130,6 +130,7 @@ The review converged. Three non-blocking points were folded in afterwards and no
 What the change does: a statement-level `ui_event` trigger notifies `bench_ui_event` on commit (0076); the drift scan skips lots it cannot search while their batch's stream head stays put, for at most 60 s, and orders pages by last look; the Match sweep runs on its own two-connection pool, listens for commits and passes on a notification, a due retry or the 15 s fallback, at most once a second, polling each second while it cannot listen; an injected `Clock` drives the scheduler and the drift memory; the web role's budget is 8 wherever a `main.ts` child runs.
 
 Tried, per part:
+
 - Scheduler: notifications during a pass, before LISTEN, and after stop; refused and lost listeners, a listen that resolves after stop, an error during LISTEN and after release; retry against fallback ordering; a pass that throws. The seeded sequence test injects notifications, losses, listen outcomes, pass completions and stop between every step and checks gap, deadlines, single attempt, alternating listener records, an armed timer when idle, and nothing left after stop.
 - Drift: a commit between the head read and the decision (looked at again), a full page of unsearchable lots with no further commits (next pass at the gap), the memory's expiry, and every production writer of the decision's inputs (task 2.5 audit).
 - Connections: every HTTP connection held (the sweep settles on its own two); the dev web role made at 6 (raised on start); each fixture a web child runs under (task 4.2); a deployed role with a limit below 8 (README).
@@ -147,6 +148,7 @@ Tried, per part:
 Mutations: no deadline recheck, no abort on stop, no single-attempt guard, no LISTEN deadline, and `nextRetryInMs` returning nothing are each caught.
 
 Impact check of the fixes:
+
 - Readers of the changed `SubscribeToCommits` (now with `signal`) and `subscribeToCommits(pool, clock)`: searched `subscribeToCommits|SubscribeToCommits`; the scheduler and `startMatchSweep` are the only users, both updated.
 - Siblings (same rule: a LISTEN needs a client-side deadline): searched for `LISTEN` sends in `src`. `provider-status-channel.ts:308` already has one (`within`). `credential-command-channel.ts:384`, `provider-status-channel.ts:503/505` and `figure-render-consumer.ts:75` do not: merged code, filed as #840 (Medium) with `TODO(#840)` at each.
 - Order: `scan.succeeded()` now runs after the retry read, so a failure there reports `match_scan_failed` and runs the next pass at the gap; `settle.endOfPass()` still runs last. `stop()` aborts before awaiting the attempt, so a stalled attempt ends at once.
@@ -162,6 +164,7 @@ Impact check of the fixes:
 Mutations: no signal check after checkout (unit test fails), forgetting looks at 60 s (the new drift test fails), and the fixture wiring a sweep onto the HTTP pool (the registered test does not settle).
 
 Impact check of the fixes:
+
 - Readers of the drift memory's rows: `driftedLots` only. With a null head, `l.head IS DISTINCT FROM s.head` holds, so the lot is eligible, and `GREATEST(l.looked_at, …)` still orders it. Searched `driftMemory|DriftMemory|current()`: the sweep, `requestDriftedSearches` and the tests. The seeded sequence test's model compares heads too, and a null head never equals a row's head, so its model matches. Its ticks (up to 40 s each) cross both lifetimes.
 - Siblings (same rule: a cancelled attempt sends nothing, and every started query is handled): the scheduler's other awaited call is the pass, which `stop()` awaits rather than refuses. The #840 sites are separate merged code.
 - Order: in `answeredWithin` the query's handlers are now attached first, so a reply that arrives before refusal still resolves, and a refused promise ignores a later outcome.
@@ -179,6 +182,7 @@ The loop is not converging on one class. Rounds 1, 2 and 3 each found a phase th
 Mutations: a retry armed 3 s late (the retry test fails at 5.0 s), and a discard that does not destroy the socket (all four subscription discard tests fail).
 
 Impact check of the fixes:
+
 - Readers of `closeClient`/`closeConnection` (`raw-output-storage.ts`): behaviour unchanged, since the socket destroy only moved into `destroySocket`. Searched `release(true)` in `src/processing/match`: only the listener, now through `discardClient`.
 - Siblings: the #840 listeners and every `database()` pool follow the same rule and are merged code (#840, #847). The work connection closes after 5 s idle.
 - Order: `discardClient` releases first, so pg-pool forgets the client before its socket goes, and the client's own `error` handler stays attached for a late error.
@@ -197,7 +201,7 @@ Impact check of the fixes: `quietEvent`'s new optional argument keeps every exis
 ### Code round 5 (GPT-6.2 Sol, 92d4d91ec): no blocking findings under the agreed bar
 
 1. and 2. Reported as blocking, recorded under the weak-test bar: nothing tests that `main.ts` arms the drain deadline, or that dev setup raises a retained web role from 6 to 8. The code is correct today, and a missing test blocks only when the defect it would miss exists now. Filed as #851 (Testing, Medium).
-3. Non-blocking, fixed: `ARCHITECTURE.md`'s health-fence paragraph now names the separate one-connection pools for fences and projections, apart from the two-connection HTTP pool, and points to the ledger's eight.
+2. Non-blocking, fixed: `ARCHITECTURE.md`'s health-fence paragraph now names the separate one-connection pools for fences and projections, apart from the two-connection HTTP pool, and points to the ledger's eight.
 
 The fix commit after this round changes only Markdown (`ARCHITECTURE.md` and this file), shown by `git diff --stat 92d4d91ec`.
 
@@ -230,9 +234,9 @@ Adversarial pass: tried a stream whose row is gone (no head, so the look never s
 
 ## Open items
 
-- #840: three other listeners send LISTEN with no client-side deadline (Medium).
-- #847: `pool.end()` can leave an idle socket whose peer stalls holding a worker's shutdown; the web process is bounded by its drain deadline (Medium).
-- #849: a sweep listener that goes silent without failing is never detected (Medium).
-- #851: no test covers the web drain deadline's wiring or the dev web role's raise to eight (Testing, Medium).
+- \#840: three other listeners send LISTEN with no client-side deadline (Medium).
+- \#847: `pool.end()` can leave an idle socket whose peer stalls holding a worker's shutdown; the web process is bounded by its drain deadline (Medium).
+- \#849: a sweep listener that goes silent without failing is never detected (Medium).
+- \#851: no test covers the web drain deadline's wiring or the dev web role's raise to eight (Testing, Medium).
 
 Final (2026-12-14): delivered in #837, merged as 510caa419. Tasks 1.1–1.3 were delivered in that PR's first commit and are checked here. Every open item above concerns merged behaviour and has its known issue. The follow-up, live updates recovering without polling every 2 s, is not yet planned.

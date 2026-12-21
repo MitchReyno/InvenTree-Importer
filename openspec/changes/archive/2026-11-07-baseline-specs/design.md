@@ -9,7 +9,7 @@ See the [proposal](proposal.md). Five groups converted the [sources](sources/) s
 - Specs state only behavior the code enforces now, with proof cited in the ledger.
 - Nothing in the sources is lost. The originals stay in `sources/`; everything not turned into a requirement is recorded below or ledgered with a reason.
 - Syncing must not overwrite or overrule later work. Later changes win every disagreement.
-- Active changes owned by other sessions (`redesign-batch-workspace`, `simplify-intake-entry`) are not touched.
+- Active changes owned by other sessions (`bi-008-redesign-batch-workspace`, `bi-006-simplify-intake-entry`) are not touched.
 
 ## Decisions and alternatives
 
@@ -20,10 +20,10 @@ See the [proposal](proposal.md). Five groups converted the [sources](sources/) s
   - stage graph and blocking questions became agent sessions (simplify);
   - SSE became a WebSocket.
 - **D4 — unbuilt intent stays design.** The final InvenTree identity and permission gate (T11), release qualification (T12), Inventory-stage duplicate detection, lot exclusion, enriching previously confirmed stock, and the deployment baseline are recorded below, not specified. Registering them as BI items is a separate decision.
-- **D5 — `processing-coordination` covers only `/1`.** The single-result profiles still run alongside the session model. The session behavior is left to `simplify-intake-entry`'s capabilities.
+- **D5 — `processing-coordination` covers only `/1`.** The single-result profiles still run alongside the session model. The session behavior is left to `bi-006-simplify-intake-entry`'s capabilities.
 - **D6 — `research-broker` is kept although only fixtures compose it.** Its access, SSRF and receipt controls are real and tested. Its Purpose says it is fixture-only today, so the guarantees stay specified before a worker uses it. Rejected: dropping it into the design, which would leave tested security controls with no requirement.
 - **D7 — spikes are preserved, not maintained.** The Stage 1 spikes and their former backend tests move to `spikes/` unchanged and leave the normal suite. They run from the `history/pre-openspec-cleanup` tag. The one production API they alone exercised, `execution.adoption.inspect_binding`, now has 13 standalone backend tests (`backend/tests/execution/test_adoption.py`).
-- **D8 — a reusable overlap check.** `tooling/openspec/overlap.mjs` (`pnpm openspec:overlap`) checks any change before sync or archive. It is wired into the sync and archive skills, `docs/openspec.md` and CI. On its first run it reported that `redesign-batch-workspace` and `simplify-intake-entry` both modify `header-workflow-status`, so their relative sync order matters.
+- **D8 — a reusable overlap check.** `tooling/openspec/overlap.mjs` (`pnpm openspec:overlap`) checks any change before sync or archive. It is wired into the sync and archive skills, `docs/openspec.md` and CI. On its first run it reported that `bi-008-redesign-batch-workspace` and `bi-006-simplify-intake-entry` both modify `header-workflow-status`, so their relative sync order matters.
 
 ## State, authority and failure behavior
 
@@ -259,8 +259,8 @@ Capabilities: `capture-records`, `capture-media`, `approval-preparation`, `apply
 
 - "Status: design only, not implemented" and "Implementation awaits plan approval": superseded by delivery of T01–T08 and later changes (`intake-server/ARCHITECTURE.md`).
 - The InvenTree-verified owner with library-owned sessions: superseded for development by the configured development actor and server-side API key (see `access-identity`). The final identity gate remains unbuilt intent there.
-- "Five user views—Capture, Processing, Review, Approve, Results": superseded by `redesign-batch-workspace` (four batch tabs; Approve and Results become Changes › Ready to add and Added; `changes-commit`, `batch-navigation`).
-- "Processing has Overview, Reading, Identifying, Research, Images and Inventory views": superseded by `simplify-intake-entry` (Examine lead session, Research, Images, Inventory; `processing-stage-pipeline`).
+- "Five user views—Capture, Processing, Review, Approve, Results": superseded by `bi-008-redesign-batch-workspace` (four batch tabs; Approve and Results become Changes › Ready to add and Added; `changes-commit`, `batch-navigation`).
+- "Processing has Overview, Reading, Identifying, Research, Images and Inventory views": superseded by `bi-006-simplify-intake-entry` (Examine lead session, Research, Images, Inventory; `processing-stage-pipeline`).
 
 #### Differs from implementation / deployment
 
@@ -476,15 +476,15 @@ Differs from implementation. The source proposed `src/{intake,processing,review,
 
 #### Technology
 
-| Layer | Source proposal | Implemented |
-| --- | --- | --- |
-| API | Fastify, strict runtime schemas | Fastify, TypeBox schemas, AJV Draft 2020-12, a custom strict JSON parser, and serializer output validation |
-| Persistence | Drizzle and `pg`, PostgreSQL | Same, with reviewed SQL migrations as the DDL authority (no schema push) |
-| Authentication | Qualified InvenTree OAuth2/OIDC with maintained protocol and session libraries | **Unbuilt.** A development API key with `permission_gate: deferred_T11` |
-| Durable work | DBOS TypeScript candidate plus an application outbox | DBOS SDK 5.4.0, qualified against real PostgreSQL and processes |
-| Live updates | SSE | **Differs:** WebSocket `bench-intake-live/1` |
-| Inventory | Narrow TypeScript adapter and PostgreSQL executor | Same (`inventory/transport.ts`, `execution/`) |
-| Blob storage | Private content-addressed local storage | Same (`media/blob-store.ts`) |
+| Layer          | Source proposal                                                                | Implemented                                                                                                |
+| -------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| API            | Fastify, strict runtime schemas                                                | Fastify, TypeBox schemas, AJV Draft 2020-12, a custom strict JSON parser, and serializer output validation |
+| Persistence    | Drizzle and `pg`, PostgreSQL                                                   | Same, with reviewed SQL migrations as the DDL authority (no schema push)                                   |
+| Authentication | Qualified InvenTree OAuth2/OIDC with maintained protocol and session libraries | **Unbuilt.** A development API key with `permission_gate: deferred_T11`                                    |
+| Durable work   | DBOS TypeScript candidate plus an application outbox                           | DBOS SDK 5.4.0, qualified against real PostgreSQL and processes                                            |
+| Live updates   | SSE                                                                            | **Differs:** WebSocket `bench-intake-live/1`                                                               |
+| Inventory      | Narrow TypeScript adapter and PostgreSQL executor                              | Same (`inventory/transport.ts`, `execution/`)                                                              |
+| Blob storage   | Private content-addressed local storage                                        | Same (`media/blob-store.ts`)                                                                               |
 
 The source said versions would be chosen at implementation time and that the Python spike's pins were observations only. Those pins are now fixed in the lockfile.
 
@@ -560,7 +560,7 @@ The [source](sources/bench-intake/06-operations.md) proposed operational control
   - Choose the supported operating system, filesystem and runtime as a release decision.
   - Move hosts through an explicit move and restore procedure.
   - Never expose DBOS administration, PostgreSQL, blob directories or native app-server ports publicly.
-- Built as development tooling only, since `local-inventree-dev` is `skip_specs`:
+- Built as development tooling only, since `bi-009-local-inventree-dev` is `skip_specs`:
   - Intake databases live on the local stack's `inventree-db` PostgreSQL 17 (`127.0.0.1:55433`).
   - InvenTree's own database is closed to other roles.
   - Restricted runtime roles have connection limits, within a 120-connection budget.
@@ -704,9 +704,9 @@ Unbuilt intent. These requirements become specs only when built:
 
 ## Processing, provider runtime and research
 
-Covers `processing-coordination`, `provider-runtime` and `research-broker`. "`/1`" below means the single-result profiles (`synthetic-research/1`, `synthetic-research/2`, `restricted-research-stub/1`, `native-agent/1`; handlers `processing/1`–`processing/4`; queue `bench-research`). "`/2`" means the session profiles (`native-agent/2`, `synthetic-session/1`; handler `processing/5`; queue `bench-sessions`), which `simplify-intake-entry` (SIE) owns. The default profile is `synthetic-research/2` (`intake-server/src/config.ts`).
+Covers `processing-coordination`, `provider-runtime` and `research-broker`. "`/1`" below means the single-result profiles (`synthetic-research/1`, `synthetic-research/2`, `restricted-research-stub/1`, `native-agent/1`; handlers `processing/1`–`processing/4`; queue `bench-research`). "`/2`" means the session profiles (`native-agent/2`, `synthetic-session/1`; handler `processing/5`; queue `bench-sessions`), which `bi-006-simplify-intake-entry` (SIE) owns. The default profile is `synthetic-research/2` (`intake-server/src/config.ts`).
 
-### Supersession by simplify-intake-entry
+### Supersession by bi-006-simplify-intake-entry
 
 SIE PR-A to PR-D are merged into `interactive-app` (#97, #107, #112, #118). Its specs own sessions, lot forming and the stage pipeline; these baselines restate none of it. For `/2`:
 
@@ -857,7 +857,7 @@ Owned by `access-identity`, `capture-media`, `operations-backup-restore` and `in
 
 ## Experience, delivery and plans
 
-Covers the Bench Intake README, chapters 5, 7, 8 and 9, and the post-spike intake plan. These sources hold UI intent, delivery plans and package research. The UI is now specified by the main `capture-*` and `header-*` specs and by the `redesign-batch-workspace` and `simplify-intake-entry` changes, so this group writes no spec. Verified current behavior that no spec covers is listed at the end for the owning groups.
+Covers the Bench Intake README, chapters 5, 7, 8 and 9, and the post-spike intake plan. These sources hold UI intent, delivery plans and package research. The UI is now specified by the main `capture-*` and `header-*` specs and by the `bi-008-redesign-batch-workspace` and `bi-006-simplify-intake-entry` changes, so this group writes no spec. Verified current behavior that no spec covers is listed at the end for the owning groups.
 
 PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and the task-to-PR mapping from the handover titles retained at `2d852e2:docs/handovers/bench-intake-T*.md`. Package outcomes come from `package.json`, `frontend/package.json`, `intake-server/package.json`, `contracts/package.json` and `pnpm-lock.yaml`.
 
@@ -878,7 +878,7 @@ PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and 
 #### README: superseded statements
 
 - "Status: proposed, not implemented" and "awaiting Mitch's approval": chapter 8 was approved on 2026-11-01 and T00–T10 have merged.
-- The five-view journey (Capture, Processing, Review, Approve, Results) is superseded by four tabs. See `redesign-batch-workspace` `batch-navigation` / Four batch tabs.
+- The five-view journey (Capture, Processing, Review, Approve, Results) is superseded by four tabs. See `bi-008-redesign-batch-workspace` `batch-navigation` / Four batch tabs.
 - The decisions-table choice of SSE for live updates is superseded by WebSockets (T10 design-alignment decision; `@fastify/websocket` 11.3.6).
 - "Application implementation remains paused" and "publish this package directly above `feat/spike-shared-contracts`": obsolete. Consolidation #29 and the design PRs #35, #36 and #38 landed in `interactive-app`.
 
@@ -906,15 +906,15 @@ PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and 
 
 #### 05: superseded statements
 
-| Source statement | Superseded by |
-| --- | --- |
+| Source statement                                                                                                                   | Superseded by                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Batch workspace has Capture, Processing (Overview, Reading, Identifying, Research, Images, Inventory), Review, Approve and Results | `batch-navigation` / Four batch tabs and Second tab row: Processing is Overview · Examine · Research · Images · Inventory; Approve and Results become Changes › Ready to add and Added; old links redirect (Legacy approval and results links redirect, Legacy processing links redirect) |
-| T02: preserve the light/neutral palette; do not switch to dark | `ui-design-system` / Token-driven themes (light and dark, OS default with override) |
-| "Retain the separate Approve stage" | `changes-commit` / Ready to add |
-| "Maintain all five primary views" on phone | Four tabs; `ui-design-system` / Layout follows the design's widths and breakpoints |
-| Processing questions block the job until answered | `processing-stage-pipeline` / Non-blocking questions with assumptions |
-| Results as a separate view with round history | `changes-commit` / Added |
-| Global activity of queued, running and waiting tasks | `header-workflow-status` / Persistent workflow summary; `agents-overview` / Agents page |
+| T02: preserve the light/neutral palette; do not switch to dark                                                                     | `ui-design-system` / Token-driven themes (light and dark, OS default with override)                                                                                                                                                                                                       |
+| "Retain the separate Approve stage"                                                                                                | `changes-commit` / Ready to add                                                                                                                                                                                                                                                           |
+| "Maintain all five primary views" on phone                                                                                         | Four tabs; `ui-design-system` / Layout follows the design's widths and breakpoints                                                                                                                                                                                                        |
+| Processing questions block the job until answered                                                                                  | `processing-stage-pipeline` / Non-blocking questions with assumptions                                                                                                                                                                                                                     |
+| Results as a separate view with round history                                                                                      | `changes-commit` / Added                                                                                                                                                                                                                                                                  |
+| Global activity of queued, running and waiting tasks                                                                               | `header-workflow-status` / Persistent workflow summary; `agents-overview` / Agents page                                                                                                                                                                                                   |
 
 #### 05: differs from implementation
 
@@ -965,10 +965,10 @@ PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and 
 
 #### 08: superseded statements
 
-- "Do not test with actual agent/LLM models or consume provider usage": lifted for `simplify-intake-entry` task 13, run under explicit authorization on 2026-11-07 (#118). Claude passed every check except status cadence (partial); Codex failed the tool-only allowlist and identity proposals. `native-agent/2` keeps `native_unverified`. Stub-only tests remain the default.
-- T01's "minimal isolated disposable InvenTree profile": delivered by `local-inventree-dev` (#105, BI-009) as a fixed loopback target (`intake-server/tests/dev-target.test.ts`).
+- "Do not test with actual agent/LLM models or consume provider usage": lifted for `bi-006-simplify-intake-entry` task 13, run under explicit authorization on 2026-11-07 (#118). Claude passed every check except status cadence (partial); Codex failed the tool-only allowlist and identity proposals. `native-agent/2` keeps `native_unverified`. Stub-only tests remain the default.
+- T01's "minimal isolated disposable InvenTree profile": delivered by `bi-009-local-inventree-dev` (#105, BI-009) as a fixed loopback target (`intake-server/tests/dev-target.test.ts`).
 - T06 "one research lane per account": superseded by session slots (`processing-agent-sessions` / Waiting does not hold capacity).
-- T07 "choose the first route; do not promise both providers": both Claude and Codex sessions are integrated (#67; `simplify-intake-entry` PR-A #97; `intake-server/src/agents/claude.ts`, `codex.ts`).
+- T07 "choose the first route; do not promise both providers": both Claude and Codex sessions are integrated (#67; `bi-006-simplify-intake-entry` PR-A #97; `intake-server/src/agents/claude.ts`, `codex.ts`).
 - T08 processing views Reading and Identifying: replaced by Examine (`processing-stage-pipeline` / Examine stage and parallel successors).
 - T10 SSE: replaced by a versioned WebSocket projection channel with polling fallback.
 - The owner, reviewer and merge protocol (fresh owners, `docs/handovers/bench-intake-TNN.md`, ready-PR-before-local-review): replaced by the OpenSpec change workflow and `retire-handover-documents` (#114).
@@ -983,20 +983,20 @@ PR facts come from `git log --oneline origin/interactive-app` at `6952c6c`, and 
 
 #### 08: history
 
-| Task | Delivered by | Notes from the plan and the log |
-| --- | --- | --- |
-| T00 | #39 (`0134e1b`), follow-up #40 (`1ed4d09`) | Optional, path-aware CI. Later #99 stopped running the PostgreSQL and process tiers in CI. |
-| T01 | #41 at `b0e1fe7` | Executable foundation; 18 selector tests; root `.env` not read. |
-| T02 | #45 | Persistent manual capture workspace. |
-| T03 | #42 at `8ae745c` | Narrow safe stock executor; only `owned-fake-stock/1` qualified; InvenTree 1.5/API 530 lacked the writable stock-create barcode profile. |
-| T04 | #46 | Exact manual approval and fake results; at most ten selected lots; bounded polling. |
-| T05 | #53 | Retained evidence and approved media attachments. |
-| T06 | #54 | Durable processing and pinned human questions. |
-| T07 | #56 | Restricted evidence and research broker with fixtures (stub only). |
-| T08 | #55, then #59 and #64 | Operator review and safe draft recovery; mockup alignment. |
-| T09 | #58 | Supported Part effects and original-run recovery. |
-| T10 | #61 | Live projections and quarantined recovery. |
-| T11–T13 | none | Not started as tasks. |
+| Task    | Delivered by                               | Notes from the plan and the log                                                                                                          |
+| ------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| T00     | #39 (`0134e1b`), follow-up #40 (`1ed4d09`) | Optional, path-aware CI. Later #99 stopped running the PostgreSQL and process tiers in CI.                                               |
+| T01     | #41 at `b0e1fe7`                           | Executable foundation; 18 selector tests; root `.env` not read.                                                                          |
+| T02     | #45                                        | Persistent manual capture workspace.                                                                                                     |
+| T03     | #42 at `8ae745c`                           | Narrow safe stock executor; only `owned-fake-stock/1` qualified; InvenTree 1.5/API 530 lacked the writable stock-create barcode profile. |
+| T04     | #46                                        | Exact manual approval and fake results; at most ten selected lots; bounded polling.                                                      |
+| T05     | #53                                        | Retained evidence and approved media attachments.                                                                                        |
+| T06     | #54                                        | Durable processing and pinned human questions.                                                                                           |
+| T07     | #56                                        | Restricted evidence and research broker with fixtures (stub only).                                                                       |
+| T08     | #55, then #59 and #64                      | Operator review and safe draft recovery; mockup alignment.                                                                               |
+| T09     | #58                                        | Supported Part effects and original-run recovery.                                                                                        |
+| T10     | #61                                        | Live projections and quarantined recovery.                                                                                               |
+| T11–T13 | none                                       | Not started as tasks.                                                                                                                    |
 
 Waves ran as planned: 0 (T00, T01), 1 (T02, T03), 2 (T04), 3 (T05, T06), 4 (T07, T08, T09), 5 (T10). The approved package refinements landed as separate PRs (see below), as did masthead animation #52 and readable-structure tooling #49.
 
@@ -1014,18 +1014,18 @@ Waves ran as planned: 0 (T00, T01), 1 (T02, T03), 2 (T04), 3 (T05, T06), 4 (T07,
 
 #### 09: package research outcome
 
-| Phase | Candidate | Outcome (lockfile and `package.json`) |
-| --- | --- | --- |
-| T07 research tools | `@modelcontextprotocol/server` | Adopted, 2.4.0, with `@modelcontextprotocol/client` 2.4.0 and `@modelcontextprotocol/node` 2.1.2 (session tool server, `simplify-intake-entry` D2) |
-| T07 source fetching | `ipaddr.js` | Adopted, 2.5.0 (`intake-server/src/research/source-policy.ts`); DNS pinning and redirect refusal stay app policy (CR-16) |
-| T08 navigation | React Router | Not adopted; custom hash routes and guard (`frontend/src/navigation/batch-route.ts`, `useNavigationGuard.ts`, including `beforeunload`) |
-| T08 operator tables | TanStack Table | Not adopted; custom `frontend/src/components/ui/DataTable.tsx` with `BulkBar` |
-| T08 rich pickers | React Aria Components | Not adopted; custom `SearchableReferencePicker.tsx` and `@radix-ui/react-popover` 1.3.1 |
-| T10 live updates | `@fastify/sse` | Not adopted; WebSocket via `@fastify/websocket` 11.3.6 and `ws` 8.22.1 |
-| T10 operations | Fastify/Pino plus `@fastify/under-pressure` | Not adopted; the API server runs with `logger: false` (`intake-server/src/api/server.ts`); readiness is app code (`intake-server/src/operations/readiness.ts`) |
-| T11 sessions and identity | `@fastify/session`, `openid-client` | Not adopted (T11 unbuilt) |
-| T12 browser and accessibility | Playwright Test, `@axe-core/playwright` | Not adopted |
-| T12 edge cases | `fast-check` | Not adopted |
+| Phase                         | Candidate                                   | Outcome (lockfile and `package.json`)                                                                                                                          |
+| ----------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T07 research tools            | `@modelcontextprotocol/server`              | Adopted, 2.4.0, with `@modelcontextprotocol/client` 2.4.0 and `@modelcontextprotocol/node` 2.1.2 (session tool server, `bi-006-simplify-intake-entry` D2)      |
+| T07 source fetching           | `ipaddr.js`                                 | Adopted, 2.5.0 (`intake-server/src/research/source-policy.ts`); DNS pinning and redirect refusal stay app policy (CR-16)                                       |
+| T08 navigation                | React Router                                | Not adopted; custom hash routes and guard (`frontend/src/navigation/batch-route.ts`, `useNavigationGuard.ts`, including `beforeunload`)                        |
+| T08 operator tables           | TanStack Table                              | Not adopted; custom `frontend/src/components/ui/DataTable.tsx` with `BulkBar`                                                                                  |
+| T08 rich pickers              | React Aria Components                       | Not adopted; custom `SearchableReferencePicker.tsx` and `@radix-ui/react-popover` 1.3.1                                                                        |
+| T10 live updates              | `@fastify/sse`                              | Not adopted; WebSocket via `@fastify/websocket` 11.3.6 and `ws` 8.22.1                                                                                         |
+| T10 operations                | Fastify/Pino plus `@fastify/under-pressure` | Not adopted; the API server runs with `logger: false` (`intake-server/src/api/server.ts`); readiness is app code (`intake-server/src/operations/readiness.ts`) |
+| T11 sessions and identity     | `@fastify/session`, `openid-client`         | Not adopted (T11 unbuilt)                                                                                                                                      |
+| T12 browser and accessibility | Playwright Test, `@axe-core/playwright`     | Not adopted                                                                                                                                                    |
+| T12 edge cases                | `fast-check`                                | Not adopted                                                                                                                                                    |
 
 - Adoption priority named TanStack Table and React Aria as the clearest wins and React Router as needing a bounded assessment; none were taken up.
 - Reuse rather than add: T09 extended Drizzle, DBOS and the executor; no second workflow engine, in-memory queue or generic retry package exists.
@@ -1042,7 +1042,7 @@ Waves ran as planned: 0 (T00, T01), 1 (T02, T03), 2 (T04), 3 (T05, T06), 4 (T07,
 - Django, DRF and the reuse of the Python engine behind an adapter (Stages 2 and 5) are superseded by the Fastify server and a new TypeScript executor.
 - Delivery history: Stage 0 restructuring #21; shared contracts #22; runtime spike #23; importer adapter #24; durable coordination #26; reconciliation #27; tooling #25 and #28; consolidation #29; Stage 1E combined seams #33. The spikes now live in `C/spikes/`.
 - Stage findings kept as evidence: 1B proved an application outbox, full payload/version binding, crash/redelivery and lane release on human waits. 1C proved engine reuse without relaxing unknown-write protection. 1A was partial: Codex used PNG plus PDF text extraction, Claude saw PNG and native PDF without continuation or cancellation parity.
-- Stages 2–5 were delivered under other names: Stage 2 as T02 (#45), Stage 3 as T06/T07 then `simplify-intake-entry`, Stage 4 as T04/T05/T08, Stage 5 as T03/T04/T09.
+- Stages 2–5 were delivered under other names: Stage 2 as T02 (#45), Stage 3 as T06/T07 then `bi-006-simplify-intake-entry`, Stage 4 as T04/T05/T08, Stage 5 as T03/T04/T09.
 - Stage 6: operations delivered as T10 (#61); second provider integrated but unqualified; the pilot is prohibited by the protected-target rule.
 - The fault-matrix "remaining release requirement" column carries into chapter 7's acceptance matrix and T12. "Backup predates remote effects" was unproved here and later exercised in T10 (`intake-server/tests/process/operations.test.ts`, "older coherent restore cannot repeat its later remote create").
 

@@ -1,8 +1,11 @@
 'use strict'
 const { execFileSync } = require('node:child_process')
 const { api, repo, workflow } = require('./allocation.cjs')
-const { plan } = require('./migration.cjs')
-const { marker, register } = require('./retirement.cjs')
+const { isDeepStrictEqual } = require('node:util')
+const { parse, owners } = require('./planning.cjs')
+const { verifyRun } = require('./allocation.cjs')
+const marker = 'openspec/register-retired.txt'
+const register = 'docs/PLANNED_FUNCTIONALITY.md'
 const entry = '.github/workflows/verify-bi.yml'
 const policy = 'tooling/openspec/sequence.json'
 function git(args) {
@@ -56,92 +59,165 @@ function blob(files, name) {
     maxBuffer: 128 * 1024,
   })
 }
-function protect(base, candidate) {
-  // The reviewed transition replaces the one-time verifier with the history
-  // verifier, keeping the same workflow and command. Only the parent executes.
-  const script = 'tooling/openspec/verify.cjs'
-  if (candidate.get(script)?.mode !== '100644') {
-    throw Error('Missing verifier')
-  }
-  const protectedPaths = [entry, workflow]
-  if (!candidate.has(policy)) {
-    protectedPaths.push(script)
-  } else if (candidate.get(script).oid === base.get(script).oid) {
-    throw Error('Missing ongoing verifier')
-  }
-  for (const name of protectedPaths) {
-    const original = base.get(name)
+function inventoryAt(files, read = blob) {
+  const paths = new Set()
+  for (const path of files.keys()) {
     if (
-      !original ||
-      original.mode !== '100644' ||
-      candidate.get(name)?.mode !== original.mode ||
-      candidate.get(name)?.oid !== original.oid
+      path === marker ||
+      path === register ||
+      (path.startsWith('openspec/changes/') && path.endsWith('/planning.json'))
     ) {
-      throw Error('Protected invocation changed: ' + name)
+      throw Error('Obsolete ' + path)
+    }
+    if (!path.startsWith('openspec/changes/')) {
+      continue
+    }
+    const match = path.match(/^openspec\/changes\/((?:archive\/)?[^/]+)\//)
+    if (!match || match[1] === 'archive') {
+      throw Error('Unexpected change path ' + path)
+    }
+    paths.add(match[1])
+  }
+  return owners(
+    [...paths].map((dir) => {
+      const path = 'openspec/changes/' + dir
+      const name = dir.replace(/^archive\/\d{4}-\d\d-\d\d-/, '')
+      const data = parse(read(files, path + '/.openspec.yaml'))
+      return {
+        ...data,
+        name,
+        path,
+        historical: dir.startsWith('archive/'),
+        legacyIds: data.id ? [data.id] : [],
+      }
+    }),
+  )
+}
+function compare(previous, rows, prove) {
+  const current = new Map(rows.map((row) => [row.name, row]))
+  for (const old of previous) {
+    const next = current.get(old.name)
+    if (!next) {
+      if (old.id || old.priorChange || old.successor) {
+        throw Error('Missing owner ' + old.name)
+      }
+      continue
+    }
+    for (const field of ['id', 'allocation', 'previousName', 'priorChange', 'successor']) {
+      if (field === 'successor' && !old.historical) {
+        continue
+      }
+      if (!isDeepStrictEqual(old[field], next[field])) {
+        throw Error('Changed ' + field + ' on ' + old.name)
+      }
+    }
+    if (old.historical && (!next.historical || next.path !== old.path)) {
+      throw Error('Archive moved ' + old.name)
+    }
+    if (
+      !old.historical &&
+      next.historical &&
+      !next.successor &&
+      !['Done', 'Cancelled'].includes(next.decision) &&
+      (old.id || old.decision || old.priorChange)
+    ) {
+      throw Error('Unfinished work needs a successor')
+    }
+  }
+  const existing = new Set(previous.map((row) => row.name))
+  for (const row of rows) {
+    if (existing.has(row.name)) {
+      continue
+    }
+    if (
+      row.id &&
+      (!row.allocation || row.previousName || row.historical || prove(row) !== row.id)
+    ) {
+      throw Error('Unverified new identity ' + row.name)
     }
   }
 }
-function transition(base, candidate, read, expected) {
-  protect(base, candidate)
-  if (base.has(policy)) {
-    throw Error('Cutover requires ongoing ownership checks')
-  }
-  if (!candidate.has(policy)) {
-    if (!candidate.has(register) || !candidate.has(marker)) {
-      throw Error('Missing cutover policy')
+function preserved(anchor, files) {
+  for (const path of [workflow, entry, policy, 'tooling/openspec/verify.cjs']) {
+    if (!anchor.has(path) || !isDeepStrictEqual(anchor.get(path), files.get(path))) {
+      throw Error('Restore protected file ' + path)
     }
-    return 'Dormant'
   }
-  const config = JSON.parse(read(candidate, policy))
-  const moves = expected(config.date)
-  const offset = Math.max(...moves.map((m) => Number(m.fields.id?.slice(3) ?? 0)))
-  if (
-    config.offset !== offset ||
-    config.definition !== base.get(workflow).oid ||
-    !Number.isSafeInteger(config.workflowId) ||
-    config.workflowId < 1
-  ) {
-    throw Error('Invalid sequence')
+}
+function verifyHistory(base, merge) {
+  // Walk first-parent metadata changes, retaining the last intact owner set
+  // through a damaged tip. A lost name must be restored before it can move.
+  const history = git(['log', '--first-parent', '--reverse', '--format=%H', base, '--', policy])
+    .trim()
+    .split('\n')
+  const first = history[0]
+  if (!first) {
+    throw Error('Missing verified transition')
   }
-  // References may change inside artifacts. Require every source file and
-  // its Git mode even when the contents must be reviewed separately.
-  for (const move of moves) {
-    if (move.from === register) {
-      continue
+  const anchor = filesAt(first)
+  const config = JSON.parse(blob(anchor, policy))
+  const cache = new Map()
+  function metadata(files, path) {
+    const oid = files.get(path)?.oid
+    if (!oid || files.get(path).mode !== '100644') {
+      throw Error('Missing metadata ' + path)
     }
-    for (const [path, file] of base) {
-      if (!path.startsWith(move.from + '/')) {
-        continue
+    if (!cache.has(oid)) {
+      cache.set(oid, blob(files, path))
+    }
+    return cache.get(oid)
+  }
+  const rows = (files) => inventoryAt(files, metadata)
+  let previous = rows(anchor)
+  const known = new Map(previous.filter((r) => r.id).map((r) => [r.id, r.name]))
+  const commits = git([
+    'log',
+    '--first-parent',
+    '--reverse',
+    '--format=%H',
+    first + '..' + base,
+    '--',
+    'openspec/changes',
+    policy,
+    entry,
+    workflow,
+    register,
+    marker,
+  ])
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+  for (const commit of commits) {
+    const files = filesAt(commit)
+    try {
+      preserved(anchor, files)
+      const current = rows(files)
+      compare(previous, current, (row) => row.id)
+      for (const row of current) {
+        if (row.id) {
+          known.set(row.id, row.name)
+        }
       }
-      const suffix = path.slice(move.from.length)
-      if (suffix === '/planning.json' || suffix === '/.openspec.yaml') {
-        continue
-      }
-      const target = candidate.get(move.to + suffix)
-      if (!target || target.mode !== file.mode || target.type !== file.type) {
-        throw Error('Missing or changed artifact type ' + path)
-      }
+      previous = current
+    } catch (error) {
+      console.warn('Checking repair after ' + commit + ': ' + error.message)
     }
   }
-  const pending = new Set()
-  for (const name of candidate.keys()) {
-    if (name === register || name === marker || name.endsWith('/planning.json')) {
-      throw Error('Obsolete planning data')
-    }
-    const owner = name.match(/^openspec\/changes\/((?:archive\/)?[^/]+)\//)
-    if (owner) {
-      pending.add('openspec/changes/' + owner[1])
+  const candidate = filesAt(merge)
+  preserved(anchor, candidate)
+  const current = rows(candidate)
+  for (const [id, name] of known) {
+    if (!current.some((r) => r.id === id && r.name === name)) {
+      throw Error('Restore ' + id + ' to ' + name)
     }
   }
-  for (const move of moves) {
-    if (!pending.delete(move.to) || read(candidate, move.to + '/.openspec.yaml') !== move.yaml) {
-      throw Error('Unreconciled import ' + move.to)
-    }
-  }
-  if (pending.size) {
-    throw Error('Unexpected owners: ' + [...pending].join(', '))
-  }
-  return 'Verified transition'
+  compare(previous, current, (row) => {
+    const proof = row.allocation
+    const run = api('actions/runs/' + proof.runId)
+    const slug = row.name.slice(row.id.length + 1)
+    return verifyRun(run, slug, proof, config, api)
+  })
+  return 'Verified ownership'
 }
 function verify(number) {
   const push = process.env.GITHUB_EVENT_NAME === 'push'
@@ -171,16 +247,7 @@ function verify(number) {
   if (!push) {
     confirm()
   }
-  const parent = filesAt(base)
-  const candidate = filesAt(merge)
-  const result = transition(parent, candidate, blob, (date) => plan(process.cwd(), date))
-  if (candidate.has(policy)) {
-    const config = JSON.parse(blob(candidate, policy))
-    const remote = api('actions/workflows/allocate-bi.yml')
-    if (remote.id !== config.workflowId || remote.path !== workflow || remote.state !== 'active') {
-      throw Error('Wrong allocation workflow')
-    }
-  }
+  const result = verifyHistory(base, merge)
   if (!push) {
     confirm()
   }
@@ -191,4 +258,4 @@ function verify(number) {
 if (require.main === module) {
   verify(process.env.PR_NUMBER)
 }
-module.exports = { checkTarget, transition, entry, policy }
+module.exports = { checkTarget, compare, inventoryAt, entry, verifyHistory }

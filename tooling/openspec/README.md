@@ -1,29 +1,17 @@
-# BI migration rehearsal
+# OpenSpec ownership checks
 
-**Purpose** — Check a proposed move from the frozen register to change metadata.
+**Purpose** — Verify a proposed change against the integration history.
 
-**Include** — Local rehearsal, recovery and the trusted transition check.
+**Include** — Trusted runs, recovery and branch reconciliation.
 
-**Exclude** — Follow [OpenSpec planning](../../docs/openspec.md) for current creation and assessment rules.
+**Exclude** — See [OpenSpec planning](../../docs/openspec.md) for creation and assessment.
 
-## Local checks
+The main branch workflow in `.github/workflows/verify-bi.yml` checks merge objects without executing candidate code.
+Before merging, verify that the exact workflow from main ran successfully. Check the verification step and its PR number, base, head, merge and tree against the current candidate.
+Reject a missing, skipped, stale or same-named substitute. Refresh with **Run workflow** on main using the PR number. Push results are diagnostic.
 
-Run `node tooling/openspec/migration.cjs YYYY-MM-DD` at the repository root with the intended archive date. This prints JSON without writing changes.
-Compare `moves` with the complete backlog including archives. Check the structured fields, estimate comments and cancellation provenance.
-The `review` list includes matching tracked lines in archives. Inspect each match in context. Historical citations and ordinary product words can share a name with a change.
-Regenerate from a fresh main tree if inputs change. A failed rehearsal leaves no partial output in the repository.
+The first introduction of `sequence.json` on main anchors imported identities. Subsequent changes retain the same workflow, offset and ownership. A failed check after a bad push requires restoration from the last intact revision.
+Stop issuance if the workflow changes or proof is unavailable. Preserve unmerged allocations. Never restart the sequence from a checkout’s maximum.
 
-Numbered creation stays disabled. Publication needs Python 3 and an exclusive directory rename on the host filesystem. An unsupported host fails without replacing a destination. `pnpm openspec:new example --no-bi` delegates to native OpenSpec. Do not dispatch the allocator for rehearsal.
-When qualifying creation after installation, keep the request UUID and run ID. Find a lost response by the exact run title `BI <uuid> <slug>`.
-Resume with `--request <uuid> --run-id <id>` and the original slug and options. A new dispatch consumes another number.
-After a killed process, inspect any claim or staging directory and establish ownership and process exit before moving it aside. Preserve any published change and reconcile its receipt.
-
-## Transition check
-
-The main branch workflow in `.github/workflows/verify-bi.yml` inspects the merge tree without running candidate code. It remains dormant for ownership until the cutover adds `tooling/openspec/sequence.json`.
-That file must contain the numeric `workflowId`, fixed numeric `offset`, allocator Git blob ID in `definition` and migration `date`.
-The cutover replaces the one-time verifier with the ongoing verifier at the same path. Review its implementation separately. A successful import comparison alone cannot qualify its future behaviour.
-
-Before merging the cutover, open the run from the exact trusted workflow on main. Require a successful verification step and a verified transition with the current PR number, base, head, synthetic merge and tree.
-Reject missing results, skipped steps, stale revisions and same-named checks from other workflows. Refresh using **Run workflow** on main with the PR number.
-Push verification compares the before revision with the pushed tree and is diagnostic. On initial installation there is no previous verifier.
+For an outstanding branch, refresh from main, find each former name with `pnpm openspec:backlog`, and reconcile local edits and newly added files into the canonical path.
+Check both sides of renames. Keep past commit subjects and branch history intact. Re-run validation on the refreshed merge tree.

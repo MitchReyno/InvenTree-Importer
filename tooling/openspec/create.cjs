@@ -1,13 +1,13 @@
 'use strict'
+const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { parseArgs, isDeepStrictEqual } = require('node:util')
 const { snapshot, parse, render } = require('./planning.cjs')
 const { api, repo, workflow, allocate, slugCheck } = require('./allocation.cjs')
-const { changePaths } = require('./backlog.cjs')
-// Only the reviewed cutover may configure this sequence.
-const sequence = null
+const { changePaths } = require('./model.cjs')
+const sequence = require('./sequence.json')
 function optionsFor(values) {
   return ['schema', 'description', 'goal', 'store'].flatMap((key) =>
     key in values ? ['--' + key, values[key]] : [],
@@ -22,8 +22,15 @@ function native(cwd, args) {
 }
 function mainOwners(get, config) {
   const tree = get('git/trees/main?recursive=1')
+  // Refuse a checkout whose cutover has not reached main, or whose sequence drifted.
+  const policy = Buffer.from(JSON.stringify(config, null, 2) + '\n')
+  const digest = createHash('sha1')
+    .update('blob ' + policy.length + '\0')
+    .update(policy)
+    .digest('hex')
   if (
     tree.truncated ||
+    tree.tree.find((entry) => entry.path === 'tooling/openspec/sequence.json')?.sha !== digest ||
     tree.tree.find((entry) => entry.path === workflow)?.sha !== config.definition
   ) {
     throw Error('Unverified main tree')
