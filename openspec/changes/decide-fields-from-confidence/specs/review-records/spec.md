@@ -17,7 +17,7 @@ For a `/7` lot decided as fill what's missing, a Research value that fills a gap
 
 ### Requirement: An agent-made Part starts with Confirm all
 
-Outcomes SHALL fill an agent-made Part's spec only once it has one. Until then, the Part SHALL keep today's proposed values and Confirm all. Confirm all SHALL start the spec from every proposed value, accepted or provisional, as the operator's.
+Outcomes SHALL fill an agent-made Part's spec only once it has one. Until then, the Part SHALL keep today's proposed values and Confirm all. Confirm all SHALL start the spec from every proposed value that is not held, accepted or provisional, as the operator's, and those values SHALL then count as the operator's.
 
 #### Scenario: A Part not yet started
 
@@ -33,7 +33,7 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 
 #### Scenario: Confirm a proposed parameter
 
-- **GIVEN** Research proposed a 16 MHz frequency from the datasheet at Medium for an agent-made crystal Part
+- **GIVEN** Research proposed a 16 MHz frequency from the datasheet at Medium for an agent-made crystal Part already started
 - **WHEN** the operator opens the Part in Review › Records
 - **THEN** the frequency shows as unconfirmed from Research with its source, and confirming it makes it the Part's value.
 

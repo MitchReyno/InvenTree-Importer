@@ -14,6 +14,7 @@ Mitch answered the brief's open decisions, and four more the plan raised, on 202
 - **DF-6. Every agent value shows an outcome; only Examine asks and holds.** Research and Images values are accepted or provisional; a Low one is provisional.
 - **DF-10. Identify-mode Research runs** for a lot whose MPN Examine could not determine; full-mode Research, Images and approval stay held. Raised by the adversarial pass; Mitch chose it on 2026-12-20.
 - **DF-7. Provisional values** appear as a blocking approval check in Review, not in Needs you. This settles the brief's open question on Needs you. Narrowed by DF-11.
+- **DF-12 (2026-12-21).** On a lot whose Part has no spec, an identity answer opens Review's Part start (`start_part`), prefilled with the choice, and the operator gives the category if Research has not ("Open Part start (Recommended)").
 - **DF-11 (2026-12-21).** Only provisional values in fields that ask block approval. Other provisional values, such as Research Part values the operator cannot decline, show unconfirmed and are planned only once confirmed, as today ("Don't block (Recommended)").
 
 The brief's question of where a provisional value's reason is read is settled by assumption in the proposal: in the chip's popover.
@@ -438,6 +439,18 @@ Open item: accepted values skip confirmation only for Parts already started, or 
 - D9's reason is reworded.
 - D1's decision list is updated.
 - D2's "They" is now "Other Research values".
+
+### Review round 51 (Opus subagent on `6912da9cb`)
+
+1 blocking, fixed by Mitch's decision DF-12. An identity answer went through `set_mpn`, which needs a Part, but a fresh agent-made lot has none until Confirm all. With Low set to hold, Research never ran, so the lot was stuck. Answer now opens Review's Part start on a Part-less lot, prefilled with the choice (D6, new requirement and scenario, task 3.3). This is the identity-answer class of rounds 3 to 5: an answer needs a write target the lot really has.
+
+3 non-blocking, all fixed:
+
+1. Confirm all leaves held values out, and the values it writes count as the operator's (review-records requirement, 5.1 vectors).
+2. Scenarios now say whether their Part is started.
+3. The sequence test gains Confirm all and Part-start events, and an invariant for Parts with no spec (task 6.1).
+
+Impact search: `grep -n "set_mpn\|identity edit\|identity confirmation"` over the change. D6 and its requirement are updated. Other matches describe started Parts and stand.
 
 ## Open items
 

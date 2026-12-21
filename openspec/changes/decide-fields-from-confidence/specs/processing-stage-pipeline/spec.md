@@ -102,13 +102,13 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 
 #### Scenario: A Research MPN that Match has not searched
 
-- **GIVEN** a lot whose MPN Match searched as 1N4148, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
+- **GIVEN** a lot whose Part is started with no MPN, whose MPN Match searched as 1N4148, and Research's catalogue choice of 1N4148W-7-F at High from the distributor's page
 - **WHEN** Review reads the lot
 - **THEN** the MPN is provisional until the operator confirms it, which searches again
 
 #### Scenario: Match searched only an NSN
 
-- **GIVEN** a lot Match searched by its NSN, and Research's catalogue choice of 1N4148W-7-F by Diodes Inc. at High from the datasheet
+- **GIVEN** a lot whose Part is started with no MPN, which Match searched by its NSN, and Research's catalogue choice of 1N4148W-7-F by Diodes Inc. at High from the datasheet
 - **WHEN** Review reads the lot
 - **THEN** the MPN is provisional until the operator confirms it, which searches again
 
@@ -116,7 +116,7 @@ A value that cannot be imported as given, or a selected MPN and manufacturer, fr
 
 - **GIVEN** an identity whose first candidate gives MPN 1N4148W at High with no manufacturer and whose second gives manufacturer Vishay at High, and a settled search of each candidate's own keys
 - **WHEN** Review reads the lot
-- **THEN** the MPN is provisional until the operator confirms 1N4148W by Vishay, which searches again
+- **THEN** the MPN is provisional until the operator confirms 1N4148W by Vishay, which searches again (on a Part not yet started, through Confirm all, which searches again)
 
 #### Scenario: A change to a shared draft Part
 

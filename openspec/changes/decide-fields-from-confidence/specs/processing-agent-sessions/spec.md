@@ -202,6 +202,16 @@ An answer to a field question SHALL make the typed value its chosen option stand
 - **WHEN** the operator chooses "reel, sealed"
 - **THEN** the lot's packaging is a reel with a sealed seal, from the operator, exactly as the alternative gave it
 
+### Requirement: An identity answer can start the Part
+
+On a lot whose Part has no spec yet, an MPN or manufacturer answer SHALL open Review's Part start, prefilled with the chosen MPN and manufacturer and Research's category when there is one. Starting the Part SHALL make the identity the operator's, and SHALL carry the question's `basis`.
+
+#### Scenario: A held MPN on a new lot
+
+- **GIVEN** a fresh agent-made lot whose MPN Examine gave at Low with two candidates, while Low values hold, so Research has not run
+- **WHEN** the operator chooses a candidate, gives the category and starts the Part
+- **THEN** the Part is started with that MPN and manufacturer as the operator's, the MPN no longer holds Research, and Match searches again unless it already searched that pair
+
 ### Requirement: MPN and manufacturer are answered in Review
 
 MPN and manufacturer questions SHALL be answered together through Review's identity confirmation, prefilled with the chosen candidate, drafting a manufacturer not yet in the catalogue. The confirmation SHALL make both the operator's, and Match SHALL search again with them unless its latest settled search already included both.

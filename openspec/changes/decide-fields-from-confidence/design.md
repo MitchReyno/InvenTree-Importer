@@ -8,7 +8,7 @@ Complexity: high. The rule itself is small; its readers are not. It decides what
 
 ## Goals and constraints
 
-- The outcomes and holds in the proposal, with the decisions DF-1 to DF-7 and DF-10 Mitch made on 2026-12-20 and DF-11 on 2026-12-21.
+- The outcomes and holds in the proposal, with the decisions DF-1 to DF-7 and DF-10 Mitch made on 2026-12-20 and DF-11 and DF-12 on 2026-12-21.
 - One rule, worked out from current facts each time it is read; only questions, answers and the operator's edits are stored.
 - No agent write sets a value the operator must give ("Agent-attributed lot writes stay within draft authority"). Accepting a value is the app's rule, applied when Review reads and when preparation plans, not an agent write.
 - Questions open where the field is, before Match starts on the lot, and Examine keeps working without waiting for answers.
@@ -141,6 +141,7 @@ An answer to a quantity or stock-field question is sent to a new route, with the
 - packaging, date code and condition: the lot's stock fields;
 - NOS signals: never asked (D2); the suggestion's Add sends Review's Confirm.
 - MPN and manufacturer: answered together, through Review's existing identity confirmation, as Mitch chose on 2026-12-21. The question shows Examine's prompt, figures and candidates; choosing a candidate or Answer opens Review's identity edit for the lot's Part, prefilled with the choice. It sends today's `set_mpn` (with a new manufacturer draft when the company is not in the catalogue), which sets both and advances the identity revision; Match searches again unless its latest settled search already included both (`confirmedSearched`), in which case that search stands ("Agent values are proposed until confirmed", scenario "Confirming a different MPN"). Sent from a question, the edit also carries a `basis` covering both MPN and manufacturer, since it writes both, and the record edit refuses it as changed, returning the current question, when either field's sources have changed since the confirmation opened. Review's own `base` check stays as it is; the `basis` check adds what it misses, such as a newer Examine identity. A manufacturer not yet in the catalogue is drafted, as Review does today. For `/7` lots `confirmedIdentifiers` (`processing/match/correction.service.ts`) also takes an MPN key whose manufacturer is a drafted name, which `strongKey` already counts as strong, so the correction is recorded and Match searches with the MPN and the drafted name. An operator who knows neither field answers Match's unresolved question, as today, and that settles both (D1). No new identity edit is added.
+- MPN and manufacturer on a lot whose Part has no spec yet (an agent-made lot before Confirm all): `set_mpn` needs a Part subject, so Answer, or choosing a candidate, opens Review's existing Part start instead, as Mitch chose on 2026-12-21 (DF-12). It is prefilled with the chosen MPN and manufacturer, Research's category when Research has given one, and the label as the name. The operator gives the category when Research has not, which is always the case while the identity holds Research. The operator may instead choose an existing Part. It sends today's `start_part` (`contracts/src/records.ts`) with the same `basis`. Starting records or re-searches the identity as today (`recordOwnParts`, `recordIdentityCorrections`), and the identity is then the operator's.
 
 "Keep 50" sends the agent's value as the operator's. The edit is the only thing stored; the field then has an operator value, so its outcome is accepted with the operator as its source (D1) and it is no longer asked.
 
@@ -217,13 +218,14 @@ Examine's pack and guide rows for `shared-vm-agent/4` are replaced in place by a
 
 - **Contract tests** (`contracts`): `lotFields` (merged-identity selection, `maker`, typed alternatives, the import mappings, which fields ask) and `valueOutcome` over every row of both tables, including the used and asked parts together, with vectors for operator values, answered questions, conflicts, both settings and each stage; the material and undetermined shapes; the projections' outcome fields.
 - **Integration tests** (`intake-server`, PostgreSQL): the two publish refusals; a field's question changing and ending with a newer record, a Research value, an operator edit and a Match decision; an answer refused as changed; the `ask` dedupe across both kinds; each answer's capture edit; an identity answer requesting the search; the facts staying current after an operator's quantity; `matchGate` holding Research and Images on a doubtful identity and not holding Match; the two approval issues and `quantity_required` kept for `/6`; preparation planning accepted values and approval refusing after a setting change; the settings save and read; the migrated pack digests.
-- **Sequence test** (new, seeded): events are publishing an identity or facts record at each level (with and without material), answering a field question with a current or an old `basis`, the operator answering Match's question, identify-mode Research publishing an amendment, the operator's quantity edit, confirming a value, saving either setting, Match settling, and claiming or running a Research turn. They are injected between the lead's tool calls as well as between turns. Invariants after every step:
+- **Sequence test** (new, seeded): events are publishing an identity or facts record at each level (with and without material), answering a field question with a current or an old `basis`, the operator answering Match's question, identify-mode Research publishing an amendment, the operator's quantity edit, confirming a value, Confirm all and a Part start from an identity answer (`start_part`), saving either setting, Match settling, and claiming or running a Research turn. They are injected between the lead's tool calls as well as between turns. Invariants after every step:
   - each projection's outcome equals a fresh `valueOutcome` over a fresh `lotFields`;
   - the questions shown equal `fieldQuestion` over a fresh model, and an answer is applied only when its `basis` matches;
   - no full-mode Research or Images work is claimed or sent for a lot whose identity holds stages, while identify-mode Research may be, and a lot whose hold clears becomes claimable in full mode;
   - Review's blocking issues equal the provisional values in fields that ask, plus the asked fields that hold approval; a provisional value in a field that does not ask raises none and is not planned;
   - an answered field is accepted with the operator as source;
-  - no field with an operator value or Match decision is asked.
+  - no field with an operator value or Match decision is asked;
+  - on a Part with no spec, every value shows its outcome but fills nothing, and Confirm all writes every value that is not held as the operator's.
 - **Component tests** (`frontend`): the provisional, held, question and hold states in Records, the parameter table's sub-row, the Examine field list, the settings card and the approval check.
 - **Live VM check**: one batch on the real VM agents, to see Examine give question material for its doubtful fields and the app ask, hold and accept as planned. It needs Mitch's go-ahead for the run.
 
@@ -250,7 +252,7 @@ Core flows touched:
 
 ## Risks and open decisions
 
-- **Decided by Mitch:** DF-1 to DF-7 and DF-10 on 2026-12-20, DF-11 on 2026-12-21, recorded in [notes.md](notes.md).
+- **Decided by Mitch:** DF-1 to DF-7 and DF-10 on 2026-12-20, DF-11 and DF-12 on 2026-12-21, recorded in [notes.md](notes.md).
 - **Open, before task 8 (the interface):** DF-8, the drawings for Settings › Agents' card, the approval check and the dark theme; DF-9, the colours of the question and hold lines (recommended: follow the board, with two new status tokens).
 - **Decided, DF-10 (2026-12-20): identify-mode Research runs.** A held identity field holds full-mode Research, Images and approval, not identify-mode Research (D8). Refined on 2026-12-21: an undetermined MPN or manufacturer stops being held once Match settles (D1).
 - **Limit: the lead is not told of a field answer** (D6). Examine does not wait on field questions, and the answer reaches later stages through the records; telling the lead is owned by `notify-sessions-of-overrides`, added to its brief by this plan.
