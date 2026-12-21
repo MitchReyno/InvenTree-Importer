@@ -12,7 +12,7 @@ Make every agent profile seal `bench-intake-input/7` stage inputs, so no configu
 | Mock agents in the VM (`INTAKE_RUN_AGENTS_IN_VM=true`)        | `synthetic-session/1`, bridge route  | The bridge route seals `/7`     |
 | Real agents in the VM without tools (`INTAKE_VM_AGENT_TOOLS=false`) | `shared-vm-agent/1`             | Retired                         |
 
-While they remain, [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386) stays reachable, every Processing change keeps a `/6` branch, and `bi-011-remove-unused-legacy-code` (BI-011) cannot remove the `/6` pipeline.
+While they remain, the known issues reached only through `/6` stay reachable ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#394](https://github.com/MitchReyno/InvenTree-Importer/issues/394), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412) and [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)), every Processing change keeps a `/6` branch, and `bi-011-remove-unused-legacy-code` (BI-011) cannot remove the `/6` pipeline.
 
 ## Scope
 

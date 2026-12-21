@@ -4,7 +4,7 @@ Planned, not yet implemented: PR-A to PR-E as the [task map](tasks.md#pr-deliver
 
 ## Changes to the plan
 
-- **2026-12-21, PR-E no longer needed.** Mitch decided to move every agent profile to `/7` stage inputs ([`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/)), after which [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) removes the `/6` pipeline. Neither the default configuration (`synthetic-session/1`, local route) nor `shared-vm-agent/4` seals `/6`, so #386 is reachable only through the opt-in host, tool-less VM and synthetic bridge profiles until BI-077 merges. BI-011's removal of `/6` is now the planned fix for #386. Drop PR-E and task 8 when this plan is next revised.
+- **2026-12-21, PR-E no longer needed.** Mitch decided to move every agent profile to `/7` stage inputs ([`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/)), after which [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) removes the `/6` pipeline. Neither the default configuration (`synthetic-session/1`, local route) nor `shared-vm-agent/4` seals `/6`, so #386 is reachable only through the opt-in host, tool-less VM and synthetic bridge profiles until BI-077 merges. BI-011's removal of `/6` is now the planned fix for #386. When this plan is next revised, drop PR-E, task 8, the spec requirement "A `/6` proposal with a superseded source is stored stale" in `specs/processing-agent-sessions/spec.md`, and the proposal's and design's PR-E text, so the requirement is never synced.
 
 ## Unexpected challenges
 
