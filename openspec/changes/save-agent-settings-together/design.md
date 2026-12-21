@@ -586,14 +586,16 @@ Task 19.1 confirms what today's Try again calls before anything is built; a serv
 
 Mitch chose this on 2026-12-19 and approved the design the same day. It resolves #1013: held versions are never read, so a new key or token showed the earlier sign-in's list until the page was saved.
 
-- **The check returns the list it already reads.** An API key or Claude subscription token check calls the models endpoint (decision 5). The guest answers with that call's pages, cut to the fields the normaliser reads as a catalogue read's are (decision 6), and the count. Nothing else is requested, so the catalogue still never reads a held version.
+- **The check returns the list it already reads.** A Claude API key or Claude subscription token check calls the models endpoint (decision 5). The guest answers with that call's pages, cut to the fields the normaliser reads as a catalogue read's are (decision 6), and the count. Nothing else is requested, so the catalogue still never reads a held version.
   - A check answer may use the catalogue frame limit (`CATALOG_FRAME_BYTES`, 64 KiB); requests keep `COMMAND_FRAME_LIMIT`. An answer whose list would exceed it carries the count with no list, and the card waits for Save as before.
   - The command protocol version goes up by one. A guest on the earlier protocol reads as outdated, as today, until `pnpm vm:setup` refreshes it.
-- **The host makes the list once.** The server turns the pages into a model list with the normaliser a catalogue read of that provider and method uses. Codex with a key gets the pinned built-in catalogue marked by the key's IDs.
-- **The hold keeps it.** `agent_credential_hold` gains a nullable `models` column, written with the check's confirmed answer and never changed. It is null for a ChatGPT sign-in, a token checked by shape only, an imported version and an answer sent without a list. The hold reply carries it to the browser; it holds no secret.
+- **The host makes the list once.** The server turns the pages into a model list with the normaliser a catalogue read of that provider and method uses. A check whose pages the normaliser refuses, such as a list over `MAX_CATALOG_MODELS`, still holds the credential, with no list.
+- **Codex keys carry no list yet.** A Codex API-key catalogue also needs the pinned Codex CLI's model names, defaults and effort levels, which the check doesn't read; the IDs alone would show wrong effort choices. A Codex key's hold has no list, and its card waits for Save ("Risks and open decisions").
+- **The hold keeps it.** `agent_credential_hold` gains a nullable `models` column, written with the check's confirmed answer and never changed. It is null for a Codex key, a ChatGPT sign-in, a token checked by shape only, an imported version, an answer sent without a list and a list the normaliser refused. The hold reply carries it to the browser; it holds no secret.
 - **The card shows the hold's list.** While the draft chooses a held credential with a list for the method the card shows, the model row, its popover and every picker for that provider show the hold's models, with "Read when the key was checked" ("token" for a token) and the check time. Saved and drafted choices stay; a model the held list lacks is marked as "Models listed from each provider" requires. Read again is not offered on a held list, since it would read a held version.
-- **Save publishes it.** In the save transaction, adopting a hold with a list writes that list as the new version's row in `agent_vm_model_catalog`. The row's version ID is the hold ID, its source `api` and its read time the check time. A row that already has a later list is left alone. No read of that version can be under way, since it was held until this transaction. The read the save already requests (decision 6) then replaces the row. Until it lands, the list shows as current, not as from an earlier sign-in.
-- **A method with no new list waits for Save, and says so.** When the draft's method for a card has no held list (a ChatGPT sign-in, a token checked by shape only, or a method switched to without a new check), the card keeps today's list states and adds "The list for <method> is read after you save."
+- **Save publishes it.** In the save transaction, adopting a hold with a list writes that list as the new version's row in `agent_vm_model_catalog`. The row's version ID is the hold ID, its source `api` and its read time the check time. A row that already has a later list is left alone. No read of that version can be under way, since it was held until this transaction. The read the save already requests (decision 6) then replaces the row; that request is read even when the row is fresh (`catalogReadDue` puts `refresh_requested_at` first). Until it lands, the list shows as current, not as from an earlier sign-in.
+  - **No gap on the page.** A confirmed save marks the page's catalogue stale (`signInsSaved`). Until a catalogue answer for the adopted version lands, the page keeps showing the adopted hold's list for that version, as current, from the save's own request. A later answer for that version always replaces it; an answer for another version never does.
+- **A changed credential with no new list waits for Save, and says so.** When the draft changes a card's credential or method without a held list (a Codex key, a ChatGPT sign-in, a token checked by shape only, or a method switched to without a new check), the list shown is the saved credential's, marked as from an earlier sign-in, with no model or effort warnings, and "The list for <method> is read after you save." This holds when the method is unchanged, too. Read again still reads the saved version and keeps the mark.
 - VM profiles only; host profiles keep today's reads.
 
 **Rejected alternatives**
@@ -723,6 +725,10 @@ The full intake PG and process tiers run in CI after review is clean; locally on
 - Server logs record save IDs, hold and version IDs, and clean-up deletes, never secrets.
 
 ## Risks and open decisions
+
+**A Codex key's model list before Save (decision 15)**
+
+- Deferred: a checked Codex API key shows no list before Save, because building one needs the pinned Codex CLI's catalogue as well as the key's IDs, a second read the check doesn't make. Doing it means running the CLI catalogue in the management container and carrying its metadata through the check answer, out of proportion to this task. The card says the list is read after the save. Follow-up owner: a new change, if Mitch wants it.
 
 **Reloading after a change elsewhere (decisions 8, 11 and 13)**
 

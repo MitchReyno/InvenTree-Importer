@@ -777,19 +777,19 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - PR delivery: its own pull request, after the plan update that adds this task.
 
-- Outcome: Design decision 15 (Mitch, 2026-12-19). A checked API key or Claude subscription token shows its model list on the card before Save, and the save publishes that list as the new version's list until the regular read replaces it. Resolves #1013.
+- Outcome: Design decision 15 (Mitch, 2026-12-19). A checked Claude API key or subscription token shows its model list on the card before Save, and the save publishes that list as the new version's list until the regular read replaces it. Resolves #1013.
 
 - Prerequisites: Task 19.
 
 - TDD approach:
   - guest: a check answer carries the cut pages and the count; a list over the catalogue frame limit answers the count with no list; a request over `COMMAND_FRAME_LIMIT` is still refused; the protocol version moved up and an earlier guest reads as outdated;
-  - server: the hold stores the normalised list once and never changes it; a refused, unavailable, shape-only, ChatGPT or imported hold has none; the hold reply carries it; adoption writes the version's catalogue row with source `api` and the check time, leaves a row with a later list alone, and writes nothing for a hold without a list; a release, expiry or Discard writes no catalogue row;
+  - server: the hold stores the normalised list once and never changes it; a refused, unavailable, shape-only, Codex, ChatGPT or imported hold has none, and a list the normaliser refuses leaves the hold without one; the hold reply carries it; adoption writes the version's catalogue row with source `api` and the check time, leaves a row with a later list alone, and writes nothing for a hold without a list; a release, expiry or Discard writes no catalogue row;
   - sequence: the catalogue sequence test's generator gains check, adopt-with-list and the save's read landing, in any order with worker rounds, and checks that a version's row only ever moves to a later list;
-  - frontend, by role and label: the held list in the popover and pickers with its note and time; chosen models kept and marked; no Read again on a held list; the after-Save note for a method with no list; Discard and expiry return the card to today's list.
+  - frontend, by role and label: the held list in the popover and pickers with its note and time; chosen models kept and marked; no Read again on a held list; the after-Save note for a method with no list; Discard and expiry return the card to today's list; after Save, a deliberately delayed catalogue answer leaves the adopted list showing as current, and a same-method replacement with no list shows the earlier list marked, with no warnings.
 
 - Verification: the guest and server checks, the catalogue sequence test at `TEST_PROFILE=deep`, the frontend checks, a demo recording, and a real VM check after `pnpm vm:setup` (asked first).
 
-- [ ] 20.1 Search for every reader of the check answer, the hold record and reply, `COMMAND_FRAME_LIMIT`, the command protocol version and `agent_vm_model_catalog` writers, and record the search and each match in `notes.md`. Confirm that the read a save requests runs even when the version's row is fresh; if the worker skips fresh rows, the published list stands until the schedule's next read, and the design says so instead. Check the Bench Intake Redesign artifact for a model row state that covers a list read at check time; if none does, use the card's existing popover pattern and record the departure.
+- [ ] 20.1 Search for every reader of the check answer, the hold record and reply, `COMMAND_FRAME_LIMIT`, the command protocol version and `agent_vm_model_catalog` writers, and record the search and each match in `notes.md`. Check the Bench Intake Redesign artifact for a model row state that covers a list read at check time; if none does, use the card's existing popover pattern and record the departure.
 
 - [ ] 20.2 RED: add the failing guest, server, sequence and frontend tests above.
 
@@ -799,7 +799,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [ ] 20.5 Update `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` within their word budgets, run the checks above, record the demo and results in the PR description, and remove `TODO(#1013)` markers if any; the PR says `Fixes #1013`.
 
-- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, and record the result in `notes.md`.
+- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`.
 
 ## 12. Sync specs and archive
 

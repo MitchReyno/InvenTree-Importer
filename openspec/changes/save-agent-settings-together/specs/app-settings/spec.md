@@ -646,7 +646,7 @@ Closing a sign-in dialog SHALL stop its polling, cancel queued requests that hav
 
 ### Requirement: Model list states
 
-Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level. On the agent VM, while the draft chooses a checked credential whose check listed models, the provider's pickers SHALL show that list, marked as read when the credential was checked, and a page save that adopts it SHALL keep showing it as current until a read with the new credential lands. A draft method with no such list SHALL say its list is read after the save.
+Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level. On the agent VM, while the draft chooses a checked credential whose check listed models, the provider's pickers SHALL show that list, marked as read when the credential was checked, and a page save that adopts it SHALL keep showing it as current until a read with the new credential lands. When the draft changes a provider's credential or method without such a list, the list shown SHALL be marked as from an earlier sign-in, raise no warnings and say the list is read after the save.
 
 #### Scenario: First read
 
@@ -676,13 +676,13 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 - **GIVEN** a new Claude token checked with a listed model list and in the draft
 - **WHEN** the page save adopts it
-- **THEN** the token's version shows that list as current, not as from an earlier sign-in, from the save's commit until the read the save requests lands and replaces it
+- **THEN** the token's version shows that list as current, not as from an earlier sign-in, from the save's commit until the read the save requests lands and replaces it, and the page never shows the earlier list in between, however late its next catalogue answer comes
 
 #### Scenario: A sign-in with no list before Save
 
-- **GIVEN** a new ChatGPT sign-in completed in its dialog and in the draft, or a Claude token held by shape only
+- **GIVEN** a new ChatGPT sign-in or Codex API key checked in its dialog and in the draft, or a replacement Claude token held by shape only
 - **WHEN** a picker for that provider opens before the page is saved
-- **THEN** it shows today's list states with "The list for <method> is read after you save."
+- **THEN** it shows the saved credential's list marked as from an earlier sign-in, with no "Not offered" or "Not accepted" warning and "The list for <method> is read after you save."
 
 #### Scenario: The list couldn't be marked
 

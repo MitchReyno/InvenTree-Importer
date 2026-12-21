@@ -3509,6 +3509,19 @@ The old Claude token `9cea410c` is still the guest's default, so clean-up keeps 
 
 Mitch chose option 2 for #1013 on 2026-12-19 and approved its design: the check returns the list it already reads, the hold keeps it, the card shows it before Save, and the save publishes it as the new version's list until the regular read replaces it. Added design decision 15, the state-table cells for the hold record, the draft hold reference and the stored model list, the app-settings and shared-vm-execution scenarios, the proposal's scope line and task 20. A check answer may now use the catalogue frame limit, since a list doesn't fit the 8 KiB command frame, and the command protocol version moves up, so the VM image needs `pnpm vm:setup`.
 
+### Model list before Save: plan review round 1 (`816299e33`, Codex)
+
+Codex read no files on the first run; the documented script's run reviewed (12 commands). It also confirmed that the read a save requests runs even for a fresh row, so that check left task 20.1.
+
+| # | Severity     | Finding                                                                                                        | Fixed in the plan                                                                                                              |
+| - | ------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking     | After Save the page marks its catalogue stale, so the earlier list would show until the next catalogue answer. | The page keeps the adopted hold's list for that version until an answer for it lands; a delayed-answer regression.             |
+| 2 | Blocking     | A same-method replacement with no list kept the saved credential's list authoritative, with warnings.          | Any changed credential or method without a held list shows the saved list marked as from an earlier sign-in, with no warnings. |
+| 3 | Blocking     | A Codex key check has only IDs; Codex's catalogue also needs the pinned CLI's names and efforts.               | Codex keys carry no list in this change; recorded as a deferred limit in the design's risks.                                   |
+| 4 | Non-blocking | A list the normaliser refuses had no stated outcome.                                                           | The hold is kept with no list.                                                                                                 |
+
+**Impact check before round 2.** Readers of the changed rules: the page's catalogue views and earlier-sign-in mark (`catalogViews`, `useModelCatalog`'s `signInsSaved`), the warnings on model and effort, Read again (decision 14) and the save's read request (`requestVersionRead`, `catalogReadDue`). Siblings: every way a draft changes a credential without a list (Codex key, ChatGPT sign-in, shape-only token, method switch, same-method replacement) now follows one rule. Ordering: the page's held list stands only until an answer for the adopted version, so a late answer for an older version can't bring back the earlier list and an answer for the new version always wins. Adversarial pass: Discard after a save-in-flight, a save refused for an expired hold (no adopted list is kept), two tabs, the hold list of a method the card no longer shows; nothing further found.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3531,3 +3544,4 @@ Mitch chose option 2 for #1013 on 2026-12-19 and approved its design: the check 
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
 - \#1126 — a Claude turn that ran a slow shell command can be recorded as failed after it succeeded, when the CLI sends a second init frame. High. Being fixed in its own pull request.
+- Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
