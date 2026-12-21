@@ -84,7 +84,7 @@ TypeScript overload signatures stay with their implementation.
 Type-aware rules in `tooling/eslint/typed-rules.mjs` cover `src` in every TypeScript package: a promise must be awaited, returned or marked `void`; an async function must not be passed where a void callback is expected (JSX attributes such as event props excepted); `await` needs a promise; and a `switch` over a union must name every member.
 Frontend lint applies them to the frontend. `pnpm lint:readability` applies them, with typescript-eslint's recommended rules, to intake-server, contracts and media-decoder.
 
-Generated contracts, exact vectors, preserved fixtures, immutable migrations and design references are excluded from this source-style check.
+Generated contracts, exact vectors, preserved fixtures and immutable migrations are excluded from this source-style check.
 Their owning validation still applies. The check does not infer functions returned by factories such as `useCallback`, inspect object-method spacing or decide whether a function has too many responsibilities: reviewers must check those explicitly.
 A green formatter/linter is necessary, not sufficient.
 
