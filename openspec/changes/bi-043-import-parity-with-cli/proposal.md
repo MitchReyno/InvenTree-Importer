@@ -190,7 +190,7 @@ None.
   - Changes previews.
 - **Prerequisites:**
   - BI-042 PR-D: `/4` and manifest gating, since `/5` extends `/4`.
-  - BI-042 PR-E: `pnpm dev`'s mock provisioned on a new namespace, refusing an earlier build, which task 8 follows for `/5`.
+  - BI-042 PR-E: `pnpm dev`'s mock provisioned on a new namespace, where an earlier build fails normal validation, which task 8 follows for `/5`.
   - BI-022 archived before this change syncs, because both modify `review-records` "Unsupported record changes are honest".
   - BI-015 is not a prerequisite; descriptions are left to it.
 - **Evidence:** the fake proves modelled behaviour only. The local qualification adds the new kinds to BI-042's qualification script.

@@ -76,7 +76,7 @@ In scope:
   - confirmation that accepts InvenTree's real reply shapes;
   - stock attachments through `/api/attachment/`.
 - Capability gating driven by the capability manifest rather than by listing `owned-fake-*` names in each rule, so later effect kinds (BI-043) add a manifest row instead of rewriting the gates.
-- `pnpm dev`'s mock provisioned directly on `/4` in a new namespace. A mock namespace on an earlier build is refused and replaced by a new one, not migrated or cut over (design D8, Mitch's decision of 2026-12-21).
+- `pnpm dev`'s mock provisioned directly on `/4` in a new namespace. A mock namespace on an earlier build fails setup's normal validation; it is not migrated or cut over (design D8, Mitch's decision of 2026-12-21).
 - Truthful labels for the write target:
   - readiness;
   - the header's server menu;
@@ -160,7 +160,7 @@ None.
   - effects plan `/4`, manifests, body, confirmation and verification;
   - a barcode attribution step;
   - stock attachments through `/api/attachment/`;
-  - the `pnpm dev` mock on `/4`, refusing an earlier-build mock namespace;
+  - the `pnpm dev` mock on `/4`, where an earlier-build mock namespace fails normal validation;
   - a provisioning command;
   - readiness;
   - a migration widening the target profile, capability and origin checks;

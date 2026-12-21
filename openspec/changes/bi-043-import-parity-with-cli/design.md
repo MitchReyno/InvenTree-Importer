@@ -307,7 +307,7 @@ Rows not listed are unchanged: approvals, runs, intents, witnesses and BI-042's 
 
 - `/1`–`/4` are unchanged.
 - Review shows the new kinds as "Not supported yet" with the reason on deployments without `/5` (spec "New category on an earlier capability").
-- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. A retained `pnpm dev` mock namespace on an earlier build is refused with `development_state_earlier_effects_build` and its namespace directory to delete or move.
+- No cutover from `/4` to `/5` and no compatibility path, following BI-042's D8 (Mitch, 2026-12-21: development data is wiped, not migrated). `/5` is provisioned only in a new namespace or a new designation. `pnpm dev`'s mock starts in a fresh namespace on `/5`; an older mock namespace fails setup's normal validation (`invalid_dev_profile`), with no dedicated refusal (BI-042, Mitch, 2026-12-22).
 
 ### Security
 
@@ -342,7 +342,7 @@ The fake proves only behaviour it models. Real-server claims rest on the local q
   - manifest rows.
 
   All are additive.
-- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, refusing a mock namespace on `/4` or earlier with its directory to delete or move, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
+- **Rollout:** behaviour PRs merge with `/5` unprovisioned. Task 8 provisions `pnpm dev`'s mock on `owned-fake-effects/5` in a new namespace, where an older mock namespace fails normal validation, and makes designation grant `inventree-effects/2`. A target already designated on `inventree-effects/1` is not moved: designating it again refuses with `designation_exists`, so it reaches `/5` only once the intake database holding its designation is wiped and it is designated again. The local stack does this with `pnpm inventree:dev reset --yes --database-server`; an external server needs Mitch's go-ahead.
 - **Rollback:** before task 8, nothing uses `/5`. After it, moving back to `/4` means wiping the namespace or designation and provisioning `/4` again; earlier runs are not kept (BI-042 D8).
 - **Retained effects** in InvenTree are not removed by rollback.
 

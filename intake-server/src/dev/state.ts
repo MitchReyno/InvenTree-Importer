@@ -3,11 +3,7 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
-import {
-  EFFECTS_CAPABILITY,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
+import { OWNED_FOURTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import {
   FAKE_READER_TOKEN,
@@ -34,12 +30,6 @@ export interface FakeDevState {
   blobRoot: string
   channelSecret: string
 }
-
-/**
- * Effects capabilities a mock namespace from before `/4` holds. Setup doesn't migrate them: the
- * namespace is wiped and made again (`docs/development.md`).
- */
-const EARLIER_MOCK_CAPABILITIES: unknown[] = [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY]
 
 export interface ReadOnlyDevState {
   version: 2
@@ -260,9 +250,6 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     throw new Error('invalid_dev_profile')
   }
   const fields = profile as Record<string, unknown>
-  if (EARLIER_MOCK_CAPABILITIES.includes(fields.effectsCapability)) {
-    throw new Error('development_state_earlier_effects_build')
-  }
   if (
     fields.kind !== 'owned-disposable' ||
     fields.targetId !== identityFields.target ||

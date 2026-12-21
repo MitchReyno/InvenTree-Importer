@@ -620,3 +620,43 @@ Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL
 - A bystander role with `CONNECT`: it survives cleanup, checked by the regression above.
 - A role created but never granted: logged before `CREATE ROLE`, so cleanup still drops it.
 - A setup killed between logging and creation: `DROP ROLE IF EXISTS` and `DROP DATABASE IF EXISTS` tolerate it.
+
+### Review round 3 (task 6, `0259a15f`), 2026-12-22T01:07+11:00
+
+Codex reviewed `0259a15f`: six blocking findings and two non-blocking ones. Classes A, B and C each recurred for the third time:
+- **R3-1:** deleting the namespace directory can remove `INTAKE_DEV_STATE`'s server credentials when the two directories overlap.
+- **R3-2:** managed VM startup rewrites `running.json` before setup refuses.
+- **R3-3:** the earlier-state fixture didn't use the earlier credentials.
+- **R3-4:** cleanup treated an unreadable log as empty.
+- **R3-5:** BI-043 left "Designation creates one bound deployment" on `inventree-effects/1`.
+- **R3-6:** nested ternary.
+- **Non-blocking:** BI-043 `tasks.md:335` said "the reset above", and a test detail.
+
+**Decision (Mitch, 2026-12-22):** the loop wasn't converging, so the dedicated earlier-build refusal is dropped entirely. Retained mock state is neither migrated nor specially refused. Only a `/4` mock passes `parseDevState`, so an earlier one fails its normal validation with `invalid_dev_profile`, and the developer starts with a fresh `INTAKE_APP_STATE`.
+
+**Removed:**
+- `development_state_earlier_effects_build` and `EARLIER_MOCK_CAPABILITIES` (`dev/state.ts`).
+- The refusal's remedy: `setupRefusal` is back to its plain one-argument form from before task 6, and `setup-refusal.test.ts` keeps only the plain-form case.
+- The earlier-capability process tests, the two earlier-capability unit tests and `tests/support/directory-snapshot.ts`.
+- The "Retained mock namespaces from before plan 4" section of `docs/development.md`. One line in "Choosing what the app runs" replaces it, naming the shared-server reset only where it applies.
+- BI-042's "Retained mock namespace on an earlier build" scenario, and the same scenario and refusal text in BI-043's MODIFIED "Target development profiles".
+
+One unit test now shows that a `/3`-capability mock state fails with `invalid_dev_profile`. This closes R3-1, R3-3, R3-6 and non-blocking 2.
+
+**Kept and fixed:**
+- **R3-4:** the ownership-logged cleanup and its independent-role regression stay. `readLog` now treats only ENOENT, which means nothing has been allocated yet, as empty, and propagates any other read error. The log is removed only after cleanup succeeds. New test: an unreadable (mode 000) log makes cleanup fail with EACCES and keeps the log. It was RED against the round-2 cleanup and is GREEN now.
+- **R3-5:** BI-043 adds a MODIFIED "Designation creates one bound deployment" whose local designation creates `inventree-effects/2`, keeping the one-step activation and the `designation_exists` refusal.
+- **Non-blocking 1:** BI-043 `tasks.md:335` names the reset command.
+- **D8, the state table, task 6** (outcome, scope, acceptance, TDD, 6.2 and 6.3), the proposal, rollout step 2 and the task map now say an earlier mock fails normal validation. BI-043 (design 310 and 345, proposal 193, tasks 10, 334, 344, 8.1 and 8.2, and the spec requirement) now says plainly: a fresh namespace on `/5`; an older one fails normal validation. BI-049 C5 and BI-033 `design.md:398` follow.
+- `intake-server/src/execution/ARCHITECTURE.md:125` and `cutover.md:97` link to "Choosing what the app runs" instead of the removed section.
+- **R3-2 (VM start before setup):** not fixed. With no dedicated refusal, an earlier namespace failing setup after the VM children start is ordinary setup failure, and this change no longer claims the namespace's files stay unchanged.
+- `shard-durations.json` records the process test's new 23.5 s.
+
+**Searches for the removed code, error code, scenario and docs section** (repo-wide, excluding `node_modules`, `archive/`, `.git` and `notes.md` history):
+- `grep -rnI -E "development_state_earlier_effects_build|EARLIER_MOCK_CAPABILITIES|earlier-mock-namespace|directory-snapshot|directorySnapshot|Retained mock namespace on an earlier build|retained-mock-namespaces-from-before-plan-4|Retained mock namespaces from before plan 4|delete or move|earlier-build mock|refusing a mock namespace|refuse a \`/4\` mock|refuse an earlier build|earlier-mock refusal|refused unchanged|names the namespace directory"`. The first run found 27 matches, all fixed above. The final run left:
+  - three BI-042 lines that now say "fails validation": `tasks.md:42`, `proposal.md:163` and `design.md:312`;
+  - one unrelated test name: `settings.service.save-receipts.integration.test.ts:253`.
+- Phrase searches: "builds refused", "namespace is refused", "mock is refused", "refused, not migrated", "refusing an earlier", "earlier build is refused", "refuses a mock namespace", "refuses an earlier", "refuses one on an earlier".
+  - Fixed: BI-042 `.openspec.yaml:4` and BI-033 `design.md:398`.
+  - Not about the mock: `effects-cutover.functional.test.ts:625`, `execution/cutover.md:20`, `execution/ARCHITECTURE.md:105` and `cutover-policy.service.ts:79` (packaged cutover and plan-version refusals).
+- `setupRefusal(` callers: `dev/setup.ts` and `dev-local-writer.integration.test.ts:308`, both back to one argument.

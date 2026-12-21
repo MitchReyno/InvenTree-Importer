@@ -94,7 +94,7 @@ The runtime grant checks name `public` relations, so a login whose `search_path`
 For a `dbos` schema without its version table, CREATE on the schema is accepted, but DBOS's first migration needs CREATE on the database (#683).
 
 Packaged deployments run the activation command after stopping the earlier children, then start the stage writer alongside the earlier verify-only runner.
-`pnpm dev`'s mock doesn't use it: setup provisions a new namespace directly on `owned-fake-effects/4` and refuses one on an earlier build, which is wiped rather than migrated ([development](../../../docs/development.md#retained-mock-namespaces-from-before-plan-4)).
+`pnpm dev`'s mock doesn't use it: setup provisions a new namespace directly on `owned-fake-effects/4` and an earlier-build namespace fails setup's normal validation rather than being migrated ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 
 Attachment journal/state/recovery reads and writes use explicit driver mappings, preserving nullable left joins, exact cancellation strings, Buffer receipts and response-size bigints.
 A shared cancellation-version reader performs the same one aggregate at each original call site. The two internal attachment readers accept the actual Pool/PoolClient types their existing callers already supply; no public command or transaction authority changes.

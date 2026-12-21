@@ -95,7 +95,7 @@ The development launcher SHALL default to the owned mock inventory and select th
 
 The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
 
-The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability: it SHALL refuse it, changing nothing, with a refusal that names the namespace directory and says to delete or move it, a remedy that works with any database server and any `INTAKE_APP_STATE`; setup then makes a new namespace there.
+The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
 
 #### Scenario: External read-only target
 
@@ -120,12 +120,6 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 - **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
 - **WHEN** `pnpm dev` starts
 - **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/2`, and the runner starts.
-
-#### Scenario: Retained mock namespace on an earlier build
-
-- **GIVEN** a retained mock namespace whose runner holds `owned-fake-effects/1`, `owned-fake-effects/3` or `owned-fake-effects/4`
-- **WHEN** `pnpm dev` runs development setup
-- **THEN** setup stops with `development_state_earlier_effects_build`, names the namespace directory to delete or move, and leaves the namespace's state, files and database as they were; once the directory is gone, the next start makes a new namespace.
 
 #### Scenario: Mock takes precedence
 
@@ -168,6 +162,24 @@ The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Deve
 - **GIVEN** no inventory settings, `INTAKE_USE_LOCAL_INVENTREE=true`, or `INTAKE_INVENTREE_URL` with a token
 - **WHEN** the launcher resolves the target
 - **THEN** it selects the mock, the local development InvenTree or the external server respectively, and passes the child processes the same internal target values (`fake`, `local-inventree`, `read-only`) as before, so existing namespaces stay bound.
+
+### Requirement: Designation creates one bound deployment
+
+A successful designation SHALL create the deployment, the private external gate and its enabled activation in one step, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
+
+A second designation for the same target SHALL be refused while a deployment for it still holds write authority.
+
+#### Scenario: Designate the local development InvenTree
+
+- **GIVEN** the local stack at `http://127.0.0.1:4320` with its `intake-writer` token
+- **WHEN** designation runs
+- **THEN** it reads the API version and the token's user and roles, and creates one `inventree-effects/2` deployment with an enabled activation bound to that origin and user.
+
+#### Scenario: Designating again
+
+- **GIVEN** a designated target whose deployment has a queued run
+- **WHEN** designation runs again for that target
+- **THEN** it refuses with `designation_exists` and changes nothing.
 
 ## ADDED Requirements
 

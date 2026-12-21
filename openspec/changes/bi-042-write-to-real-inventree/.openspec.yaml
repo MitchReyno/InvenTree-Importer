@@ -1,7 +1,7 @@
 schema: bench-intake
 created: 2026-12-11
 x-planning:
-  # planning.json estimate: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a fresh `/4` mock with earlier builds refused, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
+  # planning.json estimate: XL — a designated target profile and manifest-driven gating, a designation command with a migration and writer identity, a conformant fake, a new plan version with barcode attribution, real replies and stock attachments, a fresh `/4` mock, launcher, readiness and UI labels, and a local qualification, in seven PRs after the plan.
   type: Feature
   priority: Unassessed
   size: XL

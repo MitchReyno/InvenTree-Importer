@@ -2,25 +2,22 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { escapeIdentifier } from 'pg'
 import { database } from '#/db/database.ts'
 import { readDevState } from './state.ts'
 import {
-  EFFECTS_CAPABILITY,
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
-import { directorySnapshot } from '#test/support/directory-snapshot.ts'
 
 useSystemClock()
 
@@ -51,6 +48,18 @@ describe('setup', () => {
     )
   }
 
+  /** The log's text; only a log not yet written, before setup allocates anything, is empty. */
+  async function readLog(log: string) {
+    try {
+      return await readFile(log, 'utf8')
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+        return ''
+      }
+      throw error
+    }
+  }
+
   /**
    * The databases and roles setup logged by name before creating each (`tests/support/database.ts`).
    * Cleanup reads only this, never `app.json`, so a setup that stopped before saving its state or
@@ -58,7 +67,7 @@ describe('setup', () => {
    */
   async function owned(root: string) {
     const log = environment(root).INTAKE_TEST_DATABASE_LOG
-    const lines = (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean)
+    const lines = (await readLog(log)).split('\n').filter(Boolean)
     const databases = lines.filter((line) => /^intake_dev_[a-f0-9]{32}$/.test(line))
     const roles = lines.flatMap((line) => /^role (intake_[a-z0-9_]+)$/.exec(line)?.[1] ?? [])
     return { log, databases, roles }
@@ -196,6 +205,18 @@ describe('setup', () => {
     },
   )
 
+  test('cleanup that cannot read its log fails and keeps the log, rather than dropping nothing', async (t) => {
+    const own = ownedResources(t)
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-log-')))
+    own(() => rm(root, { recursive: true, force: true }))
+    const log = environment(root).INTAKE_TEST_DATABASE_LOG
+    // A log setup wrote but this process can't read: EACCES, not the ENOENT of no log yet.
+    await writeFile(log, `intake_dev_${'0'.repeat(32)}\n`, { mode: 0o000 })
+    own(() => rm(log, { force: true }))
+    await expect(dropOwned(root)).rejects.toThrow(/EACCES/)
+    assert.isTrue((await stat(log)).isFile(), 'the log is kept')
+  })
+
   test(
     'cleanup drops only what setup logged, not another role with privileges on its database',
     { timeout: 180000 },
@@ -230,55 +251,4 @@ describe('setup', () => {
       }
     },
   )
-
-  // The earlier namespace is one today's setup made on `/4`, with only the capability in `app.json`
-  // rewritten: the refusal reads that before any other field, path, file or database, so nothing
-  // else of an earlier build's layout can change what setup does.
-  for (const capability of [EFFECTS_CAPABILITY, STAGE_EFFECTS_CAPABILITY]) {
-    test(
-      `a retained mock namespace on ${capability} is refused unchanged, naming its directory to remove`,
-      { timeout: 180000 },
-      async (t) => {
-        assert.ok(process.env.INTAKE_TEST_ADMIN_URL)
-        const own = ownedResources(t)
-        const root = await realpath(await mkdtemp(join(tmpdir(), 'dev-setup-earlier-')))
-        own(() => rm(root, { recursive: true, force: true }))
-        own(() => dropOwned(root))
-        await setup(own, root)
-        const state = JSON.parse(await readFile(join(root, 'app.json'), 'utf8'))
-        state.runnerConfig.profile.effectsCapability = capability
-        await writeFile(join(root, 'app.json'), JSON.stringify(state), { mode: 0o600 })
-        const log = environment(root).INTAKE_TEST_DATABASE_LOG
-        const logged = await readFile(log, 'utf8')
-        const before = await directorySnapshot(root)
-
-        const refused = await setup(own, root).then(
-          () => assert.fail('setup accepted an earlier effects build'),
-          (error: { code?: number; stderr?: string }) => error,
-        )
-        assert.notStrictEqual(refused.code, 0)
-        assert.include(refused.stderr, 'development_state_earlier_effects_build')
-        assert.include(
-          refused.stderr,
-          `delete or move the namespace directory ${root}, then start again`,
-        )
-        assert.deepEqual(await directorySnapshot(root), before)
-        assert.strictEqual(await readFile(log, 'utf8'), logged, 'a refused setup creates nothing')
-
-        // The remedy works: with the directory gone, as the launcher makes it again, setup starts over.
-        await rm(root, { recursive: true })
-        await mkdir(root, { mode: 0o700 })
-        await setup(own, root)
-        const fresh = await readDevState(root)
-        assert.strictEqual(fresh.version, 1)
-        if (fresh.version === 1) {
-          assert.strictEqual(
-            fresh.runnerConfig.profile.effectsCapability,
-            OWNED_FOURTH_EFFECTS_CAPABILITY,
-          )
-          assert.notStrictEqual(fresh.databaseName, state.databaseName)
-        }
-      },
-    )
-  }
 })

@@ -245,6 +245,4 @@ async function main() {
   )
 }
 
-runEntrypoint('dev-setup', main, (error) =>
-  process.stderr.write(setupRefusal(error, process.env.INTAKE_APP_STATE)),
-)
+runEntrypoint('dev-setup', main, (error) => process.stderr.write(setupRefusal(error)))

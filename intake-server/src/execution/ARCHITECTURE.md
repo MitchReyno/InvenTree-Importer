@@ -122,7 +122,7 @@ Before claiming each dispatch, `executeManualDispatch` reads `GET /api/user/me/`
 
 Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
-`pnpm dev` provisions its mock the same way in a new namespace, with no earlier deployment, so no cutover is involved; it refuses a mock namespace on an earlier build ([development](../../../docs/development.md#retained-mock-namespaces-from-before-plan-4)).
+`pnpm dev` provisions its mock the same way in a new namespace, with no earlier deployment, so no cutover is involved; a mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 
 ## Reproducible checks
 

@@ -174,7 +174,7 @@
     "src/agents/step-instructions.functional.test.ts": 7.386,
     "src/agents/tools/image-tools.service.functional.test.ts": 83.605,
     "src/dev/docker-cli.functional.test.ts": 0.022,
-    "src/dev/setup.functional.test.ts": 68.646,
+    "src/dev/setup.functional.test.ts": 23.52,
     "src/events/log-writing.functional.test.ts": 8.795,
     "src/execution/apply-child-log.functional.test.ts": 4.486,
     "src/execution/executor-dbos.functional.test.ts": 8.252,

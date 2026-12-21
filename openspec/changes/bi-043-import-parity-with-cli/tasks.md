@@ -7,7 +7,7 @@
   - [proposal](proposal.md);
   - [design](design.md), decisions D1–D10;
   - delta specs for `capture-records`, `review-records`, `approval-preparation`, `apply-execution`, `inventory-target-protection` and `capture-media`.
-- **Builds on** BI-042 (`bi-042-write-to-real-inventree`): `/4`, manifest gating, real reply decoders, `pnpm dev`'s mock on a new namespace with earlier builds refused (BI-042 D8: no cutover, data wiped) and the local qualification script.
+- **Builds on** BI-042 (`bi-042-write-to-real-inventree`): `/4`, manifest gating, real reply decoders, `pnpm dev`'s mock on a new namespace, where earlier builds fail normal validation (BI-042 D8: no cutover, data wiped) and the local qualification script.
 - **Reuse:**
   - the `/3` layering;
   - the research source fetch policy;
@@ -331,8 +331,8 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
   - Documentation states what is qualified.
 
 - Scope and approach (no cutover and no compatibility path, as BI-042's D8 decides: development data is wiped, not migrated):
-  - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` and add `owned-fake-effects/4` to the earlier builds refused with `development_state_earlier_effects_build`, whose remedy names the namespace directory to delete or move.
-  - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with the reset above and designated again.
+  - `src/dev/setup.ts` and `src/dev/state.ts` provision the mock on `/5` in a fresh namespace, so an older mock namespace, `/4` included, fails normal validation with `invalid_dev_profile`.
+  - `pnpm apply:designate` provisions `inventree-effects/2` for a target with no designation. A target designated on `/4` is refused with `designation_exists` and is not moved; the local stack is wiped with `pnpm inventree:dev reset --yes --database-server` and designated again.
   - No `/4`→`/5` switch is built, so BI-042's limit on `earlierRunFinding` (a `resend_link` offer isn't counted as a pending write) stays unreachable. A later change that does switch a target from `/4` must count it.
   - The qualification script extended with the `/5` kinds, with evidence attached to the PR.
   - `docs/development.md`, `backend/README.md` (where the app now matches the CLI), `ARCHITECTURE.md` and `intake-server/src/execution/ARCHITECTURE.md`.
@@ -341,15 +341,15 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-F and PR-G can proceed in parall
 
 - Acceptance: listed in the task map.
 
-- TDD approach: RED with a setup test that lands a new namespace on `/5` and refuses a retained `/4` mock unchanged, and designation tests for a new target on `inventree-effects/2` and a `/4` target refused with `designation_exists`. GREEN once implemented. The qualification is a manual run on a real server, whose evidence is the recorded run.
+- TDD approach: RED with a setup test that lands a new namespace on `/5`, a dev state test that fails a `/4` capability, and designation tests for a new target on `inventree-effects/2` and a `/4` target refused with `designation_exists`. GREEN once implemented. The qualification is a manual run on a real server, whose evidence is the recorded run.
 
 - Verification: dev setup and designation tests; qualification evidence on the PR; `pnpm lint:markdown`.
 
 - Risks and decisions: an external designated server reaches `/5` only by wiping the intake database that holds its designation and designating it again, with Mitch's go-ahead, outside this change's tasks.
 
-- [ ] 8.1 RED: add the `/5` setup and earlier-mock refusal tests, and the designation tests for a new target and a target already on `/4`.
+- [ ] 8.1 RED: add the `/5` setup and earlier-capability validation tests, and the designation tests for a new target and a target already on `/4`.
 
-- [ ] 8.2 GREEN: provision the mock and designation on `/5`, refuse a `/4` mock, naming its directory to delete or move, then wipe the local stack and designate it again on `/5`.
+- [ ] 8.2 GREEN: provision the mock and designation on `/5`, then wipe the local stack and designate it again on `/5`.
 
 - [ ] 8.3 Run the local qualification with every new kind and the crash case; read back in InvenTree; attach the evidence.
 
