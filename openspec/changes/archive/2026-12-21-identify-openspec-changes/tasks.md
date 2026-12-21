@@ -6,7 +6,7 @@ Follow the [proposal](proposal.md) and [design](design.md). This is repository t
 
 ## Completion and commit ordering
 
-Follow the [apply guide](../../schemas/bench-intake/guides/apply.md#completion-and-commit-ordering). Verify each action before checking it. Commit the task update with its implementation. Record decisions in notes and evidence on the PR.
+Follow the [apply guide](../../../schemas/bench-intake/guides/apply.md#completion-and-commit-ordering). Verify each action before checking it. Commit the task update with its implementation. Record decisions in notes and evidence on the PR.
 
 ## Task map and dependencies
 
@@ -66,14 +66,14 @@ PR B. Refresh against main after A. Coordinate active branches with a short plan
 
 ## 4. Sync specs and archive
 
-PR Z. Follow the [archive guide](../../schemas/bench-intake/guides/archive.md).
+PR Z. Follow the [archive guide](../../../schemas/bench-intake/guides/archive.md).
 
-- [ ] 4.1 Reconcile tasks with merged delivery, confirm issue coverage and check the new backlog against main. Run `openspec validate identify-openspec-changes --strict`.
-- [ ] 4.2 Run `pnpm openspec:overlap --change identify-openspec-changes` and confirm no outstanding deltas.
-- [ ] 4.3 Record final open items, archive without assigning this plan a BI number, repair active links and verify history, comment preservation and task completion.
+- [x] 4.1 Reconcile tasks with merged delivery, confirm issue coverage and check the new backlog against main. Run `openspec validate identify-openspec-changes --strict`.
+- [x] 4.2 Run `pnpm openspec:overlap --change identify-openspec-changes` and confirm no outstanding deltas.
+- [x] 4.3 Record final open items, archive without assigning this plan a BI number, repair active links and verify history, comment preservation and task completion.
 
-After PR Z merges, follow [post-merge cleanup](../../schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup). Report unsafe or ambiguous checkouts.
+After PR Z merges, follow [post-merge cleanup](../../../schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup). Report unsafe or ambiguous checkouts.
 
 ## Delivery evidence and lifecycle follow-up
 
-Update the affected guides and record impact before each review. Attach evidence to the PR. Record review, approval, CI and merge outcomes only once observed. Follow the [delivery rules](../../schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions).
+Update the affected guides and record impact before each review. Attach evidence to the PR. Record review, approval, CI and merge outcomes only once observed. Follow the [delivery rules](../../../schemas/bench-intake/guides/apply.md#pr-delivery-review-and-decisions).

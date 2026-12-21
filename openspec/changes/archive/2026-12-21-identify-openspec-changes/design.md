@@ -124,7 +124,7 @@ Keep already merged subjects unchanged. For post-merge cleanup, match both old a
 
 ## Verification strategy
 
-Core flows touched: None. The [flow register](../../../tooling/test-obligations/register.json) covers product execution. This change affects planning and CI tooling.
+Core flows touched: None. The [flow register](../../../../tooling/test-obligations/register.json) covers product execution. This change affects planning and CI tooling.
 Use isolated Git histories, disposable CLI projects and scripted GitHub responses. Test simultaneous dispatch, same slug, wrong run, lost responses, failed jobs, reruns, permission errors, stale merges, malformed YAML and recovery after publication interruption.
 Compare every pre-cutover relationship and lookup after migration. Run a real dispatch qualification only after the workflow is on main and with authorization. Confirm distinct run numbers and stable reruns without committing sample changes. Consumed gaps are expected.
 

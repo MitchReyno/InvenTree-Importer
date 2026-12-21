@@ -10,7 +10,7 @@
 
 ## Open items
 
-Related: #1125. Qualify the installed repair on the refreshed cutover before merge.
+No open items. The verifier repair closed #1125. The cutover retains optional BI identifiers and leaves four-digit migration out of scope.
 
 ## Implementation decisions
 
@@ -41,3 +41,4 @@ Related: #1125. Qualify the installed repair on the refreshed cutover before mer
   Pre-review impact covered expired evidence, the newest verified checkpoint replacing the previous interval, skipped steps, missing PR association and malformed history. An unavailable baseline requires reviewed recovery.
 - **2026-12-21T16:25+11:00** PR B round 3. A successful named step could come from a modified workflow on the import commit. Bind the workflow blob and mode to the pre-import parent. The reviewer withdrew a checkpoint ordering concern after checking the separate history walks.
   Pre-review impact covered the transition workflow, history verifier and Git fixtures. Tested a changed initial invocation with matching run data and consecutive checkpoints with the older evidence expired.
+- **2026-12-21T16:40+11:00** PR Z pre-review impact. Checked the archive move against every backlog record, relative links, CLI lifecycle fixture, prior names and comments. Keep this change unnumbered. The lifecycle test reads the archived example so future runs can still exercise the CLI.
