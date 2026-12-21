@@ -229,4 +229,50 @@ describe('field questions', () => {
     validate('ProcessingSnapshot', read)
     assert.isAtMost(Buffer.byteLength(JSON.stringify(read)), MAX_PROCESSING_SNAPSHOT_BYTES)
   })
+
+  test('an answer shown with the current basis is the operator’s value; an old one is refused with the questions as they are', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const session = tools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const publish = async (value: string) => {
+      const published = await result(
+        session.propose(lead, facts(led, estimate(led, value, 'low', ['100']))),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+    }
+    const send = async (basis: string, answer: object) =>
+      fixture.http(`/batches/${batchId}/field-answers`, {
+        lot_id: led.lot.id,
+        field: 'quantity',
+        basis,
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        answer,
+      })
+
+    await publish('50')
+    const [shown] = await questionsOf(batch, led.lot.id)
+    // A newer record changes the question, so the answer to the one shown is refused.
+    await publish('60')
+    const [current] = await questionsOf(batch, led.lot.id)
+    const stale = await send(shown.basis, { kind: 'choice', option_id: '1' })
+    assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
+    assert.deepEqual(stale.value, {
+      ...(stale.value as object),
+      code: 'field_question_changed',
+      questions: [current],
+    })
+
+    // Text is no quantity: refused, and nothing is set.
+    const words = await send(current.basis, { kind: 'text', text: 'about a hundred' })
+    assert.strictEqual(words.status, 422, JSON.stringify(words.value))
+    assert.strictEqual((words.value as { code: string }).code, 'invalid_field_answer')
+
+    const answered = await send(current.basis, { kind: 'choice', option_id: '1' })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === led.lot.id)!
+    assert.deepEqual(lot.quantity, { mode: 'set', value: '100' })
+    assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+  })
 })

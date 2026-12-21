@@ -63,6 +63,7 @@ import {
   validate,
   validParameterFillValue,
   type CaptureEditDto,
+  type FieldAnswerDto,
   type ConfirmFillChangeDto,
   type ConfirmLocationChangeDto,
   type CaptureLotContextDto,
@@ -1555,6 +1556,15 @@ export interface CaptureHooks {
     after: CaptureSnapshotDto,
     change: CaptureEditDto['change'],
   ): Promise<void>
+  /**
+   * Processing's check of a field answer under the capture lock: the change Review's Confirm sends
+   * for it, or a `field_question_changed` refusal when the field's question is not the one answered.
+   */
+  fieldAnswerChange?(
+    client: PoolClient,
+    capture: CaptureSnapshotDto,
+    input: FieldAnswerDto,
+  ): Promise<CaptureEditDto['change']>
 }
 
 export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1570,6 +1580,44 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     return transaction(pool, (c) =>
       idempotent(c, { actorId: config.actorId, action, resourceKey, key }, payload, () => work(c)),
     )
+  }
+
+  /** An applied edit's effects: Part choices and corrections told, the hook run, then published. */
+  async function applyEdit(
+    c: PoolClient,
+    id: string,
+    key: string,
+    locked: LockedCaptureEdit,
+    input: CaptureEditDto,
+  ) {
+    const applied = await locked.apply(input)
+    // A different Part chosen for a draft Part, by the Part editor or a record edit such as
+    // its MPN, corrects the identity of every lot linked to it.
+    for (const part of applied.parts) {
+      await tellPartChoice(c, id, locked.snapshot, applied, part.id, key)
+    }
+    // An operator correction of a lot's identity or quantity reaches every relying session.
+    if (input.change.kind === 'lot') {
+      const changes = lotCorrections(locked.snapshot, applied, input.change.id, input.change)
+      if (changes.length) {
+        const fields = changes.map((change) => (change.field === 'part' ? 'identity' : 'quantity'))
+        // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+        const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
+        await fieldsSuperseded(c, {
+          batchId: id,
+          subjectId: input.change.id,
+          fields,
+          reason: 'operator_correction',
+          message: `The operator corrected this lot's ${fields.join(' and ')}.`,
+          key: `correction:${key}`,
+          changes,
+          context: { origin: { by: 'operator' }, briefRevision: applied.revision },
+        })
+      }
+    }
+    await hooks?.afterEdit(c, applied, input.change)
+    await locked.publish()
+    return locked.readPublished()
   }
 
   return {
@@ -1636,36 +1684,21 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     async edit(id: string, key: string, input: CaptureEditDto) {
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
-        const applied = await locked.apply(input)
-        // A different Part chosen for a draft Part, by the Part editor or a record edit such as
-        // its MPN, corrects the identity of every lot linked to it.
-        for (const part of applied.parts) {
-          await tellPartChoice(c, id, locked.snapshot, applied, part.id, key)
-        }
-        // An operator correction of a lot's identity or quantity reaches every relying session.
-        if (input.change.kind === 'lot') {
-          const changes = lotCorrections(locked.snapshot, applied, input.change.id, input.change)
-          if (changes.length) {
-            const fields = changes.map((change) =>
-              change.field === 'part' ? 'identity' : 'quantity',
-            )
-            // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
-            const { fieldsSuperseded } = await import('#/processing/currentness.service.ts')
-            await fieldsSuperseded(c, {
-              batchId: id,
-              subjectId: input.change.id,
-              fields,
-              reason: 'operator_correction',
-              message: `The operator corrected this lot's ${fields.join(' and ')}.`,
-              key: `correction:${key}`,
-              changes,
-              context: { origin: { by: 'operator' }, briefRevision: applied.revision },
-            })
-          }
-        }
-        await hooks?.afterEdit(c, applied, input.change)
-        await locked.publish()
-        return locked.readPublished()
+        return applyEdit(c, id, key, locked, input)
+      })
+    },
+    /** A field question's answer, sent as the capture edit Review's Confirm sends for it. */
+    async answerField(id: string, key: string, input: FieldAnswerDto) {
+      validate('FieldAnswer', input)
+      return command('field_answer', id, key, input, async (c) => {
+        const locked = await lockCaptureForEdit(c, config, id, input.expected_capture_revision)
+        const change =
+          (await hooks?.fieldAnswerChange?.(c, locked.snapshot, input)) ??
+          fail('field_answers_unavailable', 409)
+        return applyEdit(c, id, key, locked, {
+          expected_revision: input.expected_capture_revision,
+          change,
+        })
       })
     },
     async observe(id: string, key: string, observation: CaptureObservationDto) {

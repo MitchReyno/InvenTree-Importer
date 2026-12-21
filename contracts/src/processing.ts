@@ -1135,6 +1135,9 @@ export const ASKING_FIELDS = [
 ] as const
 export type AskingField = (typeof ASKING_FIELDS)[number]
 
+/** A typed stock-field answer; the stock field's own limit is checked when it is applied. */
+export const FIELD_ANSWER_TEXT_MAX_CHARACTERS = 200
+
 /** At most the agent's value and seven alternatives are named as what the agent read. */
 export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
 export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
@@ -1166,6 +1169,27 @@ export const FieldQuestion = object({
 
 /** An edit sent from an identity question: the lot and the question's echoed basis. */
 export const FieldBasis = object({ lot_id: Id, basis: Digest })
+
+/** The fields answered by the field-answer route; MPN and manufacturer are answered in Review. */
+export const ANSWERED_FIELDS = ['quantity', 'packaging', 'date_code', 'condition'] as const
+
+/**
+ * The operator's answer to a quantity or stock-field question: the option they chose, which stands
+ * for the value at its index in the field's model, or the value they typed. `basis` is echoed from
+ * the question as shown, and the answer is refused as changed when the question is no longer it.
+ */
+export const FieldAnswer = object({
+  lot_id: Id,
+  field: Type.Union(ANSWERED_FIELDS.map((field) => Type.Literal(field))),
+  basis: Digest,
+  expected_capture_revision: Revision,
+  answer: Type.Union([
+    object({ kind: Type.Literal('choice'), option_id: QuestionStepId }),
+    object({ kind: Type.Literal('number'), value: Quantity }),
+    object({ kind: Type.Literal('text'), text: shownText(FIELD_ANSWER_TEXT_MAX_CHARACTERS) }),
+  ]),
+})
+export type FieldAnswerDto = Static<typeof FieldAnswer>
 
 /** What a `field_question_changed` refusal carries: the lot's questions as they are now. */
 export const FieldQuestionChanged = object({
@@ -1281,6 +1305,9 @@ export const processingSchemas = {
   ProcessingReceiptV2,
   ProcessingCommandReceipt,
   ProcessingAnswerReceipt,
+  FieldQuestion,
+  FieldAnswer,
+  FieldQuestionChanged,
 }
 export type ProcessingStartDto = Static<typeof ProcessingStart>
 export type ProcessingCancellationDto = Static<typeof ProcessingCancellation>

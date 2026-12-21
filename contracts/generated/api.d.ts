@@ -6142,6 +6142,92 @@ export interface components {
                 code: "no_provider" | "provider_off" | "invalid_model" | "invalid_text" | "missing_credential" | "expired_hold" | "invalid_hold";
             }[];
             step_id?: string;
+            questions?: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                }[];
+                basis: string;
+            }[];
             fields?: string[];
         };
         Bootstrap: {
@@ -39600,6 +39686,200 @@ export interface components {
             /** Format: int64 */
             capture_revision: string;
             command_id: string;
+        };
+        FieldQuestion: {
+            lot_id: string;
+            field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+            prompt: string;
+            read_as?: string[];
+            step: {
+                id: string;
+                prompt: string;
+                assumption: string;
+                answer: {
+                    /** @constant */
+                    kind: "choice";
+                    options: {
+                        id: string;
+                        label: string;
+                        detail?: string;
+                    }[];
+                    other: boolean;
+                } | {
+                    /** @constant */
+                    kind: "number";
+                } | {
+                    /** @constant */
+                    kind: "text";
+                };
+            };
+            figures?: {
+                source: {
+                    /** @constant */
+                    kind: "evidence_page";
+                    evidence_id: string;
+                    version_id: string;
+                    page: number;
+                };
+                view: {
+                    region: {
+                        x: number;
+                        y: number;
+                        width: number;
+                        height: number;
+                    };
+                    quarter_turns: number;
+                    straighten_millidegrees: number;
+                };
+                marks?: ({
+                    kind: "circle" | "ellipse" | "box" | "highlight";
+                    geometry: {
+                        x: number;
+                        y: number;
+                        width: number;
+                        height: number;
+                    };
+                    label?: string;
+                } | {
+                    /** @constant */
+                    kind: "arrow";
+                    geometry: {
+                        from: {
+                            x: number;
+                            y: number;
+                        };
+                        to: {
+                            x: number;
+                            y: number;
+                        };
+                    };
+                    label?: string;
+                } | {
+                    /** @constant */
+                    kind: "label";
+                    at: {
+                        x: number;
+                        y: number;
+                    };
+                    label: string;
+                })[];
+                caption: string;
+                why: string;
+                state: "ready" | "preparing" | "failed" | "removed";
+                evidence_label?: string;
+                document: boolean;
+                page_width: number;
+                page_height: number;
+            }[];
+            basis: string;
+        };
+        FieldAnswer: {
+            lot_id: string;
+            field: "quantity" | "packaging" | "date_code" | "condition";
+            basis: string;
+            /** Format: int64 */
+            expected_capture_revision: string;
+            answer: {
+                /** @constant */
+                kind: "choice";
+                option_id: string;
+            } | {
+                /** @constant */
+                kind: "number";
+                value: string;
+            } | {
+                /** @constant */
+                kind: "text";
+                text: string;
+            };
+        };
+        FieldQuestionChanged: {
+            questions: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                }[];
+                basis: string;
+            }[];
         };
         OperatorIssueSeverity: "blocking" | "warning";
         OperatorIssueDisposition: {
@@ -84240,6 +84520,9 @@ export type ProcessingReceipt = components['schemas']['ProcessingReceipt']
 export type ProcessingReceiptV2 = components['schemas']['ProcessingReceiptV2']
 export type ProcessingCommandReceipt = components['schemas']['ProcessingCommandReceipt']
 export type ProcessingAnswerReceipt = components['schemas']['ProcessingAnswerReceipt']
+export type FieldQuestion = components['schemas']['FieldQuestion']
+export type FieldAnswer = components['schemas']['FieldAnswer']
+export type FieldQuestionChanged = components['schemas']['FieldQuestionChanged']
 export type OperatorIssueSeverity = components['schemas']['OperatorIssueSeverity']
 export type OperatorIssueDisposition = components['schemas']['OperatorIssueDisposition']
 export type OperatorIssue = components['schemas']['OperatorIssue']

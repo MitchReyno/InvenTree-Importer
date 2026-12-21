@@ -5,9 +5,13 @@ import {
   type AgentDecisionSettingsDto,
   type BatchMatchDto,
   type CaptureSnapshotDto,
+  type FieldAnswerDto,
   type FieldQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { FieldQuestionChangedError } from '#/capture/model.ts'
+import { fieldAnswerChange } from './field-answer.ts'
+import { processingSnapshot } from './read.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
@@ -46,6 +50,47 @@ export async function withFieldQuestions(
   }
   const settings = await readAgentSettings(client, binding)
   return { ...processing, field_questions: questionsOf(capture, processing, match, settings) }
+}
+
+/**
+ * Capture's field-answer check, run under the capture lock: the lot's questions worked out again,
+ * and the answered one's change if it is still asked with the basis it was shown with.
+ */
+export function fieldQuestionHooks(config: ProcessingConfig) {
+  return {
+    async fieldAnswerChange(
+      client: PoolClient,
+      capture: CaptureSnapshotDto,
+      input: FieldAnswerDto,
+    ) {
+      const asked = await lotQuestions(client, config, capture, input.lot_id)
+      const current = asked.find(({ question }) => question.field === input.field)
+      if (!current || current.question.basis !== input.basis) {
+        throw new FieldQuestionChangedError(asked.map(({ question }) => question))
+      }
+      return fieldAnswerChange(capture, input, current)
+    },
+  }
+}
+
+/** One lot's asked fields, with the values their options stand for, from a fresh read. */
+async function lotQuestions(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  lotId: string,
+) {
+  const lot = capture.lots.find((item) => item.id === lotId)
+  if (!lot || lot.retired || lot.excluded) {
+    return []
+  }
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  if (!match) {
+    return []
+  }
+  const settings = await readAgentSettings(client, config)
+  return fieldQuestions(lotId, lotFields({ capture, processing, match }, lotId), settings)
 }
 
 /** The batch's Match read, for a Processing read that does not already have one. */

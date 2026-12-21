@@ -656,6 +656,13 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - `questionMaterialCount` (contracts) and the SQL in `selectBatchResultBytes` count the same fields: the four material facts with `question`, and each key of an identity's `questions`. `requireRoom` charges the new record's count.
 - **Open decision for Mitch (DF-13): the charge caps field questions at about 36 a batch.** The budget is 384 KiB, and every retained Examine record is charged, including those a newer record replaced, as results are today. A 40-lot batch with a Low quantity on every lot would be refused `capacity_reached` partway through Examine. Options: (a) charge only each lot's latest facts and identity records, since only they project questions (helps republishes, not wide batches); (b) serve field questions in their own read with its own budget instead of on the Processing snapshot; (c) raise `SESSION_RESULT_BUDGET_BYTES` and `MAX_PROCESSING_SNAPSHOT_BYTES`; (d) a smaller worst case (shorter option details or fewer `read_as` entries). Recommended: (b), since the questions are worked out on every read and need not share the agents' result budget. The design's charge is built as written until this is decided.
 
+### PR-B task 3: the field-answer route
+
+- The route is Capture's, `POST /batches/:id/field-answers` with `FieldAnswer` (lot, field, basis, expected capture revision, and an option or a typed number or text), because the answer is the operator's capture edit. Under the capture lock Capture calls Processing's `fieldAnswerChange` hook (`fieldQuestionHooks`, injected beside `matchCaptureHooks`, since Capture must not import Processing). The hook works out the lot's questions again and refuses `field_question_changed` (409) with the current questions when the field is no longer asked or its basis differs. Otherwise it returns Review's Confirm change, which runs through the same effects as any capture edit (`applyEdit`: Part choices, corrections told to sessions, Match's hook, publish).
+- An option stands for the model value at its index; "Keep" is index 0. A typed answer is taken only when the step is typed or a choice with `other`: a number for the quantity (the `Quantity` scalar), text for a stock field, checked by `stockFactConfirm` as Review's Confirm is. Typed packaging is a kind with seal `unknown`. Anything else is `invalid_field_answer` (422).
+- The capture revision is checked as every capture edit checks it (`revision_conflict`, refresh), besides the basis.
+- `ErrorDto` gains `questions` for `field_question_changed`. `stockFactConfirm` is now exported from the package.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
