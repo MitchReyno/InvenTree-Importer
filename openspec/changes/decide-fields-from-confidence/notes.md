@@ -539,6 +539,14 @@ Three blocking findings, all fixed with regressions that fail on `4dcf263cf`:
 
 Impact check of the fixes: `grep -rn 'candidatesOf(\|\.\.\.candidate\b'` finds no reader that spreads a whole `Candidate`; Review spreads only `evidence`, and the other `candidatesOf` matches are unrelated local functions. Review's own Part record still takes the first linked lot, unchanged. The reorder keeps `partLots` the same set, so `sharedDraft` is unchanged, including for an excluded lot.
 
+### PR-A review round 2 (GPT-6.2 Sol on `4fb83bc19`)
+
+Two blocking findings, both the field-coverage class again: an amendment's MPN and manufacturer levels were lost once Research's catalogue choice gave the pick, and removing repeated alternatives dropped a candidate naming the shown MPN at another level. Rounds 1 and 2 both found this class, so the loop was not converging on it; Mitch was told, with the proposal below, which this commit carries.
+
+- **Design change so the class cannot recur.** `lotFields` ends with a sweep (`otherLevels`) that walks every output it reads (the lot's current outputs and the Part's `research/1`, without the `catalogue` copy `proposalsBySubject` adds) and places each level no field or alternative holds as a shown-only `other` value. A placed value takes the level at its path and confidence that it names (case ignored, each `·` part), else the first not yet taken. This replaces round 1's candidate-only catch-all.
+- **The rule tested directly.** A seeded generator test (`contracts/lot-fields-levels`, 300 runs in `ci`) draws Examine candidates with repeated and overlapping names and levels, a maker, a Research amendment with an alias, a catalogue choice and each pick source. It checks that every level has a placed value of its own, by bipartite matching. It passes at `deep` and, with the sweep removed, fails along with four scenario regressions. Two counterexamples found while writing it were faults in the test (substring matching, greedy matching).
+- **The path walk stays honest.** The schema-walk test now ignores `other` fields, so a builder that stops placing a path still fails it. On its rich fixture the sweep adds only Examine's maker (a repeat of Research's manufacturer) and the amendment's two levels under a catalogue pick.
+
 ## Open items
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.

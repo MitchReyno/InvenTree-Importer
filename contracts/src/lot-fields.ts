@@ -46,7 +46,7 @@ export type LotFieldName =
   | 'parameter'
   | 'alias'
   | 'cross_reference'
-  | 'candidate'
+  | 'other'
 
 /**
  * Why no operator action can bring a value into the import, so it is only shown (rule 2): it has
@@ -214,13 +214,146 @@ export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
   }
   const context = lotContext(input, lot)
   const candidates = candidatesOf(context.part)
-  return [
+  const placed = [
     ...identityFields(context, candidates),
     ...factFields(context),
     ...tagFields(context),
     ...researchFields(context, candidates),
     ...amendmentFields(context),
   ]
+  return [...placed, ...otherLevels(context, placed)]
+}
+
+// Every level
+
+/** A value with a level in one of the outputs the model reads. */
+interface Level {
+  proposal_id: string
+  step: 'examine' | 'research'
+  path: string
+  confidence: ConfidenceDto
+  /** The strings that name it, to tell apart values sharing a path and level. */
+  names: string[]
+  sources: number
+  reason?: string
+}
+
+/** Every value with a level in an output, with its path written as `LotFieldValue.path`. */
+function levelsOf(id: string, value: { schema_version: string }) {
+  const step = value.schema_version.startsWith('research') ? 'research' : 'examine'
+  const out: Level[] = []
+
+  const walk = (node: unknown, path: string, parent?: Record<string, unknown>, key = '') => {
+    if (Array.isArray(node)) {
+      node.forEach((item) => walk(item, `${path}[]`))
+      return
+    }
+    if (!node || typeof node !== 'object') {
+      return
+    }
+    const record = node as Record<string, unknown>
+    if (typeof record.confidence === 'string') {
+      // An `mpn_evidence` gives the level of its sibling `mpn`.
+      const named = key.endsWith('_evidence')
+        ? parent?.[key.slice(0, -'_evidence'.length)]
+        : undefined
+      const names = [named, record.value, record.text, record.mpn, record.name]
+        .concat([record.manufacturer, record.type, record.description])
+        .filter((item): item is string => typeof item === 'string')
+      out.push({
+        proposal_id: id,
+        step,
+        path,
+        confidence: record.confidence as ConfidenceDto,
+        names,
+        sources: Array.isArray(record.sources) ? record.sources.length : 0,
+        ...(typeof record.reason === 'string' ? { reason: record.reason } : {}),
+      })
+    }
+    for (const [name, child] of Object.entries(record)) {
+      if (name !== 'confidence' && name !== 'sources') {
+        walk(child, path.endsWith(':') ? `${path}${name}` : `${path}.${name}`, record, name)
+      }
+    }
+  }
+
+  walk(value, `${value.schema_version}:`)
+  return out
+}
+
+/** The outputs the model reads for the lot: its own, and the Part's Research it fills from. */
+function readOutputs(context: LotContext) {
+  const own = (context.part.proposals.get(context.lot.id) ?? [])
+    .filter((entry) => entry.current)
+    .map((entry) => ({
+      id: entry.proposal.id,
+      value: entry.proposal.value as { schema_version: string },
+    }))
+  const research = currentOutput<{ schema_version: string }>(context.part, 'research/1')
+  const outputs =
+    research && !own.some((output) => output.id === research.id) ? [...own, research] : own
+  // `proposalsBySubject` adds Research's values again as a `catalogue` for Review; walk each once.
+  return outputs.map(({ id, value }) => {
+    if (value.schema_version !== 'research/1') {
+      return { id, value }
+    }
+    const { catalogue: _catalogue, ...published } = value as { catalogue?: unknown }
+    return { id, value: published as { schema_version: string } }
+  })
+}
+
+/**
+ * Every level the fields above leave out, each shown only, so no value with a level is lost
+ * whichever output gives a field its pick. A placed value takes the level at its path and
+ * confidence that it names, else the first one not yet taken.
+ */
+function otherLevels(context: LotContext, placed: readonly LotField[]): LotField[] {
+  const levels = readOutputs(context).flatMap((output) => levelsOf(output.id, output.value))
+  const taken = new Set<Level>()
+
+  const same = (left: string, right: string) =>
+    asKey(left)?.toLowerCase() === asKey(right)?.toLowerCase()
+
+  for (const value of placed.flatMap((field) => [field, ...field.alternatives])) {
+    if (!value.confidence) {
+      continue
+    }
+    const at = levels.filter(
+      (level) => level.path === value.path && level.confidence === value.confidence,
+    )
+    const named = at.find((level) =>
+      level.names.some((name) => value.text.split(' · ').some((part) => same(part, name))),
+    )
+    const level = named ?? at.find((item) => !taken.has(item))
+    if (level) {
+      taken.add(level)
+    }
+  }
+  return levels
+    .filter((level) => !taken.has(level))
+    .map((level, index): LotField => {
+      const text = level.names.join(' · ') || level.path
+      return {
+        key: `other:${level.proposal_id}:${index}`,
+        field: 'other',
+        step: level.step,
+        proposal_id: level.proposal_id,
+        value: text,
+        text,
+        confidence: level.confidence,
+        sources: level.sources,
+        path: level.path,
+        ...(level.reason ? { reason: level.reason } : {}),
+        determined: true,
+        asks: false,
+        operator: false,
+        shownOnly: 'no_import_target',
+        notImportable: [],
+        editable: false,
+        conflict: false,
+        alternatives: [],
+      }
+    })
 }
 
 // Identity
@@ -489,7 +622,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       conflict: pick.conflict,
     })
   }
-  return [...fields, ...unplacedCandidates(examine, fields)]
+  return fields
 }
 
 /**
@@ -512,62 +645,6 @@ function identityFieldAlternatives(
     (value) => !research.some((other) => similar(other.text, value.text)),
   )
   return [...research, ...examined]
-}
-
-/** Examine's candidates and maker that no MPN or manufacturer field holds, each shown only. */
-function unplacedCandidates(examine: Examine | undefined, fields: readonly LotField[]) {
-  if (!examine) {
-    return []
-  }
-  const held = new Set(fields.map((field) => field.field))
-  const base = {
-    field: 'candidate' as const,
-    step: 'examine' as const,
-    proposal_id: examine.id,
-    determined: true,
-    asks: false,
-    operator: false,
-    shownOnly: 'no_import_target' as const,
-    notImportable: [],
-    editable: false,
-    conflict: false,
-    alternatives: [],
-  }
-  const out: LotField[] = []
-  for (const [index, candidate] of examine.value.candidates.entries()) {
-    if (
-      (candidate.mpn && held.has('mpn')) ||
-      (candidate.manufacturer && held.has('manufacturer'))
-    ) {
-      continue
-    }
-    const text = [candidate.mpn, candidate.manufacturer, candidate.type, candidate.description]
-      .filter((part): part is string => Boolean(part))
-      .join(' · ')
-    out.push({
-      ...base,
-      key: `candidate:${examine.id}:${index}`,
-      value: text,
-      text,
-      confidence: candidate.confidence,
-      sources: count(candidate.sources),
-      path: 'examine-identity/2:candidates[]',
-      ...(candidate.reason ? { reason: candidate.reason } : {}),
-    })
-  }
-  const maker = examine.value.maker
-  if (maker && !held.has('manufacturer')) {
-    out.push({
-      ...base,
-      key: `candidate:${examine.id}:maker`,
-      value: maker.name,
-      text: maker.name,
-      confidence: maker.confidence,
-      sources: count(maker.sources),
-      path: 'examine-identity/2:maker',
-    })
-  }
-  return out
 }
 
 // Facts

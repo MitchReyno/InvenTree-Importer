@@ -1,3 +1,4 @@
+import { check, fc } from '@invimport/test-kit/sequence'
 import type { TSchema } from '@sinclair/typebox'
 import { assert, describe, test } from 'vitest'
 import {
@@ -7,7 +8,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from './index.ts'
-import { lotFields, type LotField, type LotFieldsInput } from './lot-fields.ts'
+import { lotFields, type LotField, type LotFieldValue, type LotFieldsInput } from './lot-fields.ts'
 import { valueOutcome } from './value-outcome.ts'
 
 const context = '3c8d2e51-6e3b-4f9c-8d22-8b7c6d5e4f03'
@@ -403,7 +404,9 @@ describe('identity', () => {
       },
     })
     const all = fields({ processing: processing([examineJob(proposal(600, typed))]) })
-    const shown = byKey(all, `candidate:${id(600)}:0`)
+    const others = all.filter((field) => field.field === 'other')
+    assert.lengthOf(others, 1)
+    const [shown] = others
     assert.strictEqual(shown.text, 'Voltage regulator')
     assert.strictEqual(shown.confidence, 'medium')
     assert.strictEqual(shown.shownOnly, 'no_import_target')
@@ -411,9 +414,74 @@ describe('identity', () => {
     // The MPN candidate is selected, and the maker is the manufacturer: neither is repeated.
     assert.strictEqual(byKey(all, 'mpn').value, 'LM317T')
     assert.strictEqual(byKey(all, 'manufacturer').value, 'National Semiconductor')
-    assert.lengthOf(
-      all.filter((field) => field.field === 'candidate'),
-      1,
+  })
+
+  test('an amendment’s levels stay placed once Research’s catalogue choice gives the pick', () => {
+    const amendment = researchIdentity({
+      mpn: 'LM317T',
+      mpn_evidence: { confidence: 'medium', sources: [datasheet] },
+      manufacturer: 'National Semiconductor',
+      manufacturer_evidence: { confidence: 'low', sources: [datasheet] },
+    })
+    const catalogue = research({
+      manufacturer: {
+        company: {
+          choice: 'existing',
+          reference: ref(909),
+          sources: [datasheet],
+          confidence: 'high',
+        },
+        mpn: 'LM337T',
+        sources: [datasheet],
+        confidence: 'high',
+      },
+    })
+    const all = fields({
+      processing: processing([
+        examineJob(proposal(600, examineIdentity({}))),
+        researchJob(proposal(620, amendment), proposal(720, catalogue)),
+      ]),
+      match: match({ merged: merged('LM317T', 'National Semiconductor', 'research', 620) }),
+    })
+    assert.strictEqual(byKey(all, 'mpn').value, 'LM337T')
+    const others = all.filter((field) => field.field === 'other')
+    assert.sameDeepMembers(
+      others.map((field) => [field.path, field.confidence]),
+      [
+        ['research-identity/1:mpn_evidence', 'medium'],
+        ['research-identity/1:manufacturer_evidence', 'low'],
+      ],
+    )
+    for (const other of others) {
+      assert.strictEqual(valueOutcome(other, HOLDING).used, 'shown')
+      assert.isFalse(valueOutcome(other, HOLDING).asked)
+    }
+  })
+
+  test('two candidates naming one MPN at different levels each keep their level', () => {
+    const twice = examineIdentity({
+      candidates: [
+        {
+          mpn: 'LM317T',
+          manufacturer: 'Texas Instruments',
+          confidence: 'high',
+          sources: [photoRef],
+        },
+        { mpn: 'LM317T', confidence: 'low', sources: [photoRef] },
+        { mpn: 'LM338', confidence: 'high', sources: [photoRef] },
+      ],
+    })
+    const all = fields({ processing: processing([examineJob(proposal(600, twice))]) })
+    // The first candidate gives both fields; the third is an alternative, not taken by them.
+    assert.strictEqual(byKey(all, 'mpn').value, 'LM317T')
+    assert.deepEqual(
+      byKey(all, 'mpn').alternatives.map((item) => item.value),
+      ['LM338'],
+    )
+    const others = all.filter((field) => field.field === 'other')
+    assert.deepEqual(
+      others.map((field) => [field.text, field.confidence]),
+      [['LM317T', 'low']],
     )
   })
 
@@ -1057,8 +1125,9 @@ test('lotFields places every value with a level that a registered output schema 
     ],
   })
   const placed = new Set<string>()
+  // The fields' own placement: the sweep's `other` fields would make every path pass.
   const place = (all: readonly LotField[]) => {
-    for (const field of all) {
+    for (const field of all.filter((item) => item.field !== 'other')) {
       placed.add(field.path)
       for (const other of field.alternatives) {
         placed.add(other.path)
@@ -1089,9 +1158,9 @@ test('lotFields places every value with a level that a registered output schema 
   assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
 })
 
-/** Each value with a level in an identity output: its text and level. */
+/** Each value with a level in an identity output: the strings that name it, and its level. */
 function identityLevels(value: unknown, parent?: Record<string, unknown>, key = '') {
-  const out: { text: string; confidence: string }[] = []
+  const out: { names: string[]; confidence: string }[] = []
   if (Array.isArray(value)) {
     for (const item of value) {
       out.push(...identityLevels(item))
@@ -1105,17 +1174,11 @@ function identityLevels(value: unknown, parent?: Record<string, unknown>, key = 
   if (typeof node.confidence === 'string') {
     // An `mpn_evidence` names the level of its sibling `mpn`.
     const named = key.endsWith('_evidence') ? parent?.[key.slice(0, -'_evidence'.length)] : null
-    const text = [
-      named,
-      node.value,
-      node.mpn,
-      node.name,
-      node.manufacturer,
-      node.type,
-      node.description,
-    ].find((item): item is string => typeof item === 'string')
-    if (text) {
-      out.push({ text, confidence: node.confidence })
+    const names = [named, node.value, node.mpn, node.name, node.manufacturer, node.type]
+      .concat([node.description])
+      .filter((item): item is string => typeof item === 'string')
+    if (names.length) {
+      out.push({ names, confidence: node.confidence })
     }
   }
   for (const [name, child] of Object.entries(node)) {
@@ -1123,6 +1186,13 @@ function identityLevels(value: unknown, parent?: Record<string, unknown>, key = 
   }
   return out
 }
+
+/** Whether a placed value shows a level: the same level, and a part of its text naming it. */
+const shows = (value: LotFieldValue, level: { names: string[]; confidence: string }) =>
+  value.confidence === level.confidence &&
+  level.names.some((name) =>
+    value.text.split(' · ').some((part) => part.trim().toLowerCase() === name.toLowerCase()),
+  )
 
 test('every identity value with a level is placed with its level, whatever gives the pick', () => {
   const identity = examineIdentity({
@@ -1178,11 +1248,139 @@ test('every identity value with a level is placed with its level, whatever gives
     const values = all.flatMap((field) => [field, ...field.alternatives])
     for (const level of scenario.outputs.flatMap((output) => identityLevels(output))) {
       assert.ok(
-        values.some(
-          (value) => value.text.includes(level.text) && value.confidence === level.confidence,
-        ),
-        `${scenario.name}: ${level.text} at ${level.confidence} is not placed`,
+        values.some((value) => shows(value, level)),
+        `${scenario.name}: ${level.names.join(' / ')} at ${level.confidence} is not placed`,
       )
     }
   }
+})
+
+describe('every level over random identities', () => {
+  const MPNS = ['LM317T', 'LM317', 'lm317t', 'LM338']
+  const MAKERS = ['Texas Instruments', 'National Semiconductor', 'ON Semi']
+  const LEVELS = ['high', 'medium', 'low'] as const
+  const level = fc.constantFrom(...LEVELS)
+  const maybe = <T>(arb: fc.Arbitrary<T>) => fc.option(arb, { nil: undefined })
+  const candidate = fc.record({
+    mpn: maybe(fc.constantFrom(...MPNS)),
+    manufacturer: maybe(fc.constantFrom(...MAKERS)),
+    type: maybe(fc.constant('Voltage regulator')),
+    confidence: level,
+  })
+  const world = fc.record({
+    candidates: fc.array(candidate, { maxLength: 4 }),
+    maker: maybe(fc.record({ name: fc.constantFrom(...MAKERS), confidence: level })),
+    amendment: maybe(
+      fc.record({
+        mpn: fc.constantFrom(...MPNS),
+        mpnLevel: level,
+        manufacturer: fc.constantFrom(...MAKERS),
+        makerLevel: level,
+        alias: maybe(level),
+      }),
+    ),
+    catalogue: fc.boolean(),
+    pick: fc.constantFrom('none', 'examine', 'research'),
+  })
+
+  test('each value with a level in the lot’s outputs is placed once with its level', async () => {
+    await check('contracts/lot-fields-levels', 'identity', [world], (drawn) => {
+      const named = drawn.candidates.filter((item) => item.mpn || item.manufacturer || item.type)
+      const identity = examineIdentity({
+        candidates: named.map(({ mpn, manufacturer, type, confidence }) => ({
+          ...(mpn ? { mpn } : {}),
+          ...(manufacturer ? { manufacturer } : {}),
+          ...(type ? { type } : {}),
+          confidence,
+          sources: [photoRef],
+        })),
+        ...(drawn.maker
+          ? {
+              maker: {
+                name: drawn.maker.name,
+                method: 'logo',
+                confidence: drawn.maker.confidence,
+                sources: [photoRef],
+              },
+            }
+          : {}),
+      })
+      const outputs: object[] = [identity]
+      const examined = [proposal(600, identity)]
+      const researched: object[] = []
+      const given = drawn.amendment
+      if (given) {
+        const amendment = researchIdentity({
+          mpn: given.mpn,
+          mpn_evidence: { confidence: given.mpnLevel, sources: [datasheet] },
+          manufacturer: given.manufacturer,
+          manufacturer_evidence: { confidence: given.makerLevel, sources: [datasheet] },
+          ...(given.alias
+            ? {
+                aliases: [
+                  { value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: given.alias },
+                ],
+              }
+            : {}),
+        })
+        outputs.push(amendment)
+        researched.push(proposal(620, amendment))
+      }
+      if (drawn.catalogue) {
+        const catalogue = research({
+          manufacturer: {
+            company: {
+              choice: 'existing',
+              reference: ref(909),
+              sources: [datasheet],
+              confidence: 'high',
+            },
+            mpn: 'LM337T',
+            sources: [datasheet],
+            confidence: 'medium',
+          },
+        })
+        outputs.push(catalogue)
+        researched.push(proposal(720, catalogue))
+      }
+      const jobs = [
+        examineJob(...examined),
+        ...(researched.length ? [researchJob(...researched)] : []),
+      ]
+      const firstMpn = named.find((item) => item.mpn)?.mpn
+      const mergedPick =
+        drawn.pick === 'research' && given
+          ? merged(given.mpn, given.manufacturer, 'research', 620)
+          : drawn.pick === 'examine' && firstMpn
+            ? merged(firstMpn, null)
+            : undefined
+      const all = fields({
+        processing: processing(jobs),
+        ...(mergedPick ? { match: match({ merged: mergedPick, settled: false }) } : {}),
+      })
+      const values = all.flatMap((field) => [field, ...field.alternatives])
+      const levels = outputs.flatMap((output) => identityLevels(output))
+      // Each level needs a placed value of its own: match them, moving earlier picks if needed.
+      const holder = new Map<LotFieldValue, number>()
+      const assign = (at: number, seen: Set<LotFieldValue>): boolean =>
+        values.some((value) => {
+          if (seen.has(value) || !shows(value, levels[at])) {
+            return false
+          }
+          seen.add(value)
+          const other = holder.get(value)
+          if (other === undefined || assign(other, seen)) {
+            holder.set(value, at)
+            return true
+          }
+          return false
+        })
+      levels.forEach((at, index) => {
+        assert.ok(
+          assign(index, new Set()),
+          `${at.names.join(' / ')} at ${at.confidence} has no placed value of its own`,
+        )
+      })
+    })
+  })
 })
