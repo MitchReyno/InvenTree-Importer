@@ -602,6 +602,15 @@ One blocking finding, the same class as rounds 5 to 8 (the model re-deriving a s
 
 Helper search extended: `grep -n "lotEstimate\|inheritsEstimate" contracts/src/lot-fields.ts contracts/src/records-projection.ts` — the model and the projection both call them.
 
+### PR-A review round 10 (fresh Claude subagent on `ad685ff15`)
+
+No blocking findings; the round 9 fix and every other placement were checked against Review's helpers. Three non-blocking findings, all fixed with regressions (N1 and N3 fail on `ad685ff15`):
+
+- **N1, an existing Part read from the lot's own Match row only.** Review's existing-Part record takes an agreeing decision from any lot on the Part, and proposes no Research value for a Part Capture maps to an existing one. `mappedExisting` now takes the first agreeing decision among the Part's lots (own first), `parameterFillState` passes every agreeing decision to `existingPartFills` as Review does, and a Research value on any `set` Part is `existing_part` with or without a decision.
+- **N2, the estimate fixture.** It now skips an operator-edited or retired lot, as `recordLotEstimate` does.
+- **N3, the NOS conflict.** It now uses Review's exact comparison (`summariseSources`), so an alternative repeating the same signals is no conflict.
+- **Out of scope:** a lot on a shared Part reads its own Research first where Review's Part record reads the first lot's. Added to the design's "A Part shared by several lots" risk (PR-B task 3.7).
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

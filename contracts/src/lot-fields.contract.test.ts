@@ -212,7 +212,13 @@ function recordEstimate(
   lotId: string,
 ) {
   const formed = snapshot.lots.find((item) => item.id === lotId)
-  if (!formed || formed.origin !== 'agent' || 'estimated_quantity' in formed) {
+  if (
+    !formed ||
+    formed.origin !== 'agent' ||
+    formed.operator_edited ||
+    formed.retired ||
+    'estimated_quantity' in formed
+  ) {
     return snapshot
   }
   const facts = (processing?.jobs ?? [])
@@ -986,6 +992,32 @@ describe('tags', () => {
     assert.strictEqual(valueOutcome(nos, HOLDING).used, 'shown')
   })
 
+  test('NOS conflicts only when an alternative lists other signals, as Review compares them', () => {
+    const nosWith = (alternative: string[]) =>
+      byKey(
+        fields({
+          processing: processing([
+            examineJob(
+              proposal(
+                640,
+                examineFacts({
+                  nos_signals: {
+                    value: ['factory seal'],
+                    confidence: 'high',
+                    sources: [photoRef],
+                    alternatives: [{ value: alternative, confidence: 'low', sources: [photoRef] }],
+                  },
+                }),
+              ),
+            ),
+          ]),
+        }),
+        'nos',
+      )
+    assert.isFalse(nosWith(['factory seal']).conflict)
+    assert.isTrue(nosWith(['date code 1987']).conflict)
+  })
+
   test('the operator’s tag selection leaves the suggestions, marking a tag the lot holds', () => {
     const stock = { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: ['nos'] } }] }
     validate('CaptureStockDetails', stock)
@@ -1129,6 +1161,23 @@ describe('Research', () => {
     })
     // Capture maps the lot's Part to the Part Match decided, as Review needs to show it.
     const mapped = capture({ choice: { mode: 'set', value: ref(911) } })
+    // A Part Capture maps to an existing one takes no Research value, with or without a decision.
+    const undecided = fields({ processing: jobs, capture: mapped })
+    assert.strictEqual(byKey(undecided, 'name').shownOnly, 'existing_part')
+    assert.strictEqual(byKey(undecided, 'parameter:template:201').shownOnly, 'existing_part')
+    // A sibling's decision for the Part is the Part's, as Review's record reads it, but gives this
+    // lot no fill of its own.
+    const sibling = structuredClone(decided)
+    const row = sibling.lots[0] as unknown as { lot_id: string; outcome: { lot_id: string } }
+    row.lot_id = otherLot
+    row.outcome.lot_id = otherLot
+    const shared = fields({
+      processing: jobs,
+      match: sibling,
+      capture: capture({ choice: { mode: 'set', value: ref(911) }, lots: [{}] }),
+    })
+    assert.strictEqual(byKey(shared, 'name').shownOnly, 'existing_part')
+    assert.strictEqual(byKey(shared, 'parameter:template:201').shownOnly, 'existing_part')
     const all = fields({ processing: jobs, match: decided, capture: mapped })
     assert.strictEqual(byKey(all, 'parameter:template:201').shownOnly, 'gap_fill_unconfirmed')
     assert.strictEqual(byKey(all, 'name').shownOnly, 'existing_part')

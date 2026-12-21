@@ -17,7 +17,7 @@ import {
   currentOutput,
   examinePick,
   existingPartFills,
-  existingTarget,
+  existingTargets,
   inheritsEstimate,
   lotEstimate,
   mergedOf,
@@ -147,6 +147,8 @@ interface LotContext {
   sharedDraft: boolean
   /** The lot adds stock to, or fills, an existing Part. */
   existing: ExistingTarget | undefined
+  /** Whether Capture maps the lot's Part to an existing Part, whose Research values Review never proposes. */
+  mapped: boolean
 }
 
 function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
@@ -195,24 +197,24 @@ function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
     searched: settled && matchLot ? matchLot.keys : [],
     spec: choice?.mode === 'create' ? choice.spec : undefined,
     sharedDraft: choice?.mode === 'create' && partLots.length > 1,
-    existing: mappedExisting(matchLot, found),
+    existing: mappedExisting(matchLots, found),
+    mapped: choice?.mode === 'set',
   }
 }
 
 /**
- * The lot's add-stock or fill decision on an existing Part, only while Capture maps its Part to
- * that Part, as Review's records read it: a Match read taken apart from Capture's can't put
- * another Part's decision on the lot.
+ * The add-stock or fill decision on the existing Part Capture maps the lot's Part to, from any lot
+ * on it (the lot's own first), as Review's existing-Part record reads it: a decision for another
+ * Part, from a Match read taken apart from Capture's, doesn't count.
  */
-function mappedExisting(matchLot: MatchLotDto | undefined, part: Part | undefined) {
-  const decided = matchLot ? existingTarget([matchLot]) : undefined
-  if (!decided || part?.choice.mode !== 'set') {
+function mappedExisting(matchLots: readonly MatchLotDto[], part: Part | undefined) {
+  if (part?.choice.mode !== 'set') {
     return undefined
   }
   const mapped = { kind: 'existing' as const, pk: part.choice.value.pk }
-  return targetAgrees({ kind: 'existing', pk: decided.target.part_pk }, mapped)
-    ? decided
-    : undefined
+  return existingTargets(matchLots).find((item) =>
+    targetAgrees({ kind: 'existing', pk: item.target.part_pk }, mapped),
+  )
 }
 
 const lotOutput = <T>(context: LotContext, schema: string) =>
@@ -625,7 +627,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
     const fromExamine = !pick || pick.step === 'examine'
     const counterpart = picks[field === 'mpn' ? 'manufacturer' : 'mpn']
     const shownOnly: ShownOnlyReason | undefined =
-      context.existing && pick?.step === 'research'
+      context.mapped && pick?.step === 'research'
         ? 'existing_part'
         : context.settled && (!pick || !counterpart)
           ? 'identity_incomplete'
@@ -856,7 +858,12 @@ function tagFields(context: LotContext): LotField[] {
       path,
       origin: originOf(facts.id, '/nos_signals'),
       ...(nos.why ? { why: nos.why } : {}),
-      conflict: Boolean(nos.alternatives?.length),
+      conflict: summariseSources({
+        value: nos.value,
+        compare: 'exact',
+        sources: [],
+        alternatives: (nos.alternatives ?? []).map((other) => ({ value: other.value, from: path })),
+      }).conflict,
       alternatives: (nos.alternatives ?? []).map((other, index) => ({
         value: other.value,
         text: other.value.join(', '),
@@ -1067,8 +1074,12 @@ function parameterFillState(context: LotContext, template: string | undefined) {
   if (!existing || template === undefined) {
     return undefined
   }
+  // Every lot deciding for the same Part, as Review's existing-Part record passes them.
+  const deciding = existingTargets(context.part.matchLots).filter(
+    (item) => item.target.part_pk === existing.target.part_pk,
+  )
   const fills = existingPartFills(
-    [existing],
+    deciding,
     context.part.part.id,
     () => currentOutput<ResearchV1Dto>(context.part, 'research/1'),
     {
@@ -1087,7 +1098,7 @@ function parameterFillState(context: LotContext, template: string | undefined) {
 }
 
 function researchShownOnly(context: LotContext, given: ResearchValue): ShownOnlyReason | undefined {
-  if (context.existing) {
+  if (context.mapped) {
     const state = given.fills ? parameterFillState(context, given.template_pk) : undefined
     return state === 'needs_confirmation' || state === 'ready'
       ? 'gap_fill_unconfirmed'
@@ -1118,7 +1129,7 @@ function researchManufacturerFields(
     determined: true,
     asks: false,
     operator: false,
-    shownOnly: context.existing ? ('existing_part' as const) : ('no_import_target' as const),
+    shownOnly: context.mapped ? ('existing_part' as const) : ('no_import_target' as const),
     notImportable: [],
     editable: false,
     conflict: false,
