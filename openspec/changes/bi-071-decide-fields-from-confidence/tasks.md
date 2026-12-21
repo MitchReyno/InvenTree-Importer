@@ -117,9 +117,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.5 GREEN: the publish checks and the answer effects.
 
-- [ ] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
+- [x] 3.6 Replace Examine's pack and guide rows and the pinned digests; state the cutover in the PR.
 
-- [ ] 3.7 Fix the shared-Part `field_basis` limit (with or without a spec) (design risks), or file it as a Low `known-issue` and list it in the PR body.
+- [x] 3.7 Fix the shared-Part `field_basis` limit (with or without a spec) (design risks), or file it as a Low `known-issue` and list it in the PR body.
 
 - [ ] 3.8 Verify the named tests, the flows `processing-examine` and `agent-question-answer`, and the build.
 

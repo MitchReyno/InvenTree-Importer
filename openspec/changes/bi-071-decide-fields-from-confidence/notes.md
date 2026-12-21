@@ -680,6 +680,10 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The guide rows are unchanged: the pack itself carries the new instructions, and no guide section's subject changed, so the guide digest stays. D11 named both; only the pack needed it.
 - Cutover: a batch sealed under the old Examine digest is refused at claim, so existing batches are removed first (`pnpm dev:wipe-batches`); stated in the PR body.
 
+### PR-B task 3.7: the shared-Part limit
+
+- Filed as Low known issue #1142 (Effort M), with `TODO(#1142)` at `checkFieldBasis`. Checking every linked lot's basis is out of proportion to an operator Part shared across lots with different Examine identities; the issue also carries the sibling-pick and own-Research-first gaps from PR-A rounds 8 and 10.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

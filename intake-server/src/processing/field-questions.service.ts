@@ -75,6 +75,7 @@ export function fieldQuestionHooks(config: ProcessingConfig) {
     },
     /** An identity edit from a question stands only while its MPN or manufacturer is asked so. */
     async checkFieldBasis(client: PoolClient, capture: CaptureSnapshotDto, given: FieldBasisDto) {
+      // TODO(#1142): an edit to a shared Part also sets its other lots' identity, unchecked here.
       const asked = await lotQuestions(client, config, capture, given.lot_id)
       const identity = asked.filter(({ question }) => IDENTITY_FIELDS.has(question.field))
       if (!identity.length || identity.some(({ question }) => question.basis !== given.basis)) {
