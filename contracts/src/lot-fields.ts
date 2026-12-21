@@ -259,6 +259,19 @@ export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
   return [...placed, ...otherLevels(context, placed)]
 }
 
+/**
+ * Whether the operator has given the lot's identity and its quantity (rule 1), by the rules its
+ * fields follow, whether or not an agent proposed either: the ask dedupe reads it.
+ */
+export function operatorGiven(input: LotFieldsInput, lotId: string) {
+  const lot = input.capture.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return { identity: false, quantity: false }
+  }
+  const context = lotContext(input, lot)
+  return { identity: operatorIdentity(context), quantity: quantityGiven(context) }
+}
+
 // Every level
 
 /** A value with a level in one of the outputs the model reads. */

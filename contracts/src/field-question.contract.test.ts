@@ -7,7 +7,7 @@ import {
   questionMaterialCount,
 } from './field-question.ts'
 import { FieldQuestion } from './field-questions.ts'
-import { lotFields } from './lot-fields.ts'
+import { lotFields, operatorGiven } from './lot-fields.ts'
 import type { ExamineFactsV1Dto, ExamineIdentityV2Dto } from './processing.ts'
 import {
   TEST_IDS,
@@ -280,5 +280,27 @@ describe('field question allowance', () => {
     )
     assert.strictEqual(questionMaterialCount(examineIdentity()), 0)
     assert.strictEqual(questionMaterialCount({ schema_version: 'research/1' }), 0)
+  })
+})
+
+describe('what the operator gave', () => {
+  const given = (lot: Parameters<typeof captureLot>[0]) => {
+    const capture = captureSnapshot({
+      revision: '2',
+      lots: [captureLot({ revision: '2', ...lot })],
+    })
+    const processing = processingSnapshot(capture, { jobs: [] })
+    return operatorGiven({ capture, processing }, TEST_IDS.lot)
+  }
+
+  test('a quantity of the lot’s own is given; an agent lot’s inherited one is not', () => {
+    assert.deepEqual(given({ origin: 'agent', quantity: { mode: 'set', value: '48' } }), {
+      identity: false,
+      quantity: true,
+    })
+    assert.deepEqual(given({ origin: 'agent', quantity: { mode: 'inherit' } }), {
+      identity: false,
+      quantity: false,
+    })
   })
 })

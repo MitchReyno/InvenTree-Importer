@@ -668,6 +668,12 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - `CaptureEdit.field_basis` is checked in Capture's shared `applyEdit`, under the lock and before the edit applies, through Processing's `checkFieldBasis` hook. It refuses `field_question_changed` with the lot's current questions unless the lot's MPN or manufacturer is still asked, every identity question with the given basis. `FieldBasis` moved from `processing.ts` to `capture.ts`, since `processing.ts` imports `capture.ts`.
 - `confirmedIdentifiers` takes an MPN whose manufacturer is a drafted name (a key with a manufacturer and no PK), so an identity answered with a new manufacturer records the operator's correction and Match searches with the drafted name. Its other readers (`correctionStands`, `followCorrections`, the Part-choice path) now let such a correction stand while the draft names it, as with a catalogue manufacturer.
 
+### PR-B task 3: the ask dedupe across both kinds
+
+- `fieldAskedTwice` (`agents/tools/question-dedupe.service.ts`) runs after today's `coveringQuestion`, inside the same exceptions (a preview and a replacing ask are never checked). An ask about a lot's `identity` or `quantity` is refused as `validation_failed` with an `asked_twice` issue at `/fields` when the operator gave the field and the ask names no conflict, or when the field is asked and the ask names neither a conflict nor evidence its question's figures don't show.
+- The operator's having given the field is read by the new `operatorGiven` (contracts, `lot-fields.ts`), on the model's own `operatorIdentity` and `quantityGiven`. The field's `operator` flag can't be used for this: once the operator starts the Part, `lotFields` holds no identity field, and a lot whose quantity Examine never proposed has no quantity field.
+- **Behaviour change:** `handlers.service.asks.integration.test.ts` asked again with only new evidence after the operator answered the quantity, and expected a new question. Under D5's rule it is now asked twice, and only the conflict asks again; the test is updated. An ask about a Part subject is not checked against field questions, which are per lot.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.

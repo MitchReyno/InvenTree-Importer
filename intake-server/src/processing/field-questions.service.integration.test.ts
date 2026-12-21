@@ -12,6 +12,7 @@ import { running } from '#test/support/stage-sessions.ts'
 import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
@@ -378,5 +379,133 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).filter((question) => question.field === 'mpn'),
       [],
     )
+  })
+
+  test('an ask about an asked field needs new evidence or a conflict, and one the operator gave needs a conflict', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const session = tools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const identityAsk = (extra: object = {}) =>
+      result(
+        session.ask(lead, {
+          ...syntheticQuestion(led.lot.id),
+          fields: ['identity'],
+          title: 'Which LED is it',
+          steps: [
+            {
+              id: 'mpn',
+              prompt: 'Which part number is printed on the reel?',
+              assumption: 'Using LTST-C191KRKT until answered.',
+              answer: { kind: 'text' },
+            },
+          ],
+          ...extra,
+        }),
+      )
+    const issues = (refused: { issues?: { path: string; rule: string }[] }) =>
+      (refused.issues ?? []).map((issue) => `${issue.rule} ${issue.path}`)
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
+      'SELECT evidence_id FROM media_version WHERE id=$1',
+      [version.evidence_version_id],
+    )
+    const newEvidence = [
+      { evidence_id: evidence.rows[0].evidence_id, version_id: version.evidence_version_id },
+    ]
+
+    const doubtful = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: led.sources },
+          markings: [
+            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+          ],
+          candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(doubtful.ok, true, JSON.stringify(doubtful))
+    // The MPN is asked: an ask about the identity with nothing new is asked twice.
+    const repeated = await identityAsk()
+    assert.strictEqual(repeated.error, 'validation_failed', JSON.stringify(repeated))
+    assert.deepEqual(issues(repeated), ['asked_twice /fields'])
+
+    // Once the operator gives the identity, new evidence alone no longer asks again.
+    const refs = await catalogue(batch)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        name: 'Red LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KRKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    const after = await identityAsk({ new_evidence: newEvidence })
+    assert.strictEqual(after.error, 'validation_failed', JSON.stringify(after))
+    assert.deepEqual(issues(after), ['asked_twice /fields'])
+    const conflicting = await identityAsk({ conflict: 'The reel label reads LTST-C191TBKT.' })
+    assert.strictEqual(conflicting.ok, true, JSON.stringify(conflicting))
+    assert.strictEqual(conflicting.existing_question, undefined)
+  })
+
+  test('an asked field with evidence its question does not show is asked again', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const session = tools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
+      'SELECT evidence_id FROM media_version WHERE id=$1',
+      [version.evidence_version_id],
+    )
+    const doubtful = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: led.lot.id,
+          summary: 'Red LEDs.',
+          sources: [led.note],
+          relies_on: { fields: ['identity'], sources: led.sources },
+          markings: [
+            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+          ],
+          candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
+          questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
+        },
+      }),
+    )
+    assert.strictEqual(doubtful.ok, true, JSON.stringify(doubtful))
+    const asked = await result(
+      session.ask(lead, {
+        ...syntheticQuestion(led.lot.id),
+        fields: ['identity'],
+        steps: [
+          {
+            id: 'mpn',
+            prompt: 'Which part number is printed on the reel?',
+            assumption: 'Using LTST-C191KRKT until answered.',
+            answer: { kind: 'text' },
+          },
+        ],
+        new_evidence: [
+          { evidence_id: evidence.rows[0].evidence_id, version_id: version.evidence_version_id },
+        ],
+      }),
+    )
+    assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+    assert.strictEqual(asked.existing_question, undefined)
   })
 })

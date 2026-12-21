@@ -2,7 +2,9 @@ import type { Pool, PoolClient } from 'pg'
 import {
   fieldQuestions,
   lotFields,
+  operatorGiven,
   type AgentDecisionSettingsDto,
+  type AskedField,
   type BatchMatchDto,
   type CaptureSnapshotDto,
   type FieldAnswerDto,
@@ -91,17 +93,35 @@ async function lotQuestions(
   capture: CaptureSnapshotDto,
   lotId: string,
 ) {
+  return (await lotFieldState(client, config, capture, lotId)).asked
+}
+
+/**
+ * What the operator gave of one active `/7` lot and the fields it asks about, from a fresh read;
+ * nothing for another lot or batch.
+ */
+export async function lotFieldState(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  lotId: string,
+): Promise<{ given: ReturnType<typeof operatorGiven>; asked: AskedField[] }> {
+  const none = { given: { identity: false, quantity: false }, asked: [] }
   const lot = capture.lots.find((item) => item.id === lotId)
   if (!lot || lot.retired || lot.excluded) {
-    return []
+    return none
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
-    return []
+    return none
   }
   const settings = await readAgentSettings(client, config)
-  return fieldQuestions(lotId, lotFields({ capture, processing, match }, lotId), settings)
+  const input = { capture, processing, match }
+  return {
+    given: operatorGiven(input, lotId),
+    asked: fieldQuestions(lotId, lotFields(input, lotId), settings),
+  }
 }
 
 /** The batch's Match read, for a Processing read that does not already have one. */

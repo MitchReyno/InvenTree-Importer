@@ -133,7 +133,7 @@ describe('stage-outputs-asks', () => {
     )
     assert.strictEqual(await questionCount(), asked)
 
-    // Naming evidence the earlier question didn't cite, or a conflict it didn't name, asks again.
+    // A conflict the earlier question didn't name asks again; evidence alone no longer does.
     const photo = (await inputOf(fixture, images.attemptId)).manifest
     const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
@@ -144,19 +144,20 @@ describe('stage-outputs-asks', () => {
     const newEvidence = [
       { evidence_id: evidence.rows[0].evidence_id, version_id: version.evidence_version_id },
     ]
+    // The operator has given the quantity, so new evidence alone asks it twice.
     const withEvidence = await result(
       session.ask(imager, { ...question, new_evidence: newEvidence }),
     )
-    assert.strictEqual(withEvidence.ok, true)
-    assert.notStrictEqual(withEvidence.id, first.id)
-    assert.strictEqual(withEvidence.existing_question, undefined)
-    const again = await result(session.ask(imager, { ...question, new_evidence: newEvidence }))
-    assert.strictEqual(again.id, withEvidence.id)
+    assert.strictEqual(withEvidence.error, 'validation_failed', JSON.stringify(withEvidence))
+    assert.deepEqual(
+      withEvidence.issues?.map((issue: { rule: string }) => issue.rule),
+      ['asked_twice'],
+    )
     const withConflict = await result(
       session.ask(imager, { ...question, conflict: 'Label count against the reel weight' }),
     )
     assert.strictEqual(withConflict.existing_question, undefined)
-    assert.strictEqual(await questionCount(), asked + 2)
+    assert.strictEqual(await questionCount(), asked + 1)
     // The conflict that let it be asked again is shown to the operator with the question.
     const shownTo = await fixture.db.pool.query<{ spec: { reason: string } }>(
       "SELECT convert_from(spec_bytes,'UTF8')::jsonb AS spec FROM processing_question WHERE id=$1",

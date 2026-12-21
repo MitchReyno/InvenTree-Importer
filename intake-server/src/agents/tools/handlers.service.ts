@@ -106,6 +106,7 @@ import { readMatch } from '#/processing/match/state.service.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
   coveringQuestion,
+  fieldAskedTwice,
   questionSubject,
   storeQuestionBasis,
   type QuestionBasis,
@@ -3461,6 +3462,15 @@ export function sessionTools(context: SessionToolContext) {
                 id: existing.question.question_id,
                 existing_question: existing,
               })
+            }
+            const twice = await fieldAskedTwice(client, context.config, capture!.snapshot, ask, {
+              ...basis,
+              evidence: [...basis.evidence, ...shown],
+            })
+            if (twice) {
+              throw new ToolRefusal('validation_failed', twice, [
+                { path: '/fields', rule: 'asked_twice', reason: twice },
+              ])
             }
           }
           const envelope = await sealSessionEnvelope(client, principal, 'question', ask)
