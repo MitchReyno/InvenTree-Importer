@@ -54,7 +54,7 @@ History: Mitch first asked for the waiting items to be carried in app tool resul
 - Capture runs its notices before taking the stream head ("Notices take job locks, so they come before the revision takes the stream head", `capture/capture.service.ts:1353`), so `valueNotices` must run there, not in `publish()`.
 - `groupPendingInbox` feeds both the wake decision and the `pending_inbox` count in tool results (`handlers.service.ts:931`), so the quiet period cannot go in it.
 - A Match decision tells only Research and Images (`selectOutcomeSessions`); the lead never hears that the operator chose a Part with another MPN.
-- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Candidate known issue (Low, wording); not filed, since this is a planning-only session.
+- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with `TODO(#1129)` at the site. Related: #1129.
 
 ### Adversarial pass before review round 1 (2026-12-21)
 
@@ -260,9 +260,24 @@ The reviewer found 1 blocking and 6 non-blocking findings, all fixed.
 - **N3:** D8's scope now includes observation-set changes. The first call already sees observation edits' stale rows.
 - **N4:** the deferred limit now reads "staleness from a command that is not a D8 writer (evidence removal)".
 - **N5:** round 5's B2 siblings were searched with `grep -n "select(lotId, 'quantity'\|followItemCountEstimate" intake-server/src/capture`. The search found the same-item branch and `followItemCountEstimate`. Task 1.1 confirms which of them BI-071's accepted estimate reads.
-- **N6:** the second call sits after Match's `afterEdit` and just before `locked.publish()`. Task 5.1 confirms that `afterEdit` changes no field-model input.
+- **N6:** the second call sits after Match's `afterEdit` and just before `locked.publish()`. (Round 7 corrected this: `afterEdit` does change field-model inputs, through `recordOperatorChoice` and the identity corrections, and the second call covers them.)
+
+### Review round 7 (Opus subagent on `a4127da48`)
+
+No blocking findings, so the review loop stops here. All 8 non-blocking findings are batch-fixed:
+
+1. **A Match decision unpins a `research/1` manufacturer.** It does so through the outcome pin, before Match's first call. D8 now says so: Research learns of the decision from its `match` item. Task 5's case now uses an amendment's manufacturer, and adds a catalogue-choice case that tells the lead.
+2. **Task 1.1** now confirms which estimate BI-071's accepted estimate reads.
+3. **The N6 note is corrected.** `afterEdit` does change inputs, and D8's Match row names the operator's Part choice in `edit`.
+4. **Match's second call** is unconditional: after the settle loop and before the `if (changed)` block.
+5. **Write key and call ordinal** now live in the `transaction()` scope. Task 5 adds a pooled-client case.
+6. **Task 9's scope and step 9.3** name the same-item branch's `fieldsSuperseded` call.
+7. **D8 states that approval's refusal rolls back the backstop's writes,** and that the next preparation writes them again.
+8. **The history wording issue** is filed as #1129.
 
 ## Open items
+
+- Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
 
 - Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 
