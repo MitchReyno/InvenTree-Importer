@@ -214,9 +214,29 @@ The reviewer verified every round 2 fix. It found 2 blocking and 2 non-blocking 
   - The processing-agent-sessions requirement was scoped.
 - **Ordering inside `valueNotices`:** the override half runs first, then the stale rows. This is consistent with "before the write's own stale rows".
 
+### Review round 4 (Opus subagent on `322f8e353`)
+
+The reviewer verified round 3's fixes, but found 1 blocking and 5 non-blocking findings.
+
+- **B1. The invariant checked the state after a call; the rule judged before its stale rows.**
+  - **How:** a write's own stale rows can expose a lower-precedence agent value within the same call. One example is a quantity edit staling Research's catalogue choice after a Match decision.
+  - **Pattern:** this is the third round in this class. So the class is now closed by design, not by rewording. Each writer calls `valueNotices` before and after its own stale rows, and each call runs the override half before and after its reliance stale rows, into one item. An override the write hides and one it exposes are both told in the write.
+  - **What remains:** only staleness from entry points no writer reaches (evidence removal, regroup, a removed observation) is told late, at the next writer or at preparation. The deferred limit is narrowed to that.
+  - **Changed:** the invariant now holds in both states. The spec requirement is reworded, and a new scenario "A write exposes a manufacturer" is added.
+- **N1:** task 5's and 9's Acceptance now cite the new requirements.
+- **N2:** task 5 now names `applyAnswers` and the preparation call.
+- **N3:** the proposal's caller list is corrected, and its cost measurement now points to task 5.4.
+- **N4:** the Match call sits after `settleAnswer`'s records and before `scope.publish()`.
+- **N5:** task 5.1 now confirms the told-pair read's lock for preparation and the amendment merge.
+
+**Impact check:**
+
+- **Search:** `grep -n "before that write's own stale rows\|told late\|at the next writer" design.md specs/*/spec.md tasks.md notes.md`. Updated in D8, risks, the spec requirement and its scenario, task 5's outcome and RED list, and open items.
+- **"One override item per lineage per call":** still holds, because both passes of a call collect into one item. A writer now makes two calls, with distinct ordinals.
+
 ## Open items
 
-- Deferred limit: an override exposed by staleness is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+- Deferred limit: an override exposed by staleness outside a write (evidence removal, a regroup, a removed observation) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 
 - **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
 

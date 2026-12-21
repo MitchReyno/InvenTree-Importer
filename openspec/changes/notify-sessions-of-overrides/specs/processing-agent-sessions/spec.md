@@ -12,13 +12,19 @@ An override SHALL leave the agent's quantity, packaging, date code and condition
 
 ### Requirement: Overrides are judged when values are written
 
-Overrides SHALL be judged at each call of a write that changes a value the field model reads, and at preparation, each against the agent value in force before that write's own stale rows. Staleness alone SHALL NOT send an override. An override that staleness exposes SHALL be told at the lot's next such call or at preparation, whichever comes first.
+Overrides SHALL be judged by each write that changes a value the field model reads, and by preparation, both before and after that write's own stale rows. Staleness alone SHALL NOT send an override. An override exposed by staleness outside a write SHALL be told at the lot's next such write or at preparation, whichever comes first.
 
 #### Scenario: An exposed manufacturer
 
 - **GIVEN** a lot whose operator manufacturer came from a Match decision, Research's catalogue manufacturer selected and told, and the lead's different manufacturer behind it
-- **WHEN** Research's output goes stale and the operator then prepares the lot
+- **WHEN** evidence removal makes Research's output stale and the operator then prepares the lot
 - **THEN** no override is sent when the output goes stale, and the lead gets one `override` notice at preparation, before the plan is derived
+
+#### Scenario: A write exposes a manufacturer
+
+- **GIVEN** the same lot, with Research's output relying on its quantity
+- **WHEN** the operator edits the quantity, which makes Research's output stale
+- **THEN** the lead gets one `override` notice for its manufacturer in that write
 
 ### Requirement: The session that gave a value is told when the operator replaces it
 
