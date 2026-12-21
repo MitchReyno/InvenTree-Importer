@@ -3,14 +3,29 @@ created: 2026-11-07
 x-planning:
   type: Maintenance
   priority: Medium
-  # Widened 2026-12-21 to every superseded version: about 15 version families across
-  # contracts, intake-server, frontend and media-decoder, several needing new migrations.
-  size: L
-  decision: Proposed
-  conditions: Removing effects plans `/1`–`/3` and the plans from before
-    effects plans waits for BI-042 PR-E, which moves `pnpm dev` and retained
-    targets to `/4`. The `/6` pipeline goes first, as it shrinks the profile and
-    proposal work, once BI-077 has moved every profile to `/7`.
+  # Fifteen delivery PRs of S to L plus the archive, across contracts,
+  # intake-server, frontend, media-decoder and tooling, several with their own
+  # migration and development wipe. PR-A is delivered (#1144).
+  size: XL
+  decision: Planned
+  # Each PR waits only for the item named in conditions; PR-B, PR-H and PR-M can
+  # start now, PR-C once #1144 merges.
+  prerequisites:
+    - bi-077-move-agent-profiles-to-stage-inputs
+    - bi-042-write-to-real-inventree
+    - bi-071-decide-fields-from-confidence
+    - bi-040-save-agent-settings-together
+    - bi-032-name-agent-failure-causes
+  conditions: Per PR (tasks.md). The /6 removal (PR-E, PR-F, PR-G) follows
+    BI-077 PR-D and its development wipe. The effects cutover and activation
+    removal (PR-K) follows BI-042 PR-E (#1145), which provisions the `pnpm dev`
+    mock on `/4` in a fresh namespace without moving retained targets, and the
+    effects versions (PR-L) follow PR-K. The capture forks (PR-I, then PR-J)
+    and the settings rollback columns (PR-D) follow BI-071 PR-B (#1138); PR-D also
+    waits for BI-040 task 11.1. The read-level removal (PR-O) waits for BI-032
+    to sync and BI-040 task 19.5. Rotated regions (PR-N) wait for Mitch's
+    choice (design Q2). PR-Z adds the spec deltas other active changes still
+    hold once each has synced.
   intent: Sweep the backend, frontend, contracts, scripts and skills for unused
     legacy code and remove it. Candidates include superseded components,
     compatibility shims, fallback adapters and dead configuration; old-link

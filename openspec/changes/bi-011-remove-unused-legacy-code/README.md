@@ -1,6 +1,6 @@
 # bi-011-remove-unused-legacy-code
 
-Sweep the codebase for unused legacy code and remove it. Until real batches exist, drop pre-change database rows instead of keeping a path that can still read them; [AGENTS.md](../../../AGENTS.md#database-contents) states the rule. Once real batches exist, keep a compatibility path only where a migration cannot preserve records that continuing functionality needs. Placeholder only, no proposal or implementation planned yet.
+Sweep the codebase for unused legacy code and remove it. Until real batches exist, drop pre-change database rows instead of keeping a path that can still read them; [AGENTS.md](../../../AGENTS.md#database-contents) states the rule. Once real batches exist, keep a compatibility path only where a migration cannot preserve records that continuing functionality needs. The [proposal](proposal.md), [design](design.md) and [tasks](tasks.md) now hold the plan; this brief stays as the requested outcome.
 
 ## Candidates other changes left for this sweep
 
@@ -49,8 +49,7 @@ Waits for `bi-042-write-to-real-inventree` (BI-042) PR-E, which moves `pnpm dev`
 
 ### Guest protocols
 
-The coordinator and credential worker list each earlier guest greeting so they can report the guest as outdated: `LEGACY_STATUS_PROTOCOLS` (`bench-provider-status/1`, `/2`), `LEGACY_CATALOG_PROTOCOL` (`bench-model-catalog/1`), `LEGACY_COMMAND_PROTOCOLS` (`bench-credential-command/1`–`/3`) and `LEGACY_SERVICE_PROTOCOLS` in `agents/shared-vm/coordinator.ts`.
-Replace the lists with one rule per protocol family: a greeting in a family's name (`bench-provider-status/`, `bench-model-catalog/`, `bench-credential-command/`) at another version reports that service's guest as outdated. The coordinator's admission (`refuseOutdatedPeer` in `coordinator.ts`) keeps naming the service without each old version listed. BI-034's turn-greeting manifest check is separate and unaffected.
+Delivered as PR-A, [#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144): `agents/shared-vm/guest-services.ts` replaces the per-version lists with one rule per protocol family, so an earlier greeting in a family reports that service's guest as outdated. The lane offer's `bench-lane/1` constant follows in PR-C ([design](design.md) D5).
 
 ### Versions chosen to keep earlier bytes
 
