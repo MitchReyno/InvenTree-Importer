@@ -77,7 +77,7 @@ creates a new intent using the current successfully read revision.
 The crop dialog renders through `ModalFrame`, which portals to the document body, so responsive hiding of Capture context cannot hide an open modal.
 Esc never discards a crop. A backdrop click closes an unsent or confirmed view through the parent, while a sending or unconfirmed request keeps the editor open with its exact intent and reachable retry/discard controls.
 
-Desktop follows the original crop editor/result hierarchy; narrow screens stack them. Existing reference bytes and the light/neutral/blue palette remain unchanged.
+Desktop follows the crop editor/result hierarchy; narrow screens stack them. The light/neutral/blue palette remains unchanged.
 
 Ready to add lists each attachment under its stock item or Part and binds the frozen plan digest; Added shows each attachment's identity, verification and recovery. Neither chooses a current/latest replacement implicitly.
 

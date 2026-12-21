@@ -261,9 +261,12 @@ test('partial staging is preserved and malformed code fails the actual hook', (t
 
 test('large added files are rejected', (t) => {
   const { write, git, hook } = fixture(t)
+  const allowed = 'docs/example/allowed.bin'
   const large = 'docs/example/large.bin'
-  const content = 'x'.repeat(512_001)
-  write(large, content)
+  write(allowed, 'x'.repeat(512_000))
+  git('add', '--', allowed)
+  hook('check-added-large-files')
+  write(large, 'x'.repeat(512_001))
   git('add', '--', large)
   const output = hook('check-added-large-files', 1)
   assert.ok(output.includes(large), 'large added files must be rejected')
