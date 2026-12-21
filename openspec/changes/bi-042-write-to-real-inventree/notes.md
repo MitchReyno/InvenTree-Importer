@@ -687,3 +687,19 @@ Codex found the code clean. Two plan findings and one non-blocking test finding 
     - `grep -niE "PR-D[^.]{0,40}(not|un)merged|PR-D, not yet|until PR-D|once PR-D|BI-042 PR-D merged"`.
   - The other matches are `/1`–`/3` byte-stability and compatibility statements in BI-042, and other changes' own merge conditions (BI-066, BI-072).
 - **Non-blocking:** the unreadable-log test is skipped when running as root, as `tests/execution/designation.functional.test.ts:443` does.
+
+### Merge of `origin/main` (#1139, `894db3ed`), 2026-12-22T01:27+11:00
+
+I merged `main` rather than rebasing, so no force-push is needed. #1139 conflicted in `bi-011-remove-unused-legacy-code/README.md`.
+- **Conflict:** I kept this branch's line about BI-042 task 6, using main's corrected path `review/runner/runner-config.ts`.
+- **#1139's new section, "Every superseded contract, plan and protocol version":** I corrected its BI-042 statements and kept the rest of its text.
+  - PR-E provisions `pnpm dev`'s mock on `/4` in a fresh namespace. Retained targets are not moved; an earlier mock fails validation with `invalid_dev_profile`.
+  - Task 6 leaves the `/2`→`/3` cutover code as it is and keeps those scenarios passing.
+  - The read-only verification of earlier runs is "Verifying an earlier run after the switch" (a `/2` run on a `/3` target), not "Owned fake moves to the fourth version".
+  - `dev/effects-migration.ts` is noted as already deleted.
+- **BI-011 `.openspec.yaml:11`:** this also said PR-E "moves `pnpm dev` and retained targets to `/4`". Fixed.
+- **Sweep:** `grep -rniE "PR-E|task 6|effects-migration|retained targets"` over the active changes found 278 matches. I filtered them for BI-042, the mock or `pnpm dev`; that left 23 outside this change's `notes.md`.
+  - **Contradictions:** only the BI-011 ones above.
+  - **Correct, unchanged:** BI-042 `tasks.md:42,248,268,276`, `design.md:321` and `.openspec.yaml:10`; BI-043 `.openspec.yaml:10`, `tasks.md:36,47,50,341` and `proposal.md:193`; BI-049 `design.md:9` and `proposal.md:32`.
+  - **Dated history, unchanged:** BI-029, BI-043 and BI-049 `notes.md`.
+- **Pre-existing:** `openspec validate --strict bi-011-remove-unused-legacy-code` fails on `main` as well. It is a README-only backlog change with no spec deltas and no `skip_specs`.
