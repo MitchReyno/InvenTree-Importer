@@ -630,6 +630,13 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The publish check landed with 3.1's tests; 3.5 keeps the answer effects.
 - Fixtures that publish a doubtful field gained material: the undetermined-quantity cases in `examine-facts.integration.test.ts` and `facts-identity-sequence.integration.test.ts`. The synthetic lead and the publication test give Low candidates with no MPN or manufacturer, which select nothing, so they need none.
 
+### PR-B task 3: `fieldQuestions`
+
+- `fieldQuestions` (`contracts/src/field-question.ts`) works out each asked field's question from `lotFields`, with the model's values in option order (`fieldValues`: the value when determined, then candidates, then alternatives), so the answer route applies the typed value at an option's index.
+- `read_as` names what the agent read: a text value as given, not the stock status Review maps it to (the condition "used" reads as "used", though its option would say "Needs attention"). In a typed step every value is named, the lone offered one included; in a choice only the values the edit refuses.
+- Texts are cut by `clipText` to the limit in UTF-16 units without splitting a character, so a cut text passes both the contract's code-point limit and a unit count.
+- Found while writing fixtures: PR-A's `lot-fields.contract.test.ts` gives the Examine job the lot as its subject, which the server never does (`processing_job_lead_subject_check`). The model keys proposals by their own `subject_id`, so no result depends on it; the new tests use the checked builders, which refuse it.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

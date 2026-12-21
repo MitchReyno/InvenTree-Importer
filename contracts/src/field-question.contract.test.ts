@@ -1,0 +1,201 @@
+import { Value } from '@sinclair/typebox/value'
+import { assert, describe, test } from 'vitest'
+import type { AgentDecisionSettingsDto } from './agents.ts'
+import { fieldQuestions } from './field-question.ts'
+import { FieldQuestion } from './field-questions.ts'
+import { lotFields } from './lot-fields.ts'
+import type { ExamineFactsV1Dto, ExamineIdentityV2Dto } from './processing.ts'
+import {
+  TEST_IDS,
+  captureLot,
+  captureSnapshot,
+  examineFacts,
+  examineIdentity,
+  processingJob,
+  processingSnapshot,
+} from './testing/index.ts'
+
+const PROVISIONAL: AgentDecisionSettingsDto = {
+  low_confidence: 'provisional',
+  important_fields: ['quantity'],
+}
+const HOLDING: AgentDecisionSettingsDto = { ...PROVISIONAL, low_confidence: 'holding' }
+const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
+const material = (prompt: string, free_text = true) => ({ prompt, free_text })
+
+/** The lot's questions after Examine publishes `facts` and `identity`, as an agent lot records them. */
+function asked(
+  settings: AgentDecisionSettingsDto,
+  { facts, identity }: { facts?: ExamineFactsV1Dto; identity?: ExamineIdentityV2Dto },
+) {
+  const quantity = facts?.quantity
+  // Publishing records a determined quantity as the agent lot's estimate (`recordLotEstimate`).
+  const estimate = quantity && 'value' in quantity ? { estimated_quantity: quantity.value } : {}
+  const capture = captureSnapshot({
+    revision: '2',
+    lots: [captureLot({ origin: 'agent', revision: '2', ...estimate })],
+  })
+  const proposals = [identity, facts].flatMap((value, index) =>
+    value
+      ? [
+          {
+            id: `3c8d2e51-6e3b-4f9c-8d22-00000000060${index}`,
+            message_id: `3c8d2e51-6e3b-4f9c-8d22-00000000070${index}`,
+            value,
+            currentness: { state: 'current' as const },
+          },
+        ]
+      : [],
+  )
+  const processing = processingSnapshot(capture, {
+    jobs: [processingJob({ stage: 'examine', subject_id: null, state: 'ready', proposals })],
+  })
+  const fields = lotFields({ capture, processing, mediaKinds: new Map() }, TEST_IDS.lot)
+  const questions = fieldQuestions(TEST_IDS.lot, fields, settings)
+  for (const { question } of questions) {
+    assert.isTrue(Value.Check(FieldQuestion, question), JSON.stringify(question))
+  }
+  return questions
+}
+
+const lowQuantity = (
+  alternatives?: string[],
+  question = material('How many resistors are in the bag?'),
+) =>
+  examineFacts({
+    quantity: {
+      value: '50',
+      basis: 'Estimated from how full the bag is.',
+      confidence: 'low',
+      sources: [photo],
+      ...(alternatives
+        ? {
+            alternatives: alternatives.map((value) => ({
+              value,
+              confidence: 'medium' as const,
+              sources: [photo],
+            })),
+          }
+        : {}),
+      question,
+    },
+  })
+
+describe('fieldQuestions', () => {
+  test('a Low quantity with an alternative is a choice of Keep and the alternative, with a typed number', () => {
+    const [only] = asked(PROVISIONAL, { facts: lowQuantity(['100']) })
+    assert.strictEqual(only.question.field, 'quantity')
+    assert.strictEqual(only.question.prompt, 'How many resistors are in the bag?')
+    assert.deepEqual(only.question.step.answer, {
+      kind: 'choice',
+      options: [
+        { id: '0', label: 'Keep 50', detail: 'Low, 1 source' },
+        { id: '1', label: '100', detail: 'Medium, 1 source' },
+      ],
+      other: true,
+    })
+    assert.strictEqual(only.question.step.assumption, 'Uses 50 until answered')
+    assert.isUndefined(only.question.read_as)
+    assert.deepEqual(
+      only.values.map((value) => value.value),
+      ['50', '100'],
+    )
+    const [held] = asked(HOLDING, { facts: lowQuantity(['100']) })
+    assert.strictEqual(held.question.step.assumption, 'Held until answered')
+    assert.notStrictEqual(held.question.basis, only.question.basis)
+  })
+
+  test('a lone value is a number step whose assumption follows the setting, and is named as read', () => {
+    const [used] = asked(PROVISIONAL, { facts: lowQuantity() })
+    assert.deepEqual(used.question.step.answer, { kind: 'number' })
+    assert.strictEqual(used.question.step.assumption, 'Uses 50 until answered')
+    assert.deepEqual(used.question.read_as, ['50'])
+    const [held] = asked(HOLDING, { facts: lowQuantity() })
+    assert.strictEqual(held.question.step.assumption, 'Held until answered')
+  })
+
+  test('an important quantity nobody could read is a held number step', () => {
+    const facts = examineFacts({
+      quantity: { determined: false, why: 'The bag is opaque.', question: material('How many?') },
+    })
+    const [only] = asked(PROVISIONAL, { facts })
+    assert.deepEqual(only.question.step.answer, { kind: 'number' })
+    assert.strictEqual(only.question.step.assumption, 'Held until answered')
+    assert.isUndefined(only.question.read_as)
+  })
+
+  test('a condition no stock status takes is named as read, never offered or assumed', () => {
+    const facts = examineFacts({
+      condition: {
+        value: 'ex-equipment, cleaned',
+        confidence: 'low',
+        sources: [photo],
+        alternatives: [{ value: 'used', confidence: 'low', sources: [photo] }],
+        question: material('What condition are these in?'),
+      },
+    })
+    const condition = asked(PROVISIONAL, { facts }).find(
+      ({ question }) => question.field === 'condition',
+    )
+    assert.ok(condition)
+    assert.deepEqual(condition.question.step.answer, { kind: 'text' })
+    assert.deepEqual(condition.question.read_as, ['ex-equipment, cleaned', 'used'])
+    assert.strictEqual(condition.question.step.assumption, 'Left blank until answered')
+  })
+
+  test('a packaging option stands for the record’s own value by its index', () => {
+    const facts = examineFacts({
+      packaging: {
+        value: { kind: 'Cut tape', seal: 'opened' },
+        confidence: 'low',
+        sources: [photo],
+        alternatives: [
+          { value: { kind: 'Reel', seal: 'sealed' }, confidence: 'low', sources: [photo] },
+        ],
+        question: material('How is it packed?', false),
+      },
+    })
+    const packaging = asked(PROVISIONAL, { facts }).find(
+      ({ question }) => question.field === 'packaging',
+    )
+    assert.ok(packaging)
+    const answer = packaging.question.step.answer
+    assert.strictEqual(answer.kind, 'choice')
+    assert.isFalse(answer.kind === 'choice' && answer.other)
+    assert.deepEqual(packaging.values[1].value, { kind: 'Reel', seal: 'sealed' })
+  })
+
+  test('more than six candidates offer the first six and a typed answer, each with its reason cut short', () => {
+    const reason = 'Read from the reel label under glare; '.repeat(8)
+    const identity = examineIdentity({
+      candidates: Array.from({ length: 8 }, (_, index) => ({
+        mpn: `1N414${index}`,
+        confidence: index === 0 ? ('low' as const) : ('medium' as const),
+        reason,
+        sources: [photo],
+      })),
+      questions: { mpn: material('Which part number is on the reel?', false) },
+    })
+    const mpn = asked(PROVISIONAL, { identity }).find(({ question }) => question.field === 'mpn')
+    assert.ok(mpn)
+    const answer = mpn.question.step.answer
+    assert.strictEqual(answer.kind, 'choice')
+    if (answer.kind === 'choice') {
+      assert.lengthOf(answer.options, 6)
+      assert.isTrue(answer.other)
+      assert.strictEqual(answer.options[0].label, 'Keep 1N4140')
+      assert.isTrue(
+        answer.options[1].detail!.startsWith('Medium, 1 source. Read from the reel label'),
+      )
+      assert.isAtMost(answer.options[1].detail!.length, 160)
+      assert.isTrue(answer.options[1].detail!.endsWith('…'))
+    }
+  })
+
+  test('a field that is High, or that nobody asks about, has no question', () => {
+    assert.deepEqual(
+      asked(PROVISIONAL, { facts: examineFacts({}), identity: examineIdentity({}) }),
+      [],
+    )
+  })
+})
