@@ -282,8 +282,8 @@ export async function startSessionBridge(
   const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
   const commandSockets = new Set<TLSSocket>()
   const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Each service's providers whose latest connection greeted with that service's version 1
-  // protocol; a current connection for the same service and provider clears the mark.
+  // Each service's providers whose latest connection greeted with an earlier version of that
+  // service's protocol; a current connection for the same service and provider clears the mark.
   const outdated: Record<GuestService, Set<StatusProvider>> = {
     status: new Set(),
     catalog: new Set(),
