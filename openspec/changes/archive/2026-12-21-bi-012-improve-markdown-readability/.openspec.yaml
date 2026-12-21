@@ -1,0 +1,14 @@
+schema: bench-intake
+created: 2026-12-21
+x-planning:
+  decision: Cancelled
+  replacement: bi-074-guide-documentation
+  id: BI-012
+  previousName: improve-markdown-readability
+  intent: "[BI-074](#bi-074--keep-documentation-focused) replaces this standalone
+    readability pass. It carries forward the cleanup of repository Markdown,
+    including contributor guides and OpenSpec artifacts, while preserving
+    meaning, evidence and historical links."
+  size: L
+  evidence: Cancelled
+  conditions: None.

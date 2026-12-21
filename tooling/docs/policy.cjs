@@ -21,7 +21,6 @@ const chronology =
 function classify(path, policy) {
   if (
     path === 'THIRD-PARTY-NOTICES.md' ||
-    path === 'docs/PLANNED_FUNCTIONALITY.md' ||
     /^openspec\/changes\/archive\/|(?:^|\/)(?:generated|vendor)\//.test(path)
   ) {
     return 'preserved'

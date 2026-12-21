@@ -37,7 +37,7 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
 
 - **Size:** L.
 
-- **Remaining checks** ([`run-test-decodes-on-host`](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/)): full-tier speed was not compared under comparable load; on failure the launcher, supervisor and contention checks do not confirm that the decoder's process groups have gone; and no test catches the supervisor sending the go byte before reporting the decoder's group (#414 to #416; [notes](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/notes.md)).
+- **Remaining checks** ([`bi-030-run-test-decodes-on-host`](../openspec/changes/archive/2026-12-07-bi-030-run-test-decodes-on-host/)): full-tier speed was not compared under comparable load; on failure the launcher, supervisor and contention checks do not confirm that the decoder's process groups have gone; and no test catches the supervisor sending the go byte before reporting the decoder's group (#414 to #416; [notes](../openspec/changes/archive/2026-12-07-bi-030-run-test-decodes-on-host/notes.md)).
 
 ### 2. Agent turn lifecycle state is implicit
 
@@ -51,7 +51,7 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
 - **Why it matters:** Each new edge case is a potential race, and the real-VM failures seen in batches were not caught by any automated test.
 - **Direction:** Explicit state machines with one transition function for `AgentChild` and the synthetic lead; one place in the runner that decides what a settled turn retains; extend the real-VM smoke suite to the scenarios that failed in batches.
 - **Size:** L.
-- **Plan** ([`explicit-agent-turn-state`](../openspec/changes/explicit-agent-turn-state/)). The `deliveryFailure` precedence and the cause lost in journal recovery stay with item 3.
+- **Plan** ([`bi-031-explicit-agent-turn-state`](../openspec/changes/bi-031-explicit-agent-turn-state/)). The `deliveryFailure` precedence and the cause lost in journal recovery stay with item 3.
 
 ### 3. Failure causes are lost or reported generically
 
@@ -63,7 +63,7 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
 - **Why it matters:** Operators see the wrong reason, or none, and failures have to be reproduced by hand.
 - **Direction:** One shared codec for the outcome frame; journal the cause with the outcome; decide error precedence in one place; review the category mapping; make the decoder's summary name the cause it already logs. Keeping each turn's raw output is a separate candidate change.
 - **Size:** M.
-- **Plan** ([`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/)).
+- **Plan** ([`bi-032-name-agent-failure-causes`](../openspec/changes/bi-032-name-agent-failure-causes/)).
 
 ### 4. Grant provisioning is spread out
 
@@ -75,7 +75,7 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
   Then a PG test can check it against an explicit role-to-privilege matrix, including intentional denials, so a table a role needs cannot be missed.
   Without the single function, such a test would need its own copy of the provisioning sequence.
 - **Size:** M.
-- **Plan** ([`provision-grants-once`](../openspec/changes/provision-grants-once/)).
+- **Plan** ([`bi-033-provision-grants-once`](../openspec/changes/bi-033-provision-grants-once/)).
 
 ### 5. Version skew between components fails late
 
@@ -95,7 +95,7 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
   - Retries: Report what is known about a write's outcome, so a lost commit acknowledgement is uncertain rather than "changed nothing", for every session; a synthetic lead with the guard treats an uncertain write as final and does not resend it while its checkpoint is reused, while older images and lost checkpoints still can.
     Operation IDs, and reconciling uncertain writes in the lead, are a follow-up (see [other findings](#other-findings)).
 - **Size:** L.
-- **Plan** ([`catch-version-skew-early`](../openspec/changes/catch-version-skew-early/)) for the guest manifests, browser writes (requests and success responses), write outcomes and `/6` proposal currentness; operation IDs are a follow-up.
+- **Plan** ([`bi-034-catch-version-skew-early`](../openspec/changes/bi-034-catch-version-skew-early/)) for the guest manifests, browser writes (requests and success responses), write outcomes and `/6` proposal currentness; operation IDs are a follow-up.
 
 ## Other findings
 
@@ -122,11 +122,11 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
 - **Synthetic lead test fixture.** The `intake-server/src/agents/session/synthetic-lead/synthetic-lead.*.test.ts` files script exact read counts that change with every behaviour change. A small stateful fake server would replace the positional scripts. Size S–M.
 - **Worktree dependencies.** `frontend` and `intake-server` link `@invimport/contracts` from their own `node_modules`, so reusing a consuming package's `node_modules` from another checkout can bind it to that checkout's contracts; run `pnpm install --frozen-lockfile --offline` in the worktree instead.
   Size S.
-- **Automated revocation of extra database privileges.** BI-033 (`provision-grants-once`) provisions additively, and its read-only `check` reports privileges, grant options, memberships and settings the matrix does not allow; the operator removes them by hand.
+- **Automated revocation of extra database privileges.** BI-033 (`bi-033-provision-grants-once`) provisions additively, and its read-only `check` reports privileges, grant options, memberships and settings the matrix does not allow; the operator removes them by hand.
   An automated revoke would need approval bound to the exact reviewed diff and database, a validated restore record, and care with the cluster-wide writer marker.
   Size M.
 - **Effects cutover writer identity.** The effects cutover binds each target's writer claim to a canonical gate path, which the switch checks resolves to itself and holds an activation (`intake-server/src/execution/cutover-policy.service.ts`).
   It does not check that the same volume is mounted there, so the runner, the upgrade step and the switch must mount the same gate volume at that path.
   A retained deployment's first bind needs the operator to confirm that the earlier writer exited, and an earlier binary restarted against another gate cannot be stopped.
-  Migration `0065` refuses (`retained_listener_shared_by_targets`) when retained deployments of different targets normalise to the same listener key, for example `[::1]:PORT` and `127.0.0.1:PORT`, even if separate listeners are bound; resolving that needs a trusted repair outside the application ([notes](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/notes.md)).
+  Migration `0065` refuses (`retained_listener_shared_by_targets`) when retained deployments of different targets normalise to the same listener key, for example `[::1]:PORT` and `127.0.0.1:PORT`, even if separate listeners are bound; resolving that needs a trusted repair outside the application ([notes](../openspec/changes/archive/2026-12-13-bi-022-agent-stage-inputs-outputs/notes.md)).
   Size M.

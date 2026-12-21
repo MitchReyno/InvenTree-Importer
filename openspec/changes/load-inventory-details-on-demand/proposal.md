@@ -6,7 +6,7 @@ An operator opening Capture to add evidence can trigger two catalogue scans befo
 
 ## Change identity and linked items
 
-`load-inventory-details-on-demand`. Related prior work includes [BI-003, Batch settings overhaul](../archive/2026-11-05-batch-settings-overhaul/). This follow-up covers read timing and selection across Capture, Agents, Settings and Review, and delivery of route-specific JavaScript.
+`load-inventory-details-on-demand`. Related prior work includes [BI-003, Batch settings overhaul](../archive/2026-11-05-bi-003-batch-settings-overhaul/). This follow-up covers read timing and selection across Capture, Agents, Settings and Review, and delivery of route-specific JavaScript.
 
 ## Current behavior and evidence
 

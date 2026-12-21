@@ -2,7 +2,7 @@
 
 ## Plan context
 
-[Proposal and reuse assessment](proposal.md) · [Design and qualification protocol](design.md) · [Connection scenarios](specs/header-connection-status/spec.md) · [Media scenarios](specs/capture-media/spec.md). Canonical name: `improve-connection-health`. [BI-002](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-002--status-signalling-uplift) supplies the existing status capabilities.
+[Proposal and reuse assessment](proposal.md) · [Design and qualification protocol](design.md) · [Connection scenarios](specs/header-connection-status/spec.md) · [Media scenarios](specs/capture-media/spec.md). Canonical name: `improve-connection-health`. [BI-002](../2026-11-04-bi-002-status-signalling-uplift/) supplies the existing status capabilities.
 
 ## Completion and commit ordering
 

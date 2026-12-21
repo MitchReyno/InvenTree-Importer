@@ -41,7 +41,7 @@ Check each action after it is done and verified, and commit the `tasks.md` updat
 
 - PR delivery: PR-A.
 - Outcome: each change with a handover has a `notes.md` holding what is worth keeping, with nothing invented.
-- Scope and approach: `simplify-intake-entry`, `local-inventree-dev`, `portable-pr-planning`, and the archived `capture-tab-uplift`, `status-signalling-uplift` and `batch-settings-overhaul`. Repoint task and README references to the notes. `redesign-batch-workspace` is excluded while another session edits it.
+- Scope and approach: `bi-006-simplify-intake-entry`, `bi-009-local-inventree-dev`, `portable-pr-planning`, and the archived `bi-001-capture-tab-uplift`, `bi-002-status-signalling-uplift` and `bi-003-batch-settings-overhaul`. Repoint task and README references to the notes. `bi-008-redesign-batch-workspace` is excluded while another session edits it.
 - Prerequisites: task 1.
 - Acceptance: proposal audit, first row.
 - TDD approach: documentation; checked against the source handover.
@@ -53,7 +53,7 @@ Check each action after it is done and verified, and commit the `tasks.md` updat
 ## 3. Retire handovers and repoint links
 
 - PR delivery: PR-A.
-- Outcome: `docs/handovers/` contains only `redesign-batch-workspace.md`, and no live document cites a handover.
+- Outcome: `docs/handovers/` contains only `bi-008-redesign-batch-workspace.md`, and no live document cites a handover.
 - Scope and approach: delete 72 files; remove evidence-pointer sentences from architecture documents, READMEs and spike READMEs (design D5).
 - Prerequisites: task 2.
 - Acceptance: proposal audit; design D5–D6.
@@ -68,4 +68,4 @@ Check each action after it is done and verified, and commit the `tasks.md` updat
 
 - [ ] D.1 PR-A: independent exact-head review clear (record the SHA), selected CI green, published, and merged under user authorization.
 
-Follow-ups outside this change: the `redesign-batch-workspace` handover was migrated into that change's [notes](../2026-11-09-redesign-batch-workspace/notes.md), and `baseline-specs` was implemented and archived as `2026-11-07-baseline-specs`.
+Follow-ups outside this change: the `bi-008-redesign-batch-workspace` handover was migrated into that change's [notes](../2026-11-09-bi-008-redesign-batch-workspace/notes.md), and `baseline-specs` was implemented and archived as `2026-11-07-baseline-specs`.

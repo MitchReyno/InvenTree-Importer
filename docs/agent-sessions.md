@@ -59,4 +59,4 @@ A web citation is an agent report. It cannot establish that the app delivered or
 A [shared guest](../tooling/deployment/README.md) is one trust domain. Review [credential handling](../intake-server/src/agents/credentials.md) before using real accounts.
 An agent proposal never authorises an inventory write. Review current dependencies, obtain manual approval and check the designated or owned target before dispatch.
 
-For design evidence see the [stage contract change](../openspec/changes/archive/2026-12-13-agent-stage-inputs-outputs/) and its [input and output comparison](https://github.com/MitchReyno/InvenTree-Importer/blob/7c7fcb3aeadb8afde883ef940aeef6a8cf099040/docs/agent-sessions.md).
+For design evidence see the [stage contract change](../openspec/changes/archive/2026-12-13-bi-022-agent-stage-inputs-outputs/) and its [input and output comparison](https://github.com/MitchReyno/InvenTree-Importer/blob/7c7fcb3aeadb8afde883ef940aeef6a8cf099040/docs/agent-sessions.md).

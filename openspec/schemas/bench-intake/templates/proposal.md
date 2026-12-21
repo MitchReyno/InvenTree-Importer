@@ -8,7 +8,7 @@ Describe the concrete problem, who experiences it and the observable improvement
 
 ## Change identity and linked items
 
-- Canonical change name: `<change-name>` (used in the directory, all delivering branches and every commit/PR subject).
+- Canonical change name (include the lowercase BI prefix only when allocated): `<change-name>` (used in the directory, all delivering branches and every commit/PR subject).
 - Related changes: Link relevant changes directly, or state why none apply.
 
 ## Current behavior and evidence
