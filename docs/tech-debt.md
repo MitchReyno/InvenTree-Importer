@@ -119,6 +119,8 @@ Use a shared authorised-headers helper in `intake-server/tests/support` and asse
   Size S–M.
 - **Large single closures.** The socket handler in `intake-server/src/live/routes.ts` and the effect in `frontend/src/components/operations/LiveUpdates.tsx` each hold parsing, state and lifetime in one closure.
   Pure frame-selection and frame-validation functions would make them testable without sockets. Size M each.
+- **Most-changed large files.** The shared-VM session bridge closure, the session tool handlers, the session turn and worker start, and three frontend pages (`ProcessingWorkspace.tsx`, `Batch.tsx`, `App.tsx`) each hold several responsibilities that most changes edit.
+  Behaviour-preserving splits are planned in [`bi-078`](../openspec/changes/bi-078-split-session-bridge-by-service/), [`bi-079`](../openspec/changes/bi-079-split-session-tool-handlers/), [`bi-080`](../openspec/changes/bi-080-split-session-turn-and-worker-start/) and [`bi-081`](../openspec/changes/bi-081-split-processing-workspace-batch-and-app/). Size L.
 - **Synthetic lead test fixture.** The `intake-server/src/agents/session/synthetic-lead/synthetic-lead.*.test.ts` files script exact read counts that change with every behaviour change. A small stateful fake server would replace the positional scripts. Size S–M.
 - **Worktree dependencies.** `frontend` and `intake-server` link `@invimport/contracts` from their own `node_modules`, so reusing a consuming package's `node_modules` from another checkout can bind it to that checkout's contracts; run `pnpm install --frozen-lockfile --offline` in the worktree instead.
   Size S.

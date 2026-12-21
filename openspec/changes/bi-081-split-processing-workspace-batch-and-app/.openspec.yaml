@@ -1,0 +1,24 @@
+schema: bench-intake
+created: 2026-12-22
+skip_specs: true
+x-planning:
+  id: BI-081
+  allocation:
+    request: 8337e46e-c2b0-4b7a-bf07-3db51d7b3be7
+    runId: "50809307396"
+  type: Maintenance
+  priority: Medium
+  # Three components (1,712, 886 and 755 lines) into about ten hooks and modules, one PR each.
+  size: L
+  decision: Proposed
+  prerequisites:
+    - bi-028-push-agent-activity-live
+  conditions: Only BI-028's remaining client bundles are needed (PR-B3 to
+    PR-B5 and PR-C), which change reads, command gates, chat sends and status
+    lines in these files; its server-only work is not. `load-inventory-details-on-demand`
+    task 6 may split the Batch route chunk in App; whichever lands second
+    rebases.
+  intent: Split `ProcessingWorkspace.tsx`, `Batch.tsx` and `App.tsx` into
+    components, hooks and plain functions with one responsibility each, name
+    the update-required rule once, and fill the unit-test gaps of App and
+    Batch, without changing behaviour or pixels.
