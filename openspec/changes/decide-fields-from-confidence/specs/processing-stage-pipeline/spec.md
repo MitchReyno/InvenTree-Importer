@@ -68,7 +68,7 @@ An agent output without a confidence level SHALL get no outcome and SHALL keep t
 
 ### Requirement: Values the app cannot use as given
 
-A value that cannot be imported as given, or a selected MPN and manufacturer, from any stage, that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value for an existing Part beyond what a fill applies SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
+A value that cannot be imported as given, or a selected MPN and manufacturer, from any stage, that the lot's latest settled search did not include, SHALL be provisional, with the reason. A Research value, beyond a gap fill, for a lot whose Part Capture maps to an existing Part SHALL be shown only, neither filled, planned, held nor provisional. A held value SHALL stay held whatever else applies.
 
 #### Scenario: A date code too long to import
 

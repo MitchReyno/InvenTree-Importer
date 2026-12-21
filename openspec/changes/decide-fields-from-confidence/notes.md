@@ -611,6 +611,10 @@ No blocking findings; the round 9 fix and every other placement were checked aga
 - **N3, the NOS conflict.** It now uses Review's exact comparison (`summariseSources`), so an alternative repeating the same signals is no conflict.
 - **Out of scope:** a lot on a shared Part reads its own Research first where Review's Part record reads the first lot's. Added to the design's "A Part shared by several lots" risk (PR-B task 3.7).
 
+### PR-A review round 11 (fresh Claude subagent on `9141ddb18`)
+
+No blocking findings; the round 10 fixes were checked for what they newly break and nothing new was found in the rest of the change. Two wording findings, batch-fixed without another round under the doc-drift rule: the `LotContext.existing` comment now says it may be a sibling's decision, and design D1 rule 2 and the pipeline spec now say every Research value beyond a gap fill on a Part Capture maps to an existing one is shown only. The loop stops here.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

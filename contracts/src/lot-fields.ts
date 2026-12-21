@@ -145,7 +145,7 @@ interface LotContext {
   spec: Extract<Part['choice'], { mode: 'create' }>['spec'] | undefined
   /** A draft Part other active lots share, which an agent value cannot change alone. */
   sharedDraft: boolean
-  /** The lot adds stock to, or fills, an existing Part. */
+  /** The first add-stock or fill decision, from any lot on the Part (the lot's own first), for the existing Part Capture maps it to. */
   existing: ExistingTarget | undefined
   /** Whether Capture maps the lot's Part to an existing Part, whose Research values Review never proposes. */
   mapped: boolean
