@@ -3566,6 +3566,18 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 No blocking finding; the loop stops. One non-blocking finding, fixed in the plan: a lost reply leaves a checked-list row with no hold record, which clean-up didn't remove. Clean-up now removes it when it deletes that orphaned version, with a regression in task 20.3.
 
+## 2026-12-21 — Task 20.1: readers of the check answer, the hold and the catalogue rows
+
+Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`, `model_count`/`modelCount`, `claudeApiModels(`, `requestVersionRead(`, `agent_vm_model_catalog`, `agent_credential_in_use`, `credentialCommandServer`, `replyAnswer`, across `intake-server/src`, `contracts/src` and `frontend/src`.
+
+- **Guest answers.** `api-key.ts` (`models()`, the `check` action) and `claude-token-check.ts` (`checkClaudeToken`) build the held answer; both have the pages in hand. The guest's catalogue reads already trim pages (`trimModelsPage`) and validate them with `claudeApiModels` before sending (`api-key.ts` `keyCatalogReader`, `credential-catalog.ts`), so a check does the same. Codex keys get no pages (`openAiModels` IDs only; decision 15).
+- **Frames and protocol.** `COMMAND_FRAME_LIMIT` is used by the guest server (`credential-command.ts`, request read and answer send) and the coordinator (`coordinator.ts`, command send and answer read). Only the answer direction moves to `CATALOG_FRAME_BYTES`. `COMMAND_PROTOCOL` is read by the coordinator's greeting; `/3` joins `LEGACY_COMMAND_PROTOCOLS` so a guest still on it is refused as outdated.
+- **Answer validators.** The coordinator (`commandAnswer` → `keyAnswer` and the token decoder) and the API (`replyAnswer` → `guestCommandAnswer`) share one validator, so the guest's `models_pages` and the worker's `listed` need two shapes: the worker accepts the guest's, the API the worker's.
+- **Worker.** `session-worker-main.ts` passes `commandBridge.credentialCommand` as the channel's runner; the list row is written there, between the bridge's answer and the sealed reply.
+- **API.** `credential-holds.service.ts` `checkedHold` builds the hold reply; `agent-page.service.ts` adopts, retires, selects and calls `requestVersionRead` in the save transaction, where the publish goes. Grants in `processing/grants.ts`.
+- **Clean-up.** `credential-cleanup.repository.ts` works on hold rows only. Departure from decision 15's wording: a list row goes when its hold is `deleted`, or when no hold names it ten minutes after it was written (the API records the hold within the request's deadline, so such a row can never get one). This needs no guest call.
+- **Catalogue.** `catalogReadDue` reads a requested row first, so the save's request replaces the published list (`model-catalog.service.ts`). The frontend's `signInsSaved` marks and refetches.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

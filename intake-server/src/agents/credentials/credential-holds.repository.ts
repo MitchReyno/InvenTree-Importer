@@ -25,10 +25,12 @@ export async function lockVmCredentials(client: PoolClient) {
 
 export async function activeHolds(client: PoolClient) {
   const result = await client.query<HoldRow>(
-    `SELECT version_id AS hold_id, provider, authentication, checked_at, expires_at, checked, model_count
-     FROM agent_credential_hold
-     WHERE state = 'held' AND expires_at > clock_timestamp()
-     ORDER BY checked_at, version_id`,
+    `SELECT h.version_id AS hold_id, h.provider, h.authentication, h.checked_at, h.expires_at,
+       h.checked, h.model_count, l.models
+     FROM agent_credential_hold h
+     LEFT JOIN agent_credential_check_list l USING (version_id)
+     WHERE h.state = 'held' AND h.expires_at > clock_timestamp()
+     ORDER BY h.checked_at, h.version_id`,
   )
   return result.rows
 }

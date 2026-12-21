@@ -30,7 +30,7 @@ export async function grantProcessing(
   if (!/^intake_[a-z0-9_]{1,55}$/.test(role)) {
     throw new Error('invalid_runtime_role')
   }
-  await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_in_use,agent_credential_observed_default,
+  await pool.query(`GRANT SELECT ON agent_attempt_credential,agent_credential_owner,agent_credential_hold,agent_credential_check_list,agent_credential_in_use,agent_credential_observed_default,
     schema_migration,agent_settings,agent_provider_settings,agent_session,
     agent_session_outbox,agent_session_inbox,agent_session_cursor,agent_session_ack,agent_slot,agent_session_failure,processing_proposal_stale,
     agent_batch_pause,processing_question_replacement,processing_question_figure,processing_figure_render,
@@ -66,7 +66,9 @@ export async function grantProcessing(
       `GRANT USAGE ON SEQUENCE agent_token_check_order TO ${role};
       GRANT SELECT,INSERT,UPDATE ON agent_token_check TO ${role};
       GRANT INSERT,UPDATE ON agent_credential_hold,agent_credential_in_use TO ${role};
-      GRANT INSERT(provider,authentication,version_id,refresh_requested_at),UPDATE(refresh_requested_at) ON agent_vm_model_catalog TO ${role};
+      -- A save publishes the list its adopted hold's check read; every later read is the worker's.
+      GRANT INSERT(provider,authentication,version_id,models,source,read_at,refresh_requested_at),
+        UPDATE(models,source,read_at,refresh_requested_at) ON agent_vm_model_catalog TO ${role};
       GRANT INSERT ON agent_settings,agent_provider_settings,agent_session,agent_session_inbox,processing_proposal_stale TO ${role};
       -- Ungrouping withdraws a group's pending instruction items from stage sessions.
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
@@ -122,6 +124,7 @@ export async function grantProcessing(
       GRANT INSERT, DELETE, UPDATE (outcome, outcome_at) ON agent_attempt_credential TO ${role};
       GRANT INSERT, UPDATE ON agent_credential_hold,agent_credential_observed_default TO ${role};
       GRANT INSERT, UPDATE, DELETE ON agent_vm_model_catalog TO ${role};
+      GRANT INSERT, DELETE ON agent_credential_check_list TO ${role};
       GRANT INSERT, UPDATE ON agent_model_catalog TO ${role};
       -- Raw output records: stored and swept by key and age, their text never read back.
       GRANT INSERT, DELETE, SELECT(attempt_id,turn_count,captured_at) ON agent_session_raw_output TO ${role};

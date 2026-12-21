@@ -104,6 +104,7 @@ export function credentialVm({ now = () => Date.now(), inUse = {} }: Options = {
       // Every check asks the provider (`checkedHold`; a sign-in in `rememberSignIn`).
       checked: 'provider',
       model_count: modelCount,
+      models: null,
       state: 'held',
     }
     holds.set(id, hold)

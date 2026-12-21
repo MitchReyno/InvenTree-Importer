@@ -55,6 +55,7 @@ describe('credential-command-channel', () => {
     version_id: versionId,
     model_count: 3,
     checked: 'provider',
+    listed: false,
   } as const
 
   function header(overrides: Partial<CommandHeader> = {}): CommandHeader {
@@ -342,6 +343,7 @@ describe('credential-command-channel', () => {
         version_id: versionId,
         model_count: 3,
         checked: 'provider',
+        listed: false,
       })
 
       // No reply in time is no answer: the guest may or may not have acted.
@@ -440,6 +442,7 @@ describe('credential-command-channel', () => {
         version_id: versionId,
         model_count: 3,
         checked: 'provider',
+        listed: false,
       })
       assert.strictEqual(attempts, 2)
     } finally {
@@ -650,6 +653,7 @@ describe('credential-command-channel', () => {
         version_id: versionId,
         model_count: 3,
         checked: 'provider',
+        listed: false,
       })
     } finally {
       await timelyCommandClient.close()
