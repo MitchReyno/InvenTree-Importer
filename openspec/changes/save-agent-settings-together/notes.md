@@ -3522,6 +3522,15 @@ Codex read no files on the first run; the documented script's run reviewed (12 c
 
 **Impact check before round 2.** Readers of the changed rules: the page's catalogue views and earlier-sign-in mark (`catalogViews`, `useModelCatalog`'s `signInsSaved`), the warnings on model and effort, Read again (decision 14) and the save's read request (`requestVersionRead`, `catalogReadDue`). Siblings: every way a draft changes a credential without a list (Codex key, ChatGPT sign-in, shape-only token, method switch, same-method replacement) now follows one rule. Ordering: the page's held list stands only until an answer for the adopted version, so a late answer for an older version can't bring back the earlier list and an answer for the new version always wins. Adversarial pass: Discard after a save-in-flight, a save refused for an expired hold (no adopted list is kept), two tabs, the hold list of a method the card no longer shows; nothing further found.
 
+### Model list before Save: plan review round 2 (`aeaa428e4`, Codex)
+
+| # | Severity     | Finding                                                                                                                                 | Fixed in the plan                                                                                                              |
+| - | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1 | Blocking     | The catalogue answer names no version, so the page can't tell an answer for the adopted version from a late one for the version before. | The answer gains `version_id` (VM rows; null for the built-in list and on host profiles); a regression for two saves in a row. |
+| 2 | Non-blocking | The page's kept list had no state-table row.                                                                                            | Row "Adopted list awaiting its read".                                                                                          |
+
+**Impact check before round 3.** `version_id` is a new optional-to-read field: every catalogue answer reader (`useModelCatalog`, `catalogViews`, the pickers, the readiness strip) ignores it except the kept-list rule. Siblings: host profiles and the synthetic profile answer null, so they never clear or match a kept list, and they never hold one, since holds exist only on VM profiles. Ordering: a save's confirmation sets the kept list before its catalogue refetch, so no answer can arrive between them for that version.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
