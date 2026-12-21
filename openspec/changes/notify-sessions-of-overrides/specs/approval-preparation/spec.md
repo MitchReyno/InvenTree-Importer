@@ -24,10 +24,16 @@ A lot with an open question its session marked as blocking approval SHALL raise 
 
 ### Requirement: Preparation catches a value change no notice covered
 
-Before deriving its plan, preparation and approval SHALL work out, for the selected `/7` lots, every current output whose named value has changed, make it stale and tell its session, so no plan uses an output resting on a changed value, even when the write that changed the value told nobody.
+Before deriving its plan, preparation and approval SHALL work out, for the selected `/7` lots, every current output whose named value has changed, make it stale and tell its session, and tell every override no notice has told, so no plan uses an output resting on a changed value, even when the write that changed the value told nobody.
 
 #### Scenario: A missed writer
 
 - **GIVEN** a Research output naming lot A's packaging, and a write that changed the packaging without telling anyone
 - **WHEN** the operator prepares lot A
 - **THEN** the output is stale before the plan is derived, its session gets one `value` notice, and the plan does not use the output
+
+#### Scenario: An override no writer told
+
+- **GIVEN** a lot whose operator manufacturer differs from the agent manufacturer now in force, and no `override` notice for that pair
+- **WHEN** the operator prepares the lot
+- **THEN** the originating session gets one `override` notice before the plan is derived

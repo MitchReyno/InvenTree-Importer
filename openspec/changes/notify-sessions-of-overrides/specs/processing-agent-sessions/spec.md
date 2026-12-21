@@ -2,7 +2,7 @@
 
 ### Requirement: The session that gave a value is told when the operator replaces it
 
-When the operator's value for a lot's MPN, manufacturer, quantity, packaging, date code or condition differs from the agent's value, or the agent could not determine the field, the session whose output gave the agent's value SHALL get an `override` notice naming both values and whether the operator edited, answered or decided through Match. The operator's value SHALL stand, and the agent's output SHALL keep its currentness.
+When the operator's value for a lot's MPN, manufacturer, quantity, packaging, date code or condition differs from the agent's value, or the agent could not determine the field, the session whose output gave the agent's value SHALL get an `override` notice naming both values and whether the operator edited, answered or decided through Match. The operator's value SHALL stand. For quantity, packaging, date code and condition the agent's output SHALL keep its currentness; an operator's MPN or manufacturer edit SHALL stale Examine's identity as before, and a Match decision SHALL leave it current. Overrides SHALL be judged at each writer's call and at preparation, against the agent value in force before that write's own stale rows.
 
 #### Scenario: A quantity edit in Review
 

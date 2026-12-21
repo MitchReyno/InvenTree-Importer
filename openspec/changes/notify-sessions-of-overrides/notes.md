@@ -187,11 +187,45 @@ The reviewer verified every round 1 fix. It found 1 blocking and 5 non-blocking 
 - **Currentness entry points:** removing an agent MPN or manufacturer by staleness never creates an override and changes no reference (NS-1). So those entry points still need no call (D8).
 - **Order in the write:** `valueNotices` now runs before the writer's own stale rows, which is the order round 0 had. Facts are not affected by the order.
 
+### Review round 3 (Opus subagent on `3a788449b`)
+
+The reviewer verified every round 2 fix. It found 2 blocking and 2 non-blocking findings.
+
+- **B1. Staleness can expose a lower-precedence agent value.**
+  - **How:** once Research's catalogue manufacturer goes stale after the operator's Match decision, the lead's manufacturer is in force and differs from the operator's. Nothing tells the lead, which breaks D8's claim and the sequence invariant.
+  - **Same class as round 2's B1:** which agent value is in force as staleness changes outputs. Following the review-loop rule, the plan now states one rule instead of patching the case (D8, "The rule for overrides"):
+    - Overrides are judged only at writer calls and at preparation, against the value in force before that write's own stale rows.
+    - Staleness never sends one.
+    - An exposed override is told at the lot's next writer call or at preparation, always before approval.
+  - The invariant is restated to hold after every writer call and preparation. The late telling is a deferred limit, recorded in risks, here and in the PR body.
+  - The preparation backstop's override half moves to task 5 (PR-D), and a scenario is added.
+- **B2. The override requirement made "keeps its currentness" universal.** It is now scoped:
+  - the four facts keep their currentness;
+  - an MPN or manufacturer edit stales Examine's identity as before;
+  - a Match decision leaves it current.
+- **N1. Match batch answers.** D8's Match row now names `applyAnswers`, reached by single and batch answers. Match commits with `tell: false`, so the call sits after the bindings. Task 5 adds a batch case.
+- **N2. Backstop override half.** It now has a scenario ("An override no writer told") and ships with task 5.
+
+**Impact check:**
+
+- **Search:** `grep -n "backstop\|override half\|keep its currentness" design.md tasks.md specs/*/spec.md`.
+  - D8's backstop bullet, task 5.3 and task 9.3 were checked. Task 9.3 still builds the reliance half, and the override half is now task 5's.
+  - The approval-preparation requirement and scenarios were updated.
+  - The processing-agent-sessions requirement was scoped.
+- **Ordering inside `valueNotices`:** the override half runs first, then the stale rows. This is consistent with "before the write's own stale rows".
+
 ## Open items
 
+- Deferred limit: an override exposed by staleness is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
+
 - **Live check decides task 13.** Whether an item the Claude CLI accepts as a turn ends is shown or lost (task 12's (b)); task 13 fixes it or records no change.
+
 - **Unverified: models act on steered notices** (task 12's (a)). If they do not, it is raised with Mitch before PR-Z.
+
 - NS-5 option B: Research is not told when the operator edits its Part values. Follow-up change to be briefed.
+
 - NS-3's intent and NS-7: owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/), brief written 2026-12-21.
+
 - The history wording found above, as a candidate known issue.
+
 - BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
