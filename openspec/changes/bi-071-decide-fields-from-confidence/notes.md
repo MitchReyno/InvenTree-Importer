@@ -857,7 +857,7 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
 
   Today `PartDecision` prefills only from Confirm all, sends `manufacturer: null` and no `field_basis`, and `Batch.edit` cannot send one.
 - **Integration cases tested only at unit or contract level (3.2, 3.3):**
-  - packaging, condition and date-code answers end to end;
+  - ~~packaging, condition and date-code answers end to end~~: added in `field-questions.service.integration.test.ts`. A packaging option sends the structured value at its index, and a date code is the lot's batch code. Each answer ends its own question and leaves the others' values as answered;
   - a Research value and a Match decision ending a question;
   - a stale basis refused for the other identity field, and for `set_mpn`;
   - MPN asked while the manufacturer is accepted, with nothing else changed;

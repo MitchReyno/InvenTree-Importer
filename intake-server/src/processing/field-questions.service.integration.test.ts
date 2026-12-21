@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
   FIELD_QUESTION_PROJECTION_BYTES,
+  lotStockSelections,
   validate,
   type FieldQuestionDto,
 } from '@invimport/contracts'
@@ -301,6 +302,88 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).filter((question) => question.field === 'mpn'),
       [],
     )
+  })
+
+  test('packaging, condition and date-code answers are the operator’s stock details, each ending its question', async (t) => {
+    const batch = await formedBatch(t, { stageInputs: true })
+    const { fixture, batchId } = batch
+    const lead = await running(fixture, batch.leadAttempt)
+    const led = await ledLot(batch)
+    const low = (value: unknown, alternatives: unknown[], prompt: string, freeText = true) => ({
+      value,
+      confidence: 'low',
+      sources: [led.reading],
+      ...(alternatives.length
+        ? {
+            alternatives: alternatives.map((other) => ({
+              value: other,
+              confidence: 'low',
+              sources: [led.reading],
+            })),
+          }
+        : {}),
+      question: { prompt, free_text: freeText },
+    })
+    const published = await result(
+      tools(batch).propose(lead, {
+        proposal: {
+          ...facts(led, estimate(led, '500', 'high')).proposal,
+          packaging: low(
+            { kind: 'Cut tape', seal: 'opened' },
+            [{ kind: 'Reel', seal: 'sealed' }],
+            'How is it packed?',
+            false,
+          ),
+          condition: low('used', ['new'], 'What condition are these in?'),
+          date_code: { ...low('2318', [], 'Which date code is printed?') },
+        },
+      }),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const asked = async (field: string) =>
+      (await questionsOf(batch, led.lot.id)).find((question) => question.field === field)
+    const answer = async (field: string, body: object) => {
+      const question = await asked(field)
+      assert.ok(question, `${field} is not asked`)
+      return fixture.http(`/batches/${batchId}/field-answers`, {
+        lot_id: led.lot.id,
+        field,
+        basis: question.basis,
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        answer: body,
+      })
+    }
+    const REEL = { mode: 'set', value: { kind: 'Reel', seal: 'sealed' } } as const
+    const stock = async () =>
+      lotStockSelections((await snapshotOf(fixture, batchId)).stock, led.lot.id)
+
+    // The reel, as its alternative by index: the structured value, not its words.
+    const packed = await answer('packaging', { kind: 'choice', option_id: '1' })
+    assert.strictEqual(packed.status, 200, JSON.stringify(packed.value))
+    assert.deepEqual((await stock()).packaging, REEL)
+    assert.isUndefined(await asked('packaging'))
+
+    const dated = await answer('date_code', { kind: 'text', text: '2319' })
+    assert.strictEqual(dated.status, 200, JSON.stringify(dated.value))
+    // A date code is the lot's batch code.
+    assert.deepEqual((await stock()).batch, { mode: 'set', value: '2319' })
+    assert.isUndefined(await asked('date_code'))
+
+    const condition = await asked('condition')
+    assert.ok(condition)
+    const options = condition.step.answer.kind === 'choice' ? condition.step.answer.options : []
+    const fresh = options.find((option) => /new/i.test(option.label))
+    const conditioned = await answer(
+      'condition',
+      fresh ? { kind: 'choice', option_id: fresh.id } : { kind: 'text', text: 'new' },
+    )
+    assert.strictEqual(conditioned.status, 200, JSON.stringify(conditioned.value))
+    assert.isUndefined(await asked('condition'))
+    // Each answer set only its own field: the others keep what was answered for them.
+    const after = await stock()
+    assert.deepEqual(after.packaging, REEL)
+    assert.deepEqual(after.batch, { mode: 'set', value: '2319' })
+    assert.strictEqual(after.condition.mode, 'set')
   })
 
   /**
