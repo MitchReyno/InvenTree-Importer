@@ -97,7 +97,7 @@ Rejected: settings per batch (`capture_settings_intent`). Mitch asked for one op
 
 Each field of `examine-facts/1`, a value or "could not determine", gains an optional `question`: a `prompt` (up to 500 characters), up to five `figures` in today's `QuestionFigure` shape, and `free_text` (whether a typed answer makes sense). `examine-identity/2` gains optional `undetermined` (`mpn`, `manufacturer`, each with `why`) and `questions` (`mpn`, `manufacturer`, each that material). The alternatives are the ones the fact already has; for the identity they are the other candidates.
 
-Both kinds keep their versions: they only gain optional fields, which is BI-070's rule for a kind version (its design D5).
+Both kinds keep their versions: they only gain optional fields, which is BI-070's rule for a kind version (its design D5). The brief's `identity` and `facts` entries are typed by the kinds they hold (`examine-identity/2` or `research-identity/1`, and `examine-facts/1`), not every retained kind, so the session input's inlined schema stays within what its validator can run.
 
 The publish check reads the record through `lotFields` and refuses, as correctable, naming each path:
 

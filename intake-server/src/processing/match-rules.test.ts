@@ -6,7 +6,6 @@ import type {
   MatchPartCandidateDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
-import { confirmedSearched } from '#/processing/match/correction.service.ts'
 import {
   amendmentKind,
   identifiedLabel,
@@ -590,37 +589,5 @@ describe('match-rules', () => {
       ).filter(strongKey),
       [{ kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' }],
     )
-  })
-
-  test('a confirmed identifier counts as searched only when Match searched it as strongly', () => {
-    const weak = [
-      { kind: 'nsn' as const, nsn: '5961-01-123-4567' },
-      { kind: 'mpn' as const, mpn: '1N4148' },
-    ]
-    const confirmedMpn = {
-      kind: 'mpn' as const,
-      mpn: '1n4148',
-      manufacturer: 'Diodes Inc.',
-      manufacturer_pk: '61',
-    }
-    // A maker added to a weak MPN makes it a strong key Match never searched.
-    assert.strictEqual(confirmedSearched([confirmedMpn], weak), false)
-    // Searched with an agreeing maker already: nothing new.
-    assert.strictEqual(
-      confirmedSearched(
-        [confirmedMpn],
-        [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Incorporated' }],
-      ),
-      true,
-    )
-    // A SKU with its supplier Match didn't search, and one it did.
-    const sku = { kind: 'sku' as const, sku: 'RH-1', supplier: 'Reel House', supplier_pk: '62' }
-    assert.strictEqual(confirmedSearched([sku], weak), false)
-    assert.strictEqual(
-      confirmedSearched([sku], [{ kind: 'sku', sku: 'rh-1', house_number: true }]),
-      true,
-    )
-    // Nothing confirmed changes nothing.
-    assert.strictEqual(confirmedSearched([], weak), true)
   })
 })

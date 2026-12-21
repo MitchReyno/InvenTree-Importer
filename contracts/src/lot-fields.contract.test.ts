@@ -1,0 +1,991 @@
+import type { TSchema } from '@sinclair/typebox'
+import { assert, describe, test } from 'vitest'
+import {
+  StageProposal,
+  validate,
+  type BatchMatchDto,
+  type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
+} from './index.ts'
+import { lotFields, type LotField, type LotFieldsInput } from './lot-fields.ts'
+import { valueOutcome } from './value-outcome.ts'
+
+const context = '3c8d2e51-6e3b-4f9c-8d22-8b7c6d5e4f03'
+const id = (n: number) => `3c8d2e51-6e3b-4f9c-8d22-${n.toString(16).padStart(12, '0')}`
+
+const part = id(10)
+const lot = id(110)
+const otherLot = id(111)
+
+const observation = (n: number, model: string, pk: string, label: string, mapping?: object) => ({
+  id: id(n),
+  model,
+  pk,
+  ...(mapping ? { mapping } : {}),
+  target_context_id: context,
+  label,
+  observed_at: '2026-12-01T00:00:00.000Z',
+})
+const observations = [
+  observation(901, 'category', '81', 'Regulators', { kind: 'category' }),
+  observation(903, 'parameter_template', '201', 'Output voltage', {
+    kind: 'parameter_template',
+    model_type: 'part.part',
+    enabled: true,
+  }),
+  observation(905, 'category_parameter', '301', 'Regulators · Output voltage', {
+    kind: 'category_parameter',
+    category_id: '81',
+    template_id: '201',
+  }),
+  observation(909, 'company', '12', 'National Semiconductor', {
+    kind: 'company',
+    manufacturer: true,
+    supplier: false,
+  }),
+]
+const ref = (n: number) => {
+  const found = observations.find((item) => item.id === id(n))!
+  return { observation_id: found.id, target_context_id: context, model: found.model, pk: found.pk }
+}
+
+interface CaptureShape {
+  lot?: object
+  lots?: object[]
+  choice?: object
+  stock?: object
+}
+
+function capture(shape: CaptureShape = {}): CaptureSnapshotDto {
+  const base = (lotId: string, extra: object = {}) => ({
+    id: lotId,
+    label: 'Regulator tube',
+    revision: '1',
+    contribution_key: id(410),
+    part_subject_id: part,
+    quantity: { mode: 'inherit' },
+    location: { mode: 'inherit' },
+    origin: 'agent',
+    ...extra,
+  })
+  const value = {
+    id: id(1),
+    revision: '9',
+    target_context_id: context,
+    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    parts: [
+      { id: part, label: 'Regulator', revision: '1', choice: shape.choice ?? { mode: 'unset' } },
+    ],
+    lots: [base(lot, shape.lot), ...(shape.lots ?? []).map((extra) => base(otherLot, extra))],
+    notes: [],
+    observations,
+    ...(shape.stock ? { stock: shape.stock } : {}),
+  }
+  return value as unknown as CaptureSnapshotDto
+}
+
+const photo = {
+  kind: 'media_version',
+  evidence_id: id(800),
+  version_id: id(801),
+  sha256: 'b'.repeat(64),
+}
+const photoRef = { kind: 'media_version', version_id: id(801) }
+const datasheet = { kind: 'web_page', url: 'https://example.com/lm337.pdf', title: 'LM337' }
+const observationSet = { kind: 'observation_set', lot_id: lot, version: '1' }
+
+/** Each output is checked against its contract, so no fixture is one the server could not hold. */
+function checked<T extends object>(value: T): T {
+  validate('StageProposal', value)
+  return value
+}
+
+const material = { prompt: 'Which part number is printed on the tube?', free_text: true }
+
+const examineIdentity = (values: object) =>
+  checked({
+    schema_version: 'examine-identity/2',
+    subject_id: lot,
+    summary: 'Examine read the label.',
+    sources: [photo],
+    relies_on: { fields: ['identity'], sources: [photo, observationSet] },
+    markings: [{ observation_id: id(500), text: ['LM317T'] }],
+    candidates: [],
+    ...values,
+  })
+
+const examineFacts = (values: object) =>
+  checked({
+    schema_version: 'examine-facts/1',
+    subject_id: lot,
+    summary: 'Examine read the stock details.',
+    sources: [photo],
+    relies_on: { fields: ['quantity'], sources: [photo, observationSet] },
+    ...values,
+  })
+
+const researchIdentity = (values: object) =>
+  checked({
+    schema_version: 'research-identity/1',
+    subject_id: lot,
+    summary: 'Research identified the part.',
+    sources: [photo, datasheet],
+    relies_on: { fields: ['identity'], sources: [photo] },
+    resolution: 'resolved',
+    ...values,
+  })
+
+const research = (values: object, subject = lot) =>
+  checked({
+    schema_version: 'research/1',
+    subject_id: subject,
+    summary: 'Research read the datasheet.',
+    sources: [photo, datasheet],
+    relies_on: { fields: ['research'], sources: [photo] },
+    ...values,
+  })
+
+const proposal = (n: number, value: object) => ({
+  id: id(n),
+  message_id: id(n + 1),
+  value,
+  currentness: { state: 'current' },
+})
+const job = (n: number, stage: string, proposals: object[]) => ({
+  id: id(n),
+  subject_id: lot,
+  stage,
+  state: 'ready',
+  proposals,
+  questions: [],
+})
+const processing = (jobs: object[]) =>
+  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+
+interface MatchShape {
+  merged?: object[]
+  state?: string
+  settled?: boolean
+  keys?: object[]
+  identity?: object
+  outcome?: object
+  target?: object
+  candidates?: object[]
+}
+
+const match = (shape: MatchShape = {}) =>
+  ({
+    batch_id: id(1),
+    capture_revision: '9',
+    pipeline: 'match',
+    lots: [
+      {
+        lot_id: lot,
+        identity: shape.identity ?? { kind: 'examine', proposal_id: id(600) },
+        identity_revision: '2',
+        state: shape.state ?? 'clear',
+        generation: '2',
+        settled_generation: shape.settled === false ? '1' : '2',
+        keys: shape.keys ?? [],
+        searchable: true,
+        candidates: shape.candidates ?? [],
+        waits: [],
+        merged: shape.merged ?? [],
+        ...(shape.outcome ? { outcome: shape.outcome } : {}),
+        ...(shape.target ? { target: shape.target } : {}),
+      },
+    ],
+    questions: [],
+  }) as unknown as BatchMatchDto
+
+function fields(input: Partial<LotFieldsInput>, lotId = lot) {
+  return lotFields(
+    { capture: capture(), processing: undefined, mediaKinds: new Map(), ...input },
+    lotId,
+  )
+}
+
+const byKey = (all: readonly LotField[], key: string) => {
+  const found = all.find((item) => item.key === key)
+  assert.ok(found, `no ${key} field`)
+  return found
+}
+
+const examineJob = (...proposals: object[]) => job(700, 'examine', proposals)
+const researchJob = (...proposals: object[]) => job(701, 'research', proposals)
+
+const PROVISIONAL = {
+  low_confidence: 'provisional' as const,
+  important_fields: ['quantity' as const],
+}
+const HOLDING = { low_confidence: 'holding' as const, important_fields: ['quantity' as const] }
+
+const twoCandidates = examineIdentity({
+  candidates: [
+    {
+      mpn: 'LM317T',
+      manufacturer: 'Texas Instruments',
+      confidence: 'high',
+      sources: [photoRef],
+      reason: 'Printed on the tube.',
+    },
+    { mpn: 'LM317', manufacturer: 'ON Semi', confidence: 'low', sources: [photoRef] },
+  ],
+  maker: {
+    name: 'National Semiconductor',
+    method: 'logo',
+    confidence: 'medium',
+    sources: [photoRef],
+  },
+  questions: { mpn: material },
+})
+
+const merged = (mpn: string | null, manufacturer: string | null, stage = 'examine', from = 600) => [
+  ...(mpn ? [{ field: 'mpn', value: mpn, stage, proposal_id: id(from) }] : []),
+  ...(manufacturer
+    ? [{ field: 'manufacturer', value: manufacturer, stage, proposal_id: id(from) }]
+    : []),
+]
+
+describe('identity', () => {
+  test('before Match merges, Examine’s identity is read as Review reads it: the maker first', () => {
+    const all = fields({ processing: processing([examineJob(proposal(600, twoCandidates))]) })
+    const mpn = byKey(all, 'mpn')
+    const maker = byKey(all, 'manufacturer')
+    assert.strictEqual(mpn.value, 'LM317T')
+    assert.strictEqual(mpn.confidence, 'high')
+    assert.strictEqual(maker.value, 'National Semiconductor')
+    assert.strictEqual(maker.path, 'examine-identity/2:maker')
+    assert.isTrue(mpn.asks)
+    assert.deepEqual(mpn.question, material)
+    // The other candidates, each with its level, sources and reason; repeats are listed once.
+    assert.deepEqual(
+      mpn.alternatives.map((item) => [item.value, item.confidence]),
+      [['LM317', 'low']],
+    )
+    assert.deepEqual(
+      maker.alternatives.map((item) => item.value),
+      ['Texas Instruments', 'ON Semi'],
+    )
+    // Match hasn't searched with it yet.
+    assert.deepEqual(mpn.notImportable, ['unsearched'])
+    assert.isFalse(mpn.operator)
+  })
+
+  test('once Match searched the pair, the identity can be imported as given', () => {
+    const all = fields({
+      processing: processing([examineJob(proposal(600, twoCandidates))]),
+      match: match({
+        merged: merged('LM317T', 'National Semiconductor'),
+        keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+      }),
+    })
+    assert.deepEqual(byKey(all, 'mpn').notImportable, [])
+    assert.deepEqual(byKey(all, 'manufacturer').notImportable, [])
+    assert.strictEqual(valueOutcome(byKey(all, 'mpn'), PROVISIONAL).used, 'accepted')
+  })
+
+  test('a pair taken from two candidates that Match never searched together is not importable', () => {
+    const all = fields({
+      processing: processing([examineJob(proposal(600, twoCandidates))]),
+      match: match({
+        merged: merged('LM317T', 'National Semiconductor'),
+        keys: [
+          { kind: 'mpn', mpn: 'LM317T', manufacturer: 'Texas Instruments' },
+          { kind: 'mpn', mpn: 'LM317', manufacturer: 'National Semiconductor' },
+        ],
+      }),
+    })
+    assert.deepEqual(byKey(all, 'mpn').notImportable, ['unsearched'])
+    assert.deepEqual(valueOutcome(byKey(all, 'mpn'), PROVISIONAL).reasons, ['unsearched'])
+  })
+
+  test('a Research MPN after a search by NSN alone is not importable until searched with', () => {
+    const amendment = researchIdentity({
+      mpn: 'LM317T',
+      mpn_evidence: { confidence: 'high', sources: [datasheet] },
+      manufacturer: 'National Semiconductor',
+      manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+    })
+    const jobs = processing([
+      examineJob(proposal(600, examineIdentity({}))),
+      researchJob(proposal(620, amendment)),
+    ])
+    const researched = merged('LM317T', 'National Semiconductor', 'research', 620)
+    const bySearch = (keys: object[]) =>
+      byKey(fields({ processing: jobs, match: match({ merged: researched, keys }) }), 'mpn')
+    const nsnOnly = bySearch([{ kind: 'nsn', nsn: '5961-01-123-4567' }])
+    assert.deepEqual(nsnOnly.notImportable, ['unsearched'])
+    assert.strictEqual(nsnOnly.path, 'research-identity/1:mpn_evidence')
+    assert.isFalse(nsnOnly.asks)
+    // A weak search by the MPN alone didn't search the pair.
+    const weak = bySearch([{ kind: 'mpn', mpn: 'LM317T' }])
+    assert.deepEqual(weak.notImportable, ['unsearched'])
+    const searched = bySearch([
+      { kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor Corp.' },
+    ])
+    assert.deepEqual(searched.notImportable, [])
+  })
+
+  test('a manufacturer with no MPN has no pair to search, so is not unsearched', () => {
+    const makerOnly = examineIdentity({
+      maker: {
+        name: 'National Semiconductor',
+        method: 'logo',
+        confidence: 'high',
+        sources: [photoRef],
+      },
+    })
+    const maker = byKey(
+      fields({ processing: processing([examineJob(proposal(600, makerOnly))]) }),
+      'manufacturer',
+    )
+    assert.deepEqual(maker.notImportable, [])
+    assert.isUndefined(maker.shownOnly, 'Match has not settled yet')
+  })
+
+  test('a search requested and not yet settled covers nothing', () => {
+    const all = fields({
+      processing: processing([examineJob(proposal(600, twoCandidates))]),
+      match: match({
+        merged: merged('LM317T', 'National Semiconductor'),
+        state: 'searching',
+        settled: false,
+        keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+      }),
+    })
+    assert.deepEqual(byKey(all, 'mpn').notImportable, ['unsearched'])
+  })
+
+  test('Research’s catalogue choice is the MPN when it applies, and then does not ask', () => {
+    const output = research({
+      manufacturer: {
+        company: {
+          choice: 'existing',
+          reference: ref(909),
+          sources: [datasheet],
+          confidence: 'high',
+        },
+        mpn: 'LM337T',
+        sources: [datasheet],
+        confidence: 'high',
+        alternatives: [{ value: 'LM337', sources: [datasheet], confidence: 'low' }],
+      },
+    })
+    const all = fields({
+      processing: processing([
+        examineJob(proposal(600, twoCandidates)),
+        researchJob(proposal(720, output)),
+      ]),
+      match: match({ merged: merged('LM317T', 'National Semiconductor') }),
+    })
+    const mpn = byKey(all, 'mpn')
+    assert.strictEqual(mpn.value, 'LM337T')
+    assert.strictEqual(mpn.step, 'research')
+    assert.strictEqual(mpn.path, 'research/1:manufacturer')
+    assert.isFalse(mpn.asks)
+    assert.isTrue(mpn.conflict, 'Examine’s replaced MPN is an earlier value in conflict')
+    assert.deepEqual(
+      mpn.alternatives.map((item) => item.value),
+      ['LM337'],
+    )
+    const maker = byKey(all, 'manufacturer')
+    assert.strictEqual(maker.value, 'National Semiconductor')
+    assert.strictEqual(maker.path, 'research/1:manufacturer.company')
+    assert.isFalse(all.some((item) => item.key === 'research_mpn'))
+  })
+
+  test('an MPN Examine could not determine asks, and is held until Match settles', () => {
+    const identity = examineIdentity({
+      maker: {
+        name: 'National Semiconductor',
+        method: 'logo',
+        confidence: 'high',
+        sources: [photoRef],
+      },
+      undetermined: { mpn: { why: 'The marking is worn away.' } },
+      questions: { mpn: material },
+    })
+    const jobs = processing([examineJob(proposal(600, identity))])
+    const before = byKey(fields({ processing: jobs }), 'mpn')
+    assert.isFalse(before.determined)
+    assert.strictEqual(before.why, 'The marking is worn away.')
+    assert.isNull(before.value)
+    assert.deepEqual(valueOutcome(before, PROVISIONAL), {
+      used: 'held',
+      from: 'agent',
+      reasons: [],
+      holds: { stages: true, approval: true },
+      asked: true,
+    })
+    // Match settles with the manufacturer alone: nothing can import either, and the line stays.
+    const after = fields({
+      processing: jobs,
+      match: match({ merged: merged(null, 'National Semiconductor') }),
+    })
+    assert.strictEqual(byKey(after, 'mpn').shownOnly, 'identity_incomplete')
+    assert.deepEqual(valueOutcome(byKey(after, 'mpn'), PROVISIONAL), {
+      used: 'blank',
+      from: 'agent',
+      reasons: [],
+      asked: true,
+    })
+    const maker = byKey(after, 'manufacturer')
+    assert.strictEqual(maker.shownOnly, 'identity_incomplete')
+    assert.strictEqual(valueOutcome(maker, HOLDING).used, 'shown')
+  })
+
+  test('a Low MPN held by the setting stops holding once Match settles with no manufacturer', () => {
+    const identity = examineIdentity({
+      candidates: [{ mpn: 'LM317T', confidence: 'low', sources: [photoRef] }],
+      undetermined: { manufacturer: { why: 'No logo or name.' } },
+      questions: { mpn: material, manufacturer: material },
+    })
+    const jobs = processing([examineJob(proposal(600, identity))])
+    assert.strictEqual(
+      valueOutcome(byKey(fields({ processing: jobs }), 'mpn'), HOLDING).used,
+      'held',
+    )
+    const settled = fields({ processing: jobs, match: match({ merged: merged('LM317T', null) }) })
+    for (const key of ['mpn', 'manufacturer']) {
+      const outcome = valueOutcome(byKey(settled, key), HOLDING)
+      assert.notStrictEqual(outcome.used, 'held', key)
+      assert.notStrictEqual(outcome.used, 'provisional', key)
+      assert.isTrue(outcome.asked, key)
+    }
+  })
+
+  test('a Match decision, an operator identity or the Part’s own MPN is the operator’s', () => {
+    const jobs = processing([examineJob(proposal(600, twoCandidates))])
+    const decided = match({
+      merged: merged('LM317T', 'National Semiconductor'),
+      state: 'decided',
+      outcome: {
+        schema_version: 'bench-intake-match-outcome/1',
+        lot_id: lot,
+        revision: '1',
+        basis: { kind: 'decision', decision: 'new_part' },
+        research: { stage: 'research', mode: 'full' },
+        images: { stage: 'images', mode: 'full' },
+      },
+    })
+    assert.isTrue(byKey(fields({ processing: jobs, match: decided }), 'mpn').operator)
+    const spec = {
+      name: 'Regulator',
+      category: ref(901),
+      parameters: [],
+      manufacturer: { company: ref(909), mpn: 'LM317T' },
+      supplier: null,
+      tags: [],
+    }
+    const own = fields({
+      processing: jobs,
+      capture: capture({ choice: { mode: 'create', spec } }),
+      match: match({ merged: merged('LM317T', 'National Semiconductor') }),
+    })
+    assert.isTrue(byKey(own, 'mpn').operator)
+    assert.isTrue(byKey(own, 'manufacturer').operator)
+  })
+})
+
+describe('facts', () => {
+  const facts = examineFacts({
+    quantity: {
+      value: '50',
+      basis: 'Estimated from how full the bag is.',
+      confidence: 'low',
+      sources: [photoRef],
+      alternatives: [{ value: '100', confidence: 'medium', sources: [photoRef] }],
+      question: { prompt: 'How many resistors are in the bag?', free_text: true },
+    },
+    packaging: {
+      value: { kind: 'tube', seal: 'opened' },
+      confidence: 'high',
+      sources: [photoRef],
+      alternatives: [
+        { value: { kind: 'bag', seal: 'unknown' }, confidence: 'low', sources: [photoRef] },
+      ],
+    },
+    date_code: { value: '8'.repeat(120), confidence: 'high', sources: [photoRef] },
+    condition: {
+      value: 'scuffed',
+      confidence: 'medium',
+      alternatives: [{ value: 'new', confidence: 'low', sources: [photoRef] }],
+    },
+  })
+  const jobs = processing([examineJob(proposal(640, facts))])
+
+  test('each fact holds its typed value and alternatives, and every one asks', () => {
+    const all = fields({ processing: jobs })
+    const packaging = byKey(all, 'packaging')
+    assert.deepEqual(packaging.value, { kind: 'tube', seal: 'opened' })
+    assert.deepEqual(packaging.alternatives[0].value, { kind: 'bag', seal: 'unknown' })
+    assert.strictEqual(packaging.path, 'examine-facts/1:packaging')
+    assert.strictEqual(packaging.alternatives[0].path, 'examine-facts/1:packaging.alternatives[]')
+    for (const key of ['quantity', 'packaging', 'date_code', 'condition']) {
+      assert.isTrue(byKey(all, key).asks, key)
+    }
+    const quantity = byKey(all, 'quantity')
+    assert.isTrue(quantity.conflict)
+    assert.strictEqual(quantity.question?.prompt, 'How many resistors are in the bag?')
+  })
+
+  test('the import mappings Review’s Confirm uses decide what can be imported as given', () => {
+    const all = fields({ processing: jobs })
+    const dateCode = byKey(all, 'date_code')
+    assert.isFalse(dateCode.editable, 'longer than a stock batch')
+    assert.deepEqual(dateCode.notImportable, ['edit_refuses'])
+    assert.deepEqual(valueOutcome(dateCode, PROVISIONAL).reasons, ['edit_refuses'])
+    const condition = byKey(all, 'condition')
+    assert.isFalse(condition.editable, 'scuffed names no condition')
+    assert.isTrue(condition.alternatives[0].editable, 'new does')
+    assert.strictEqual(condition.alternatives[0].text, 'Unopened', 'shown as the status it maps to')
+    assert.isTrue(byKey(all, 'packaging').editable)
+  })
+
+  test('a field Examine could not determine keeps why and its question', () => {
+    const undetermined = examineFacts({
+      quantity: { determined: false, why: 'The bag is opaque.', question: material },
+    })
+    const quantity = byKey(
+      fields({ processing: processing([examineJob(proposal(640, undetermined))]) }),
+      'quantity',
+    )
+    assert.isFalse(quantity.determined)
+    assert.strictEqual(quantity.why, 'The bag is opaque.')
+    assert.deepEqual(quantity.question, material)
+    assert.strictEqual(valueOutcome(quantity, PROVISIONAL).used, 'held')
+  })
+
+  test('the operator’s quantity is theirs, whatever Examine gave', () => {
+    const own = fields({
+      processing: jobs,
+      capture: capture({ lot: { quantity: { mode: 'set', value: '100' } } }),
+    })
+    assert.isTrue(byKey(own, 'quantity').operator)
+    assert.isFalse(byKey(fields({ processing: jobs }), 'quantity').operator)
+  })
+
+  test.each([
+    {
+      how: 'set on the lot',
+      stock: { lots: [{ lot_id: lot, batch: { mode: 'set', value: '8231' } }] },
+      operator: true,
+    },
+    {
+      how: 'cleared on the lot',
+      stock: { lots: [{ lot_id: lot, batch: { mode: 'clear' } }] },
+      operator: true,
+    },
+    {
+      how: 'unknown on the lot',
+      stock: { lots: [{ lot_id: lot, batch: { mode: 'unknown' } }] },
+      operator: true,
+    },
+    {
+      how: 'inherited from a set default',
+      stock: { defaults: { batch: { mode: 'set', value: '7701' } } },
+      operator: true,
+    },
+    { how: 'inherited from an unset default', stock: { defaults: {} }, operator: false },
+  ])('a date code $how: the operator’s is $operator', ({ stock, operator }) => {
+    const value = { defaults: {}, lots: [], ...stock }
+    validate('CaptureStockDetails', value)
+    const all = fields({ processing: jobs, capture: capture({ stock: value }) })
+    assert.strictEqual(byKey(all, 'date_code').operator, operator)
+    // Rule 1 wins over every agent value.
+    assert.strictEqual(
+      valueOutcome(byKey(all, 'date_code'), HOLDING).used,
+      operator ? 'accepted' : 'provisional',
+    )
+  })
+
+  test.each([
+    { field: 'packaging', selection: { mode: 'set', value: { kind: 'reel' } } },
+    { field: 'packaging', selection: { mode: 'clear' } },
+    { field: 'packaging', selection: { mode: 'unknown' } },
+    { field: 'condition', selection: { mode: 'set', value: 'ok' } },
+    { field: 'condition', selection: { mode: 'clear' } },
+    { field: 'condition', selection: { mode: 'unknown' } },
+  ])('$field $selection.mode on the lot is the operator’s', ({ field, selection }) => {
+    const stock = { defaults: {}, lots: [{ lot_id: lot, [field]: selection }] }
+    validate('CaptureStockDetails', stock)
+    const all = fields({ processing: jobs, capture: capture({ stock }) })
+    assert.isTrue(byKey(all, field).operator)
+    assert.strictEqual(valueOutcome(byKey(all, field), HOLDING).used, 'accepted')
+  })
+
+  test('packaging inherited from a set default is the operator’s', () => {
+    const stock = { defaults: { packaging: { mode: 'set', value: { kind: 'tray' } } }, lots: [] }
+    validate('CaptureStockDetails', stock)
+    const all = fields({ processing: jobs, capture: capture({ stock }) })
+    assert.isTrue(byKey(all, 'packaging').operator)
+    assert.isFalse(byKey(all, 'condition').operator, 'condition has no batch default')
+  })
+
+  test('a Low quantity of 50 is provisional and asked by default, held and asked under hold', () => {
+    const quantity = byKey(fields({ processing: jobs }), 'quantity')
+    assert.deepEqual(valueOutcome(quantity, PROVISIONAL), {
+      used: 'provisional',
+      from: 'agent',
+      reasons: ['low', 'conflict'],
+      asked: true,
+    })
+    assert.deepEqual(valueOutcome(quantity, HOLDING), {
+      used: 'held',
+      from: 'agent',
+      reasons: [],
+      holds: { stages: false, approval: true },
+      asked: true,
+    })
+  })
+})
+
+describe('tags', () => {
+  const facts = examineFacts({
+    nos_signals: { value: ['factory seal'], confidence: 'high', sources: [photoRef] },
+  })
+  const identity = examineIdentity({
+    nsn: { value: '5961-01-123-4567', confidence: 'high', sources: [photoRef] },
+  })
+  const jobs = processing([examineJob(proposal(600, identity), proposal(640, facts))])
+
+  test('NOS signals and the NSN are suggestions at every level, never the operator’s or asked', () => {
+    const all = fields({ processing: jobs })
+    const nos = byKey(all, 'nos')
+    assert.strictEqual(nos.shownOnly, 'agent_tag')
+    assert.deepEqual(nos.tag, { tag: 'NOS', present: false })
+    assert.isFalse(nos.asks)
+    assert.deepEqual(byKey(all, 'nsn').tag, { tag: 'nsn:5961-01-123-4567', present: false })
+    assert.strictEqual(valueOutcome(nos, HOLDING).used, 'shown')
+  })
+
+  test('the operator’s tag selection leaves the suggestions, marking a tag the lot holds', () => {
+    const stock = { defaults: {}, lots: [{ lot_id: lot, tags: { mode: 'set', value: ['nos'] } }] }
+    validate('CaptureStockDetails', stock)
+    const all = fields({ processing: jobs, capture: capture({ stock }) })
+    assert.deepEqual(byKey(all, 'nos').tag, { tag: 'NOS', present: true })
+    assert.isFalse(byKey(all, 'nos').operator)
+    assert.deepEqual(byKey(all, 'nsn').tag?.present, false)
+  })
+})
+
+describe('Research', () => {
+  const output = research({
+    name: { text: 'LM337T regulator', sources: [datasheet], confidence: 'high' },
+    type: { text: 'Linear regulator', sources: [datasheet], confidence: 'low' },
+    description: {
+      text: 'Adjustable negative regulator',
+      sources: [datasheet],
+      confidence: 'medium',
+      alternatives: [{ value: 'Negative regulator', sources: [datasheet], confidence: 'low' }],
+    },
+    category: { choice: 'existing', reference: ref(901), sources: [datasheet], confidence: 'high' },
+    parameters: [
+      {
+        name: 'Output voltage',
+        value: '-1.2 V',
+        template: ref(903),
+        category_mapping: ref(905),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      {
+        name: 'Dropout',
+        value: '2 V',
+        template: null,
+        category_mapping: null,
+        sources: [datasheet],
+        confidence: 'high',
+      },
+    ],
+    datasheet: { url: datasheet.url, sources: [datasheet] },
+  })
+  const jobs = processing([researchJob(proposal(720, output))])
+
+  test('a value with an import target is Review’s candidate; one without is shown only', () => {
+    const all = fields({ processing: jobs })
+    for (const key of ['name', 'description', 'category', 'parameter:template:201']) {
+      const field = byKey(all, key)
+      assert.isUndefined(field.shownOnly, key)
+      assert.isFalse(field.asks, key)
+      assert.strictEqual(field.step, 'research', key)
+    }
+    assert.strictEqual(byKey(all, 'type').shownOnly, 'no_import_target')
+    assert.strictEqual(byKey(all, 'parameter:index:1').shownOnly, 'no_import_target')
+    // The datasheet has no level, so it gets no field.
+    assert.isFalse(all.some((item) => item.path.includes('datasheet')))
+    // A Low value Research gives is provisional and never asked.
+    assert.deepEqual(valueOutcome(byKey(all, 'description'), HOLDING), {
+      used: 'provisional',
+      from: 'agent',
+      reasons: ['medium', 'conflict'],
+      asked: false,
+    })
+    assert.strictEqual(valueOutcome(byKey(all, 'type'), HOLDING).used, 'shown')
+  })
+
+  test.each([
+    { confidence: 'high', used: 'accepted' },
+    { confidence: 'medium', used: 'provisional' },
+    { confidence: 'low', used: 'provisional' },
+  ] as const)('a $confidence name is $used, and never asked', ({ confidence, used }) => {
+    const named = research({ name: { text: 'LM337T', sources: [datasheet], confidence } })
+    const name = byKey(
+      fields({ processing: processing([researchJob(proposal(720, named))]) }),
+      'name',
+    )
+    for (const settings of [PROVISIONAL, HOLDING]) {
+      const outcome = valueOutcome(name, settings)
+      assert.strictEqual(outcome.used, used)
+      assert.isFalse(outcome.asked)
+    }
+  })
+
+  test('a category proposed new has no import target', () => {
+    const proposed = research({
+      category: {
+        choice: 'proposed_new',
+        name: 'Negative regulators',
+        reason: 'None fits.',
+        sources: [datasheet],
+        confidence: 'high',
+      },
+    })
+    const all = fields({ processing: processing([researchJob(proposal(720, proposed))]) })
+    assert.strictEqual(byKey(all, 'category').shownOnly, 'no_import_target')
+  })
+
+  test('on a draft Part other lots share, a Research value cannot be imported as given', () => {
+    const shared = fields({
+      processing: jobs,
+      capture: capture({
+        choice: {
+          mode: 'create',
+          spec: {
+            name: 'Regulator',
+            category: ref(901),
+            parameters: [],
+            manufacturer: null,
+            supplier: null,
+            tags: [],
+          },
+        },
+        lots: [{}],
+      }),
+    })
+    assert.deepEqual(byKey(shared, 'description').notImportable, ['shared_draft'])
+    // The spec holds a name, so the operator has given it.
+    assert.isTrue(byKey(shared, 'name').operator)
+    assert.isFalse(byKey(shared, 'description').operator)
+  })
+
+  test('for an existing Part, only a key parameter fill counts, and only once confirmed', () => {
+    const decided = match({
+      state: 'decided',
+      outcome: {
+        schema_version: 'bench-intake-match-outcome/1',
+        lot_id: lot,
+        revision: '1',
+        basis: { kind: 'decision', decision: 'fill_gaps' },
+        research: { stage: 'research', mode: 'gaps', fields: ['parameters'] },
+        images: { stage: 'images', mode: 'stock', part_image: false },
+      },
+      target: { part_pk: '77', name: 'LM337T' },
+      candidates: [
+        {
+          kind: 'part',
+          part: { pk: '77', name: 'LM337T', has_image: true },
+          reasons: [],
+          missing: [{ kind: 'parameter', template: '201', name: 'Output voltage' }],
+        },
+      ],
+    })
+    const all = fields({ processing: jobs, match: decided })
+    assert.strictEqual(byKey(all, 'parameter:template:201').shownOnly, 'gap_fill_unconfirmed')
+    assert.strictEqual(byKey(all, 'name').shownOnly, 'existing_part')
+    const confirmed = fields({
+      processing: jobs,
+      match: decided,
+      fillConfirmations: [
+        {
+          lot_id: lot,
+          part_pk: '77',
+          template_pk: '201',
+          value: '-1.2 V',
+          source: { kind: 'research', proposal_id: id(720) } as never,
+        },
+      ],
+    })
+    const fill = byKey(confirmed, 'parameter:template:201')
+    assert.isTrue(fill.operator)
+    assert.strictEqual(valueOutcome(fill, PROVISIONAL).used, 'accepted')
+  })
+
+  test('aliases and cross-references are shown only', () => {
+    const amendment = researchIdentity({
+      aliases: [{ value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: 'medium' }],
+      cross_references: [
+        {
+          mpn: 'KA337',
+          manufacturer: 'Fairchild',
+          relation: 'equivalent',
+          sources: [datasheet],
+          confidence: 'low',
+        },
+      ],
+    })
+    const all = fields({ processing: processing([researchJob(proposal(620, amendment))]) })
+    const shown = all.filter((item) => item.field === 'alias' || item.field === 'cross_reference')
+    assert.deepEqual(
+      shown.map((item) => [item.text, item.shownOnly]),
+      [
+        ['LM337', 'no_import_target'],
+        ['KA337 · Fairchild', 'no_import_target'],
+      ],
+    )
+  })
+})
+
+/** Every path in a schema that holds an object with a `confidence`, indices written `[]`. */
+function levelPaths(schema: TSchema, path: string, out: Set<string>) {
+  const node = schema as {
+    properties?: Record<string, TSchema>
+    items?: TSchema
+    anyOf?: TSchema[]
+  }
+  if (node.properties?.confidence) {
+    out.add(path)
+  }
+  for (const [name, child] of Object.entries(node.properties ?? {})) {
+    if (name !== 'confidence') {
+      levelPaths(child, path.endsWith(':') ? `${path}${name}` : `${path}.${name}`, out)
+    }
+  }
+  if (node.items) {
+    levelPaths(node.items, `${path}[]`, out)
+  }
+  for (const branch of node.anyOf ?? []) {
+    levelPaths(branch, path, out)
+  }
+}
+
+test('lotFields places every value with a level that a registered output schema can carry', () => {
+  const expected = new Set<string>()
+  for (const schema of StageProposal.anyOf) {
+    const version = (schema.properties.schema_version as { const: string }).const
+    levelPaths(schema, `${version}:`, expected)
+  }
+
+  const identity = examineIdentity({
+    candidates: [
+      { mpn: 'LM317T', manufacturer: 'Texas Instruments', confidence: 'high', sources: [photoRef] },
+      { mpn: 'LM317', confidence: 'low', sources: [photoRef] },
+    ],
+    maker: {
+      name: 'National Semiconductor',
+      method: 'logo',
+      confidence: 'medium',
+      sources: [photoRef],
+    },
+    nsn: { value: '5961-01-123-4567', confidence: 'high', sources: [photoRef] },
+  })
+  const alternative = (value: unknown) => [{ value, confidence: 'low', sources: [photoRef] }]
+  const facts = examineFacts({
+    quantity: {
+      value: '50',
+      basis: 'Counted.',
+      confidence: 'high',
+      sources: [photoRef],
+      alternatives: alternative('60'),
+    },
+    packaging: {
+      value: { kind: 'tube', seal: 'sealed' },
+      confidence: 'high',
+      alternatives: alternative({ kind: 'bag', seal: 'opened' }),
+    },
+    date_code: { value: '8231', confidence: 'high', alternatives: alternative('8281') },
+    condition: { value: 'new', confidence: 'high', alternatives: alternative('used') },
+    nos_signals: {
+      value: ['factory seal'],
+      confidence: 'low',
+      alternatives: alternative(['resealed']),
+    },
+  })
+  const amendment = researchIdentity({
+    mpn: 'LM337T',
+    mpn_evidence: { confidence: 'high', sources: [datasheet] },
+    manufacturer: 'National Semiconductor',
+    manufacturer_evidence: { confidence: 'high', sources: [datasheet] },
+    aliases: [{ value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: 'medium' }],
+    cross_references: [
+      { mpn: 'KA337', relation: 'equivalent', sources: [datasheet], confidence: 'low' },
+    ],
+  })
+  const alt = (value: string) => [{ value, sources: [datasheet], confidence: 'low' }]
+  const catalogue = research({
+    name: { text: 'LM337T', sources: [datasheet], confidence: 'high', alternatives: alt('LM337') },
+    type: { text: 'Regulator', sources: [datasheet], confidence: 'high', alternatives: alt('IC') },
+    description: {
+      text: 'Negative regulator',
+      sources: [datasheet],
+      confidence: 'high',
+      alternatives: alt('Regulator'),
+    },
+    category: { choice: 'existing', reference: ref(901), sources: [datasheet], confidence: 'high' },
+    manufacturer: {
+      company: {
+        choice: 'existing',
+        reference: ref(909),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      mpn: 'LM337T',
+      sources: [datasheet],
+      confidence: 'high',
+      alternatives: alt('LM337'),
+    },
+    parameters: [
+      {
+        name: 'Output voltage',
+        value: '-1.2 V',
+        template: ref(903),
+        category_mapping: ref(905),
+        sources: [datasheet],
+        confidence: 'high',
+        alternatives: alt('-1.25 V'),
+      },
+    ],
+  })
+  const placed = new Set<string>()
+  const place = (all: readonly LotField[]) => {
+    for (const field of all) {
+      placed.add(field.path)
+      for (const other of field.alternatives) {
+        placed.add(other.path)
+      }
+    }
+  }
+  // Examine's own identity before Match merges, then an amendment Match merged with a catalogue.
+  place(
+    fields({ processing: processing([examineJob(proposal(600, identity), proposal(640, facts))]) }),
+  )
+  place(
+    fields({
+      processing: processing([
+        examineJob(proposal(600, identity)),
+        researchJob(proposal(620, amendment), proposal(720, catalogue)),
+      ]),
+      match: match({ merged: merged('LM337T', 'National Semiconductor', 'research', 620) }),
+    }),
+  )
+  place(
+    fields({
+      processing: processing([researchJob(proposal(620, amendment))]),
+      match: match({ merged: merged('LM337T', 'National Semiconductor', 'research', 620) }),
+    }),
+  )
+  const missing = [...expected].filter((path) => !placed.has(path))
+  assert.deepEqual(missing, [], 'level-bearing values lotFields does not place')
+  assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
+})

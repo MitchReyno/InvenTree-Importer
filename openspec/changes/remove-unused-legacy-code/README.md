@@ -6,6 +6,10 @@ Sweep the codebase for unused legacy code and remove it. Until real batches exis
 
 [`remove-retired-processing-paths`](../archive/2026-12-19-remove-retired-processing-paths/) (BI-069) took the three candidates that `save-agent-settings-together` (BI-040) left here: the guest credential store's `sign_out` and `remove_replaced` completion, Claude's status `revision` with Codex `signing_in`, and the model catalogue's scope-row invalidation.
 
+From `decide-fields-from-confidence` (BI-071), whose session inputs ran into the validator's size limit:
+
+- The proposal kinds no `/7` session publishes (`bench-intake-proposal/5` and `/6`, with the `SessionProposal` union) in `RetainedSessionProposal` and `ProcessingProposal`. Every contract that inlines them grows with them, and `ProcessingInputV7` had under 5% headroom before BI-071 typed its brief entries by kind. Mitch confirmed on 2026-12-21 that no live data needs the older versions.
+
 From the search behind `remove-retired-processing-paths`, each left out of that change:
 
 - The effects cutover and activation between fake-inventory versions. It overlaps `write-to-real-inventree` (BI-042).

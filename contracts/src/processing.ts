@@ -575,6 +575,16 @@ const valueSources = Type.Array(ValueSourceReference, {
   uniqueItems: true,
 })
 
+/**
+ * What the app asks the operator about a doubtful field: the prompt, pictures showing what is in
+ * doubt, and whether a typed answer makes sense. The values to choose from are the field's own.
+ */
+export const FieldQuestionMaterial = object({
+  prompt: shownText(QUESTION_STEP_PROMPT_MAX_CHARACTERS),
+  figures: Type.Optional(QuestionFigures),
+  free_text: Type.Boolean(),
+})
+
 /** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
 export const ExamineIdentityV2 = object({
   schema_version: Type.Literal('examine-identity/2'),
@@ -593,6 +603,26 @@ export const ExamineIdentityV2 = object({
   ),
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
   nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
+  /** The MPN or manufacturer Examine looked for and could not read, with why. */
+  undetermined: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(object({ why: stageNote })),
+        manufacturer: Type.Optional(object({ why: stageNote })),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
+  ),
+  /** What to ask the operator about a doubtful MPN or manufacturer. */
+  questions: Type.Optional(
+    Type.Object(
+      {
+        mpn: Type.Optional(FieldQuestionMaterial),
+        manufacturer: Type.Optional(FieldQuestionMaterial),
+      },
+      { additionalProperties: false, minProperties: 1 },
+    ),
+  ),
   match_notes: matchNotes,
 })
 
@@ -600,6 +630,7 @@ export const ExamineIdentityV2 = object({
 const undetermined = object({
   determined: Type.Literal(false),
   why: stageNote,
+  question: Type.Optional(FieldQuestionMaterial),
 })
 
 /** Other values the field's sources gave, each with its level and the sources that gave it. */
@@ -620,6 +651,7 @@ const fact = <T extends TSchema>(value: T) =>
       sources: Type.Optional(valueSources),
       alternatives: factAlternatives(value),
       why: Type.Optional(stageNote),
+      question: Type.Optional(FieldQuestionMaterial),
     }),
     undetermined,
   ])
@@ -644,6 +676,7 @@ export const ExamineFactsV1 = Type.Object(
           sources: valueSources,
           alternatives: factAlternatives(Quantity),
           why: Type.Optional(stageNote),
+          question: Type.Optional(FieldQuestionMaterial),
         }),
         undetermined,
       ]),
@@ -1234,6 +1267,7 @@ export type CatalogueProposalDto = Static<typeof CatalogueProposal>
 export type ProcessingProposalV5Dto = Static<typeof ProcessingProposalV5>
 export type ExamineIdentityV2Dto = Static<typeof ExamineIdentityV2>
 export type ExamineFactsV1Dto = Static<typeof ExamineFactsV1>
+export type FieldQuestionMaterialDto = Static<typeof FieldQuestionMaterial>
 export type ResearchIdentityV1Dto = Static<typeof ResearchIdentityV1>
 export type ResearchV1Dto = Static<typeof ResearchV1>
 export type StageProposalDto = Static<typeof StageProposal>

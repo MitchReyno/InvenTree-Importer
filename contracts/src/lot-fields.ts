@@ -1,0 +1,915 @@
+import type { CaptureSnapshotDto } from './capture.ts'
+import { effectiveLotStock } from './capture-stock.ts'
+import { tagKey } from './capture-primitives.ts'
+import { companiesAgree, confirmedSearched, partNumber } from './identifiers.ts'
+import type { BatchMatchDto, MatchKeyDto, MatchLotDto } from './match.ts'
+import type {
+  ExamineFactsV1Dto,
+  ExamineIdentityV2Dto,
+  FieldQuestionMaterialDto,
+  ResearchIdentityV1Dto,
+  ResearchV1Dto,
+} from './processing.ts'
+import type { AskingField } from './field-questions.ts'
+import {
+  asKey,
+  candidatesOf,
+  currentOutput,
+  examinePick,
+  existingTarget,
+  mergedOf,
+  mergedValue,
+  proposalsBySubject,
+  type Candidate,
+  type ExistingTarget,
+  type FillConfirmation,
+  type IdentityValue,
+  type PartInput,
+} from './records-proposed.ts'
+import { decidedStockFact, stockFactConfirm, type StockFact } from './records-stock.ts'
+import type { MediaKinds } from './records-sources.ts'
+import { summariseSources } from './sources-summary.ts'
+import type { ConfidenceDto } from './value-evidence.ts'
+
+type Lot = CaptureSnapshotDto['lots'][number]
+type Part = CaptureSnapshotDto['parts'][number]
+
+/** Every value with a level that the field model places, by what it is. */
+export type LotFieldName =
+  | AskingField
+  | 'nos'
+  | 'nsn'
+  | 'name'
+  | 'type'
+  | 'category'
+  | 'description'
+  | 'parameter'
+  | 'alias'
+  | 'cross_reference'
+
+/**
+ * Why no operator action can bring a value into the import, so it is only shown (rule 2): it has
+ * no import target, is an agent's stock tag, is a gap fill for an existing Part not yet confirmed,
+ * is an MPN or manufacturer whose counterpart is blank once Match settled, or changes an existing
+ * Part beyond what a fill applies.
+ */
+export type ShownOnlyReason =
+  | 'no_import_target'
+  | 'agent_tag'
+  | 'gap_fill_unconfirmed'
+  | 'identity_incomplete'
+  | 'existing_part'
+
+/**
+ * Why a value can't be imported as given, though the operator can confirm or replace it (rule 5):
+ * an MPN Match has not searched with, a change to a draft Part other lots share, or a value the
+ * field's edit refuses as it stands.
+ */
+export type NotImportableReason = 'unsearched' | 'shared_draft' | 'edit_refuses'
+
+/** One value the model holds for a field: the selected one or an alternative. */
+export interface LotFieldValue {
+  /** The value as the record holds it: text, a quantity, a packaging object, a list of signals. */
+  value: unknown
+  text: string
+  confidence?: ConfidenceDto
+  /** How many sources the value cites. */
+  sources: number
+  /** The output and the path of the value in it, indices written `[]`. */
+  path: string
+  /** An identity candidate's reason. */
+  reason?: string
+  /** Whether the field's operator edit takes the value as it stands. */
+  editable: boolean
+}
+
+export interface LotField extends LotFieldValue {
+  /** Unique within the lot: the field, with a parameter's template or an index when repeated. */
+  key: string
+  field: LotFieldName
+  template_pk?: string
+  step: 'examine' | 'research'
+  proposal_id: string
+  /** False when Examine said it could not determine the field; its value is then null. */
+  determined: boolean
+  why?: string
+  /** Whether its sources gave values in conflict with it. */
+  conflict: boolean
+  alternatives: LotFieldValue[]
+  question?: FieldQuestionMaterialDto
+  /** Whether the field asks when doubtful: Examine's identity and stock facts. */
+  asks: boolean
+  /** The operator has given the field (rule 1). */
+  operator: boolean
+  shownOnly?: ShownOnlyReason
+  notImportable: NotImportableReason[]
+  /** For an agent stock tag: the tag, and whether the lot's tags already hold it. */
+  tag?: { tag: string; present: boolean }
+}
+
+export interface LotFieldsInput {
+  capture: CaptureSnapshotDto
+  processing: Parameters<typeof proposalsBySubject>[0]
+  match?: BatchMatchDto
+  fillConfirmations?: readonly FillConfirmation[]
+  mediaKinds?: MediaKinds
+}
+
+/** Match states in which its latest requested search has settled. */
+const SETTLED_STATES = new Set(['clear', 'question', 'decided', 'held'])
+
+/** The lot's place in the batch: its Part, the Part's lots and what Match has for them. */
+interface LotContext {
+  input: LotFieldsInput
+  lot: Lot
+  part: PartInput
+  matchLot: MatchLotDto | undefined
+  settled: boolean
+  /** The keys of the lot's latest settled search; none before Match settles. */
+  searched: readonly MatchKeyDto[]
+  spec: Extract<Part['choice'], { mode: 'create' }>['spec'] | undefined
+  /** A draft Part other active lots share, which an agent value cannot change alone. */
+  sharedDraft: boolean
+  /** The lot adds stock to, or fills, an existing Part. */
+  existing: ExistingTarget | undefined
+}
+
+function lotContext(input: LotFieldsInput, lot: Lot): LotContext {
+  const { capture } = input
+  const active = capture.lots.filter((item) => !item.retired && !item.excluded)
+  const partLots = lot.part_subject_id
+    ? active.filter((item) => item.part_subject_id === lot.part_subject_id).map((item) => item.id)
+    : [lot.id]
+  const found = capture.parts.find((part) => part.id === lot.part_subject_id)
+  // An agent-made lot with no Part yet proposes one, as Review's record for it does.
+  const part: Part = found ?? {
+    id: lot.id,
+    label: lot.label,
+    revision: '0',
+    choice: { mode: 'unset' },
+  }
+  const matchLots = (input.match?.lots ?? []).filter((item) => partLots.includes(item.lot_id))
+  const matchLot = matchLots.find((item) => item.lot_id === lot.id)
+  const settled =
+    matchLot !== undefined &&
+    SETTLED_STATES.has(matchLot.state) &&
+    matchLot.settled_generation === matchLot.generation
+  const choice = found?.choice
+  return {
+    input,
+    lot,
+    part: {
+      media: input.mediaKinds ?? new Map(),
+      part,
+      subjects: found ? [found.id, ...partLots] : [lot.id],
+      proposals: proposalsBySubject(input.processing),
+      matchLots,
+      capture,
+      label: (observationId, fallback) =>
+        capture.observations.find((item) => item.id === observationId)?.label ?? fallback,
+    },
+    matchLot,
+    settled,
+    searched: settled && matchLot ? matchLot.keys : [],
+    spec: choice?.mode === 'create' ? choice.spec : undefined,
+    sharedDraft: choice?.mode === 'create' && partLots.length > 1,
+    existing: matchLot ? existingTarget([matchLot]) : undefined,
+  }
+}
+
+const lotOutput = <T>(context: LotContext, schema: string) =>
+  currentOutput<T>({ ...context.part, subjects: [context.lot.id] }, schema)
+
+/** Every current output of a kind about the lot. */
+function lotOutputs<T>(context: LotContext, schema: string) {
+  return (context.part.proposals.get(context.lot.id) ?? [])
+    .filter(
+      (entry) =>
+        entry.current &&
+        (entry.proposal.value as { schema_version: string }).schema_version === schema,
+    )
+    .map((entry) => ({ id: entry.proposal.id, value: entry.proposal.value as T }))
+}
+
+const count = (sources: readonly unknown[] | undefined) => sources?.length ?? 0
+
+/**
+ * The lot's fields, each with its selected value, level, sources, alternatives, question material,
+ * whether it asks and whether it can be imported as given. It places every value with a level in
+ * the lot's current outputs, selected as Review selects it, so the value shown, held on and
+ * planned is one value.
+ */
+export function lotFields(input: LotFieldsInput, lotId: string): LotField[] {
+  const lot = input.capture.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return []
+  }
+  const context = lotContext(input, lot)
+  const candidates = candidatesOf(context.part)
+  return [
+    ...identityFields(context, candidates),
+    ...factFields(context),
+    ...tagFields(context),
+    ...researchFields(context, candidates),
+    ...amendmentFields(context),
+  ]
+}
+
+// Identity
+
+type Examine = { id: string; value: ExamineIdentityV2Dto }
+
+/** The other candidates of Examine's identity, for a field whose value is Examine's. */
+function identityAlternatives(
+  examine: Examine,
+  field: 'mpn' | 'manufacturer',
+  shown: string | undefined,
+): LotFieldValue[] {
+  const similar = (left: string, right: string) =>
+    field === 'mpn' ? partNumber(left) === partNumber(right) : companiesAgree(left, right)
+
+  const out: LotFieldValue[] = []
+
+  const add = (value: string | undefined, entry: Omit<LotFieldValue, 'value' | 'text'>) => {
+    const text = asKey(value)
+    const repeated =
+      !text ||
+      (shown !== undefined && similar(text, shown)) ||
+      out.some((other) => similar(other.text, text))
+    if (!repeated) {
+      out.push({ value: text, text, ...entry })
+    }
+  }
+
+  const maker = examine.value.maker
+  if (field === 'manufacturer' && maker) {
+    add(maker.name, {
+      confidence: maker.confidence,
+      sources: count(maker.sources),
+      path: 'examine-identity/2:maker',
+      editable: true,
+    })
+  }
+  for (const candidate of examine.value.candidates) {
+    add(candidate[field], {
+      confidence: candidate.confidence,
+      sources: count(candidate.sources),
+      path: 'examine-identity/2:candidates[]',
+      ...(candidate.reason ? { reason: candidate.reason } : {}),
+      editable: true,
+    })
+  }
+  return out
+}
+
+/** Where an identity value came from, by the stage and proposal Review shows for it. */
+function identityPath(context: LotContext, proposalId: string, field: 'mpn' | 'manufacturer') {
+  const found = [...context.part.proposals.values()]
+    .flat()
+    .find((entry) => entry.proposal.id === proposalId)
+  const value = found?.proposal.value as
+    { schema_version: string; maker?: { name: string } } | undefined
+  if (value?.schema_version === 'research-identity/1') {
+    return `research-identity/1:${field}_evidence`
+  }
+  if (value?.schema_version === 'research/1') {
+    return field === 'mpn' ? 'research/1:manufacturer' : 'research/1:manufacturer.company'
+  }
+  return field === 'manufacturer' && value?.maker
+    ? 'examine-identity/2:maker'
+    : 'examine-identity/2:candidates[]'
+}
+
+/** The other part numbers Research's catalogue choice gave, when Review chose its MPN. */
+function researchChoiceAlternatives(
+  context: LotContext,
+  field: 'mpn' | 'manufacturer',
+  proposalId: string | undefined,
+): LotFieldValue[] {
+  const research = currentOutput<ResearchV1Dto>(context.part, 'research/1')
+  if (field !== 'mpn' || !research || research.id !== proposalId) {
+    return []
+  }
+  return (research.value.manufacturer?.alternatives ?? []).map((other) => ({
+    value: other.value,
+    text: other.value,
+    confidence: other.confidence,
+    sources: count(other.sources),
+    path: 'research/1:manufacturer.alternatives[]',
+    editable: true,
+  }))
+}
+
+interface IdentityPick {
+  value: string
+  step: 'examine' | 'research'
+  proposal_id: string
+  confidence?: ConfidenceDto
+  sources: number
+  conflict: boolean
+}
+
+/**
+ * Review's MPN and manufacturer for the lot's Part: Research's catalogue choice when it applies,
+ * else Match's merged identity, else, before Match has merged one, Examine's identity read by the
+ * same rule.
+ */
+function identityPicks(context: LotContext, candidates: readonly Candidate[], examine?: Examine) {
+  const picks: Partial<Record<'mpn' | 'manufacturer', IdentityPick>> = {}
+  const mpn = candidates.find((candidate) => candidate.field === 'mpn')
+  if (mpn) {
+    picks.mpn = {
+      value: mpn.value,
+      step: mpn.step === 'research' ? 'research' : 'examine',
+      proposal_id: mpn.proposal_id,
+      ...(mpn.evidence.confidence ? { confidence: mpn.evidence.confidence } : {}),
+      sources: mpn.evidence.sources?.count ?? 0,
+      conflict: mpn.evidence.sources?.conflict ?? false,
+    }
+    const maker = mpn.evidence.manufacturer
+    if (maker && mpn.maker) {
+      picks.manufacturer = {
+        value: maker.value,
+        step: maker.step === 'research' ? 'research' : 'examine',
+        proposal_id: mpn.maker.proposal_id,
+        ...(maker.confidence ? { confidence: maker.confidence } : {}),
+        sources: maker.sources?.count ?? 0,
+        conflict: maker.sources?.conflict ?? false,
+      }
+    }
+  }
+  const merged = mergedOf(context.matchLot)
+
+  const fromValue = (given: IdentityValue): IdentityPick => ({
+    value: given.value,
+    step: given.step,
+    proposal_id: given.proposal_id,
+    ...(given.confidence ? { confidence: given.confidence } : {}),
+    sources: given.entries.length,
+    conflict: false,
+  })
+
+  if (!picks.manufacturer && !mpn) {
+    const maker = mergedValue(context.part, merged.manufacturer)
+    if (maker) {
+      picks.manufacturer = fromValue(maker)
+    }
+  }
+  if (merged.mpn || merged.manufacturer || !examine) {
+    return picks
+  }
+  for (const field of ['mpn', 'manufacturer'] as const) {
+    const value = examinePick(examine.value, field)
+    const given = value ? examineEvidence(examine, field, value) : undefined
+    if (value && given && !picks[field]) {
+      picks[field] = {
+        value,
+        step: 'examine',
+        proposal_id: examine.id,
+        confidence: given.confidence,
+        sources: count(given.sources),
+        conflict: false,
+      }
+    }
+  }
+  return picks
+}
+
+function examineEvidence(examine: Examine, field: 'mpn' | 'manufacturer', value: string) {
+  const maker = examine.value.maker
+  if (field === 'manufacturer' && maker && asKey(maker.name) === value) {
+    return maker
+  }
+  return examine.value.candidates.find((candidate) => asKey(candidate[field]) === value)
+}
+
+/** The operator has given the identity: a Match decision, their identifiers or the Part's MPN. */
+function operatorIdentity(context: LotContext) {
+  const matchLot = context.matchLot
+  return (
+    matchLot?.identity.kind === 'operator' ||
+    matchLot?.outcome?.basis.kind === 'decision' ||
+    Boolean(context.spec?.manufacturer)
+  )
+}
+
+function identityFields(context: LotContext, candidates: readonly Candidate[]): LotField[] {
+  const examine = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const picks = identityPicks(context, candidates, examine)
+  const operator = operatorIdentity(context)
+  const keys: MatchKeyDto[] = picks.mpn
+    ? [
+        {
+          kind: 'mpn',
+          mpn: picks.mpn.value,
+          ...(picks.manufacturer ? { manufacturer: picks.manufacturer.value } : {}),
+        },
+      ]
+    : []
+  // Match searches an MPN with its manufacturer, so a manufacturer alone has no pair to cover.
+  const unsearched = keys.length > 0 && !confirmedSearched(keys, context.searched)
+  const fields: LotField[] = []
+  for (const field of ['mpn', 'manufacturer'] as const) {
+    const pick = picks[field]
+    const undetermined = examine?.value.undetermined?.[field]
+    if (!pick && !(examine && undetermined)) {
+      continue
+    }
+    const fromExamine = !pick || pick.step === 'examine'
+    const counterpart = picks[field === 'mpn' ? 'manufacturer' : 'mpn']
+    const shownOnly: ShownOnlyReason | undefined =
+      context.existing && pick?.step === 'research'
+        ? 'existing_part'
+        : context.settled && (!pick || !counterpart)
+          ? 'identity_incomplete'
+          : undefined
+    const notImportable: NotImportableReason[] = []
+    if (pick && unsearched) {
+      notImportable.push('unsearched')
+    }
+    if (pick?.step === 'research' && context.sharedDraft) {
+      notImportable.push('shared_draft')
+    }
+    const base = {
+      key: field,
+      field,
+      ...(shownOnly ? { shownOnly } : {}),
+      notImportable,
+      operator,
+      asks: fromExamine,
+      editable: true,
+      alternatives: fromExamine
+        ? examine
+          ? identityAlternatives(examine, field, pick?.value)
+          : []
+        : researchChoiceAlternatives(context, field, pick?.proposal_id),
+      ...(fromExamine && examine?.value.questions?.[field]
+        ? { question: examine.value.questions[field] }
+        : {}),
+    }
+    if (!pick) {
+      fields.push({
+        ...base,
+        value: null,
+        text: '',
+        sources: 0,
+        path: 'examine-identity/2:undetermined',
+        step: 'examine',
+        proposal_id: examine!.id,
+        determined: false,
+        why: undetermined!.why,
+        conflict: false,
+      })
+      continue
+    }
+    fields.push({
+      ...base,
+      value: pick.value,
+      text: pick.value,
+      ...(pick.confidence ? { confidence: pick.confidence } : {}),
+      sources: pick.sources,
+      path: identityPath(context, pick.proposal_id, field),
+      step: pick.step,
+      proposal_id: pick.proposal_id,
+      determined: true,
+      conflict: pick.conflict,
+    })
+  }
+  return fields
+}
+
+// Facts
+
+const STOCK_FACTS: readonly StockFact[] = ['packaging', 'date_code', 'condition']
+
+type FactsQuantity = NonNullable<ExamineFactsV1Dto['quantity']>
+
+function factValue(
+  field: AskingField,
+  value: unknown,
+  path: string,
+  evidence: { confidence: ConfidenceDto; sources?: readonly unknown[] },
+): LotFieldValue {
+  const mapped = field === 'quantity' ? null : stockFactConfirm(field as StockFact, value)
+  const text = field === 'quantity' ? (value as string) : (mapped?.text ?? '')
+  return {
+    value,
+    text,
+    confidence: evidence.confidence,
+    sources: count(evidence.sources),
+    path,
+    editable: field === 'quantity' || (mapped !== null && !('blocked' in mapped.confirm)),
+  }
+}
+
+function factFields(context: LotContext): LotField[] {
+  const facts = lotOutput<ExamineFactsV1Dto>(context, 'examine-facts/1')
+  if (!facts) {
+    return []
+  }
+  const fields: LotField[] = []
+  for (const field of ['quantity', ...STOCK_FACTS] as const) {
+    const fact = facts.value[field] as FactsQuantity | undefined
+    if (!fact) {
+      continue
+    }
+    const operator =
+      field === 'quantity'
+        ? context.lot.quantity.mode !== 'inherit'
+        : decidedStockFact(context.input.capture, context.lot.id, field) !== undefined
+    const path = `examine-facts/1:${field}`
+    const base = {
+      key: field,
+      field,
+      step: 'examine' as const,
+      proposal_id: facts.id,
+      asks: true,
+      operator,
+      ...(fact.question ? { question: fact.question } : {}),
+    }
+    if ('determined' in fact) {
+      fields.push({
+        ...base,
+        value: null,
+        text: '',
+        sources: 0,
+        path,
+        editable: false,
+        determined: false,
+        why: fact.why,
+        conflict: false,
+        alternatives: [],
+        notImportable: [],
+      })
+      continue
+    }
+    const shown = factValue(field, fact.value, path, fact)
+    const alternatives = (fact.alternatives ?? []).map((other) =>
+      factValue(field, other.value, `${path}.alternatives[]`, other),
+    )
+    const summary = summariseSources({
+      value: fact.value,
+      compare: 'exact',
+      sources: [],
+      alternatives: alternatives.map((other) => ({ value: other.value, from: other.path })),
+    })
+    fields.push({
+      ...base,
+      ...shown,
+      ...(fact.why ? { why: fact.why } : {}),
+      determined: true,
+      conflict: summary.conflict,
+      alternatives,
+      notImportable: shown.editable ? [] : ['edit_refuses'],
+    })
+  }
+  return fields
+}
+
+// Tags
+
+/** Whether the lot's effective stock tags hold a tag already. */
+function holdsTag(capture: CaptureSnapshotDto, lotId: string, tag: string) {
+  return effectiveLotStock(capture.stock, lotId).tags.some((own) => tagKey(own) === tagKey(tag))
+}
+
+/** NOS signals and the NSN, which become stock tags only when the operator adds them. */
+function tagFields(context: LotContext): LotField[] {
+  const fields: LotField[] = []
+  const capture = context.input.capture
+  const facts = lotOutput<ExamineFactsV1Dto>(context, 'examine-facts/1')
+  const nos = facts?.value.nos_signals
+  const tagBase = {
+    step: 'examine' as const,
+    determined: true,
+    asks: false,
+    operator: false,
+    shownOnly: 'agent_tag' as const,
+    notImportable: [],
+    editable: true,
+  }
+  if (facts && nos && 'value' in nos) {
+    const path = 'examine-facts/1:nos_signals'
+    fields.push({
+      ...tagBase,
+      key: 'nos',
+      field: 'nos',
+      proposal_id: facts.id,
+      value: nos.value,
+      text: nos.value.join(', '),
+      confidence: nos.confidence,
+      sources: count(nos.sources),
+      path,
+      ...(nos.why ? { why: nos.why } : {}),
+      conflict: Boolean(nos.alternatives?.length),
+      alternatives: (nos.alternatives ?? []).map((other) => ({
+        value: other.value,
+        text: other.value.join(', '),
+        confidence: other.confidence,
+        sources: count(other.sources),
+        path: `${path}.alternatives[]`,
+        editable: true,
+      })),
+      tag: { tag: 'NOS', present: holdsTag(capture, context.lot.id, 'NOS') },
+    })
+  }
+  const identity = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const nsn = identity?.value.nsn
+  if (identity && nsn) {
+    const tag = `nsn:${nsn.value}`
+    fields.push({
+      ...tagBase,
+      key: 'nsn',
+      field: 'nsn',
+      proposal_id: identity.id,
+      value: nsn.value,
+      text: nsn.value,
+      confidence: nsn.confidence,
+      sources: count(nsn.sources),
+      path: 'examine-identity/2:nsn',
+      conflict: false,
+      alternatives: [],
+      tag: { tag, present: holdsTag(capture, context.lot.id, tag) },
+    })
+  }
+  return fields
+}
+
+// Research
+
+type Research = { id: string; value: ResearchV1Dto }
+
+/** A Part field's Research value, by the stage's own value object. */
+interface ResearchValue {
+  field: LotFieldName
+  key: string
+  path: string
+  text: string
+  value: unknown
+  confidence: ConfidenceDto
+  sources: readonly unknown[]
+  alternatives?: readonly {
+    value: string
+    confidence: ConfidenceDto
+    sources: readonly unknown[]
+  }[]
+  template_pk?: string
+  /** The candidate Review makes of it, when it has an import target. */
+  candidate?: Candidate
+}
+
+function researchValues(research: Research, candidates: readonly Candidate[]): ResearchValue[] {
+  const value = research.value
+
+  const ofField = (field: string, template?: string) =>
+    candidates.find(
+      (candidate) =>
+        candidate.proposal_id === research.id &&
+        candidate.field === field &&
+        candidate.template_pk === template,
+    )
+
+  const out: ResearchValue[] = []
+
+  const text = (
+    field: 'name' | 'type' | 'description',
+    given: NonNullable<ResearchV1Dto['name']> | NonNullable<ResearchV1Dto['description']>,
+  ) => {
+    const candidate = field === 'type' ? undefined : ofField(field)
+    out.push({
+      field,
+      key: field,
+      path: `research/1:${field}`,
+      text: given.text,
+      value: given.text,
+      confidence: given.confidence,
+      sources: given.sources,
+      ...(given.alternatives ? { alternatives: given.alternatives } : {}),
+      ...(candidate ? { candidate } : {}),
+    })
+  }
+
+  if (value.name) {
+    text('name', value.name)
+  }
+  if (value.type) {
+    text('type', value.type)
+  }
+  if (value.description) {
+    text('description', value.description)
+  }
+  const category = value.category
+  if (category) {
+    const candidate = ofField('category')
+    const shown = category.choice === 'existing' ? (candidate?.value ?? '') : category.name
+    out.push({
+      field: 'category',
+      key: 'category',
+      path: 'research/1:category',
+      text: shown || 'Category',
+      value: category.choice === 'existing' ? category.reference : category.name,
+      confidence: category.confidence,
+      sources: category.sources,
+      ...(candidate ? { candidate } : {}),
+    })
+  }
+  for (const [index, parameter] of (value.parameters ?? []).entries()) {
+    const template = parameter.template?.pk
+    const candidate = template ? ofField('parameter', template) : undefined
+    out.push({
+      field: 'parameter',
+      key: template ? `parameter:template:${template}` : `parameter:index:${index}`,
+      path: 'research/1:parameters[]',
+      text: parameter.value,
+      value: parameter.value,
+      confidence: parameter.confidence,
+      sources: parameter.sources,
+      ...(parameter.alternatives ? { alternatives: parameter.alternatives } : {}),
+      ...(template ? { template_pk: template } : {}),
+      ...(candidate ? { candidate } : {}),
+    })
+  }
+  return out
+}
+
+/**
+ * The fields Research's catalogue output gives a level for. A value Review makes a Part candidate
+ * of is placed as Review selects it; one with no import target is shown only, as is any for an
+ * existing Part beyond a fill the operator confirmed.
+ */
+function researchFields(context: LotContext, candidates: readonly Candidate[]): LotField[] {
+  const research = currentOutput<ResearchV1Dto>(context.part, 'research/1')
+  if (!research) {
+    return []
+  }
+  const fields: LotField[] = []
+  for (const given of researchValues(research, candidates)) {
+    const shownOnly = researchShownOnly(context, given)
+    const operator =
+      shownOnly === undefined && context.spec !== undefined && given.candidate
+        ? given.candidate.current(context.spec) !== undefined
+        : given.field === 'parameter' && researchFillConfirmed(context, given)
+    const alternatives = (given.alternatives ?? []).map((other) => ({
+      value: other.value,
+      text: other.value,
+      confidence: other.confidence,
+      sources: count(other.sources),
+      path: `${given.path}.alternatives[]`,
+      editable: true,
+    }))
+    fields.push({
+      key: given.key,
+      field: given.field,
+      ...(given.template_pk ? { template_pk: given.template_pk } : {}),
+      step: 'research',
+      proposal_id: research.id,
+      value: given.value,
+      text: given.text,
+      confidence: given.confidence,
+      sources: count(given.sources),
+      path: given.path,
+      editable: given.candidate !== undefined,
+      determined: true,
+      conflict: alternatives.some((other) => other.text !== given.text),
+      alternatives,
+      asks: false,
+      operator,
+      ...(shownOnly && !operator ? { shownOnly } : {}),
+      notImportable: context.sharedDraft ? ['shared_draft'] : [],
+    })
+  }
+  fields.push(...researchManufacturerFields(context, research, candidates))
+  return fields
+}
+
+/** Whether the operator confirmed a key parameter fill for this lot's existing Part. */
+function researchFillConfirmed(context: LotContext, given: ResearchValue) {
+  const target = context.existing?.target
+  return (context.input.fillConfirmations ?? []).some(
+    (fill) =>
+      fill.lot_id === context.lot.id &&
+      fill.part_pk === target?.part_pk &&
+      fill.template_pk === given.template_pk,
+  )
+}
+
+function researchShownOnly(context: LotContext, given: ResearchValue): ShownOnlyReason | undefined {
+  const existing = context.existing
+  if (existing) {
+    const missing = (existing.candidate?.missing ?? []).some(
+      (item) => item.kind === 'parameter' && item.template === given.template_pk,
+    )
+    return given.field === 'parameter' && missing ? 'gap_fill_unconfirmed' : 'existing_part'
+  }
+  return given.candidate ? undefined : 'no_import_target'
+}
+
+/**
+ * Research's manufacturer choice is placed as the MPN and manufacturer when Review chooses it;
+ * otherwise it has no import target, and with its alternatives it is shown only.
+ */
+function researchManufacturerFields(
+  context: LotContext,
+  research: Research,
+  candidates: readonly Candidate[],
+): LotField[] {
+  const own = research.value.manufacturer
+  const chosen = candidates.some(
+    (candidate) => candidate.field === 'mpn' && candidate.proposal_id === research.id,
+  )
+  if (!own || chosen) {
+    return []
+  }
+  const base = {
+    step: 'research' as const,
+    proposal_id: research.id,
+    determined: true,
+    asks: false,
+    operator: false,
+    shownOnly: context.existing ? ('existing_part' as const) : ('no_import_target' as const),
+    notImportable: [],
+    editable: false,
+    conflict: false,
+  }
+  const company = own.company
+  return [
+    {
+      ...base,
+      key: 'research_mpn',
+      field: 'mpn',
+      value: own.mpn,
+      text: own.mpn,
+      confidence: own.confidence,
+      sources: count(own.sources),
+      path: 'research/1:manufacturer',
+      alternatives: (own.alternatives ?? []).map((other) => ({
+        value: other.value,
+        text: other.value,
+        confidence: other.confidence,
+        sources: count(other.sources),
+        path: 'research/1:manufacturer.alternatives[]',
+        editable: false,
+      })),
+    },
+    {
+      ...base,
+      key: 'research_manufacturer',
+      field: 'manufacturer',
+      value: company.choice === 'existing' ? company.reference : company.name,
+      text:
+        company.choice === 'existing'
+          ? context.part.label(company.reference.observation_id, 'The chosen manufacturer')
+          : company.name,
+      confidence: company.confidence,
+      sources: count(company.sources),
+      path: 'research/1:manufacturer.company',
+      alternatives: [],
+    },
+  ]
+}
+
+/** Research's aliases and cross-references: Match searches aliases, but neither fills a field. */
+function amendmentFields(context: LotContext): LotField[] {
+  const fields: LotField[] = []
+  for (const amendment of lotOutputs<ResearchIdentityV1Dto>(context, 'research-identity/1')) {
+    const base = {
+      step: 'research' as const,
+      proposal_id: amendment.id,
+      determined: true,
+      asks: false,
+      operator: false,
+      shownOnly: 'no_import_target' as const,
+      notImportable: [],
+      editable: false,
+      conflict: false,
+      alternatives: [],
+    }
+    for (const [index, alias] of (amendment.value.aliases ?? []).entries()) {
+      fields.push({
+        ...base,
+        key: `alias:${amendment.id}:${index}`,
+        field: 'alias',
+        value: alias.value,
+        text: alias.value,
+        confidence: alias.confidence,
+        sources: count(alias.sources),
+        path: 'research-identity/1:aliases[]',
+      })
+    }
+    for (const [index, reference] of (amendment.value.cross_references ?? []).entries()) {
+      fields.push({
+        ...base,
+        key: `cross_reference:${amendment.id}:${index}`,
+        field: 'cross_reference',
+        value: reference.mpn,
+        text: reference.manufacturer
+          ? `${reference.mpn} · ${reference.manufacturer}`
+          : reference.mpn,
+        confidence: reference.confidence,
+        sources: count(reference.sources),
+        path: 'research-identity/1:cross_references[]',
+      })
+    }
+  }
+  return fields
+}

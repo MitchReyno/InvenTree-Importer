@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg'
 import { canonicalRecord } from '@invimport/contracts/json'
-import type {
-  CaptureSnapshotDto,
-  MatchIdentityDto,
-  MatchKeyDto,
-  MergedIdentityFieldDto,
+import {
+  confirmedSearched,
+  type CaptureSnapshotDto,
+  type MatchIdentityDto,
+  type MatchKeyDto,
+  type MergedIdentityFieldDto,
 } from '@invimport/contracts'
 import {
   identityProposals,
@@ -87,33 +88,6 @@ function contradicts(confirmed: readonly MatchKeyDto[], merged: readonly MergedI
       return skus.length > 0 && !skus.some((field) => mpnKey(field.value) === mpnKey(key.sku))
     }
     return false
-  })
-}
-
-/**
- * Whether Match's latest search already searched every confirmed identifier as strongly as the
- * operator confirmed it: an MPN with an agreeing maker, and a SKU. A maker the operator adds to a
- * weak MPN, or a SKU never searched, changes the keys a search uses, so it isn't covered.
- */
-export function confirmedSearched(
-  confirmed: readonly MatchKeyDto[],
-  searched: readonly MatchKeyDto[],
-) {
-  return confirmed.every((key) => {
-    if (key.kind === 'mpn') {
-      return searched.some(
-        (other) =>
-          other.kind === 'mpn' &&
-          mpnKey(other.mpn) === mpnKey(key.mpn) &&
-          (key.manufacturer === undefined ||
-            (other.manufacturer !== undefined &&
-              companiesAgree(key.manufacturer, other.manufacturer))),
-      )
-    }
-    if (key.kind === 'sku') {
-      return searched.some((other) => other.kind === 'sku' && mpnKey(other.sku) === mpnKey(key.sku))
-    }
-    return true
   })
 }
 

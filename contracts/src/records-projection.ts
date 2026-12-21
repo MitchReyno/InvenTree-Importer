@@ -27,8 +27,8 @@ import {
   lotProposedValues,
   partProposedValues,
   type ConfirmedValue,
+  proposalsBySubject,
   proposedLocations,
-  researchCatalogue,
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
 import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
@@ -164,43 +164,7 @@ export interface RecordsInput {
   mediaKinds?: MediaKinds
 }
 
-function stepOf(stage: string): Step {
-  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
-}
-
 type Proposed = { proposal: Proposal; step: Step; current: boolean }
-
-/** Every retained proposal about each subject, with the step that made it. */
-function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
-  const bySubject = new Map<string, Proposed[]>()
-  for (const job of processing?.jobs ?? []) {
-    for (const retained of job.proposals) {
-      const subject = retained.value.subject_id
-      // Research's typed values are attributed, and assessed, through the catalogue shape.
-      const value = retained.value as { schema_version: string }
-      const proposal =
-        value.schema_version === 'research/1'
-          ? {
-              ...retained,
-              value: {
-                ...retained.value,
-                catalogue: researchCatalogue(retained.value as ResearchV1Dto),
-              } as Proposal['value'],
-            }
-          : retained
-      bySubject.set(subject, [
-        ...(bySubject.get(subject) ?? []),
-        {
-          proposal,
-          step: stepOf(job.stage),
-          // A proposal is current while its job is and it has not itself gone stale.
-          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
-        },
-      ])
-    }
-  }
-  return bySubject
-}
 
 /**
  * The PK a spec reference names, for comparing with a proposal's existing record. A draft names

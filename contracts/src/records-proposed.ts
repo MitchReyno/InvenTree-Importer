@@ -29,6 +29,7 @@ import type {
   BatchRecordDto,
   FillSourceDto,
   RecordConfirmChangeDto,
+  RecordOriginDto,
   RecordProposedValueDto,
 } from './records.ts'
 
@@ -70,6 +71,44 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
     supplier: null,
     ...(value.description ? { description: value.description } : {}),
   } as CatalogueProposalDto
+}
+
+type Step = Extract<RecordOriginDto, { kind: 'step' }>['step']
+
+export function stepOf(stage: string): Step {
+  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
+}
+
+/** Every retained proposal about each subject, with the step that made it. */
+export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
+  const bySubject = new Map<string, (StepProposal & { step: Step })[]>()
+  for (const job of processing?.jobs ?? []) {
+    for (const retained of job.proposals) {
+      const subject = retained.value.subject_id
+      // Research's typed values are attributed, and assessed, through the catalogue shape.
+      const value = retained.value as { schema_version: string }
+      const proposal =
+        value.schema_version === 'research/1'
+          ? {
+              ...retained,
+              value: {
+                ...retained.value,
+                catalogue: researchCatalogue(retained.value as ResearchV1Dto),
+              } as Proposal['value'],
+            }
+          : retained
+      bySubject.set(subject, [
+        ...(bySubject.get(subject) ?? []),
+        {
+          proposal,
+          step: stepOf(job.stage),
+          // A proposal is current while its job is and it has not itself gone stale.
+          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
+        },
+      ])
+    }
+  }
+  return bySubject
 }
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
@@ -116,10 +155,10 @@ function citingEvidence(
 }
 
 /** Identity text as Match keys it: trimmed, with runs of whitespace as one space. */
-const asKey = (value: string | undefined) => value?.trim().replace(/\s+/gu, ' ')
+export const asKey = (value: string | undefined) => value?.trim().replace(/\s+/gu, ' ')
 
 /** The lot's merged identity MPN and maker, as Match has them now. */
-function mergedOf(lot: MatchLotDto | undefined) {
+export function mergedOf(lot: MatchLotDto | undefined) {
   const fields = lot?.merged ?? []
   return {
     mpn: fields.find((field) => field.field === 'mpn'),
@@ -148,7 +187,7 @@ function observedManufacturer(
     : null
 }
 
-interface PartInput {
+export interface PartInput {
   /** Whether each evidence version is a photo or a document. */
   media: MediaKinds
   part: Part
@@ -163,7 +202,7 @@ interface PartInput {
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
-function currentOutput<T>(input: PartInput, schema: string) {
+export function currentOutput<T>(input: PartInput, schema: string) {
   for (const subject of input.subjects) {
     const found = (input.proposals.get(subject) ?? []).find(
       (entry) =>
@@ -177,7 +216,7 @@ function currentOutput<T>(input: PartInput, schema: string) {
   return undefined
 }
 
-interface Candidate {
+export interface Candidate {
   field: RecordProposedValueDto['field']
   label: string
   value: string
@@ -255,7 +294,7 @@ function confirmedMaker(
 }
 
 /** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
-function candidatesOf(input: PartInput): Candidate[] {
+export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
   const catalogue = research ? researchCatalogue(research.value) : undefined
   const assessed = new Map(
@@ -386,7 +425,7 @@ function proposalById(input: PartInput, id: string) {
 }
 
 /** One stage's MPN or manufacturer for the lot: the value, and the level and sources behind it. */
-interface IdentityValue {
+export interface IdentityValue {
   value: string
   step: 'examine' | 'research'
   proposal_id: string
@@ -428,7 +467,7 @@ function identityEvidence(
 }
 
 /** A merged identity field as the stage value it came from; an operator's is no stage's. */
-function mergedValue(
+export function mergedValue(
   input: PartInput,
   field: MergedIdentityFieldDto | undefined,
 ): IdentityValue | undefined {
@@ -445,6 +484,20 @@ function mergedValue(
   }
 }
 
+/**
+ * The MPN or manufacturer Examine's identity names: the first candidate with an MPN, and the
+ * maker when it has a name, otherwise the first candidate with a manufacturer.
+ */
+export function examinePick(identity: ExamineIdentityV2Dto, field: 'mpn' | 'manufacturer') {
+  if (field === 'manufacturer') {
+    return (
+      asKey(identity.maker?.name) ??
+      identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean)
+    )
+  }
+  return identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+}
+
 /** Examine's own value for a field, from the lot's identity, as Match first merged it. */
 function examineValue(
   input: PartInput,
@@ -459,11 +512,7 @@ function examineValue(
   if (identity?.schema_version !== 'examine-identity/2') {
     return undefined
   }
-  const named =
-    field === 'manufacturer'
-      ? (asKey(identity.maker?.name) ??
-        identity.candidates.map((candidate) => asKey(candidate.manufacturer)).find(Boolean))
-      : identity.candidates.map((candidate) => asKey(candidate.mpn)).find(Boolean)
+  const named = examinePick(identity, field)
   if (!named) {
     return undefined
   }
