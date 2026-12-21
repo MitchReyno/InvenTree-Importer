@@ -3608,6 +3608,11 @@ Searches: `COMMAND_FRAME_LIMIT`, `COMMAND_PROTOCOL`, `LEGACY_COMMAND_PROTOCOLS`,
   - A saved list whose reread failed kept its failure state under a credential change, without the earlier-sign-in mark. It is now marked, and keeps Try again.
 - Impact check: the failed-list change is read by `catalogLine`, the card's list warning, `listRead` (Try again stays, since the reread failed) and the picker's earlier-sign-in note, which replaces the failure note for this case. The fixture change affects only the fixture page and its test.
 
+## 2026-12-21 — Task 20 review round 3 (Codex, 14dc71d29)
+
+- Codex declined its shell at first and was resumed. No blocking findings; the failed-list fix behaves as intended.
+- One low, fixture-only finding: under `?models=setup_token` a saved key's read landed the setup token's built-in list. This is the same class as round 2's fixture finding (the simulated read ignored the version's method). So rather than patch the case, the fixture now decides every landed read by the method in one place (`landedList`): a key's version lands the current list from the API, a setup token's the same again, any other the current list. Tested in both fixture states.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.

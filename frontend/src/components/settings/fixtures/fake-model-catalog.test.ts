@@ -32,8 +32,10 @@ describe('the fixture’s model catalogue', () => {
     expect(after.claude.read_underway).toBe(false)
   })
 
-  test('a published check list is current, from the API, until the save’s read lands', async () => {
-    const catalog = fakeModelCatalog('current')
+  test.each(['current', 'setup_token'] as const)(
+    'a published key list in the %s fixture is current, then the read lands the key’s list',
+    async (fixtureState) => {
+    const catalog = fakeModelCatalog(fixtureState)
     const checked = (await lists(catalog)).claude.models.slice(0, 2)
 
     catalog.published('claude', 'api_key', checked, '2026-12-21T01:00:00.000Z')
@@ -49,8 +51,10 @@ describe('the fixture’s model catalogue', () => {
       authentication: 'api_key',
       source: 'api',
       read_underway: false,
+      builtin: false,
     })
-  })
+  },
+  )
 
   test('a list from an earlier sign-in keeps its mark while it is read again', async () => {
     const catalog = fakeModelCatalog('stale')

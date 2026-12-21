@@ -173,18 +173,29 @@ export function fakeModelCatalog(state: FixtureListState) {
     landsAt.claude = Number.POSITIVE_INFINITY
   }
 
+  /**
+   * What a read lands, by the method of the version it reads: a key's version is read from the
+   * models API; a setup token's read answers the same again; any other lands the current list.
+   */
+  function landedList(
+    provider: AgentProviderId,
+    authentication: AgentProviderCatalogDto['authentication'],
+  ): AgentProviderCatalogDto {
+    const read = (provider === 'claude' ? claudeList : codexList)
+    if (authentication === 'api_key') {
+      return { ...read('current'), authentication, source: 'api', cli_version: null }
+    }
+
+    return read(state === 'setup_token' ? state : 'current')
+  }
+
   function land(provider: AgentProviderId) {
     const due = landsAt[provider]
     if (due === undefined || Date.now() < due) {
       return
     }
     delete landsAt[provider]
-    // A setup token's read answers the same again; every other read lands the current list.
-    const landed = state === 'setup_token' ? state : 'current'
-    const read = (provider === 'claude' ? claudeList : codexList)(landed)
-    // A key's version is read from the models API, under the method it was published for.
-    const byKey = lists[provider].authentication === 'api_key'
-    const list = byKey ? { ...read, authentication: 'api_key' as const, source: 'api' as const, cli_version: null } : read
+    const list = landedList(provider, lists[provider].authentication)
     const now = new Date().toISOString()
     // A read that lands a list stamps it, as the server does when it publishes one.
     // TODO(#1021): a reread that lands no list keeps its first attempt time; the server stamps it.
