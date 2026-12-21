@@ -114,9 +114,10 @@ export const SessionStageAskArgs = object({
   ),
   /**
    * The lot can't be approved while the question is open. Only for a question about a live lot
-   * the session works on, which the handler checks.
+   * the session works on, which the handler checks. False is the same as leaving it out, as
+   * models send it explicitly.
    */
-  blocks_approval: Type.Optional(Type.Literal(true)),
+  blocks_approval: Type.Optional(Type.Boolean()),
 })
 export const FLAG_TEXT_MAX_CHARACTERS = 500
 const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])

@@ -294,11 +294,8 @@ const lotValue = <F extends string, V extends TSchema>(field: F, value: V) =>
     ]),
     from: Type.Union([
       object({ kind: Type.Literal('operator') }),
-      object({
-        kind: Type.Literal('agent'),
-        stage: Type.Union([Type.Literal('examine'), Type.Literal('research')]),
-        proposal_id: Id,
-      }),
+      // The four facts come only from Examine's `examine-facts/1`.
+      object({ kind: Type.Literal('agent'), stage: Type.Literal('examine'), proposal_id: Id }),
       Type.Null(),
     ]),
     /** How BI-071's rule uses it now; a value from a stale record is not used. */
@@ -307,22 +304,31 @@ const lotValue = <F extends string, V extends TSchema>(field: F, value: V) =>
     ref: Digest,
   })
 
+/** One schema for each of `RELIED_VALUE_FIELDS`, in its order. */
+export const LOT_VALUE_SCHEMAS = [
+  lotValue('quantity', Quantity),
+  lotValue('packaging', packagingValue),
+  lotValue('date_code', valueText),
+  lotValue('condition', valueText),
+] as const
+/** Typed as a list of any of the four, so the generated client's tuple type is assignable to it. */
+type LotValues = Static<(typeof LOT_VALUE_SCHEMAS)[number]>[]
+
 /**
  * Research: a lot's quantity, packaging, date code and condition in force, each with who gave it,
- * how it is used and the reference an output names when it uses it.
+ * how it is used and the reference an output names when it uses it, in that order.
  */
 export const BriefValuesEntry = object({
   kind: Type.Literal('values'),
   lot_id: Id,
-  values: Type.Array(
-    Type.Union([
-      lotValue('quantity', Quantity),
-      lotValue('packaging', packagingValue),
-      lotValue('date_code', valueText),
-      lotValue('condition', valueText),
-    ]),
-    { minItems: 4, maxItems: 4, uniqueItems: true },
-  ),
+  // `prefixItems`, as `Type.Tuple` writes draft-07's array `items`, which strict 2020 AJV refuses.
+  values: Type.Unsafe<LotValues>({
+    type: 'array',
+    prefixItems: LOT_VALUE_SCHEMAS,
+    items: false,
+    minItems: LOT_VALUE_SCHEMAS.length,
+    maxItems: LOT_VALUE_SCHEMAS.length,
+  }),
 })
 
 /** Images: another lot's item seen on the same evidence, to keep out of frame. */

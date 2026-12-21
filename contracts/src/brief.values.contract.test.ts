@@ -37,9 +37,34 @@ test('a values entry gives each of the lot’s four facts in force, who gave it,
   // A packaging Keep can't confirm keeps its typed form, its seal unread.
   validate('BriefPage', page(withValue(1, { value: { kind: 'cut tape', seal: 'unknown' } })))
   validate('BriefPage', page(withValue(3, { value: 'unopened', from: facts, used: 'provisional' })))
+})
+
+test('the four facts come only from Examine', () => {
   validate(
     'BriefPage',
-    page(withValue(2, { from: { kind: 'agent', stage: 'research', proposal_id: id(22) } })),
+    page(withValue(2, { from: { kind: 'agent', stage: 'examine', proposal_id: id(22) } })),
+  )
+  assert.throws(() =>
+    validate(
+      'BriefPage',
+      page(withValue(2, { from: { kind: 'agent', stage: 'research', proposal_id: id(22) } })),
+    ),
+  )
+})
+
+test('a values entry holds each field once, in the order quantity, packaging, date code, condition', () => {
+  const [quantity, packaging, dateCode, condition] = values.values
+  // The control: the same four in order.
+  validate('BriefPage', page({ ...values, values: [quantity, packaging, dateCode, condition] }))
+  const condition2 = { ...dateCode, field: 'condition', value: 'unopened' }
+  assert.throws(() =>
+    validate(
+      'BriefPage',
+      page({ ...values, values: [quantity, packaging, condition2, condition] }),
+    ),
+  )
+  assert.throws(() =>
+    validate('BriefPage', page({ ...values, values: [packaging, quantity, dateCode, condition] })),
   )
 })
 

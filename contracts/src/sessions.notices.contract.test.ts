@@ -107,15 +107,17 @@ describe('blocks_approval', () => {
     ],
   }
 
-  test('a `/7` question may block approval', () => {
+  test('a `/7` question may block approval, and may say false, meaning it does not', () => {
     validate('SessionStageAskArgs', ask)
     validate('SessionStageAskArgs', { ...ask, blocks_approval: true })
+    validate('SessionStageAskArgs', { ...ask, blocks_approval: false })
   })
 
-  test('a `/2` question may not, and the mark is only ever true', () => {
+  test('a `/2` question may not, and the mark is a boolean', () => {
     validate('SessionAskArgsV2', ask)
     assert.throws(() => validate('SessionAskArgsV2', { ...ask, blocks_approval: true }))
-    assert.throws(() => validate('SessionStageAskArgs', { ...ask, blocks_approval: false }))
+    assert.throws(() => validate('SessionAskArgsV2', { ...ask, blocks_approval: false }))
+    assert.throws(() => validate('SessionStageAskArgs', { ...ask, blocks_approval: 'yes' }))
   })
 })
 

@@ -124,7 +124,7 @@ const WAIT_WORDS: Record<SessionContinuationWait, string> = {
   match: 'Match clears the lot',
   identity: "the lot's identity is current again",
   inventory: "the lot's Research and Images are current",
-  notices_settling: 'the notices of the operator’s recent changes settle',
+  notices_settling: "the notices of the operator's recent changes settle",
 }
 
 /** What the server must settle first, as one phrase: "Match clears the lot and …". */

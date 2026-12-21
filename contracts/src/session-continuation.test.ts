@@ -23,10 +23,10 @@ test('a session may wait for the notices of the operator’s changes to settle',
 test('its words say the session continues once the notices settle', () => {
   assert.strictEqual(
     continuationWaitWords(['notices_settling']),
-    'the notices of the operator’s recent changes settle',
+    "the notices of the operator's recent changes settle",
   )
   assert.strictEqual(
     continuationAdvice(settling),
-    'The queued session continues once the notices of the operator’s recent changes settle.',
+    "The queued session continues once the notices of the operator's recent changes settle.",
   )
 })
