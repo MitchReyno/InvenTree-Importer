@@ -28,9 +28,9 @@ function change(root, location, progress) {
   return { ...location, title, artifacts, ...counts }
 }
 
-function inventory(root, progress = []) {
+function inventory(root, progress = [], { staged = false } = {}) {
   const tasks = new Map(progress.map((row) => [row.name, row]))
-  const rows = readPlanning(root).map((row) =>
+  const rows = readPlanning(root, { staged }).map((row) =>
     change(root, row, row.historical ? undefined : tasks.get(row.name)),
   )
   for (const name of tasks.keys()) {
@@ -68,6 +68,7 @@ if (require.main === module) {
   const { values, positionals } = parseArgs({
     options: {
       'validate-only': { type: 'boolean' },
+      staged: { type: 'boolean' },
       priority: { type: 'string' },
       history: { type: 'boolean' },
       json: { type: 'boolean' },
@@ -77,6 +78,9 @@ if (require.main === module) {
   if (positionals.length > 1) {
     throw new Error('Supply one legacy ID or name')
   }
+  if (values.staged && !values['validate-only']) {
+    throw new Error('Use --staged only with --validate-only')
+  }
   const root = process.cwd()
   const progress = values['validate-only']
     ? []
@@ -85,7 +89,7 @@ if (require.main === module) {
   if (values.priority !== undefined && !priorities.includes(values.priority)) {
     throw Error('Unknown priority')
   }
-  const rows = inventory(root, progress)
+  const rows = inventory(root, progress, { staged: values.staged })
   const result = lookup(rows, positionals[0], values)
   if (!values['validate-only']) {
     console.log(values.json ? JSON.stringify(result, null, 2) : result.map(display).join('\n'))

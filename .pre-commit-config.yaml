@@ -40,9 +40,33 @@ repos:
         pass_filenames: false
       - id: remark
         name: remark (format and lint changed Markdown)
-        entry: pnpm exec remark --frail --output --
+        entry: node tooling/docs/format-changed-markdown.cjs
         language: system
-        types: [markdown]
+        files: (?i)\.(?:md|markdown|mdown|mkdn|mkd|mkdown|mdwn|ron)$
+      # Same checks as the Lint / Markdown CI job. Backlog always runs because CI runs it on
+      # every change. docs:check always runs because any tracked path can be a link target.
+      # Prose lint inspects the staged diff, including deletions, using CI's path selection.
+      - id: openspec-backlog
+        name: Validate change-local decisions
+        entry: node tooling/openspec/backlog.cjs --validate-only --staged
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: docs-check
+        name: Check documentation against HEAD
+        entry: pnpm docs:check --staged
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: lint-markdown
+        name: Lint Markdown
+        entry: node tooling/docs/lint-tracked-markdown.cjs
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
       # Last, so it judges the staged content the other hooks have accepted. See docs/impact-analysis.md.
       - id: impact-analysis
         name: Impact analysis acknowledged for the staged changes

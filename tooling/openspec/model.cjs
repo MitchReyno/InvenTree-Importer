@@ -130,12 +130,33 @@ function dirs(base) {
     .map((entry) => entry.name)
 }
 
-function changePaths(root) {
-  const base = join(root, 'openspec/changes')
-  return [
-    ...dirs(base).filter((n) => n !== 'archive'),
-    ...dirs(join(base, 'archive')).map((n) => 'archive/' + n),
-  ].map((dir) => ({
+function dirsFromPaths(paths, prefix, skip) {
+  const names = new Set()
+  for (const path of paths) {
+    if (!path.startsWith(prefix)) {
+      continue
+    }
+    const rest = path.slice(prefix.length)
+    // Files such as `.gitkeep` sit beside change directories; only a nested path is a change.
+    if (!rest.includes('/')) {
+      continue
+    }
+    const name = rest.split('/')[0]
+    if (name && name !== skip && !name.startsWith('.')) {
+      names.add(name)
+    }
+  }
+  return [...names]
+}
+
+function changePaths(root, paths) {
+  const active = paths
+    ? dirsFromPaths(paths, 'openspec/changes/', 'archive')
+    : dirs(join(root, 'openspec/changes')).filter((n) => n !== 'archive')
+  const archived = paths
+    ? dirsFromPaths(paths, 'openspec/changes/archive/')
+    : dirs(join(root, 'openspec/changes/archive'))
+  return [...active, ...archived.map((n) => 'archive/' + n)].map((dir) => ({
     path: 'openspec/changes/' + dir,
     name: dir.replace(/^archive\/(?:\d{4}-\d\d-\d\d-)?/, ''),
     historical: dir.startsWith('archive/'),

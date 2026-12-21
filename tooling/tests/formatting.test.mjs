@@ -21,7 +21,7 @@ const impactAnalysisFiles = readdirSync(join(root, 'tooling/impact-analysis')).m
   (name) => `tooling/impact-analysis/${name}`,
 )
 
-function fixture(t, { impactGate = false } = {}) {
+function fixture(t, { impactGate = false, markdownLint = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'invimport-format-test-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   for (const file of [
@@ -43,6 +43,9 @@ function fixture(t, { impactGate = false } = {}) {
     'tooling/test-placement/eslint.mjs',
     'tooling/test-placement/intake-rules.cjs',
     'tooling/test-placement/suites.mjs',
+    'tooling/docs/remark-files.cjs',
+    'tooling/docs/format-changed-markdown.cjs',
+    'tooling/docs/markdown-ci-paths.cjs',
     ...impactAnalysisFiles,
     // The typed rules need each package's TypeScript project.
     'intake-server/tsconfig.json',
@@ -61,11 +64,13 @@ function fixture(t, { impactGate = false } = {}) {
   const env = { ...process.env, UV_NO_SYNC: '1' }
   delete env.VIRTUAL_ENV
   // The impact-analysis gate has its own tests; here it would block every formatting commit.
-  if (impactGate) {
-    delete env.SKIP
-  } else {
-    env.SKIP = 'impact-analysis'
-  }
+  // The Markdown CI hooks need this repository's docs tree, which the fixture does not copy.
+  const markdownCiHooks = [
+    'openspec-backlog',
+    'docs-check',
+    ...(markdownLint ? [] : ['lint-markdown']),
+  ]
+  env.SKIP = (impactGate ? markdownCiHooks : ['impact-analysis', ...markdownCiHooks]).join(',')
   const run = (command, args, status = 0) => {
     const result = spawnSync(command, args, { cwd, env, encoding: 'utf8', timeout: 120_000 })
     assert.equal(result.error, undefined)
@@ -297,4 +302,138 @@ test('shared readability hook rejects missing separation without rewriting or st
   hook('eslint-readability')
   assert.equal(read('intake-server/src/fixtures/protocol.ts'), preserved)
   assert.equal(read('contracts/src/generated/protocol.ts'), preserved)
+})
+
+test('pre-commit runs the Lint / Markdown CI checks before impact analysis', () => {
+  const config = readFileSync(join(root, '.pre-commit-config.yaml'), 'utf8')
+  const hooks = [...config.matchAll(/^\s+- id: (\S+)/gm)].map((match) => match[1])
+  assert.deepEqual(hooks.slice(-4), [
+    'openspec-backlog',
+    'docs-check',
+    'lint-markdown',
+    'impact-analysis',
+  ])
+  assert.match(config, /entry: node tooling\/openspec\/backlog\.cjs --validate-only --staged\n/)
+  assert.match(config, /entry: pnpm docs:check --staged\n/)
+  assert.match(config, /entry: node tooling\/docs\/lint-tracked-markdown\.cjs\n/)
+})
+
+test('the markdown lint hook rejects a bare URL and leaves valid Markdown alone', (t) => {
+  const { cwd, write, read, git, hook } = fixture(t, { markdownLint: true })
+  // The fixture links the real backend tree, including `.venv`; honour the repository ignores.
+  cpSync(join(root, '.gitignore'), join(cwd, '.gitignore'))
+  mkdirSync(join(cwd, 'tooling/docs'), { recursive: true })
+  mkdirSync(join(cwd, 'tooling/impact-analysis'), { recursive: true })
+  cpSync(
+    join(root, 'tooling/docs/lint-tracked-markdown.cjs'),
+    join(cwd, 'tooling/docs/lint-tracked-markdown.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/docs/markdown-ci-paths.cjs'),
+    join(cwd, 'tooling/docs/markdown-ci-paths.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/impact-analysis/git.cjs'),
+    join(cwd, 'tooling/impact-analysis/git.cjs'),
+  )
+  write('ok.md', '# Title\n\nA sentence.\n')
+  git('add', '--', '.gitignore', 'ok.md')
+  hook('lint-markdown')
+  write('scratch.md', '# Title\n\nSee https://example.com\n')
+  hook('lint-markdown')
+  write('bad.md', '# Title\n\nSee https://example.com\n')
+  git('add', 'bad.md')
+  const output = hook('lint-markdown', 1)
+  assert.match(output, /bad\.md/)
+  git('rm', '-f', 'bad.md')
+  write('note.mdown', '# Title\n\nSee https://example.com\n')
+  git('add', 'note.mdown')
+  const mdown = hook('lint-markdown', 1)
+  assert.match(mdown, /note\.mdown/)
+  git('rm', '-f', 'note.mdown')
+  write('docs/d.md', '# Title\n\nA sentence.\n')
+  write('docs/[draft].md', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'docs/d.md', 'docs/[draft].md')
+  const globbed = hook('lint-markdown', 1)
+  assert.match(globbed, /\[draft\]\.md/)
+  git('rm', '-f', '--', 'docs/d.md', 'docs/[draft].md')
+  write('docs/draft.md', '# Title\n\nA sentence.\n')
+  write('docs/@(draft).md', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'docs/draft.md', 'docs/@(draft).md')
+  const extglob = hook('lint-markdown', 1)
+  assert.match(extglob, /@\(draft\)\.md/)
+  git('rm', '-f', '--', 'docs/draft.md', 'docs/@(draft).md')
+  write('ok.md', '# Title\n\nA sentence.\n')
+  write('note.mdwn', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'ok.md', 'note.mdwn')
+  const mdwn = hook('lint-markdown', 1)
+  assert.match(mdwn, /note\.mdwn/)
+  git('rm', '-f', 'note.mdwn')
+  write('ignored.md', '# Title\n\nSee https://example.com\n')
+  git('add', '-f', 'ignored.md')
+  write('.gitignore', read('.gitignore') + '\nignored.md\n')
+  git('add', '.gitignore')
+  hook('lint-markdown')
+  hook('remark')
+  assert.equal(read('ignored.md'), '# Title\n\nSee https://example.com\n')
+})
+
+test('glob Markdown is formatted in place and local excludes do not hide lint failures', (t) => {
+  const { cwd, write, read, git, hook } = fixture(t, { markdownLint: true })
+  cpSync(join(root, '.gitignore'), join(cwd, '.gitignore'))
+  mkdirSync(join(cwd, 'tooling/docs'), { recursive: true })
+  mkdirSync(join(cwd, 'tooling/impact-analysis'), { recursive: true })
+  cpSync(
+    join(root, 'tooling/docs/lint-tracked-markdown.cjs'),
+    join(cwd, 'tooling/docs/lint-tracked-markdown.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/docs/markdown-ci-paths.cjs'),
+    join(cwd, 'tooling/docs/markdown-ci-paths.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/impact-analysis/git.cjs'),
+    join(cwd, 'tooling/impact-analysis/git.cjs'),
+  )
+  write('.gitignore', read('.gitignore'))
+  write('docs/d.md', '# Title\n\nA sentence.\n')
+  write('docs/[draft].md', '# Title\n\nA sentence.\n')
+  git('add', '--', '.gitignore', 'docs/d.md', 'docs/[draft].md')
+  write('docs/[draft].md', '# Title\n\nA sentence.\n\n')
+  git('add', '--', 'docs/[draft].md')
+  hook('remark', 1)
+  assert.equal(read('docs/d.md'), '# Title\n\nA sentence.\n')
+  write('docs/[draft].md', '# Title\n\nSee https://example.com\n')
+  git('add', '--', 'docs/[draft].md')
+  appendFileSync(join(cwd, git('rev-parse', '--git-path', 'info/exclude').trim()), '\n*draft*\n')
+  const excluded = hook('lint-markdown', 1)
+  assert.match(excluded, /\[draft\]\.md/)
+})
+
+test('a workflow change still lints tracked Markdown that CI would select', (t) => {
+  const { cwd, write, git, hook } = fixture(t, { markdownLint: true })
+  cpSync(join(root, '.gitignore'), join(cwd, '.gitignore'))
+  mkdirSync(join(cwd, 'tooling/docs'), { recursive: true })
+  mkdirSync(join(cwd, 'tooling/impact-analysis'), { recursive: true })
+  mkdirSync(join(cwd, '.github/workflows'), { recursive: true })
+  cpSync(
+    join(root, 'tooling/docs/lint-tracked-markdown.cjs'),
+    join(cwd, 'tooling/docs/lint-tracked-markdown.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/docs/markdown-ci-paths.cjs'),
+    join(cwd, 'tooling/docs/markdown-ci-paths.cjs'),
+  )
+  cpSync(
+    join(root, 'tooling/impact-analysis/git.cjs'),
+    join(cwd, 'tooling/impact-analysis/git.cjs'),
+  )
+  write('ok.md', '# Title\n\nA sentence.\n')
+  write('note.mdwn', '# Title\n\nSee https://example.com\n')
+  git('add', '--', '.gitignore', 'ok.md', 'note.mdwn')
+  git('commit', '-qm', 'markdown')
+  write('.github/workflows/lint.yml', 'name: Lint\n')
+  git('add', '.github/workflows/lint.yml')
+  const output = hook('lint-markdown', 1)
+  assert.match(output, /note\.mdwn/)
 })

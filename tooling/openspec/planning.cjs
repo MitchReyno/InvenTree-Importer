@@ -6,6 +6,7 @@ const { isDeepStrictEqual } = require('node:util')
 const YAML = require('yaml')
 const { changePaths, validate, validateFields } = require('./model.cjs')
 const { identifier, proofCheck, slugCheck } = require('./allocation.cjs')
+const { trackedFiles, readTrackedText } = require('../impact-analysis/git.cjs')
 const fields = new Set(
   'id allocation previousName type priority size conditions intent evidence decision blocker delivery prerequisites priorChange replacement'.split(
     ' ',
@@ -183,20 +184,45 @@ function owners(rows) {
   }
   return validate(rows)
 }
-function readPlanning(root) {
+function indexTree(root) {
+  const entries = trackedFiles(root, { kind: 'index' })
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]))
+  return {
+    paths: entries.map((entry) => entry.path),
+    has(path) {
+      return byPath.has(path)
+    },
+    read(path) {
+      const entry = byPath.get(path)
+      if (!entry || (entry.mode !== '100644' && entry.mode !== '100755')) {
+        throw Error('Invalid metadata file')
+      }
+      const text = readTrackedText(root, { kind: 'index' }, path)
+      if (text === null || Buffer.byteLength(text) > limit) {
+        throw Error('Invalid metadata file')
+      }
+      return text
+    },
+  }
+}
+
+function readPlanning(root, { staged = false } = {}) {
+  const tree = staged ? indexTree(root) : null
+  const present = (path) =>
+    tree ? tree.has(path) : Boolean(fs.lstatSync(join(root, path), { throwIfNoEntry: false }))
   for (const file of ['docs/PLANNED_FUNCTIONALITY.md', 'openspec/register-retired.txt']) {
-    if (fs.lstatSync(join(root, file), { throwIfNoEntry: false })) {
+    if (present(file)) {
       throw Error('Obsolete ' + file)
     }
   }
 
   return owners(
-    changePaths(root).map((loc) => {
-      if (fs.lstatSync(join(root, loc.path, 'planning.json'), { throwIfNoEntry: false })) {
+    changePaths(root, tree?.paths).map((loc) => {
+      if (present(loc.path + '/planning.json')) {
         throw Error('Obsolete planning.json')
       }
-      const file = join(root, loc.path, '.openspec.yaml')
-      const data = parse(snapshot(file))
+      const file = loc.path + '/.openspec.yaml'
+      const data = parse(tree ? tree.read(file) : snapshot(join(root, file)))
       return { ...loc, ...data, legacyIds: data.id ? [data.id] : [] }
     }),
   )
