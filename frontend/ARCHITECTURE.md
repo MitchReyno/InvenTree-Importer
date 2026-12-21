@@ -15,7 +15,7 @@ Follow the [API access contract](../openspec/specs/frontend-api-access/spec.md).
 
 Bootstrap establishes scope and supplies the ephemeral CSRF token. Treat a missing feature client as unavailable. Distinguish API availability, stream coverage, inventory reachability and provider readiness. Success in one says nothing about the others.
 
-Before changing layout read the [original prototype and screenshots](../docs/bench-intake/reference/README.md), [design system](../openspec/specs/ui-design-system/spec.md) and [frontend guide](README.md).
+Before changing layout read the [design system](../openspec/specs/ui-design-system/spec.md) and [frontend guide](README.md).
 Preserve the approved palette, keyboard and touch alternatives, safety notices and draft guards at narrow widths.
 
 ## Batch navigation and attention
