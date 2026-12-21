@@ -40,7 +40,7 @@ Waits for `bi-042-write-to-real-inventree` (BI-042) PR-E, which moves `pnpm dev`
 
 ### Session inputs, proposals and profiles
 
-- `bench-intake-input/6` and its `/6` and `/7` branches in Processing (`processing/session-input.ts`, `session-replacement.service.ts`, `start-fresh-eligibility.service.ts`, `session-attempts.service.ts` and others). This is the `/6` pipeline listed above; do it first, because it shrinks the profile and proposal work.
+- `bench-intake-input/6` and its `/6` and `/7` branches in Processing (`processing/session-input.ts`, `session-replacement.service.ts`, `start-fresh-eligibility.service.ts`, `session-attempts.service.ts` and others). This is the `/6` pipeline listed above. It is not yet unused: `configuredInputVersion` (`processing/stage-policy.service.ts`) still seals `/6` for host agents (`native-agent/2`), `shared-vm-agent/1` and the synthetic bridge route. Removing it first needs a decision to move those profiles onto `/7` or retire them. Once that is made, do it first, because it shrinks the profile and proposal work.
 - `bench-intake-proposal/1`, the kind `selectProposalKinds` (`processing/proposals.repository.ts`) and `currentness.service.ts` assume for a stored proposal with no `schema_version`. Every proposal now records one.
 - Proposal `/2` and `/4`, `bench-intake-live/1` and `/2`, `bench-intake-answer/1`, `examine-identity/1`, `native-agent/1` and `shared-vm-agent/2` and `/3` remain only in tests and applied migrations.
 - `bi-034-catch-version-skew-early` (BI-034) PR-E hardens `/6` proposal currentness for [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Agree with BI-034 whether to drop that part once `/6` is gone.
