@@ -78,7 +78,7 @@ When a lot's identity stops being current, each group holding it SHALL get an `i
 
 - **GIVEN** a Research session holding lot A, which got a hold when Examine published A's identity with a different MPN, before Match settled its search
 - **WHEN** the operator corrects a reading A's identity cites, and then Match settles the search
-- **THEN** the session gets no second hold, A still waits after the settlement because its identity is not current, and when the lead publishes A's identity again the session gets a new hold, ended by that identity's settlement
+- **THEN** the session gets no second hold, A still waits after the settlement because its identity is not current, and when the lead publishes A's identity again with other content the session gets a new hold, answered by that identity's `match` item; republished with the same content, it gets no new hold and is told to go on once Match settles
 
 #### Scenario: Same content after a hold, nothing to decide
 

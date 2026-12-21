@@ -490,6 +490,41 @@ The round 4 fixes, the hold rule included, were verified. Round 5 found one bloc
 
 Each match was walked against the hold rule, as listed above. The `effectiveMatch` reader the same-revision item now uses is D3's (`processing/match/modes.service.ts:83`), unchanged.
 
+### Review round 6 (Opus subagent on `ead311696`)
+
+The round 5 fixes were verified. Round 6 found no blocking findings, so the review loop stops here. Its three non-blocking findings were batch-fixed:
+
+1. **A hold was triggered by `lotMayRun` going false for reasons other than the identity.**
+   - **What went wrong.** Every `requestSearch` raises the search generation. `itemCurrent` (`intake-server/src/processing/match/modes.service.ts:147-159`) treats a pending `match` item as not current while a search is pending. So a lineage that had not yet acknowledged its `match` item got a `search` hold from any drift search, Part choice, decision, match note or same-content republish. Worse, in a race (a same-revision search answered at once by its `identity_decision` item, then a count correction), a `stale` hold was written that no settlement answers, and it hid the next real hold.
+   - **The fix.** The hold now follows the identity check's own cause:
+     - currentness paths and the basis repair send a `stale` hold only when the lot's identity sources are not current (`pinnedIdentityCurrent` fails);
+     - `requestSearch` sends a `search` hold only when the identity is not current or the request advanced the row's revision past the lineage's effective revision.
+   - The hold rule for answering is unchanged.
+   - **Where it is written.** D5, the state table's `identity_hold` row, a new invariant (every hold has its cause), task 4 (the behind-lineage case and the race as RED cases) and the sequence generator (both added as events).
+   - **"No hold" and "sends nothing" claims re-walked.** Each agrees with the new trigger:
+     - D2's "no hold is sent while the replaced identity was current";
+     - D5's `requestSearch` caller bullet (same-revision replacement while current);
+     - D5's same-revision bullet ("a drift search, a Part choice, a decision or a match note that stales nothing therefore sends nothing");
+     - D5's in-flight orders;
+     - D13's same-content republish bullet;
+     - the stage-pipeline spec's "The same MPN at a higher confidence" ("with no hold");
+     - the sessions spec's in-flight and "Same content after a hold" scenarios;
+     - task 4's "no hold" cases.
+2. **"Ended by that identity's settlement."** The new-revision in-flight order (D5) and its spec scenario now say what happens at the lead's next identity. With other content, it sends a new `search` hold answered by that identity's `match` item. With the same content, it sends no new hold, because the identity is current again and the revision does not move; the stale identity's hold was already answered at `g1`.
+3. **The `endGroupMembership` citation.** It is now `processing/lot-groups.service.ts:98`, which calls `updateMemberOpenQuestions` at `:106`. I checked every `:106` citation: notes rounds 2 and 3 cite `:106` for the `updateMemberOpenQuestions` call, which is correct.
+
+**Impact check.** These are plan-text changes only.
+
+- **The trigger's readers in code.** Each was re-read in the code at `ead311696`:
+  - `pinnedIdentityCurrent` (`processing/stable-identity.service.ts:468`);
+  - `effectiveMatch` (`processing/match/modes.service.ts:83`);
+  - `itemCurrent` (`:147-159`).
+- **The plan.** `grep -n "no hold\|sends nothing\|sends no hold\|gets no hold" design.md specs/*/spec.md tasks.md`:
+  - design.md: `:57`, `:141`, `:142`, `:144`, `:148`, `:159`, `:237`, `:278`, `:306`;
+  - `specs/processing-stage-pipeline/spec.md:17`;
+  - `tasks.md:134`.
+  - Each was checked as listed in finding 1. `:237` (D9's requeue) and `:278` (retries) don't depend on the trigger.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
