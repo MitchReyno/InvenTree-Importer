@@ -547,6 +547,13 @@ Two blocking findings, both the field-coverage class again: an amendment's MPN a
 - **The rule tested directly.** A seeded generator test (`contracts/lot-fields-levels`, 300 runs in `ci`) draws Examine candidates with repeated and overlapping names and levels, a maker, a Research amendment with an alias, a catalogue choice and each pick source. It checks that every level has a placed value of its own, by bipartite matching. It passes at `deep` and, with the sweep removed, fails along with four scenario regressions. Two counterexamples found while writing it were faults in the test (substring matching, greedy matching).
 - **The path walk stays honest.** The schema-walk test now ignores `other` fields, so a builder that stops placing a path still fails it. On its rich fixture the sweep adds only Examine's maker (a repeat of Research's manufacturer) and the amendment's two levels under a catalogue pick.
 
+### PR-A review round 3 (GPT-6.2 Sol on `72ef42b3b`)
+
+The read-only run refused through three resumes; a scratch `workspace-write` run reviewed after one resume and changed no file. One blocking finding, fixed: the sweep matched a value to the first level it named even if another value had taken it, so two amendments repeating an alias at one level showed it again as `other`.
+
+- The sweep now matches placed values to levels by maximum bipartite matching, as the generator does, so the result does not depend on order. A field may take only its own proposal's levels. A value takes a level it names, or any at its path and level when it names none (a fact mapped for the record).
+- The generator draws a second amendment repeating the alias and checks that the number of `other` fields equals the levels the fields' own values leave unmatched, so a repeated placement fails it. Its levels now carry paths, as the sweep's do. Writing it found two more greedy-order cases in the round-2 sweep (two candidates sharing an MPN, one also naming the manufacturer), which the matching fixes; it passes at `deep`. The new regression and the duplicate check fail on `72ef42b3b`.
+
 ## Open items
 
 - Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.

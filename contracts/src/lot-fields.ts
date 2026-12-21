@@ -304,31 +304,55 @@ function readOutputs(context: LotContext) {
 
 /**
  * Every level the fields above leave out, each shown only, so no value with a level is lost
- * whichever output gives a field its pick. A placed value takes the level at its path and
- * confidence that it names, else the first one not yet taken.
+ * whichever output gives a field its pick. Placed values are matched to the levels they can
+ * stand for, as many as possible, and only levels left unmatched are added.
  */
 function otherLevels(context: LotContext, placed: readonly LotField[]): LotField[] {
   const levels = readOutputs(context).flatMap((output) => levelsOf(output.id, output.value))
-  const taken = new Set<Level>()
 
   const same = (left: string, right: string) =>
     asKey(left)?.toLowerCase() === asKey(right)?.toLowerCase()
 
-  for (const value of placed.flatMap((field) => [field, ...field.alternatives])) {
-    if (!value.confidence) {
-      continue
-    }
+  // A field names its proposal; an alternative may come from another output of its path.
+  const values = placed
+    .flatMap((field) => [
+      { value: field as LotFieldValue, proposal: field.proposal_id as string | undefined },
+      ...field.alternatives.map((value) => ({ value, proposal: undefined })),
+    ])
+    .filter(({ value }) => value.confidence !== undefined)
+  // Which levels each value can stand for: at its path and confidence, from its own proposal
+  // when it is a field; those it names, else (a value mapped for the record) any of them.
+  const options = values.map(({ value, proposal }) => {
     const at = levels.filter(
-      (level) => level.path === value.path && level.confidence === value.confidence,
+      (level) =>
+        level.path === value.path &&
+        level.confidence === value.confidence &&
+        (proposal === undefined || level.proposal_id === proposal),
     )
-    const named = at.find((level) =>
+    const named = at.filter((level) =>
       level.names.some((name) => value.text.split(' · ').some((part) => same(part, name))),
     )
-    const level = named ?? at.find((item) => !taken.has(item))
-    if (level) {
-      taken.add(level)
-    }
-  }
+    return named.length ? named : at
+  })
+  // Match values to levels so as many levels as possible are held, whatever the order.
+  const holder = new Map<Level, number>()
+
+  const assign = (index: number, seen: Set<Level>): boolean =>
+    options[index].some((level) => {
+      if (seen.has(level)) {
+        return false
+      }
+      seen.add(level)
+      const other = holder.get(level)
+      if (other === undefined || assign(other, seen)) {
+        holder.set(level, index)
+        return true
+      }
+      return false
+    })
+
+  options.forEach((_, index) => assign(index, new Set()))
+  const taken = new Set(holder.keys())
   return levels
     .filter((level) => !taken.has(level))
     .map((level, index): LotField => {

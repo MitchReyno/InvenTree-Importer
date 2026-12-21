@@ -458,6 +458,28 @@ describe('identity', () => {
     }
   })
 
+  test('two amendments with the same alias at one level each show it once', () => {
+    const amendment = () =>
+      researchIdentity({
+        resolution: 'unresolved',
+        aliases: [{ value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: 'medium' }],
+      })
+    const all = fields({
+      processing: processing([
+        examineJob(proposal(600, examineIdentity({}))),
+        researchJob(proposal(620, amendment()), proposal(622, amendment())),
+      ]),
+    })
+    assert.lengthOf(
+      all.filter((field) => field.field === 'alias'),
+      2,
+    )
+    assert.deepEqual(
+      all.filter((field) => field.field === 'other'),
+      [],
+    )
+  })
+
   test('two candidates naming one MPN at different levels each keep their level', () => {
     const twice = examineIdentity({
       candidates: [
@@ -1158,37 +1180,47 @@ test('lotFields places every value with a level that a registered output schema 
   assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
 })
 
-/** Each value with a level in an identity output: the strings that name it, and its level. */
-function identityLevels(value: unknown, parent?: Record<string, unknown>, key = '') {
-  const out: { names: string[]; confidence: string }[] = []
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      out.push(...identityLevels(item))
+/** Each value with a level in an output: its path, the strings that name it, and its level. */
+function identityLevels(output: object) {
+  type Found = { path: string; names: string[]; confidence: string }
+  const out: Found[] = []
+  const walk = (value: unknown, path: string, parent?: Record<string, unknown>, key = '') => {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        walk(item, `${path}[]`)
+      }
+      return
     }
-    return out
-  }
-  if (!value || typeof value !== 'object') {
-    return out
-  }
-  const node = value as Record<string, unknown>
-  if (typeof node.confidence === 'string') {
-    // An `mpn_evidence` names the level of its sibling `mpn`.
-    const named = key.endsWith('_evidence') ? parent?.[key.slice(0, -'_evidence'.length)] : null
-    const names = [named, node.value, node.mpn, node.name, node.manufacturer, node.type]
-      .concat([node.description])
-      .filter((item): item is string => typeof item === 'string')
-    if (names.length) {
-      out.push({ names, confidence: node.confidence })
+    if (!value || typeof value !== 'object') {
+      return
+    }
+    const node = value as Record<string, unknown>
+    if (typeof node.confidence === 'string') {
+      // An `mpn_evidence` names the level of its sibling `mpn`.
+      const named = key.endsWith('_evidence') ? parent?.[key.slice(0, -'_evidence'.length)] : null
+      const names = [named, node.value, node.mpn, node.name, node.manufacturer, node.type]
+        .concat([node.description])
+        .filter((item): item is string => typeof item === 'string')
+      if (names.length) {
+        out.push({ path, names, confidence: node.confidence })
+      }
+    }
+    for (const [name, child] of Object.entries(node)) {
+      if (name !== 'sources') {
+        walk(child, path.endsWith(':') ? `${path}${name}` : `${path}.${name}`, node, name)
+      }
     }
   }
-  for (const [name, child] of Object.entries(node)) {
-    out.push(...identityLevels(child, node, name))
-  }
+  walk(output, `${(output as { schema_version: string }).schema_version}:`)
   return out
 }
 
-/** Whether a placed value shows a level: the same level, and a part of its text naming it. */
-const shows = (value: LotFieldValue, level: { names: string[]; confidence: string }) =>
+/** Whether a placed value shows a level: the same path and level, and a part of its text naming it. */
+const shows = (
+  value: LotFieldValue,
+  level: { path: string; names: string[]; confidence: string },
+) =>
+  value.path === level.path &&
   value.confidence === level.confidence &&
   level.names.some((name) =>
     value.text.split(' · ').some((part) => part.trim().toLowerCase() === name.toLowerCase()),
@@ -1279,6 +1311,8 @@ describe('every level over random identities', () => {
         alias: maybe(level),
       }),
     ),
+    // A second amendment repeating the first one's alias.
+    repeat: fc.boolean(),
     catalogue: fc.boolean(),
     pick: fc.constantFrom('none', 'examine', 'research'),
   })
@@ -1325,6 +1359,16 @@ describe('every level over random identities', () => {
         })
         outputs.push(amendment)
         researched.push(proposal(620, amendment))
+        if (drawn.repeat && given.alias) {
+          const again = researchIdentity({
+            resolution: 'unresolved',
+            aliases: [
+              { value: 'LM337', kind: 'mpn', sources: [datasheet], confidence: given.alias },
+            ],
+          })
+          outputs.push(again)
+          researched.push(proposal(622, again))
+        }
       }
       if (drawn.catalogue) {
         const catalogue = research({
@@ -1362,22 +1406,36 @@ describe('every level over random identities', () => {
       const levels = outputs.flatMap((output) => identityLevels(output))
       // Each level needs a placed value of its own: match them, moving earlier picks if needed.
       const holder = new Map<LotFieldValue, number>()
-      const assign = (at: number, seen: Set<LotFieldValue>): boolean =>
-        values.some((value) => {
+      const others = new Set<LotFieldValue>(all.filter((field) => field.field === 'other'))
+      const assign = (
+        at: number,
+        seen: Set<LotFieldValue>,
+        pool: readonly LotFieldValue[],
+      ): boolean =>
+        pool.some((value) => {
           if (seen.has(value) || !shows(value, levels[at])) {
             return false
           }
           seen.add(value)
           const other = holder.get(value)
-          if (other === undefined || assign(other, seen)) {
+          if (other === undefined || assign(other, seen, pool)) {
             holder.set(value, at)
             return true
           }
           return false
         })
+      // First by the fields' own values: the levels left over are exactly what `other` shows.
+      const own = values.filter((value) => !others.has(value))
+      const unmatched = levels.filter((_, index) => !assign(index, new Set(), own)).length
+      assert.strictEqual(
+        others.size,
+        unmatched,
+        'an `other` repeats a placed value, or one is missing',
+      )
+      holder.clear()
       levels.forEach((at, index) => {
         assert.ok(
-          assign(index, new Set()),
+          assign(index, new Set(), values),
           `${at.names.join(' / ')} at ${at.confidence} has no placed value of its own`,
         )
       })
