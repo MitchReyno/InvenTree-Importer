@@ -33829,6 +33829,55 @@
                 "minLength": 1,
                 "maxLength": 2048,
                 "type": "string"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "accepted",
+                    "type": "string"
+                  },
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
               }
             }
           },
@@ -33851,6 +33900,55 @@
               "proposal_id": {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                 "type": "string"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "accepted",
+                    "type": "string"
+                  },
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
               }
             }
           },
@@ -34462,6 +34560,55 @@
                     "minLength": 1,
                     "maxLength": 2048,
                     "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
                   }
                 }
               },
@@ -34484,6 +34631,55 @@
                   "proposal_id": {
                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                     "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
                   }
                 }
               },
@@ -42136,6 +42332,59 @@
           "identity_correction": {
             "const": true,
             "type": "boolean"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "const": "provisional",
+                "type": "string"
+              },
+              {
+                "const": "held",
+                "type": "string"
+              },
+              {
+                "const": "shown",
+                "type": "string"
+              }
+            ]
+          },
+          "reasons": {
+            "minItems": 1,
+            "maxItems": 7,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "unsearched",
+                  "type": "string"
+                },
+                {
+                  "const": "shared_draft",
+                  "type": "string"
+                },
+                {
+                  "const": "edit_refuses",
+                  "type": "string"
+                },
+                {
+                  "const": "low",
+                  "type": "string"
+                },
+                {
+                  "const": "medium",
+                  "type": "string"
+                },
+                {
+                  "const": "conflict",
+                  "type": "string"
+                },
+                {
+                  "const": "no_sources",
+                  "type": "string"
+                }
+              ]
+            }
           }
         }
       },
@@ -43448,6 +43697,55 @@
                           "minLength": 1,
                           "maxLength": 2048,
                           "type": "string"
+                        },
+                        "used": {
+                          "anyOf": [
+                            {
+                              "const": "accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "provisional",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "reasons": {
+                          "minItems": 1,
+                          "maxItems": 7,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "const": "unsearched",
+                                "type": "string"
+                              },
+                              {
+                                "const": "shared_draft",
+                                "type": "string"
+                              },
+                              {
+                                "const": "edit_refuses",
+                                "type": "string"
+                              },
+                              {
+                                "const": "low",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medium",
+                                "type": "string"
+                              },
+                              {
+                                "const": "conflict",
+                                "type": "string"
+                              },
+                              {
+                                "const": "no_sources",
+                                "type": "string"
+                              }
+                            ]
+                          }
                         }
                       }
                     },
@@ -43470,6 +43768,55 @@
                         "proposal_id": {
                           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                           "type": "string"
+                        },
+                        "used": {
+                          "anyOf": [
+                            {
+                              "const": "accepted",
+                              "type": "string"
+                            },
+                            {
+                              "const": "provisional",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "reasons": {
+                          "minItems": 1,
+                          "maxItems": 7,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "const": "unsearched",
+                                "type": "string"
+                              },
+                              {
+                                "const": "shared_draft",
+                                "type": "string"
+                              },
+                              {
+                                "const": "edit_refuses",
+                                "type": "string"
+                              },
+                              {
+                                "const": "low",
+                                "type": "string"
+                              },
+                              {
+                                "const": "medium",
+                                "type": "string"
+                              },
+                              {
+                                "const": "conflict",
+                                "type": "string"
+                              },
+                              {
+                                "const": "no_sources",
+                                "type": "string"
+                              }
+                            ]
+                          }
                         }
                       }
                     },
@@ -43564,6 +43911,14 @@
                       },
                       {
                         "const": "company_proposed_new",
+                        "type": "string"
+                      },
+                      {
+                        "const": "field_unanswered",
+                        "type": "string"
+                      },
+                      {
+                        "const": "value_unconfirmed",
                         "type": "string"
                       }
                     ]
@@ -43902,6 +44257,65 @@
                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                 "format": "int64",
                 "type": "string"
+              }
+            }
+          },
+          "asked": {
+            "minItems": 1,
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "field",
+                "line"
+              ],
+              "properties": {
+                "field": {
+                  "anyOf": [
+                    {
+                      "const": "mpn",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer",
+                      "type": "string"
+                    },
+                    {
+                      "const": "quantity",
+                      "type": "string"
+                    },
+                    {
+                      "const": "packaging",
+                      "type": "string"
+                    },
+                    {
+                      "const": "date_code",
+                      "type": "string"
+                    },
+                    {
+                      "const": "condition",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "line": {
+                  "anyOf": [
+                    {
+                      "const": "question",
+                      "type": "string"
+                    },
+                    {
+                      "const": "holds_stages",
+                      "type": "string"
+                    },
+                    {
+                      "const": "holds_approval",
+                      "type": "string"
+                    }
+                  ]
+                }
               }
             }
           },
@@ -48251,6 +48665,59 @@
                 "identity_correction": {
                   "const": true,
                   "type": "boolean"
+                },
+                "used": {
+                  "anyOf": [
+                    {
+                      "const": "provisional",
+                      "type": "string"
+                    },
+                    {
+                      "const": "held",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shown",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "reasons": {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "const": "unsearched",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shared_draft",
+                        "type": "string"
+                      },
+                      {
+                        "const": "edit_refuses",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "conflict",
+                        "type": "string"
+                      },
+                      {
+                        "const": "no_sources",
+                        "type": "string"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -53284,6 +53751,55 @@
                                 "minLength": 1,
                                 "maxLength": 2048,
                                 "type": "string"
+                              },
+                              "used": {
+                                "anyOf": [
+                                  {
+                                    "const": "accepted",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "provisional",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "reasons": {
+                                "minItems": 1,
+                                "maxItems": 7,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "unsearched",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "shared_draft",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "edit_refuses",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "low",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "medium",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "conflict",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "no_sources",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
                               }
                             }
                           },
@@ -53306,6 +53822,55 @@
                               "proposal_id": {
                                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                                 "type": "string"
+                              },
+                              "used": {
+                                "anyOf": [
+                                  {
+                                    "const": "accepted",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "provisional",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "reasons": {
+                                "minItems": 1,
+                                "maxItems": 7,
+                                "type": "array",
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "const": "unsearched",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "shared_draft",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "edit_refuses",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "low",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "medium",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "conflict",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "no_sources",
+                                      "type": "string"
+                                    }
+                                  ]
+                                }
                               }
                             }
                           },
@@ -53400,6 +53965,14 @@
                             },
                             {
                               "const": "company_proposed_new",
+                              "type": "string"
+                            },
+                            {
+                              "const": "field_unanswered",
+                              "type": "string"
+                            },
+                            {
+                              "const": "value_unconfirmed",
                               "type": "string"
                             }
                           ]
@@ -53738,6 +54311,65 @@
                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                       "format": "int64",
                       "type": "string"
+                    }
+                  }
+                },
+                "asked": {
+                  "minItems": 1,
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "field",
+                      "line"
+                    ],
+                    "properties": {
+                      "field": {
+                        "anyOf": [
+                          {
+                            "const": "mpn",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer",
+                            "type": "string"
+                          },
+                          {
+                            "const": "quantity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "packaging",
+                            "type": "string"
+                          },
+                          {
+                            "const": "date_code",
+                            "type": "string"
+                          },
+                          {
+                            "const": "condition",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "line": {
+                        "anyOf": [
+                          {
+                            "const": "question",
+                            "type": "string"
+                          },
+                          {
+                            "const": "holds_stages",
+                            "type": "string"
+                          },
+                          {
+                            "const": "holds_approval",
+                            "type": "string"
+                          }
+                        ]
+                      }
                     }
                   }
                 },
@@ -58087,6 +58719,59 @@
                       "identity_correction": {
                         "const": true,
                         "type": "boolean"
+                      },
+                      "used": {
+                        "anyOf": [
+                          {
+                            "const": "provisional",
+                            "type": "string"
+                          },
+                          {
+                            "const": "held",
+                            "type": "string"
+                          },
+                          {
+                            "const": "shown",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "reasons": {
+                        "minItems": 1,
+                        "maxItems": 7,
+                        "type": "array",
+                        "items": {
+                          "anyOf": [
+                            {
+                              "const": "unsearched",
+                              "type": "string"
+                            },
+                            {
+                              "const": "shared_draft",
+                              "type": "string"
+                            },
+                            {
+                              "const": "edit_refuses",
+                              "type": "string"
+                            },
+                            {
+                              "const": "low",
+                              "type": "string"
+                            },
+                            {
+                              "const": "medium",
+                              "type": "string"
+                            },
+                            {
+                              "const": "conflict",
+                              "type": "string"
+                            },
+                            {
+                              "const": "no_sources",
+                              "type": "string"
+                            }
+                          ]
+                        }
                       }
                     }
                   }

@@ -1,0 +1,137 @@
+import { assert, test } from 'vitest'
+import type { LotField } from './lot-fields.ts'
+import type { RecordProposedValueDto } from './records.ts'
+import {
+  agentOrigin,
+  agentStockFields,
+  askedLines,
+  outcomeDecision,
+  usedValues,
+} from './records-outcomes.ts'
+import type { FieldOutcome, ValueOutcome } from './value-outcome.ts'
+
+const proposalId = '3c8d2e51-6e3b-4f9c-8d22-000000000280'
+
+function outcome(
+  field: LotField['field'],
+  used: ValueOutcome['used'],
+  extra: Partial<ValueOutcome> & { asks?: boolean } = {},
+): FieldOutcome {
+  const { asks = true, ...rest } = extra
+  return {
+    field: { key: field, field, asks } as LotField,
+    outcome: { used, from: 'agent', reasons: [], asked: false, ...rest },
+  }
+}
+
+const proposed = (
+  field: RecordProposedValueDto['field'],
+  value: string,
+): RecordProposedValueDto => ({
+  field,
+  label: field,
+  value,
+  step: 'examine',
+  proposal_id: proposalId,
+  confidence: 'high',
+  state: 'proposed',
+  confirm: null,
+})
+
+test('a held value is asked about before an unconfirmed one, and names every held field', () => {
+  const decision = outcomeDecision([
+    outcome('packaging', 'provisional', { reasons: ['medium'] }),
+    outcome('quantity', 'held'),
+    outcome('date_code', 'held'),
+  ])
+  assert.deepEqual(decision, {
+    code: 'field_unanswered',
+    detail: 'Answer the questions about this lot’s quantity and date code before approving it.',
+  })
+})
+
+test('the operator’s values and values in fields that don’t ask decide nothing', () => {
+  const operator: FieldOutcome = {
+    ...outcome('quantity', 'accepted'),
+    outcome: { used: 'accepted', from: 'operator', reasons: [], asked: false },
+  }
+  assert.isUndefined(
+    outcomeDecision([operator, outcome('condition', 'provisional', { asks: false })]),
+  )
+})
+
+test('three unconfirmed values are listed in order', () => {
+  const decision = outcomeDecision([
+    outcome('mpn', 'provisional'),
+    outcome('manufacturer', 'provisional'),
+    outcome('condition', 'provisional'),
+  ])
+  assert.strictEqual(
+    decision?.detail,
+    'Confirm or replace the lot’s 3 unconfirmed values (MPN, manufacturer and condition) before approving them.',
+  )
+})
+
+test('an asked field’s line says what it holds', () => {
+  assert.deepEqual(
+    askedLines([
+      outcome('mpn', 'held', { asked: true, holds: { stages: true, approval: true } }),
+      outcome('quantity', 'held', { asked: true, holds: { stages: false, approval: true } }),
+      outcome('packaging', 'provisional', { asked: true }),
+      outcome('condition', 'accepted'),
+    ]),
+    [
+      { field: 'mpn', line: 'holds_stages' },
+      { field: 'quantity', line: 'holds_approval' },
+      { field: 'packaging', line: 'question' },
+    ],
+  )
+  assert.isUndefined(askedLines([outcome('condition', 'accepted')]))
+})
+
+test('only an agent value used to fill its field marks an origin', () => {
+  const step = { kind: 'step' as const, step: 'examine' as const, proposal_id: proposalId }
+  assert.deepEqual(agentOrigin(step, outcome('quantity', 'accepted').outcome), {
+    ...step,
+    used: 'accepted',
+  })
+  assert.deepEqual(agentOrigin(step, outcome('quantity', 'held').outcome), step)
+  assert.deepEqual(agentOrigin({ kind: 'operator' }, outcome('quantity', 'accepted').outcome), {
+    kind: 'operator',
+  })
+})
+
+test('an accepted value leaves the proposals; a suggestion beside the operator’s value stays', () => {
+  const values = [
+    proposed('packaging', 'Tube'),
+    { ...proposed('batch', '2019'), state: 'suggestion' as const },
+    proposed('condition', 'Damaged'),
+  ]
+  const used = usedValues(
+    [
+      outcome('packaging', 'accepted'),
+      outcome('date_code', 'accepted'),
+      outcome('condition', 'provisional', { reasons: ['medium'] }),
+    ],
+    values,
+  )
+  assert.deepEqual(
+    used.map((value) => [value.field, value.used]),
+    [
+      ['batch', undefined],
+      ['condition', 'provisional'],
+    ],
+  )
+})
+
+test('a fill never replaces a field the lot already holds', () => {
+  const filled = agentStockFields(
+    [outcome('packaging', 'accepted'), outcome('date_code', 'accepted')],
+    [{ name: 'batch', value: '2020', origin: { kind: 'operator' } }],
+    [proposed('packaging', 'Tube'), proposed('batch', '2019')],
+  )
+  assert.deepEqual(
+    filled.map((field) => [field.name, field.value]),
+    [['packaging', 'Tube']],
+  )
+})

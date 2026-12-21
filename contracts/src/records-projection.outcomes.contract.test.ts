@@ -1,0 +1,278 @@
+import { assert, describe, test } from 'vitest'
+import {
+  projectRecords,
+  validate,
+  type AgentDecisionSettingsDto,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
+} from './index.ts'
+import {
+  HOLDING,
+  PROVISIONAL,
+  capture,
+  examineFacts,
+  examineIdentity,
+  examineJob,
+  lot,
+  match,
+  material,
+  photoRef,
+  processing,
+  proposal,
+  recordEstimate,
+  research,
+  researchJob,
+  datasheet,
+  ref,
+} from '../tests/support/lot-fields.ts'
+
+/** The lot's Part is an existing one, so only the lot's own values decide its record. */
+const onPart = (shape: Parameters<typeof capture>[0] = {}) =>
+  capture({ choice: { mode: 'set', value: ref(911) }, ...shape })
+
+function stockRecord(
+  facts: object,
+  settings: AgentDecisionSettingsDto = PROVISIONAL,
+  snapshot: CaptureSnapshotDto = onPart(),
+  identity: object = examineIdentity({}),
+  matchShape: Parameters<typeof match>[0] = {},
+  jobs: object[] = [],
+): BatchRecordDto {
+  const read: ProcessingSnapshotDto = processing([
+    examineJob(proposal(600, identity), proposal(640, facts)),
+    ...jobs,
+  ])
+  const result = projectRecords({
+    capture: recordEstimate(snapshot, read, lot),
+    processing: read,
+    lotGroups: null,
+    match: match(matchShape),
+    settings,
+  })
+  validate('BatchRecords', result)
+  const record = result.records.find((item) => item.key === `stock_item:${lot}`)
+  assert.ok(record, 'no stock record for the lot')
+  return record
+}
+
+const fieldOf = (record: BatchRecordDto, name: string) =>
+  record.fields.find((item) => item.name === name)
+const proposedOf = (record: BatchRecordDto, field: string) =>
+  record.proposed_values?.find((item) => item.field === field)
+
+const quantity = (confidence: string, extra: object = {}) => ({
+  quantity: {
+    value: '50',
+    basis: 'Counted from the photo.',
+    confidence,
+    sources: [photoRef],
+    ...extra,
+  },
+})
+
+describe('a /7 lot’s quantity', () => {
+  test('an accepted estimate is the quantity, with its level, and needs no Accept', () => {
+    const record = stockRecord(examineFacts(quantity('high')))
+    assert.deepInclude(fieldOf(record, 'quantity'), { value: '50' })
+    assert.deepInclude(fieldOf(record, 'quantity')!.origin, {
+      kind: 'estimate',
+      used: 'accepted',
+    })
+    assert.isNull(record.decision)
+    assert.isUndefined(proposedOf(record, 'quantity'))
+    assert.isUndefined(record.asked)
+  })
+
+  test('a Medium estimate fills it unconfirmed, with its Confirm and why', () => {
+    const record = stockRecord(examineFacts(quantity('medium')))
+    assert.deepInclude(fieldOf(record, 'quantity')!.origin, {
+      used: 'provisional',
+      reasons: ['medium'],
+    })
+    assert.strictEqual(record.decision?.code, 'value_unconfirmed')
+    assert.strictEqual(
+      record.decision?.detail,
+      'Confirm or replace the lot’s unconfirmed quantity before approving it.',
+    )
+    assert.deepInclude(proposedOf(record, 'quantity'), { used: 'provisional' })
+    assert.isNotNull(proposedOf(record, 'quantity')!.confirm)
+  })
+
+  test('a Low estimate is unconfirmed and asked by default, and held and asked under hold', () => {
+    const low = examineFacts(quantity('low', { question: material }))
+    const provisional = stockRecord(low)
+    assert.strictEqual(provisional.decision?.code, 'value_unconfirmed')
+    assert.deepEqual(provisional.asked, [{ field: 'quantity', line: 'question' }])
+
+    const held = stockRecord(low, HOLDING)
+    assert.isNull(fieldOf(held, 'quantity')!.value)
+    assert.strictEqual(held.decision?.code, 'field_unanswered')
+    assert.strictEqual(
+      held.decision?.detail,
+      'Answer the question about this lot’s quantity before approving it.',
+    )
+    assert.deepEqual(held.asked, [{ field: 'quantity', line: 'holds_approval' }])
+    assert.deepInclude(proposedOf(held, 'quantity'), { used: 'held' })
+  })
+
+  test('an undetermined quantity is held when it matters and blank when it doesn’t', () => {
+    const undetermined = examineFacts({
+      quantity: { determined: false, why: 'The bag is opaque.', question: material },
+    })
+    const matters = stockRecord(undetermined)
+    assert.strictEqual(matters.decision?.code, 'field_unanswered')
+    assert.deepEqual(matters.asked, [{ field: 'quantity', line: 'holds_approval' }])
+
+    const optional = stockRecord(undetermined, { ...PROVISIONAL, important_fields: [] })
+    assert.strictEqual(optional.decision?.code, 'quantity_required')
+    assert.deepEqual(optional.asked, [{ field: 'quantity', line: 'question' }])
+  })
+
+  test('the operator’s quantity is used whatever Examine read, and nothing is asked', () => {
+    const own = onPart({ lot: { quantity: { mode: 'set', value: '40' }, operator_edited: true } })
+    const record = stockRecord(examineFacts(quantity('low', { question: material })), HOLDING, own)
+    assert.deepEqual(fieldOf(record, 'quantity'), {
+      name: 'quantity',
+      value: '40',
+      origin: { kind: 'operator' },
+    })
+    assert.isNull(record.decision)
+    assert.isUndefined(record.asked)
+  })
+})
+
+describe('a /7 lot’s stock facts', () => {
+  const packaging = (confidence: string) => ({
+    packaging: { value: { kind: 'tube', seal: 'opened' }, confidence, sources: [photoRef] },
+  })
+
+  test('accepted packaging fills its field with its level and is no longer proposed', () => {
+    const record = stockRecord(examineFacts({ ...quantity('high'), ...packaging('high') }))
+    const filled = fieldOf(record, 'packaging')
+    assert.ok(filled, 'packaging is not filled')
+    assert.deepInclude(filled.origin, { kind: 'step', step: 'examine', used: 'accepted' })
+    assert.strictEqual((filled.origin as { confidence?: string }).confidence, 'high')
+    assert.isUndefined(proposedOf(record, 'packaging'))
+    assert.isNull(record.decision)
+  })
+
+  test('a Medium condition fills it unconfirmed with its status, and blocks until confirmed', () => {
+    const record = stockRecord(
+      examineFacts({
+        ...quantity('high'),
+        condition: { value: 'damaged', confidence: 'medium', sources: [photoRef] },
+      }),
+    )
+    assert.deepInclude(fieldOf(record, 'condition')!.origin, { used: 'provisional' })
+    assert.ok(fieldOf(record, 'status'), 'the condition’s status is not shown')
+    assert.strictEqual(record.decision?.code, 'value_unconfirmed')
+    assert.deepInclude(proposedOf(record, 'condition'), { used: 'provisional' })
+  })
+
+  test('two unconfirmed values are listed together', () => {
+    const record = stockRecord(examineFacts({ ...quantity('medium'), ...packaging('medium') }))
+    assert.strictEqual(
+      record.decision?.detail,
+      'Confirm or replace the lot’s 2 unconfirmed values (quantity and packaging) before approving them.',
+    )
+  })
+
+  test('a batch default packaging is the operator’s, so the lot’s is neither asked nor blocking', () => {
+    const inherited = onPart({
+      stock: {
+        defaults: { packaging: { mode: 'set', value: { kind: 'reel' } } },
+        lots: [],
+      },
+    })
+    const record = stockRecord(
+      examineFacts({ ...quantity('high'), ...packaging('low') }),
+      HOLDING,
+      inherited,
+    )
+    assert.isNull(record.decision)
+    assert.isUndefined(record.asked)
+    assert.notDeepInclude(fieldOf(record, 'packaging')?.origin ?? {}, { used: 'accepted' })
+  })
+})
+
+describe('a /7 lot’s identity', () => {
+  test('before Match settles, an undetermined identity holds Research and Images and approval', () => {
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      PROVISIONAL,
+      onPart(),
+      examineIdentity({
+        undetermined: {
+          mpn: { why: 'The label is worn.' },
+          manufacturer: { why: 'No logo.' },
+        },
+        questions: { mpn: material, manufacturer: material },
+      }),
+      { state: 'searching', settled: false },
+    )
+    assert.strictEqual(record.decision?.code, 'field_unanswered')
+    assert.sameDeepMembers(record.asked ?? [], [
+      { field: 'mpn', line: 'holds_stages' },
+      { field: 'manufacturer', line: 'holds_stages' },
+    ])
+  })
+})
+
+describe('an earlier batch', () => {
+  test('keeps its Accept for an estimate and has no outcomes', () => {
+    const { pipeline: _pipeline, ...read } = processing([examineJob()])
+    const snapshot = onPart({ lot: { estimated_quantity: '50' } })
+    const result = projectRecords({
+      capture: snapshot,
+      processing: read,
+      lotGroups: null,
+      settings: HOLDING,
+    })
+    const record = result.records.find((item) => item.key === `stock_item:${lot}`)!
+    assert.strictEqual(record.decision?.code, 'quantity_required')
+    assert.isUndefined(record.asked)
+    assert.notProperty(record.fields[0].origin, 'used')
+  })
+})
+
+describe('a /7 lot’s other values', () => {
+  test('a Medium Research parameter is unconfirmed but never blocks: only fields that ask do', () => {
+    const spec = {
+      name: 'Regulator',
+      category: ref(901),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    }
+    const output = research({
+      category: {
+        choice: 'existing',
+        reference: ref(901),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      parameters: [
+        {
+          name: 'Output voltage',
+          value: '-1.2 V',
+          template: ref(903),
+          category_mapping: ref(905),
+          sources: [datasheet],
+          confidence: 'medium',
+        },
+      ],
+    })
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      HOLDING,
+      capture({ choice: { mode: 'create', spec } }),
+      examineIdentity({}),
+      {},
+      [researchJob(proposal(720, output))],
+    )
+    assert.isNull(record.decision)
+    assert.isUndefined(record.asked)
+  })
+})

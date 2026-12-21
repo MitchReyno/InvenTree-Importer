@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
@@ -164,6 +165,7 @@ const processing = (jobs: object[]) =>
 
 function stockRecord(input: { capture: CaptureSnapshotDto; processing?: ProcessingSnapshotDto }) {
   const result: BatchRecordsDto = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: input.capture,
     processing: input.processing,
     lotGroups: null,
@@ -609,6 +611,7 @@ test('a stock item says its stock details are not applied until the deployment a
   const unapplied = stockRecord({ capture: capture() })
   assert.strictEqual(unapplied.stock_details_unapplied, true)
   const applied = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: capture(),
     processing: undefined,
     lotGroups: null,

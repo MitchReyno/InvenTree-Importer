@@ -33,6 +33,16 @@ import {
 } from './records-proposed.ts'
 import { stockRecordView } from './records-stock.ts'
 import { STOCK_DETAILS_APPLIED } from './capture-stock.ts'
+import type { AgentDecisionSettingsDto } from './agents.ts'
+import { lotOutcomes } from './value-outcome.ts'
+import {
+  agentOrigin,
+  agentStockFields,
+  askedLines,
+  estimateUse,
+  outcomeDecision,
+  usedValues,
+} from './records-outcomes.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -163,6 +173,8 @@ export interface RecordsInput {
   catalogueCreation?: boolean
   /** Whether each evidence version is a photo or a document, for counting a value's sources. */
   mediaKinds?: MediaKinds
+  /** The operator's decision settings, which decide how a `/7` lot's agent values are used. */
+  settings: AgentDecisionSettingsDto
 }
 
 type Proposed = { proposal: Proposal; step: Step; current: boolean }
@@ -784,6 +796,7 @@ export function projectRecords({
   stockDetails = STOCK_DETAILS_APPLIED,
   catalogueCreation = false,
   mediaKinds = new Map(),
+  settings,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -1489,14 +1502,23 @@ export function projectRecords({
   }
 
   const partIds = new Set(parts.map((part) => part.id))
+
+  const outcomesOf = (lotId: string) =>
+    match && processing?.pipeline === 'match'
+      ? lotOutcomes({ capture, processing, match, fillConfirmations, mediaKinds }, lotId, settings)
+      : []
+
   for (const lot of activeLots) {
+    const outcomes = outcomesOf(lot.id)
     const estimates = inheritsEstimate(lot)
     // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
     const typedEstimate = estimates ? lotEstimate(lot, proposals) : { kind: 'untyped' as const }
     const estimated =
       estimates && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
+    // Under `/7` an estimate is used by its outcome: a held one fills nothing until answered.
+    const estimateOutcome = estimated ? estimateUse(outcomes) : undefined
     const quantity = estimates
-      ? estimated
+      ? estimated && estimateOutcome?.used !== 'held'
         ? (lot.estimated_quantity ?? null)
         : null
       : quantityOf(lot.quantity)
@@ -1506,7 +1528,7 @@ export function projectRecords({
         : ESTIMATE
     const undetermined = typedEstimate.kind === 'withdrawn' ? typedEstimate.undetermined : undefined
     const quantityOrigin: Origin = estimated
-      ? estimateOrigin
+      ? agentOrigin(estimateOrigin, estimateOutcome)
       : undetermined
         ? {
             kind: 'undetermined',
@@ -1522,17 +1544,19 @@ export function projectRecords({
       mediaKinds,
     )
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
-    // One decision per record: a lot needs its Part before its quantity matters.
+    // One decision per record: a lot needs its Part before its quantity matters. Under `/7` an
+    // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
     const decision = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
-      : estimated
-        ? {
-            code: 'quantity_required' as const,
-            detail: 'Accept or replace the estimated quantity on this lot before approving it.',
-          }
-        : quantity === null
-          ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
-          : null
+      : (outcomeDecision(outcomes) ??
+        (estimated && !estimateOutcome
+          ? {
+              code: 'quantity_required' as const,
+              detail: 'Accept or replace the estimated quantity on this lot before approving it.',
+            }
+          : quantity === null
+            ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
+            : null))
     // Confirming every stock detail also accepts the estimate they were read with.
     const estimate = lotValues.find((value) => value.field === 'quantity')
     const stock = stockRecordView({
@@ -1542,17 +1566,21 @@ export function projectRecords({
       media: mediaKinds,
       estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
     })
-    const values = [...lotValues, ...stock.values]
+    const proposedValues = [...lotValues, ...stock.values]
+    const values = usedValues(outcomes, proposedValues)
+    const filled = agentStockFields(outcomes, stock.fields, proposedValues)
+    const asked = askedLines(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
       label: lot.label,
       state: decision ? 'choose' : 'new',
       target: null,
-      fields: [field('quantity', quantity, quantityOrigin), ...stock.fields],
+      fields: [field('quantity', quantity, quantityOrigin), ...stock.fields, ...filled],
       part_ids: hasPart ? [lot.part_subject_id!] : [],
       lot_ids: [lot.id],
       decision,
+      ...(asked ? { asked } : {}),
       ...(values.length ? { proposed_values: values } : {}),
       ...(stockDetails ? {} : { stock_details_unapplied: true as const }),
       ...(stock.confirmAll

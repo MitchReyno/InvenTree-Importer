@@ -1001,7 +1001,6 @@ intake-server/src/processing/writes.service.ts unit-test
 intake-server/src/records/fills.repository.ts integration-test
 intake-server/src/records/fills.repository.ts unit-test
 intake-server/src/records/fills.service.ts unit-test
-intake-server/src/records/reader.service.ts integration-test
 intake-server/src/records/reader.service.ts unit-test
 intake-server/src/records/routes.ts integration-test
 intake-server/src/records/routes.ts unit-test

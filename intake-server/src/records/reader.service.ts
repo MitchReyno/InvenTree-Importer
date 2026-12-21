@@ -2,6 +2,7 @@ import { readMatchWork } from '#/processing/match/work.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
+  DEFAULT_DECISION_SETTINGS,
   lotLocationGroups,
   mediaKindsOf,
   projectRecords,
@@ -21,6 +22,7 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { withFieldQuestions } from '#/processing/field-questions.service.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
 
 export interface RecordsReadOptions {
   /**
@@ -82,6 +84,8 @@ export function recordsReader(
             snapshot.lots.map((lot) => lot.id),
           )
         : []
+      // A `/7` lot's values are used by the settings as they are now; earlier batches have none.
+      const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false
       const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
@@ -109,13 +113,14 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
         catalogueCreation,
+        settings,
       })
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
       // Attention counts field questions beside the agents' own; Records alone needs none.
       const asked =
         requireProcessing && processing
-          ? await withFieldQuestions(client, binding, snapshot, processing, match)
+          ? await withFieldQuestions(client, binding, snapshot, processing, match, settings)
           : processing
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []

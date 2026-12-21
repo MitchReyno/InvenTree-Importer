@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { assert, test } from 'vitest'
@@ -184,6 +185,7 @@ const match = (merged: object[]) =>
 
 function records(input: Partial<RecordsInput>) {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: capture(),
     processing: undefined,
     lotGroups: null,

@@ -1,0 +1,181 @@
+import type { AskingField } from './asking-fields.ts'
+import type {
+  BatchRecordDto,
+  RecordFieldDto,
+  RecordOriginDto,
+  RecordProposedValueDto,
+} from './records.ts'
+import { STOCK_CONDITION_STATUS, type StockConditionDto } from './capture-stock.ts'
+import type { FieldOutcome, ValueOutcome } from './value-outcome.ts'
+
+/** The lot record's field for each stock fact a `/7` lot asks about. */
+const STOCK_RECORD_FIELDS = { date_code: 'batch', packaging: 'packaging', condition: 'condition' }
+
+const FIELD_WORDS: Record<AskingField, string> = {
+  mpn: 'MPN',
+  manufacturer: 'manufacturer',
+  quantity: 'quantity',
+  packaging: 'packaging',
+  date_code: 'date code',
+  condition: 'condition',
+}
+
+/** The model's field a proposed value stands for; tags and context values have none. */
+function fieldKey(value: RecordProposedValueDto) {
+  if (value.step === 'context') {
+    return undefined
+  }
+  if (value.field === 'batch') {
+    return 'date_code'
+  }
+  return ['quantity', 'packaging', 'condition', 'mpn'].includes(value.field)
+    ? value.field
+    : undefined
+}
+
+/** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */
+function agentOutcome(outcomes: readonly FieldOutcome[], key: string) {
+  return outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')?.outcome
+}
+
+function use(outcome: ValueOutcome) {
+  return {
+    used: outcome.used,
+    ...(outcome.reasons.length ? { reasons: outcome.reasons } : {}),
+  }
+}
+
+/** An origin for a value the agent's outcome lets fill its field, or the origin as it was. */
+export function agentOrigin(origin: RecordOriginDto, outcome: ValueOutcome | undefined) {
+  if (!outcome || (outcome.used !== 'accepted' && outcome.used !== 'provisional')) {
+    return origin
+  }
+  if (origin.kind !== 'step' && origin.kind !== 'estimate') {
+    return origin
+  }
+  return { ...origin, ...use(outcome) } as RecordOriginDto
+}
+
+/** The lot's estimated quantity as its outcome uses it: null while held. */
+export function estimateUse(outcomes: readonly FieldOutcome[]) {
+  return agentOutcome(outcomes, 'quantity')
+}
+
+/**
+ * The lot's stock facts that its accepted or provisional agent values fill, where the lot holds
+ * none of its own: shown with the proposal's level and sources.
+ */
+export function agentStockFields(
+  outcomes: readonly FieldOutcome[],
+  fields: readonly RecordFieldDto[],
+  values: readonly RecordProposedValueDto[],
+): RecordFieldDto[] {
+  const filled: RecordFieldDto[] = []
+  for (const [fact, name] of Object.entries(STOCK_RECORD_FIELDS)) {
+    const outcome = agentOutcome(outcomes, fact)
+    const value = values.find(
+      (item) => item.field === name && item.state === 'proposed' && item.step === 'examine',
+    )
+    if (!outcome || !value?.proposal_id || fields.some((field) => field.name === name)) {
+      continue
+    }
+    if (outcome.used !== 'accepted' && outcome.used !== 'provisional') {
+      continue
+    }
+    const origin = agentOrigin(
+      {
+        kind: 'step',
+        step: 'examine',
+        proposal_id: value.proposal_id,
+        ...(value.confidence ? { confidence: value.confidence } : {}),
+        ...(value.source_kind ? { source_kind: value.source_kind } : {}),
+        ...(value.sources ? { sources: value.sources } : {}),
+      },
+      outcome,
+    )
+    filled.push({ name, value: value.value, origin })
+    const condition = conditionOf(value)
+    if (condition) {
+      const status = STOCK_CONDITION_STATUS[condition]
+      filled.push({ name: 'status', value: `${status.label} (${status.code})`, origin })
+    }
+  }
+  return filled
+}
+
+function conditionOf(value: RecordProposedValueDto): StockConditionDto | undefined {
+  const confirm = value.confirm
+  if (value.field !== 'condition' || !confirm || !('stock' in confirm)) {
+    return undefined
+  }
+  const condition = confirm.stock.condition
+  return condition?.mode === 'set' ? condition.value : undefined
+}
+
+/**
+ * The proposed values as their outcomes use them: an accepted value fills its field, so it is no
+ * longer proposed; any other agent value says how it is used.
+ */
+export function usedValues(
+  outcomes: readonly FieldOutcome[],
+  values: readonly RecordProposedValueDto[],
+): RecordProposedValueDto[] {
+  return values.flatMap((value) => {
+    const key = value.state === 'proposed' ? fieldKey(value) : undefined
+    const outcome = key ? agentOutcome(outcomes, key) : undefined
+    if (!outcome || outcome.used === 'blank') {
+      return [value]
+    }
+    return outcome.used === 'accepted' ? [] : [{ ...value, ...use(outcome) }]
+  })
+}
+
+/** Each asked field's line under its row. */
+export function askedLines(outcomes: readonly FieldOutcome[]): BatchRecordDto['asked'] {
+  const lines = outcomes
+    .filter((item) => item.outcome.asked)
+    .map((item) => ({
+      field: item.field.field as AskingField,
+      line: item.outcome.holds
+        ? item.outcome.holds.stages
+          ? ('holds_stages' as const)
+          : ('holds_approval' as const)
+        : ('question' as const),
+    }))
+  return lines.length ? lines : undefined
+}
+
+function list(fields: readonly AskingField[]) {
+  const words = fields.map((field) => FIELD_WORDS[field])
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
+}
+
+/**
+ * Review's two `/7` issues for a lot (design D8): a held value asks before approval, and a
+ * provisional value in a field that asks is confirmed or replaced first.
+ */
+export function outcomeDecision(
+  outcomes: readonly FieldOutcome[],
+): BatchRecordDto['decision'] | undefined {
+  const agent = outcomes.filter((item) => item.outcome.from === 'agent')
+  const held = agent.filter((item) => item.outcome.used === 'held')
+  if (held.length) {
+    const fields = held.map((item) => item.field.field as AskingField)
+    return {
+      code: 'field_unanswered',
+      detail: `Answer the ${fields.length > 1 ? 'questions' : 'question'} about this lot’s ${list(fields)} before approving it.`,
+    }
+  }
+  const unconfirmed = agent.filter((item) => item.outcome.used === 'provisional' && item.field.asks)
+  if (unconfirmed.length) {
+    const fields = unconfirmed.map((item) => item.field.field as AskingField)
+    return {
+      code: 'value_unconfirmed',
+      detail:
+        fields.length > 1
+          ? `Confirm or replace the lot’s ${fields.length} unconfirmed values (${list(fields)}) before approving them.`
+          : `Confirm or replace the lot’s unconfirmed ${list(fields)} before approving it.`,
+    }
+  }
+  return undefined
+}

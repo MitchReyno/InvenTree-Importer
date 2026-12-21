@@ -697,7 +697,7 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 
 ### PR-B task 3.4: the Part-start form and the prefilled confirmation
 
-- **Proposed departure (DF-14), waiting for Mitch:** move the minimal Part-start form, and Review's identity confirmation opened from an identity question, from PR-B to PR-C. Both are opened by a field question's Answer, which PR-C's task 8 builds ("Answer shows the question in place"). In PR-B nothing would open them, so they could only be component-tested. The server side they rely on is in PR-B and tested: `CaptureEdit.field_basis` with its check under the capture lock, `confirmedIdentifiers` for a drafted manufacturer, and the field-answer route. Meanwhile PR-B continues with tasks 4–6.
+- **DF-14 withdrawn.** I had proposed moving the minimal Part-start form and the prefilled identity confirmation to PR-C, believing nothing in PR-B could open them. Task 5.4 builds a minimal question line with Answer in PR-B, so both are built there, with 5.4, as planned.
 
 ### PR-B task 4: the facts' currentness and the identity hold
 
@@ -709,11 +709,40 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - Tests: new `match/gate.service.integration.test.ts`. A Low identity under `holding` holds both stages and their claim but not Match, the settings are read as they are, and a newer identity releases it. The operator's Part start releases a held lot. An undetermined manufacturer stops holding once Match settles clear (`identity_incomplete`). Identify-mode Research isn't held. Mutations dropping the hold, the identify exemption, or inverting the settings check each fail.
 - Not separately tested: 4.2's "full mode after an identify-mode search waits while a field holds". It follows from the same gate rule, but 4.2 stays unticked until a test shows it.
 
+### PR-B task 5: approach
+
+The survey found that no agent value fills a record field today. A field shows capture's value, and an agent value is only a proposal the operator confirms; the quantity estimate is the one exception. Preparation (`materialize`) reads no Processing output at all. So D9 needs new inputs on both paths. Decisions the design left open:
+
+- **One rule, one place.** `lotOutcomes(input, lotId, settings)` in `contracts/src/value-outcome.ts` pairs each `lotFields` field with its `valueOutcome`. The records projection and preparation both use it, so the two cannot disagree on a value's use.
+- **The records DTO.**
+  - `RecordsInput.settings` is required: a projection without the settings cannot know an outcome. The records reader moves its `readAgentSettings` before projecting.
+  - An agent value that fills a field (accepted or provisional) keeps origin `step` (or `estimate` for the quantity), with `used: 'accepted' | 'provisional'`. An origin without `used` still means capture's value matches the step's.
+  - Each `/7` proposed value gains `used` (accepted, provisional, held or shown) and `asked`. An accepted value that fills its field is no longer offered as a proposal.
+  - The lot record's `decision` gains `field_unanswered` and `value_unconfirmed`, in that order after `part_choice_required`.
+- **Quantity.** For a `/7` lot, an accepted estimate is the quantity and needs no Accept. A provisional one raises `value_unconfirmed`. `quantity_required` stays only when there is no operator quantity and no accepted or provisional estimate, for example when it is held, blank or withdrawn. A held quantity raises `field_unanswered` first.
+- **Which fields fill.** Lot stock fields (packaging, date code as `batch`, condition) and the quantity fill on the lot record. On a started Part, only blank fields can fill: a spec's name, category and description are never blank. That leaves parameters and the MPN with its manufacturer, as the `manufacturer_part` record. An unstarted Part keeps `part_choice_required`, with every value proposed (D9).
+- **Fixtures.** The lot-fields contract test's fixtures move to `contracts/tests/support/lot-fields.ts`, so the projection's `/7` tests build the same checked outputs.
+
+### PR-B task 5A: a `/7` lot's record by its outcomes
+
+- `records-outcomes.ts` holds the record rules: fills, proposals by use, the asked lines and the two decisions. `lotOutcomes` is the one rule source, so preparation (5B) reuses it.
+- **Module cycle.** `records.ts` importing `AskingFieldName` from `processing.ts` made 68 contract tests fail: the value was read before it was initialised. `ASKING_FIELDS` and `AskingFieldName` moved to `asking-fields.ts`, which `processing.ts` re-exports, so every existing import still works.
+- **Settings.** The records reader reads the settings only for a `/7` batch, before projecting, and hands the same row to `withFieldQuestions`. The record and the field questions it sits beside cannot disagree.
+- **Identity hold in records.** Once Match settles with a blank identity, the identity is shown only (`identity_incomplete`) and no longer held. So the lot record's identity hold is tested before Match settles, as the field model's own tests pin.
+- **Between 5A and 5B,** the records projection no longer asks to Accept an accepted estimate, but preparation still raises `quantity_required` for it. 5B moves preparation to the same rule, in the same PR, and adds the two codes to the frontend's issue filter and actions (`changes/model.ts`, `operator/problem-actions.ts`).
+- **Speed (non-blocking).** The records read with processing now builds the field model twice per lot: once for the records and once for the field questions. Both are pure computation over reads already made.
+- Tests: `records-projection.outcomes.contract.test.ts` (12), `records-outcomes.test.ts` (7) and `records/reader.service.integration.test.ts`, which shows the read follows the saved settings. Mutations caught:
+  - keeping an accepted proposal;
+  - dropping the fill;
+  - dropping `value_unconfirmed`;
+  - filling a held estimate;
+  - dropping the asked lines;
+  - blocking on a field that doesn't ask;
+  - the reader using default settings.
+
 ## Open items
 
 - DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
-
-- DF-14, moving the Part-start form and the prefilled identity confirmation to PR-C (see "PR-B task 3.4"): waiting for Mitch.
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 

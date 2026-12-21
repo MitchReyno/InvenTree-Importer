@@ -11760,12 +11760,16 @@ export interface components {
                 source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
             }[];
             chosen_because?: string;
+            used?: "accepted" | "provisional";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         } | {
             /** @constant */
             kind: "estimate";
             /** @constant */
             step: "examine";
             proposal_id?: string;
+            used?: "accepted" | "provisional";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         } | {
             /** @constant */
             kind: "undetermined";
@@ -11864,12 +11868,16 @@ export interface components {
                     source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                 }[];
                 chosen_because?: string;
+                used?: "accepted" | "provisional";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             } | {
                 /** @constant */
                 kind: "estimate";
                 /** @constant */
                 step: "examine";
                 proposal_id?: string;
+                used?: "accepted" | "provisional";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             } | {
                 /** @constant */
                 kind: "undetermined";
@@ -13437,6 +13445,8 @@ export interface components {
             blocked?: string;
             /** @constant */
             identity_correction?: true;
+            used?: "provisional" | "held" | "shown";
+            reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
         };
         RecordSources: {
             count: number;
@@ -13645,12 +13655,16 @@ export interface components {
                         source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                     }[];
                     chosen_because?: string;
+                    used?: "accepted" | "provisional";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 } | {
                     /** @constant */
                     kind: "estimate";
                     /** @constant */
                     step: "examine";
                     proposal_id?: string;
+                    used?: "accepted" | "provisional";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 } | {
                     /** @constant */
                     kind: "undetermined";
@@ -13663,7 +13677,7 @@ export interface components {
             part_ids: string[];
             lot_ids: string[];
             decision: null | {
-                code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new";
+                code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new" | "field_unanswered" | "value_unconfirmed";
                 detail: string;
             };
             proposed?: {
@@ -13719,6 +13733,10 @@ export interface components {
                 /** Format: int64 */
                 pk: string;
             };
+            asked?: {
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                line: "question" | "holds_stages" | "holds_approval";
+            }[];
             proposed_values?: {
                 field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                 /** Format: int64 */
@@ -14579,6 +14597,8 @@ export interface components {
                 blocked?: string;
                 /** @constant */
                 identity_correction?: true;
+                used?: "provisional" | "held" | "shown";
+                reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             }[];
             confirm_all?: {
                 /** @constant */
@@ -15556,12 +15576,16 @@ export interface components {
                             source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
                         }[];
                         chosen_because?: string;
+                        used?: "accepted" | "provisional";
+                        reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                     } | {
                         /** @constant */
                         kind: "estimate";
                         /** @constant */
                         step: "examine";
                         proposal_id?: string;
+                        used?: "accepted" | "provisional";
+                        reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                     } | {
                         /** @constant */
                         kind: "undetermined";
@@ -15574,7 +15598,7 @@ export interface components {
                 part_ids: string[];
                 lot_ids: string[];
                 decision: null | {
-                    code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new";
+                    code: "part_choice_required" | "location_required" | "location_conflict" | "location_draft_parent_invalid" | "quantity_required" | "location_groups_unavailable" | "company_proposed_new" | "field_unanswered" | "value_unconfirmed";
                     detail: string;
                 };
                 proposed?: {
@@ -15630,6 +15654,10 @@ export interface components {
                     /** Format: int64 */
                     pk: string;
                 };
+                asked?: {
+                    field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                    line: "question" | "holds_stages" | "holds_approval";
+                }[];
                 proposed_values?: {
                     field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
                     /** Format: int64 */
@@ -16490,6 +16518,8 @@ export interface components {
                     blocked?: string;
                     /** @constant */
                     identity_correction?: true;
+                    used?: "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 }[];
                 confirm_all?: {
                     /** @constant */

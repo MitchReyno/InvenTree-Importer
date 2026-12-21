@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   applyRecordChange,
@@ -248,6 +249,7 @@ const match = (lots: object[]) =>
 
 function project(input: Partial<RecordsInput>): BatchRecordsDto {
   const result = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture,
     processing: undefined,
     lotGroups: null,

@@ -95,11 +95,13 @@ export async function withFieldQuestions(
   capture: CaptureSnapshotDto,
   processing: ProcessingSnapshotDto,
   match: BatchMatchDto | undefined,
+  /** Settings the caller already read in this transaction, so both reads use one row. */
+  read?: AgentDecisionSettingsDto,
 ): Promise<ProcessingSnapshotDto> {
   if (processing.pipeline !== 'match' || !match) {
     return processing
   }
-  const settings = await readAgentSettings(client, binding)
+  const settings = read ?? (await readAgentSettings(client, binding))
   const figures = await proposalFigureStates(client, capture.id)
   return {
     ...processing,
