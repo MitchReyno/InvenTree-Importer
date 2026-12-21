@@ -102,6 +102,11 @@ export interface LotField extends LotFieldValue {
   /** Whether its sources gave values in conflict with it. */
   conflict: boolean
   alternatives: LotFieldValue[]
+  /**
+   * For an MPN or manufacturer, Examine's other ranked candidates and maker: shown with their
+   * levels and offered as answers, but not alternatives, so they never make the value conflict.
+   */
+  candidates?: LotFieldValue[]
   question?: FieldQuestionMaterialDto
   /** Whether the field asks when doubtful: Examine's identity and stock facts. */
   asks: boolean
@@ -333,7 +338,9 @@ function otherLevels(context: LotContext, placed: readonly LotField[]): LotField
   const levels = readOutputs(context).flatMap((output) => levelsOf(output.id, output.value))
 
   const taken = new Set(
-    placed.flatMap((field) => [field, ...field.alternatives]).map((value) => value.origin),
+    placed
+      .flatMap((field) => [field, ...field.alternatives, ...(field.candidates ?? [])])
+      .map((value) => value.origin),
   )
   return levels
     .filter((level) => !taken.has(originOf(level.proposal_id, level.pointer)))
@@ -621,7 +628,10 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       operator,
       asks: fromExamine,
       editable: true,
-      alternatives: identityFieldAlternatives(context, examine, field, pick, fromExamine),
+      alternatives: fromExamine
+        ? []
+        : researchChoiceAlternatives(context, field, pick?.proposal_id),
+      ...(examine ? { candidates: identityAlternatives(examine, field, pick?.value) } : {}),
       ...(fromExamine && examine?.value.questions?.[field]
         ? { question: examine.value.questions[field] }
         : {}),
@@ -655,28 +665,6 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
     })
   }
   return fields
-}
-
-/**
- * A field's other values: Research's catalogue alternatives when Research gave it, and Examine's
- * candidates and maker whatever the pick, so no candidate's level is lost.
- */
-function identityFieldAlternatives(
-  context: LotContext,
-  examine: Examine | undefined,
-  field: 'mpn' | 'manufacturer',
-  pick: IdentityPick | undefined,
-  fromExamine: boolean,
-) {
-  const research = fromExamine ? [] : researchChoiceAlternatives(context, field, pick?.proposal_id)
-  if (!examine) {
-    return research
-  }
-  const similar = similarIdentity(field)
-  const examined = identityAlternatives(examine, field, pick?.value).filter(
-    (value) => !research.some((other) => similar(other.text, value.text)),
-  )
-  return [...research, ...examined]
 }
 
 // Facts

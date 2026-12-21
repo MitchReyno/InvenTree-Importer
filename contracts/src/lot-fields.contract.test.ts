@@ -260,14 +260,17 @@ describe('identity', () => {
     assert.isTrue(mpn.asks)
     assert.deepEqual(mpn.question, material)
     // The other candidates, each with its level, sources and reason; repeats are listed once.
+    // Ranked candidates are not alternatives, so they never make the value conflict.
     assert.deepEqual(
-      mpn.alternatives.map((item) => [item.value, item.confidence]),
+      mpn.candidates?.map((item) => [item.value, item.confidence]),
       [['LM317', 'low']],
     )
     assert.deepEqual(
-      maker.alternatives.map((item) => item.value),
+      maker.candidates?.map((item) => item.value),
       ['Texas Instruments', 'ON Semi'],
     )
+    assert.deepEqual(mpn.alternatives, [])
+    assert.isFalse(mpn.conflict)
     // Match hasn't searched with it yet.
     assert.deepEqual(mpn.notImportable, ['unsearched'])
     assert.isFalse(mpn.operator)
@@ -480,6 +483,23 @@ describe('identity', () => {
     )
   })
 
+  test('a lower-ranked candidate is listed, not a conflict, so a searched High pick is accepted', () => {
+    const all = fields({
+      processing: processing([examineJob(proposal(600, twoCandidates))]),
+      match: match({
+        merged: merged('LM317T', 'National Semiconductor'),
+        keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+      }),
+    })
+    const mpn = byKey(all, 'mpn')
+    assert.deepEqual(
+      mpn.candidates?.map((item) => item.value),
+      ['LM317'],
+    )
+    assert.isFalse(mpn.conflict)
+    assert.strictEqual(valueOutcome(mpn, PROVISIONAL).used, 'accepted')
+  })
+
   test('a candidate repeating the pick at its level keeps its own sources and reason', () => {
     const repeated = examineIdentity({
       candidates: [
@@ -516,10 +536,10 @@ describe('identity', () => {
       ],
     })
     const all = fields({ processing: processing([examineJob(proposal(600, twice))]) })
-    // The first candidate gives both fields; the third is an alternative, not taken by them.
+    // The first candidate gives both fields; the third is a ranked candidate, not taken by them.
     assert.strictEqual(byKey(all, 'mpn').value, 'LM317T')
     assert.deepEqual(
-      byKey(all, 'mpn').alternatives.map((item) => item.value),
+      byKey(all, 'mpn').candidates?.map((item) => item.value),
       ['LM338'],
     )
     const others = all.filter((field) => field.field === 'other')
@@ -587,18 +607,14 @@ describe('identity', () => {
     assert.strictEqual(mpn.path, 'research/1:manufacturer')
     assert.isFalse(mpn.asks)
     assert.isTrue(mpn.conflict, 'Examine’s replaced MPN is an earlier value in conflict')
-    // Research's alternative, then Examine's candidates, whose levels stay placed.
+    // Research's alternative; Examine's candidates stay listed with their levels.
     assert.deepEqual(
       mpn.alternatives.map((item) => item.value),
-      ['LM337', 'LM317T', 'LM317'],
+      ['LM337'],
     )
     assert.deepEqual(
-      mpn.alternatives.map((item) => item.path),
-      [
-        'research/1:manufacturer.alternatives[]',
-        'examine-identity/2:candidates[]',
-        'examine-identity/2:candidates[]',
-      ],
+      mpn.candidates?.map((item) => item.value),
+      ['LM317T', 'LM317'],
     )
     const maker = byKey(all, 'manufacturer')
     assert.strictEqual(maker.value, 'National Semiconductor')
@@ -1183,7 +1199,7 @@ test('lotFields places every value with a level that a registered output schema 
     }
     for (const field of all.filter((item) => item.field !== 'other')) {
       placed.add(field.path)
-      for (const other of field.alternatives) {
+      for (const other of [...field.alternatives, ...(field.candidates ?? [])]) {
         placed.add(other.path)
       }
     }
@@ -1319,7 +1335,11 @@ test('every identity value with a level is placed with its level, whatever gives
   ]
   for (const scenario of scenarios) {
     const all = fields(scenario.input)
-    const values = all.flatMap((field) => [field, ...field.alternatives])
+    const values = all.flatMap((field) => [
+      field,
+      ...field.alternatives,
+      ...(field.candidates ?? []),
+    ])
     for (const level of scenario.outputs.flatMap((output) => identityLevels(output))) {
       assert.ok(
         values.some((value) => shows(value, level)),
@@ -1444,7 +1464,11 @@ describe('every level over random identities', () => {
         processing: processing(jobs),
         ...(mergedPick ? { match: match({ merged: mergedPick, settled: false }) } : {}),
       })
-      const values = all.flatMap((field) => [field, ...field.alternatives])
+      const values = all.flatMap((field) => [
+        field,
+        ...field.alternatives,
+        ...(field.candidates ?? []),
+      ])
       const levels = new Map(
         outputs.flatMap(({ id: proposalId, value }) =>
           identityLevels(value).map((at): [string, typeof at] => [
@@ -1457,7 +1481,7 @@ describe('every level over random identities', () => {
       const own = new Set(
         all
           .filter((field) => field.field !== 'other')
-          .flatMap((field) => [field, ...field.alternatives])
+          .flatMap((field) => [field, ...field.alternatives, ...(field.candidates ?? [])])
           .map((value) => value.origin),
       )
       for (const [origin, at] of levels) {

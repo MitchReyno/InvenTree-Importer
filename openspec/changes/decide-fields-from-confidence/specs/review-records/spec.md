@@ -29,7 +29,7 @@ Outcomes SHALL fill an agent-made Part's spec only once it has one. Until then, 
 
 ### Requirement: Agent values fill records by their outcome
 
-Values from `/7` typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A held value SHALL NOT fill its field until it is settled, and a value shown only SHALL NOT fill it. Whether a field is asked about SHALL NOT change how its value fills. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
+Values from `/7` typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A held value SHALL NOT fill its field until it is settled, and a value shown only SHALL NOT fill it. Whether a field is asked about SHALL NOT change how its value fills. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. Examine's lower-ranked identity candidates SHALL be shown with their levels but SHALL NOT count as alternatives, so they SHALL NOT make the value conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
 
 #### Scenario: Confirm a proposed parameter
 
@@ -84,6 +84,12 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 - **GIVEN** Examine's identity gives the MPN LM317T, and Research's output gives the manufacturer part number LM337T with no identity amendment
 - **WHEN** the operator opens the Part in Review › Records
 - **THEN** the MPN shows LM337T with a conflict warning, and Examine's LM317T with its sources.
+
+#### Scenario: A lower-ranked candidate is not a conflict
+
+- **GIVEN** Examine's identity gives LM317T at High as its first candidate and LM317 at Low as its second, and Match has searched LM317T with its manufacturer
+- **WHEN** the operator opens the Part in Review › Records
+- **THEN** the MPN shows LM317T with no conflict warning, and LM317 is listed with its level.
 
 #### Scenario: A refinement is not a conflict
 
