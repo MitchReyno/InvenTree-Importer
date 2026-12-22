@@ -30,6 +30,8 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 - **2026-12-23T01:06+11:00, review round 5, form change:** "Deferred spec deltas" no longer prescribes wording. Rounds 3 to 5 each found a hand-written resolution that was wrong, the same class as the reader lists, and the holders' text can still change. The table now holds requirement, holder, removed family and PR; one rule above it says how the owning task re-reads the whole requirement and the holder's whole delta, what it keeps, and its stop conditions. What those rounds learned is in the design's "Spec traps".
 - **2026-12-23T01:06+11:00, Mitch (via the coordinator):** Q6 revised. BI-078 is only the three guest services (#1143 at `88383ae1`); it waits for nothing beyond PR-A and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`.
 
+- **2026-12-23T01:13+11:00, review round 6:** the deferred-delta rule now has four outcomes (already resolved, MODIFIED, REMOVED, not a requirement), and holders are derived by search rather than trusted from the table. Merged `origin/main` (#1143 as `b36dfb30`) without rebasing.
+
 ## Unexpected challenges
 
 - **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
@@ -173,6 +175,25 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 
 - **Siblings.** No row prescribes wording now; D3's "Deferred" bullet and task 15.2 point at the one rule. BI-078 mentions searched (`grep -n "BI-078\|noteOutdatedLane\|Q6"`): design "Effect on other changes" and Q6, proposal, task map PR-C row and notes open items corrected; the notes entry of 2026-12-22 stays as history with the revision recorded.
 
+## Review round 6 (Codex, at `0cf3b48a`, 2026-12-23T01:09+11:00)
+
+3 blocking and 2 non-blocking findings, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | The rule forces MODIFIED on BI-034's wholly `/6` stale-storage requirement | Valid (`/7` refuses stale publication before storage) | REMOVED outcome; spec trap |
+| B2 | The rule cannot close rows the holder already fixed; Purpose; launcher count | Valid (BI-077 at `07b18661`: its five launcher requirements and the session, capacity, web-instruction and guest-access deltas name no retired profile; its task 6.3 owns the Purpose) | "Already resolved" and "not a requirement" outcomes; Purpose row names BI-077 task 6.3; launcher row is the one main requirement naming the profiles |
+| B3 | Connection-wait requirement has a second holder | Valid (BI-032 modifies it and adds the pre-send failure rule; `coordinator.ts` checks `socket.destroyed` before sending) | Holders derived for every row; BI-032 added; spec trap |
+| N1 | PR-D's row conflates credential stores with protocol refusals | Valid | Moved to "Unaffected hits"; the older-store change stays under "Status reads never change the guest" |
+| N2 | Task 7 omits holders | Valid | Tasks 2, 4, 6, 7, 11, 12 and 14 point at their PR's rows instead of listing holders |
+
+Holder search, 2026-12-23T01:10+11:00: every `### Requirement:` block in `openspec/changes/*/specs` (excluding archive and this change) and on BI-077's plan branch at `07b18661`, matched by capability and exact name. Only the connection-wait row changed (BI-032 added). Also found: BI-077 adds `native-agent/3`, so host routes survive (spec trap).
+
+### Pre-review impact check for round 7
+
+- **Siblings.** Every task's spec obligations now point at the table by PR; D3's "Deferred" bullet points at the rule. The PR-D older-image checks moved to "Unaffected hits", and task 4 points there.
+- **What moved.** #1143 merged; proposal and design say so.
+
 ## Adversarial pass on the plan
 
 - **2026-12-22T23:44+11:00, before the first external review.** What was tried:
@@ -218,6 +239,13 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 - **2026-12-23T01:00+11:00, after review round 4.** Tried: an error-only contract change slipping past the comparison (now covered by the projection); a deferred row whose scenario is handled but whose requirement text still promises earlier behaviour (found BI-029's route clauses, fixed); a citation to a spec that has not synced (only BI-028's requirement; `live-updates` "Protocol mismatch" is in main). Prerequisites and invariants unchanged.
 
 - **2026-12-23T01:07+11:00, after review round 5.** Tried: a deferred row whose holder syncs after its owning PR (PR-Z applies the rule); a holder delta hit outside the named requirement (whole-delta search adds a row); a trap stated without code evidence (each now cites its file); BI-078 overlap with PR-C and PR-F (none after its narrowing). Invariants and other prerequisites unchanged.
+
+- **2026-12-23T01:14+11:00, after review round 6, every row walked through the four outcomes on today's text** (main plus the holders' current deltas; the outcome is final only when the holders sync):
+  - Already resolved once BI-077 syncs: "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools", "Scoped guest execution and tool access", "Host sessions keep no built-in tools", "Processing switches select the profile". BI-072's "Resume idle sessions" already states no drain fence exists.
+  - Not a requirement: the `processing-coordination` Purpose (BI-077 task 6.3).
+  - REMOVED: BI-034's "A `/6` proposal with a superseded source is stored stale".
+  - MODIFIED: "Examine stage and parallel successors" (BI-077 keeps a `/6` paragraph), "Processing job and attempt identity", "Selective rework" (if its `/6` scenario survives), "Agent values fill records" ("Retained earlier proposal"), "Doubtful values block approval", "Agent-attributed lot writes", "Provider default sealed at queue time", "Credential changes held" (unless BI-077's rename suffices: then already resolved), both BI-029 raw-output requirements, "Outcome reports", the connection wait, BI-034's manifest revision requirement, "API keys kept in the guest", the effects rows, "Every surface renders the session's continuation", "Model list read again by hand", BI-028's lane scenario.
+  - No row fits none of the four. Found nothing new beyond round 6's findings.
 
 ## Open items
 

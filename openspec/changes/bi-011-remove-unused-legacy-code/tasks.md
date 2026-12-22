@@ -74,7 +74,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Outcome: `processing_dependency` and its order function, `research_receipt`, the three drain tables, `processing_lane.attempt_id` and `lane_occupied` are gone; the CHECKs drop `reading`, `identifying` and the six fixture and earlier profiles, whose rows are deleted first; tests that only exercise test-only versions go; the `batches` fallback goes.
 - Invariants: the lane row stays the actor's start, cancel and Start fresh lock; `occupies_lane` comes only from slots in the target context (design state table, D6).
 - Traps: design "Known traps", PR-B.
-- Spec obligations: the five PR-B deltas; BI-028's "Lane occupancy outside the subscription" row; BI-072's drain row.
+- Spec obligations: the five PR-B deltas; every PR-B row in the design's "Deferred spec deltas".
 - RED: a contract test that the header and Processing reads carry no `lane_occupied`, and a migration test that the tables, column and function are gone, with the profile and stage refusals. Characterisation: a restricted-role test that Start, Cancel and Start fresh still serialise per actor.
 
 - [ ] 2.1 Derive (see "Completion and commit ordering").
@@ -100,7 +100,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-D. Prerequisites: BI-040 merged through task 11.1, #1138 merged.
 - Outcome: the guest neither imports pre-version stores nor rebuilds the older layout; the settings save writes no rollback columns, and their grants go.
-- Spec obligations: the `shared-vm-execution` "Status reads never change the guest" delta ("Older image after an upgrade"); recheck BI-040's synced older-image scenarios.
+- Spec obligations: the `shared-vm-execution` "Status reads never change the guest" delta ("Older image after an upgrade"); the PR-D checks in the design's "Unaffected hits".
 - Wipe: older guest credential stores; the operator signs in again after `pnpm vm:setup` (PR body).
 
 - [ ] 4.1 Derive; confirm BI-040 task 11.1 is done.
@@ -123,7 +123,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-F. Prerequisites: BI-077 PR-D merged (it retires the synthetic bridge). Wipe: none.
 - Outcome: no plain lane can be offered or admitted: the coordinator, guest and relay keep only tool lanes, and the VM test support runs on the tool route.
-- Spec obligations: the BI-040, BI-029 and BI-034 plain-route rows in "Deferred spec deltas".
+- Spec obligations: every PR-F row in the design's "Deferred spec deltas".
 - Risks: draft #576 edits the same test support; whichever lands second rebases.
 
 - [ ] 6.1 Derive.
@@ -137,7 +137,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
 - Invariants: D6's PR-G row.
 - Traps: design "Known traps", PR-G.
-- Spec obligations: the ten PR-G deltas; the BI-077, BI-071, BI-040 and `revalidate-stale-lots-in-session` rows. Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
+- Spec obligations: the ten PR-G deltas; every PR-G row in the design's "Deferred spec deltas". Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
 - Wipe: batches, the two profile rows.
 
 - [ ] 7.1 Derive.
@@ -186,7 +186,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: batches and the cutover tables.
 - Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays.
 - Invariants and traps: design D8.
-- Spec obligations: writes the "Apply single physical writer" delta.
+- Spec obligations: writes the "Apply single physical writer" delta; every PR-K row in the design's "Deferred spec deltas".
 
 - [ ] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
 - [ ] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
@@ -197,7 +197,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - PR delivery: PR-L. Prerequisites: PR-K merged.
 - Outcome: only effects plan `/4` and later; no `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1` or `owned-fake-media/1` paths; fixtures default to `/4`; one deployment per target and origin.
 - Invariants and traps: design D8 and D6's PR-L row.
-- Spec obligations: writes the `changes-commit` "Added" and `approval-preparation` "Parameter fills create or update" deltas after BI-042 syncs; BI-043's lag is accepted.
+- Spec obligations: every PR-L row in the design's "Deferred spec deltas"; BI-043's lag is accepted.
 - Wipe: design, "Wipe scope per PR"; the developer starts a fresh mock namespace.
 
 - [ ] 12.1 Derive.
@@ -225,7 +225,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - PR delivery: PR-O. Prerequisites: BI-032 and BI-040 synced; BI-077 PR-D merged. Wipe: none.
 - Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
 - Invariants: meaningful optional fields stay optional.
-- Spec obligations: BI-032's two and BI-040's two read-level and Inventory deltas.
+- Spec obligations: the two deltas PR-O writes at its start (design, "Deltas a waiting PR writes at its start"); every PR-O row in the design's "Deferred spec deltas".
 
 - [ ] 14.1 Derive; classify every optional field the PR touches by D9's rule.
 - [ ] 14.2 RED: required-field contract tests; a settings migration test with an `inventory` selection saved.
@@ -240,7 +240,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Verification: `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
 - [ ] 15.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
-- [ ] 15.2 For every row of the design's "Deferred spec deltas" not already handled by its owning task, apply the rule above that table once its holder has synced, including the whole-delta search and the stop conditions. Keep a table in `notes.md` with one line per row and its state. Only BI-043's accepted lag may stay open; any other open row blocks PR-Z.
+- [ ] 15.2 For every row of the design's "Deferred spec deltas" not already handled by its owning task, apply the rule above that table once all its holders have synced: derive the holders, record one of the four outcomes, run the whole-delta search and check the stop conditions. Keep a table in `notes.md` with one line per row, its holders and its outcome. Only BI-043's accepted lag may stay open; any other open row blocks PR-Z.
 - [ ] 15.3 Run `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, then sync the delta specs into the main specs.
 - [ ] 15.4 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
