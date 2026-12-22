@@ -1,3 +1,6 @@
+import { fakePool } from '@invimport/test-kit/fake-pool'
+import { sha256 } from '#/digest.ts'
+import { supportedCreateBody } from '#/execution/effects/effects-body.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import {
   companyCreateKey,
@@ -23,6 +26,7 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
+import { RUN, type SentWrite } from './fake-supported-journal.ts'
 
 const SOURCE = '00000000-0000-4000-8000-000000000031'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -43,13 +47,16 @@ const SCOPE = {
 export const EXISTING_PART = '144'
 export const REUSED_PART = '155'
 
+/** The file of evidence `n`; a store that serves it serves the approved bytes. */
+const fileBytes = (n: number) => Buffer.from(`evidence file ${n}`)
+
 function evidence(n: number, mediaType: MediaPlanEvidence['mediaType']): MediaPlanEvidence {
-  const digest = String(n % 10).repeat(64)
+  const digest = sha256(fileBytes(n)).toString('hex')
   return {
     versionId: id(n),
     evidenceId: id(n + 50),
     blobDigest: digest,
-    byteSize: '12',
+    byteSize: String(fileBytes(n).length),
     mediaType,
     kind: 'original',
     originalVersionId: id(n),
@@ -199,6 +206,24 @@ export function everyEffectPlan() {
   }
 }
 
+/** The PK InvenTree gives the Part `everyEffectPlan` creates. */
+export const CREATED_PART = '900'
+
+/**
+ * That Part's create, confirmed. The reply repeats every field sent, as the 1.5.0 fake's
+ * `POST /api/part/` does (tests/fixtures/effects-fake.ts).
+ */
+export async function createdPartWrite({
+  plan,
+  keys,
+}: ReturnType<typeof everyEffectPlan>): Promise<SentWrite> {
+  const step = plan.effects.find((effect) => effect.operationKey === keys.createPart)!
+  // A Part create's body comes from the plan alone, so this pool answers nothing.
+  const body = (await supportedCreateBody(fakePool([]).pool, RUN, plan, step))!
+  const reply = { status: 201, body: { pk: Number(CREATED_PART), ...body } }
+  return { operationKey: keys.createPart, body, reply }
+}
+
 /** The PK of the empty parameter row `existingPartPlan` updates. */
 export const EMPTY_PARAMETER = '5501'
 
@@ -258,6 +283,8 @@ export function existingPartPlan() {
 
   return {
     plan,
+    datasheetBytes: fileBytes(502),
+    fills,
     steps: {
       datasheet: step(fills.datasheet),
       newParameter: step(fills.newParameter),

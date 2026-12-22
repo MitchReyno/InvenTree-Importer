@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { fakePool, type Route } from '@invimport/test-kit/fake-pool'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
+import { replyRules, supportedResponseEvidence } from '#/execution/effects/effects-evidence.ts'
 import { indexedSupportedOperations } from '#/execution/effects/effects-index.service.ts'
+import type { SupportedConflictReason } from '#/execution/schema.ts'
 
 /** The run, approval, actor and command every fake run uses. */
 export const RUN = '00000000-0000-4000-8000-000000000801'
@@ -13,28 +17,65 @@ export const ACTOR = '00000000-0000-4000-8000-000000000804'
 
 type Row = Record<string, unknown>
 
-/** What the journal already holds. Each reply is kept as the executor keeps it. */
-export interface Journalled {
-  /** Writes sent, oldest first. */
-  creates?: {
-    intentId: string
-    operationKey: string
-    certainty: 'none' | 'unknown' | 'confirmed'
-    remotePks: string[]
-    /** Null when the reply was lost. */
-    reply: { status: number; body: unknown } | null
-  }[]
-  /** Reads and checks that InvenTree answered 404. */
-  missing?: {
-    request: unknown
-    body: unknown
-    /** Digests that no longer fit what the journal kept, or none. */
-    corrupt?: { request_digest?: Buffer; response_digest?: Buffer | null }
-  }[]
-  conflicts?: { operationKey: string; reason: string }[]
+/** One write already sent, with the reply InvenTree gave or null when it was lost. */
+export interface SentWrite {
+  operationKey: string
+  /** The fields a reply must repeat to confirm the write; an upload names none. */
+  body: SupportedCreateBody
+  /** The record an update was sent to, which stays its PK whatever came back. */
+  updatedPk?: string
+  reply: { status: number; body: unknown } | null
 }
 
-const bytesOf = (value: unknown) => Buffer.from(JSON.stringify(value))
+/** A read or check that InvenTree answered 404. */
+export interface MissingRead {
+  operationKey: string
+  kind: 'read' | 'verify'
+  request: Record<string, unknown>
+  body: unknown
+  /** The effect's own record this check found missing. */
+  assesses?: string
+  /** The conflict this reply settled its effect with. */
+  settles?: SupportedConflictReason
+  /** Digests that no longer fit what the journal kept, or none. */
+  corrupt?: { request_digest?: Buffer; response_digest?: Buffer | null }
+}
+
+/**
+ * What a run's journal already holds, each list oldest first, the writes before the reads. Reads
+ * answered with anything but a 404 are left out: no state read looks at them.
+ */
+export interface Journalled {
+  sent?: readonly SentWrite[]
+  missing?: readonly MissingRead[]
+}
+
+const FILE_KINDS = ['part_attachment', 'datasheet_fill', 'part_image', 'stock_attachment']
+
+/**
+ * What the executor keeps of a write's reply (`retain`, effects-request.service.ts). A lost reply
+ * leaves a PK only for an update, and a file is never confirmed by its upload.
+ */
+function writeEvidence(plan: EffectsPlan, kind: string, write: SentWrite) {
+  const { reply, body, updatedPk } = write
+  const found = reply
+    ? supportedResponseEvidence(
+        reply.status,
+        Buffer.from(JSON.stringify(reply.body)),
+        body,
+        updatedPk === undefined ? 201 : 200,
+        replyRules(plan.version, kind),
+      )
+    : { pks: [], confirmed: false }
+  const onRecord = updatedPk === undefined || found.pks[0] === updatedPk
+  return {
+    certainty:
+      found.confirmed && onRecord && !FILE_KINDS.includes(kind)
+        ? ('confirmed' as const)
+        : ('unknown' as const),
+    remotePks: updatedPk === undefined ? found.pks : [updatedPk],
+  }
+}
 
 /** Rows in the statement's own column order; a column the rows don't give fails the query. */
 function select(text: string, rows: readonly Row[]) {
@@ -52,77 +93,215 @@ function select(text: string, rows: readonly Row[]) {
   )
 }
 
-/** The inserted values by column, without the ones the database fills in. */
+/** Any fixed time: the journal keeps rows in insert order, as the real one reads them. */
+const DEFAULTS: Row = { created_at: '2026-01-01 00:00:00+00' }
+
+/** The inserted row by column, with what the database fills in for a column left out. */
 function inserted(text: string, values: readonly unknown[]): Row {
   const [, columns, given] = /\(([^)]*)\) values \(([^)]*)\)/.exec(text)!
   const slots = given.split(', ')
   return Object.fromEntries(
-    columns.split(', ').flatMap((column, index) => {
+    columns.split(', ').map((quoted, index) => {
+      const column = quoted.replaceAll('"', '')
       const slot = /^\$(\d+)$/.exec(slots[index])
-      return slot ? [[column.replaceAll('"', ''), values[Number(slot[1]) - 1]]] : []
+      return [column, slot ? values[Number(slot[1]) - 1] : (DEFAULTS[column] ?? null)]
     }),
   )
 }
 
-/** The reads `supportedStates` and `provenDeleted` derive a run's state from. */
-function journalRoutes({ creates = [], missing = [], conflicts = [] }: Journalled): Route[] {
-  const attempts = creates.map(({ intentId, operationKey, certainty, remotePks, reply }) => {
-    const kept = journalResponse(reply && bytesOf(reply.body))
-    return {
-      id: intentId,
-      operation_key: operationKey,
-      certainty,
-      remote_pks: remotePks,
+/** The journal's tables, by the names migrations 0010 and 0053 give them. */
+type JournalTable = 'intent' | 'result' | 'effect' | 'assessment' | 'conflict'
+
+/**
+ * One run's journal in memory. Later reads see what was inserted, and a second intent with the same
+ * run, operation, kind and attempt is refused, as migration 0010's UNIQUE constraint does. It holds
+ * no link: `/4` link recovery needs recoveries and key scans that this doesn't model.
+ */
+class FakeJournal {
+  readonly #kinds: Map<string, string>
+  readonly #tables: Record<JournalTable, Row[]> = {
+    intent: [],
+    result: [],
+    effect: [],
+    assessment: [],
+    conflict: [],
+  }
+
+  constructor(plan: EffectsPlan, { sent = [], missing = [] }: Journalled = {}) {
+    this.#kinds = new Map(indexedSupportedOperations(plan).map(({ key, kind }) => [key, kind]))
+    for (const write of sent) {
+      const { operationKey, body, updatedPk, reply } = write
+      const kind = this.#kinds.get(operationKey)!
+      const request = { kind, ...(updatedPk === undefined ? {} : { updatedPk }), body }
+      const intent = this.#exchange(operationKey, 'create', request, reply)
+      const { certainty, remotePks } = writeEvidence(plan, kind, write)
+      this.insert('effect', { ...intent, certainty, remote_pks: remotePks })
+    }
+    for (const { operationKey, kind, request, body, corrupt, assesses, settles } of missing) {
+      const reply = { status: 404, body }
+      const intent = this.#exchange(operationKey, kind, request, reply, corrupt)
+      if (assesses !== undefined) {
+        this.insert('assessment', {
+          ...DEFAULTS,
+          ...intent,
+          id: randomUUID(),
+          create_intent_id: this.#written(operationKey).id,
+          outcome: 'missing_or_changed',
+          remote_pk: assesses,
+          metadata_intent_id: null,
+          verified_digest: null,
+          observed_model_id: null,
+        })
+      }
+      if (settles) {
+        this.insert('conflict', { ...intent, reason: settles })
+      }
+    }
+  }
+
+  insert(table: JournalTable, row: Row) {
+    if (table === 'intent') {
+      if (this.#kinds.get(row.operation_key as string) === 'link_stock_barcode') {
+        throw new Error('fake_journal_link_unmodelled')
+      }
+      const same = ['run_id', 'operation_key', 'kind', 'attempt'] as const
+      if (
+        this.#tables.intent.some((held) => same.every((column) => held[column] === row[column]))
+      ) {
+        throw new Error('executor_supported_intent_run_id_operation_key_kind_attempt_key')
+      }
+    }
+    this.#tables[table].push(row)
+  }
+
+  rows(table: JournalTable): readonly Row[] {
+    return this.#tables[table]
+  }
+
+  /** One journalled request and its reply; returns the intent's own columns for rows about it. */
+  #exchange(
+    operationKey: string,
+    kind: 'read' | 'create' | 'verify',
+    request: Record<string, unknown>,
+    reply: { status: number; body: unknown } | null,
+    corrupt: MissingRead['corrupt'] = {},
+  ): Row {
+    const requestBytes = Buffer.from(canonical(request))
+    const { response_digest: badReply, ...badRequest } = corrupt
+    const intent = { intent_id: randomUUID(), run_id: RUN, operation_key: operationKey }
+    const earlier = this.#tables.intent.filter(
+      (row) => row.operation_key === operationKey && row.kind === kind,
+    )
+    this.insert('intent', {
+      ...DEFAULTS,
+      ...intent,
+      id: intent.intent_id,
+      recovery_id: null,
+      kind,
+      attempt: earlier.length + 1,
+      request_bytes: requestBytes,
+      request_digest: sha256(requestBytes),
+      ...badRequest,
+    })
+    const kept = journalResponse(reply && Buffer.from(JSON.stringify(reply.body)))
+    this.insert('result', {
+      ...intent,
       outcome: reply ? 'response' : 'transport_loss',
       status: reply?.status ?? null,
       response_bytes: kept.responseBytes,
-      response_digest: kept.responseDigest,
+      response_digest: badReply === undefined ? kept.responseDigest : badReply,
+    })
+    return intent
+  }
+
+  #written(operationKey: string) {
+    const write = this.#tables.intent.find(
+      (row) => row.operation_key === operationKey && row.kind === 'create',
+    )
+    if (!write) {
+      throw new Error('fake_journal_check_before_write')
     }
-  })
-  const replies = missing.map(({ request, body, corrupt }) => {
-    const requestBytes = bytesOf(request)
-    const kept = journalResponse(bytesOf(body))
-    return {
-      request_bytes: requestBytes,
-      request_digest: sha256(requestBytes),
-      status: 404,
-      response_bytes: kept.responseBytes,
-      response_digest: kept.responseDigest,
-      ...corrupt,
-    }
-  })
-  return [
-    {
-      match: /from "executor_supported_intent" left join "executor_supported_effect"/,
-      reply: (values, text) =>
+    return write
+  }
+
+  /** Intents joined to their results and effects, oldest first. */
+  #joined() {
+    const about = (table: JournalTable, intent: Row) =>
+      this.#tables[table].find((row) => row.intent_id === intent.id)
+    const none = { outcome: null, status: null, response_bytes: null, response_digest: null }
+    return this.#tables.intent.map((intent): Row => ({
+      ...none,
+      certainty: null,
+      remote_pks: null,
+      ...about('result', intent),
+      ...about('effect', intent),
+      ...intent,
+    }))
+  }
+
+  /** The journal reads the executor and `supportedStates` make. */
+  routes(): Route[] {
+    return [
+      {
+        match: /from "executor_supported_intent" left join "executor_supported_effect"/,
         // The check before a create names its effect; the state read takes the run's every one.
-        select(
-          text,
-          attempts.filter(
-            (row) => !text.includes('"operation_key" = ') || values.includes(row.operation_key),
+        reply: (values, text) =>
+          select(
+            text,
+            this.#joined().filter(
+              (row) =>
+                row.kind === 'create' &&
+                (!text.includes('"operation_key" = ') || values.includes(row.operation_key)),
+            ),
           ),
-        ),
-    },
-    {
-      match: /from "executor_supported_intent" inner join .*"status" = /,
-      reply: (_values, text) => select(text, replies),
-    },
-    {
-      match: 'from "executor_supported_conflict"',
-      reply: (_values, text) =>
-        select(
-          text,
-          conflicts.map(({ operationKey, reason }) => ({
-            operation_key: operationKey,
-            reason,
-            response_bytes: null,
-            kind: 'verify',
-          })),
-        ),
-    },
-    // No link intent, key scan or earlier inspection: the runs these fakes hold have none.
-    { match: /from "executor_supported_(intent|assessment)"/, reply: () => [] },
-  ]
+      },
+      {
+        // `selectPreviousSupportedIntents`: one operation's intents of one kind.
+        match: /from "executor_supported_intent" where/,
+        reply: ([, operationKey, kind], text) =>
+          select(
+            text,
+            this.#tables.intent.filter(
+              (row) => row.operation_key === operationKey && row.kind === kind,
+            ),
+          ),
+      },
+      {
+        match: /from "executor_supported_intent" inner join .*"status" = /,
+        reply: (_values, text) =>
+          select(
+            text,
+            this.#joined().filter((row) => row.kind !== 'create' && row.status === 404),
+          ),
+      },
+      {
+        // `selectScanReplies`: every read with a result.
+        match: /from "executor_supported_intent" inner join/,
+        reply: (_values, text) =>
+          select(
+            text,
+            this.#joined().filter((row) => row.kind === 'read' && row.outcome !== null),
+          ),
+      },
+      {
+        match: 'from "executor_supported_conflict"',
+        reply: (_values, text) => {
+          const read = (conflict: Row) =>
+            this.#joined().find((row) => row.id === conflict.intent_id)
+          return select(
+            text,
+            this.#tables.conflict.map((row) => ({ ...read(row), ...row })),
+          )
+        },
+      },
+      {
+        match: /from "executor_supported_assessment" where/,
+        reply: (_values, text) => select(text, this.#tables.assessment),
+      },
+      // Link intents and their receipts, which this journal never holds.
+      { match: /from "executor_supported_(intent|assessment)"/, reply: () => [] },
+    ]
+  }
 }
 
 /** The rows `loadRun` and `lockRun` check a run against; both refuse any that disagree. */
@@ -219,7 +398,7 @@ function authorityRoutes(plan: EffectsPlan): Route[] {
     [/from "executor_attachment(_intent|_verification)?"/, []],
   ]
   return [
-    { match: /^(BEGIN|COMMIT)$/, reply: () => [] },
+    { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
     { match: 'FROM executor_deployment d JOIN target', reply: () => [deployment] },
     { match: 'FROM public.media_approval_pin', reply: () => pins },
     { match: 'from "executor_cancel"', reply: () => [[null]] },
@@ -230,30 +409,25 @@ function authorityRoutes(plan: EffectsPlan): Route[] {
   ]
 }
 
-/** A pool that answers only the state reads of a run whose journal holds `journalled`. */
-export function fakeJournal(journalled: Journalled) {
-  return fakePool(journalRoutes(journalled))
+/** A pool that answers only the state reads of a run of `plan` whose journal holds `journalled`. */
+export function fakeJournal(plan: EffectsPlan, journalled: Journalled = {}) {
+  return fakePool(new FakeJournal(plan, journalled).routes())
 }
 
-/**
- * A pool holding one approved, uncancelled run of `plan`, for the code that journals requests. It
- * keeps what is inserted in `written` and doesn't add it to later reads, so it suits only a path
- * whose own writes don't change the state it reads next.
- */
-export function fakeJournalledRun(plan: EffectsPlan, journalled: Journalled = {}) {
-  const written: { table: string; row: Row }[] = []
+/** A pool holding one approved, uncancelled run of `plan`, for the code that journals requests. */
+export function fakeJournalledRun(plan: EffectsPlan) {
+  const journal = new FakeJournal(plan)
   const insert: Route = {
-    match: /^insert into "/,
+    match: /^insert into "executor_supported_/,
     reply: (values, text) => {
-      written.push({ table: /^insert into "(\w+)"/.exec(text)![1], row: inserted(text, values) })
+      const table = /^insert into "executor_supported_(\w+)"/.exec(text)![1] as JournalTable
+      journal.insert(table, inserted(text, values))
       return []
     },
   }
-  const fake = fakePool([insert, ...authorityRoutes(plan), ...journalRoutes(journalled)])
   return {
-    ...fake,
-    /** The rows written to one table, oldest first. */
-    rowsOf: (table: string) =>
-      written.filter((entry) => entry.table === table).map(({ row }) => row),
+    ...fakePool([insert, ...authorityRoutes(plan), ...journal.routes()]),
+    /** The rows of one journal table, oldest first. */
+    rowsOf: (table: JournalTable) => journal.rows(table),
   }
 }

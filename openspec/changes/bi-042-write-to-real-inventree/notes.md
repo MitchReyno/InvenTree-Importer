@@ -941,3 +941,38 @@ Made by the coordinator, who checked the rules moved to `state-rules.ts` against
 - Migration `0081`: reads no body.
 
 The written-lines figure is now 100 of 121 (82.6%).
+
+### Round 5 (#632 fix, reviewed `4eb23569..0bff4474`), 2026-12-23
+
+Codex raised no runtime finding. Three blocking findings and two low ones, all fixed; only a comment and a local name changed in runtime code.
+
+1. **The fake journal took duplicate attempts.** It answered the previous-intent query with nothing, so two checks of one effect were both attempt 1. `fake-supported-journal.ts` now adds what is inserted to every later read and refuses a second intent with the same run, operation, kind and attempt, as migration `0010` does. The tests assert each check's attempt.
+2. **Some seeded rows were ones the executor can't write.**
+   - The fake no longer takes a certainty or PKs. It is given the request body and the reply, and works both out with `supportedResponseEvidence`.
+   - `stage-effects-apply.service.test.ts` seeds nothing: each run sends its write through the real code, then checks it. The parameter update still loses its reply; the datasheet's upload is answered and the check after it is lost.
+   - A created Part's reply repeats every field sent. The new parameter's reply names its row and nothing else. A settled conflict has the two deleted-record 404s that prove it.
+   - New test: an upload whose reply is lost names no record to check.
+3. **The stage transport ignored its arguments.** Each test now lists the calls it expects, with their arguments and replies, and the calls made must equal that list. An upload is compared by its decoded multipart. Each reply names the fake handler, fault or recording it follows, and the `part.part` create is marked as `/3` only.
+4. **`settleDeletedParent`'s comment** called a parameter part of the Part. It now says what the conflict reports as lost, and the flag is `usesPartMissingReason`.
+5. **The repository test** sorts the requests before comparing them, since the query fixes no order.
+
+**Deliberate faults.** Thirteen, one at a time, run against the `0bff4474` tests and these. These tests catch all thirteen; the earlier ones caught only the last.
+
+- Attempt always 1.
+- The parameter check, the attachment check or the Part check reads another PK.
+- The list or the upload names another Part.
+- The update is sent to the Part's PK, or sends the whole row; the create is sent as an update, or with no value.
+- An upload is confirmed by its own reply; a lost upload keeps a PK.
+- A create is confirmed by a reply holding only a PK.
+
+**Search for the same problems** in every test and fixture file this fix adds or changes (`git diff --name-only origin/main...HEAD`), reading each hand-written state, journal row and reply:
+
+- `state-rules.test.ts`: a create with two PKs was `confirmed`, and a stock create had been sent after an unknown Part create. Both fixed.
+- `deleted-parent.service.test.ts`: a Part image had an attachment's PK rather than its Part's, and one was unknown with a check that matched. Both fixed.
+- `supported-effect-result.test.ts`: an effect settled as `part_missing` was still `unknown`. Fixed to `none`.
+- `deleted-records.test.ts`: a 404 with no body was called a lost reply, which has no status. It is one too large to keep; renamed.
+- The database tests and `part-effects.ts` run the executor against the owned fake and the real schema, so they can't hold such rows. The frontend fixtures are API results, and theirs are ones the server can return.
+
+**What the fixes could break.** The fake pool and the plan helpers are used only by these unit tests. The plans' evidence digests changed to match real bytes, and no test pins them. The fake journal refuses a link, which it doesn't model.
+
+The written-lines figure is now 102 of 121 (84.3%).

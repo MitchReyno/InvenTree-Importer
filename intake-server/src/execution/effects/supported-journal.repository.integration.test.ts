@@ -17,13 +17,15 @@ describe('supported-journal.repository', () => {
         /** Each missing reply's request, once its bytes and digests are shown to belong together. */
         const missing = async (runId: string) => {
           const replies = await selectMissingReplies(f.fixture.db.pool, runId)
-          return replies.map((reply) => {
+          const requests = replies.map((reply) => {
             assert.strictEqual(reply.status, 404)
             assert.deepEqual(sha256(reply.requestBytes), reply.requestDigest)
             assert.deepEqual(sha256(reply.responseBytes!), reply.responseDigest)
             const { kind, pk } = responseObject(reply.requestBytes)
             return `${kind} ${pk}`
           })
+          // The query fixes no order.
+          return requests.sort()
         }
         const effect = await partEffect(f, 4, 'part_attachment')
         const { runId } = await f.reserve(effect.plan)

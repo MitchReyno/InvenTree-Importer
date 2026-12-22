@@ -39,10 +39,10 @@ describe('supported-effect-result', () => {
   })
 
   test('a recorded conflict offers nothing and names its reason', () => {
-    assert.deepEqual(
-      result({ certainty: 'unknown', remotePks: ['5501'], conflict: 'part_missing' }),
-      { recovery_action: null, conflict: 'part_missing' },
-    )
+    assert.deepEqual(result({ remotePks: ['5501'], conflict: 'part_missing' }), {
+      recovery_action: null,
+      conflict: 'part_missing',
+    })
   })
 
   test('an effect sent as one record offers its check; one with no record is inspected by hand', () => {

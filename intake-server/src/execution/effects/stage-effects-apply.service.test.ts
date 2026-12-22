@@ -1,209 +1,328 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
+import { canonical } from '@invimport/contracts/json'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
+import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
+import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import {
-  EMPTY_PARAMETER,
-  EXISTING_PART,
-  existingPartPlan,
-  supportedState,
-} from '#test/support/effects-run-plan.ts'
-import {
-  ACTOR,
-  RUN,
-  fakeJournalledRun,
-  type Journalled,
-} from '#test/support/fake-supported-journal.ts'
+import { EMPTY_PARAMETER, EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
+import { ACTOR, RUN, fakeJournalledRun } from '#test/support/fake-supported-journal.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import type { SupportedRecovery } from './effects-journal.service.ts'
 import type { EffectOperation } from './effects-plan.ts'
+import { supportedStates } from './effects-state.service.ts'
 import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
 
 useSystemClock()
 
 describe('stage-effects-apply', () => {
-  const { plan, steps } = existingPartPlan()
-  const WRITE = '00000000-0000-4000-8000-000000000901'
+  const { plan, steps, fills, datasheetBytes } = existingPartPlan()
   const ATTACHMENT = '13001'
 
-  type Reply = { status: number; body: unknown }
-  const PART_READ: Reply = { status: 200, body: { pk: Number(EXISTING_PART), image: null } }
-  const PART_GONE: Reply = caseNamed('part_read_deleted').response
-  const ATTACHMENT_GONE: Reply = caseNamed('attachment_read_deleted').response
-  /** Read from InvenTree 1.5.0's source (`ParameterDetail`, common/api.py) rather than recorded. */
-  const PARAMETER_GONE: Reply = {
-    status: 404,
-    body: { detail: 'No Parameter matches the given query.' },
+  /** What InvenTree answered, or null when the connection dropped. */
+  type Reply = { status: number; body: unknown } | null
+  /** One transport call, by method and arguments after the plan, and its answer. */
+  type Exchange = { call: readonly unknown[]; reply: Reply }
+
+  // The plan is `/3`, so these replies are the owned fake's (tests/fixtures/README.md), except
+  // where a recording is named.
+
+  const PART_CALL = ['read', { kind: 'get_part', pk: EXISTING_PART }]
+  /** `fullPart` (inventory-fake.ts), of a Part with no image. */
+  const partFound: Exchange = {
+    call: PART_CALL,
+    reply: {
+      status: 200,
+      body: {
+        pk: Number(EXISTING_PART),
+        name: 'Existing Part',
+        IPN: '',
+        description: '',
+        category: 81,
+        image: null,
+        active: true,
+        variant_of: null,
+      },
+    },
+  }
+  const partGone: Exchange = { call: PART_CALL, reply: caseNamed('part_read_deleted').response }
+
+  /** `matchList` (inventory-fake.ts): one complete page of the Part's rows. */
+  function listed(
+    kind: 'list_part_parameters' | 'list_part_attachments',
+    rows: readonly unknown[],
+  ): Exchange {
+    return {
+      call: ['matchList', { kind, part: EXISTING_PART, limit: LIST_MAX_PAGE_SIZE, offset: 0 }],
+      reply: {
+        status: 200,
+        body: { count: rows.length, next: null, previous: null, results: rows },
+      },
+    }
   }
 
-  /** Answers each transport call by its method's name; `sent` lists them in order. */
-  function fakeTransport(replies: Record<string, Reply>) {
-    const sent: string[] = []
+  /** `seededParameter` (effects-fake.ts), as a list, a read and a PATCH all answer. */
+  const emptyRow = (data: string) => ({
+    pk: Number(EMPTY_PARAMETER),
+    template: Number(fills.emptyParameter.template),
+    model_type: 'part.part',
+    model_id: Number(EXISTING_PART),
+    data,
+  })
+  const emptyParameterListed = listed('list_part_parameters', [emptyRow('')])
+
+  /** `updateFakeRequest` (effects-fake.ts); a null reply is its `parameter_fill_drop` fault. */
+  function parameterUpdated(reply: Reply): Exchange {
+    const call = [
+      'sendParameterFill',
+      { mode: 'update', pk: EMPTY_PARAMETER },
+      canonical({ data: fills.emptyParameter.value }),
+    ]
+    return { call, reply }
+  }
+
+  const PARAMETER_CALL = ['readSupported', 'parameter_fill', EMPTY_PARAMETER]
+  const parameterGone: Exchange = {
+    call: PARAMETER_CALL,
+    // Read from InvenTree 1.5.0's source (`ParameterDetail`, common/api.py) rather than recorded.
+    reply: { status: 404, body: { detail: 'No Parameter matches the given query.' } },
+  }
+
+  const METADATA_CALL = ['readPartAttachmentMetadata', ATTACHMENT]
+  const attachmentGone: Exchange = {
+    call: METADATA_CALL,
+    reply: caseNamed('attachment_read_deleted').response,
+  }
+
+  /** `partAttachmentFakeRequest` (part-attachment-fake.ts): the upload, stored and described. */
+  function datasheetUploaded(): Exchange {
+    const { artifactKey } = fills.datasheet
+    const filename = `bench-${artifactKey}.pdf`
+    const file = {
+      modelType: 'part',
+      modelId: EXISTING_PART,
+      comment: 'Datasheet',
+      filename,
+      mediaType: 'application/pdf',
+      bytes: datasheetBytes,
+    }
+    const row = {
+      pk: ATTACHMENT,
+      model_type: 'part',
+      model_id: EXISTING_PART,
+      filename,
+      comment: 'Datasheet',
+      file_size: datasheetBytes.length,
+      attachment: `/media/attachments/part/${EXISTING_PART}/${filename}`,
+    }
+    return { call: ['sendDatasheet', file], reply: { status: 201, body: row } }
+  }
+
+  /** Answers `exchanges` in turn, keeping what was asked; `sent` must then equal their calls. */
+  function fakeTransport(exchanges: readonly Exchange[]) {
+    const sent: unknown[][] = []
     const transport = new Proxy({} as ReturnType<typeof inventoryTransport>, {
-      get: (_target, method: string) => async () => {
-        sent.push(method)
-        const { status, body } = replies[method]
-        return new Response(JSON.stringify(body), { status })
-      },
+      get:
+        (_target, method: string) =>
+        async (binding: unknown, ...given: unknown[]) => {
+          assert.strictEqual(binding, plan)
+          const args =
+            method === 'sendDatasheet'
+              ? [parseAttachmentMultipart(given[0] as Buffer, given[1] as string)]
+              : given
+          const reply = exchanges[sent.length]?.reply
+          sent.push([method, ...args])
+          if (!reply) {
+            throw new Error('connection dropped')
+          }
+          return new Response(JSON.stringify(reply.body), { status: reply.status })
+        },
     })
     return { sent, transport }
   }
 
-  async function apply(
-    step: EffectOperation,
-    replies: Record<string, Reply>,
-    /** The PK an earlier write may have reached, which makes this run a check of it. */
-    verifies: string | null = null,
-  ) {
+  /** One run, whose journal carries over from each attempt to the next. */
+  function startRun(step: EffectOperation) {
     assert.ok(isStageStep(step))
-    const { operationKey, kind } = step
-    const sentBefore = {
-      operationKey,
-      certainty: 'unknown' as const,
-      remotePks: [verifies ?? ''],
+    const { operationKey } = step
+    const run = fakeJournalledRun(plan)
+    const deps = {
+      pool: run.pool,
+      gate: { witness: async () => {} },
+      mediaStore: {
+        read: async (digest: string) => {
+          assert.strictEqual(digest, fills.datasheet.version.blobDigest)
+          return datasheetBytes
+        },
+      },
+    } as unknown as ApplyDependencies
+
+    async function attempt(exchanges: readonly Exchange[], recovery?: SupportedRecovery) {
+      const states = await supportedStates(run.pool, RUN, plan)
+      const { sent, transport } = fakeTransport(exchanges)
+      const next = await applyStageEffect(
+        deps,
+        { pool: run.pool, runId: RUN, plan, health: async () => {} },
+        transport,
+        step as Parameters<typeof applyStageEffect>[3],
+        recovery,
+        states.find((state) => state.operationKey === operationKey)!,
+        states,
+      )
+      assert.deepEqual(
+        sent,
+        exchanges.map(({ call }) => [...call]),
+      )
+      assert.deepEqual(run.unknown, [])
+      assert.ok(run.releases.every(({ discarded }) => !discarded))
+      return next
     }
-    const journalled: Journalled =
-      verifies === null ? {} : { creates: [{ ...sentBefore, intentId: WRITE, reply: null }] }
-    const run = fakeJournalledRun(plan, journalled)
-    const recovery: SupportedRecovery | undefined =
-      verifies === null
-        ? undefined
-        : {
-            id: '00000000-0000-4000-8000-000000000902',
-            runId: RUN,
-            operationKey,
-            actorId: ACTOR,
-            cancelVersion: 0n,
-            kind: 'verify_effect',
-          }
-    const current =
-      verifies === null
-        ? supportedState({ operationKey, kind })
-        : supportedState({ ...sentBefore, kind, createIntentId: WRITE })
-    const { sent, transport } = fakeTransport(replies)
-    const next = await applyStageEffect(
-      {
-        pool: run.pool,
-        gate: { witness: async () => {} },
-      } as unknown as ApplyDependencies,
-      { pool: run.pool, runId: RUN, plan, health: async () => {} },
-      transport,
-      step,
-      recovery,
-      current,
-      [current],
-    )
-    assert.deepEqual(run.unknown, [])
-    assert.ok(run.releases.every(({ discarded }) => !discarded))
+
     return {
-      next,
-      sent,
-      intents: run
-        .rowsOf('executor_supported_intent')
-        .map(({ kind, request_bytes: bytes }) => [kind, JSON.parse(String(bytes))]),
-      outcomes: run.rowsOf('executor_supported_assessment').map(({ outcome }) => outcome),
-      conflicts: run.rowsOf('executor_supported_conflict').map((row) => ({
-        reason: row.reason,
-        // The read whose reply is the proof.
-        provenBy: run
-          .rowsOf('executor_supported_intent')
-          .findIndex(({ id }) => id === row.intent_id),
-      })),
-      certainties: run.rowsOf('executor_supported_effect').map(({ certainty }) => certainty),
+      apply: (exchanges: readonly Exchange[]) => attempt(exchanges),
+      verify: (exchanges: readonly Exchange[]) =>
+        attempt(exchanges, {
+          id: '00000000-0000-4000-8000-000000000902',
+          runId: RUN,
+          operationKey,
+          actorId: ACTOR,
+          cancelVersion: 0n,
+          kind: 'verify_effect',
+        }),
+      state: async () =>
+        (await supportedStates(run.pool, RUN, plan)).find(
+          (state) => state.operationKey === operationKey,
+        )!,
+      /** The checks sent, with the attempt each was journalled as. */
+      checks: () =>
+        run
+          .rowsOf('intent')
+          .filter(({ kind }) => kind === 'verify')
+          .map(({ attempt: n, request_bytes: bytes }) => [n, JSON.parse(String(bytes))]),
+      /** What each write's own reply established. */
+      written: () => run.rowsOf('effect').map(({ certainty }) => certainty),
+      outcomes: () => run.rowsOf('assessment').map(({ outcome }) => outcome),
+      /** Each conflict's reason, with the request whose reply proves it. */
+      conflicts: () =>
+        run.rowsOf('conflict').map(({ reason, intent_id: proof }) => {
+          const intent = run.rowsOf('intent').find(({ id }) => id === proof)!
+          return [reason, JSON.parse(String(intent.request_bytes))]
+        }),
     }
   }
 
-  const parentRead = ['verify', { kind: 'get_part', step: 'effect_parent', pk: EXISTING_PART }]
+  const parentCheck = { kind: 'get_part', step: 'effect_parent', pk: EXISTING_PART }
+
+  /** A run whose update of the empty parameter was sent and its reply lost. */
+  async function parameterReplyLost() {
+    const run = startRun(steps.emptyParameter)
+    await run.apply([partFound, emptyParameterListed, parameterUpdated(null)])
+    const { certainty, remotePks } = await run.state()
+    assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
+    return run
+  }
 
   test('checking a parameter gone with its Part settles it on the Part’s own reply', async () => {
-    const checked = await apply(
-      steps.emptyParameter,
-      { readSupported: PARAMETER_GONE, read: PART_GONE },
-      EMPTY_PARAMETER,
-    )
-    assert.strictEqual(checked.next, 'continue')
-    assert.deepEqual(checked.sent, ['readSupported', 'read'])
-    assert.deepEqual(checked.intents[1], parentRead)
-    assert.deepEqual(checked.outcomes, ['missing_or_changed'])
-    assert.deepEqual(checked.conflicts, [{ reason: 'part_missing', provenBy: 1 }])
+    const run = await parameterReplyLost()
+    assert.strictEqual(await run.verify([parameterGone, partGone]), 'continue')
+    assert.deepEqual(run.checks(), [
+      [1, { kind: 'parameter_fill', pk: EMPTY_PARAMETER }],
+      [2, parentCheck],
+    ])
+    assert.deepEqual(run.outcomes(), ['missing_or_changed'])
+    assert.deepEqual(run.conflicts(), [['part_missing', parentCheck]])
+    assert.strictEqual((await run.state()).certainty, 'none')
   })
 
   test('checking a datasheet gone with its Part settles it on the Part’s own reply', async () => {
-    const checked = await apply(
-      steps.datasheet,
-      { readPartAttachmentMetadata: ATTACHMENT_GONE, read: PART_GONE },
-      ATTACHMENT,
-    )
-    assert.strictEqual(checked.next, 'continue')
-    assert.deepEqual(checked.sent, ['readPartAttachmentMetadata', 'read'])
-    assert.deepEqual(checked.intents[1], parentRead)
-    assert.deepEqual(checked.conflicts, [{ reason: 'attachment_parent_missing', provenBy: 1 }])
+    const run = startRun(steps.datasheet)
+    // The upload's reply names the attachment; the check that follows it is lost
+    // (`own_read_lost`, inventree-1.5.0-fake.ts), so the upload stays unknown.
+    await run.apply([
+      partFound,
+      listed('list_part_attachments', []),
+      datasheetUploaded(),
+      { call: METADATA_CALL, reply: null },
+    ])
+    const uploaded = await run.state()
+    assert.deepEqual([uploaded.certainty, uploaded.remotePks], ['unknown', [ATTACHMENT]])
+    assert.deepEqual(run.written(), ['unknown'])
+
+    assert.strictEqual(await run.verify([attachmentGone, partGone]), 'continue')
+    const ownCheck = { kind: 'get_part_attachment', pk: ATTACHMENT, partPk: EXISTING_PART }
+    assert.deepEqual(run.checks(), [
+      [1, ownCheck],
+      [2, ownCheck],
+      [3, parentCheck],
+    ])
+    assert.deepEqual(run.conflicts(), [['attachment_parent_missing', parentCheck]])
+    assert.strictEqual((await run.state()).certainty, 'none')
+  })
+
+  test('an upload whose reply is lost names no record to check', async () => {
+    const run = startRun(steps.datasheet)
+    // `part_attachment_drop` (part-attachment-fake.ts): stored, and the connection dropped.
+    await run.apply([
+      partFound,
+      listed('list_part_attachments', []),
+      { ...datasheetUploaded(), reply: null },
+    ])
+    const { certainty, remotePks } = await run.state()
+    assert.deepEqual([certainty, remotePks], ['unknown', []])
+    await expect(run.verify([])).rejects.toThrow('unattributed_effect_not_verifiable')
   })
 
   test('a deleted parameter on a Part that still exists stays open for another check', async () => {
-    const checked = await apply(
-      steps.emptyParameter,
-      { readSupported: PARAMETER_GONE, read: PART_READ },
-      EMPTY_PARAMETER,
-    )
-    assert.deepEqual(checked.sent, ['readSupported', 'read'])
-    assert.deepEqual(checked.conflicts, [])
+    const run = await parameterReplyLost()
+    await run.verify([parameterGone, partFound])
+    assert.deepEqual(run.conflicts(), [])
+    assert.strictEqual((await run.state()).certainty, 'unknown')
   })
 
   test('a parameter that reads back as sent is confirmed without reading its Part', async () => {
-    const row = {
-      pk: Number(EMPTY_PARAMETER),
-      template: 202,
-      model_type: 'part.part',
-      model_id: Number(EXISTING_PART),
-      data: '1%',
-    }
-    const checked = await apply(
-      steps.emptyParameter,
-      { readSupported: { status: 200, body: row }, read: PART_GONE },
-      EMPTY_PARAMETER,
-    )
-    assert.deepEqual(checked.sent, ['readSupported'])
-    assert.deepEqual(checked.outcomes, ['matches'])
-    assert.deepEqual(checked.conflicts, [])
+    const run = await parameterReplyLost()
+    const row = emptyRow(fills.emptyParameter.value)
+    await run.verify([{ call: PARAMETER_CALL, reply: { status: 200, body: row } }])
+    assert.deepEqual(run.outcomes(), ['matches'])
+    assert.deepEqual(run.conflicts(), [])
+    assert.strictEqual((await run.state()).certainty, 'confirmed')
   })
 
-  test('a parameter is written once its Part shows it empty, and the write needs no check', async () => {
-    const list = (rows: unknown[]) => ({
-      status: 200,
-      body: { count: rows.length, next: null, previous: null, results: rows },
-    })
-    const parameter = (pk: number, template: number, data: string) => ({
-      pk,
-      template,
-      model_type: 'part.part',
-      model_id: Number(EXISTING_PART),
-      data,
-    })
-    for (const [step, listed, status] of [
-      [steps.newParameter, [], 201],
-      [steps.emptyParameter, [parameter(Number(EMPTY_PARAMETER), 202, '')], 200],
-    ] as const) {
-      const written =
-        status === 201
-          ? parameter(5502, 201, '4.7 kΩ')
-          : parameter(Number(EMPTY_PARAMETER), 202, '1%')
-      const applied = await apply(step, {
-        read: PART_READ,
-        matchList: list([...listed]),
-        sendParameterFill: { status, body: written },
-      })
-      assert.strictEqual(applied.next, 'continue')
-      assert.deepEqual(applied.sent, ['read', 'matchList', 'sendParameterFill'])
-      assert.deepEqual(applied.certainties, ['confirmed'])
-      assert.deepEqual(applied.conflicts, [])
-    }
+  test('a new parameter is written once its Part shows none, and needs no check', async () => {
+    // Only a `/3` plan sends `part.part`, and only the owned fake takes it: InvenTree 1.5.0 is
+    // sent `part` (`parameter_create.json`). `effectsFakeRequest` answers with the row it stored.
+    const { template, value } = fills.newParameter
+    const body = { template, model_type: 'part.part', model_id: EXISTING_PART, data: value }
+    const run = startRun(steps.newParameter)
+    const next = await run.apply([
+      partFound,
+      listed('list_part_parameters', []),
+      {
+        call: ['sendParameterFill', { mode: 'create' }, canonical(body)],
+        reply: { status: 201, body: { pk: '9101', ...body } },
+      },
+    ])
+    const { certainty, remotePks } = await run.state()
+    assert.deepEqual([next, certainty, remotePks], ['continue', 'confirmed', ['9101']])
+    assert.deepEqual(run.checks(), [])
+  })
+
+  test('an empty parameter is filled once its Part shows it empty, and needs no check', async () => {
+    const run = startRun(steps.emptyParameter)
+    const next = await run.apply([
+      partFound,
+      emptyParameterListed,
+      parameterUpdated({ status: 200, body: emptyRow(fills.emptyParameter.value) }),
+    ])
+    const { certainty, remotePks } = await run.state()
+    assert.deepEqual([next, certainty, remotePks], ['continue', 'confirmed', [EMPTY_PARAMETER]])
+    assert.deepEqual(run.checks(), [])
   })
 
   test('nothing is written to a Part that InvenTree says is deleted', async () => {
-    const applied = await apply(steps.newParameter, { read: PART_GONE })
-    assert.strictEqual(applied.next, 'stop')
-    assert.deepEqual(applied.sent, ['read'])
-    assert.deepEqual(applied.certainties, [])
+    const run = startRun(steps.newParameter)
+    assert.strictEqual(await run.apply([partGone]), 'stop')
+    const { certainty, targetDeleted } = await run.state()
+    assert.deepEqual([certainty, targetDeleted], ['none', true])
   })
 })

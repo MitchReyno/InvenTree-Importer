@@ -78,13 +78,13 @@ export async function settleDeletedParent(
   if (!read || !recordGone(read.status, read.bytes, model)) {
     return
   }
-  // An image or a parameter is part of the Part itself; an attachment is a record of its own.
-  const ownField = state.kind === 'part_image' || state.kind === 'parameter_fill'
+  // What the conflict says was lost: a value on the Part, or a file. Both proofs are above.
+  const usesPartMissingReason = state.kind === 'part_image' || state.kind === 'parameter_fill'
   await journal.record(
     deps.pool,
     context.runId,
     operationKey,
     read.intentId,
-    ownField ? 'part_missing' : 'attachment_parent_missing',
+    usesPartMissingReason ? 'part_missing' : 'attachment_parent_missing',
   )
 }

@@ -106,11 +106,9 @@ describe('state-rules', () => {
       keys.createdStock,
       keys.stockAttachment,
     ]
+    // A create answered with two rows is left unknown, and the run sends nothing after it.
     const ambiguous: Partial<SupportedState> = { certainty: 'unknown', remotePks: ['900', '901'] }
-    for (const states of [
-      run(),
-      run({ [keys.createPart]: ambiguous, [keys.createdStock]: ambiguous }),
-    ]) {
+    for (const states of [run(), run({ [keys.createPart]: ambiguous })]) {
       for (const key of waiting) {
         const state = stateOf(states, key)
         assert.strictEqual(writtenTo(plan, state, states), null, state.kind)
@@ -178,7 +176,7 @@ describe('state-rules', () => {
     ['no create', undefined],
     ['an unsent create', supportedState()],
     ['an unknown create', supportedState({ certainty: 'unknown', remotePks: ['900'] })],
-    ['two records', supportedState({ certainty: 'confirmed', remotePks: ['900', '901'] })],
+    ['two records', supportedState({ certainty: 'unknown', remotePks: ['900', '901'] })],
   ] as const
 
   const UNUSABLE = [

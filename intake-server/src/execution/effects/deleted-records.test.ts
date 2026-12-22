@@ -35,7 +35,10 @@ describe('deleted-records', () => {
     ['another status', reply({ kind: 'get_part', pk: '144' }, NO_PART, 403)],
     ['an attachment read', reply({ kind: 'get_part_attachment', pk: '144' }, NO_PART)],
     ['a request naming no PK', reply({ kind: 'create_part', body: {} }, NO_PART)],
-    ['a lost reply', { ...reply({ kind: 'get_part', pk: '144' }, NO_PART), responseBytes: null }],
+    [
+      'a 404 too large to keep',
+      { ...reply({ kind: 'get_part', pk: '144' }, NO_PART), responseBytes: null },
+    ],
   ]
   for (const [name, unproving] of UNPROVING) {
     test(`${name} proves nothing`, () => {

@@ -24,6 +24,8 @@ describe('deleted-parent', () => {
       remotePks: ['13001'],
       createIntentId: '00000000-0000-4000-8000-000000000002',
       verification: 'missing_or_changed',
+      // An image has no record of its own: its write is attributed to its Part.
+      ...(fields.kind === 'part_image' ? { remotePks: ['144'] } : {}),
       ...fields,
     })
   }
@@ -122,7 +124,7 @@ describe('deleted-parent', () => {
       state({ certainty: 'confirmed' }),
       state({ certainty: 'none', conflict: 'attachment_parent_missing' }),
       state({ kind: 'part_image', verification: null }),
-      state({ kind: 'part_image', verification: 'matches' }),
+      state({ kind: 'part_image', certainty: 'confirmed', verification: 'matches' }),
     ]) {
       const { reads } = await settle(settledState, ATTACHMENT_GONE, part)
       assert.strictEqual(reads, 0, `${settledState.certainty}/${settledState.verification}`)
