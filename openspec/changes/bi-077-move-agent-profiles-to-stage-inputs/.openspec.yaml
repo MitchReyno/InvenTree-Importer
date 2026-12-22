@@ -25,7 +25,7 @@ x-planning:
     whichever change syncs second or by BI-011 (design "Spec ordering"). PR-D
     updates BI-010's blocker text to name `native-agent/3`. The retired
     synthetic bridge changes plans in BI-011 (PR-F keeps no general lane),
-    BI-034, BI-078 and BI-031's optional task 9 (formerly BI-080), listed in design "Effect on other changes".
+    BI-034, BI-079 and BI-031's optional task 9 (formerly BI-080), listed in design "Effect on other changes".
   intent: Make every agent profile seal `/7` stage inputs, so no configuration
     can start a `/6` session. A host stage profile replaces `native-agent/2`,
     the synthetic route through the VM bridge is retired, and
