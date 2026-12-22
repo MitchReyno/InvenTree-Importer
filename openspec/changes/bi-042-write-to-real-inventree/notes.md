@@ -902,3 +902,10 @@ Codex raised no code findings and one blocking docs finding.
 - Different cases: #1153's Risks entries and D4's link recovery, where the effect's own record is gone.
 - Left as history: earlier rounds in these notes and task 8's mention of #632 in `tasks.md`.
 - The TESTING guides and the fixtures README don't make the claim.
+
+### Round 4 (#632 fix, reviewed `4c76b4e2..4eb23569`), 2026-12-23T04:20+11:00
+
+Codex raised nothing blocking and two low test tidy-ups, both in `deleted-part-effects.integration.test.ts` and both fixed. No assertion or runtime code changed.
+
+1. A comment said an attachment can't outlive its Part, and a test name said a record stored after the deletion "never settles as gone". The comment now says what the conflict reasons are, and the test is named for what it asserts: a changed record stays unknown until it is deleted too. Nothing else named that test.
+2. A blank line was missing before `storedAfterDeletion`'s comment.

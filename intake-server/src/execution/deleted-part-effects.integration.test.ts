@@ -31,7 +31,7 @@ useSystemClock()
 
 describe('deleted-part-effects', () => {
   const VERSIONS: readonly PartEffectsVersion[] = [3, 4]
-  /** An attachment can't outlive its Part; an image or a parameter is a write to the Part itself. */
+  /** The conflict once both are gone: one for files, one for the Part's image and parameters. */
   const REASONS: Record<PartEffectKind, 'attachment_parent_missing' | 'part_missing'> = {
     part_attachment: 'attachment_parent_missing',
     datasheet_fill: 'attachment_parent_missing',
@@ -288,6 +288,7 @@ describe('deleted-part-effects', () => {
 
   // A filled parameter row always goes with its Part: a `PATCH` creates no row.
   const ORPHANS = OWN_RECORDS.filter(({ kind }) => kind !== 'parameter_fill')
+
   /** An unknown effect whose write InvenTree stored after its Part was deleted, with its PK. */
   async function storedAfterDeletion(
     f: PartEffects,
@@ -340,7 +341,7 @@ describe('deleted-part-effects', () => {
   for (const orphan of ORPHANS) {
     const { version, kind, model } = orphan
     test(
-      `a /${version} ${kind} stored after its Part was deleted never settles as gone`,
+      `a /${version} ${kind} stored after its Part was deleted, then changed, stays unknown until it is deleted too`,
       { timeout: 120000 },
       async () => {
         const f = await partEffectsFixture(version)
