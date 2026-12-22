@@ -206,6 +206,8 @@ Coordinator decisions folded in: BI-034's frozen corpus loses the synthetic entr
 
 **Adversarial pass (2026-12-22 13:50 UTC).** Tried the baked fake default against every run on `controlled-provider`: scenario modes write `guest-tools`, which implies `toolProfile`; only O1 used a plain lane there and it moves to tools in the same PR (stop condition kept for any other). Tried the claim path for the container-run and host-run test: both need the writer URL, not VM access. Tried PR-B/PR-C order for the `register.json` move (PR-C moves whatever the file then holds). Checked the release scenarios against a failed and a slow commit: only the qualified scenario promises acceptance. Checked spec wording on figures against `requireFigures`.
 
+**Form change regression check (2026-12-22 13:52 UTC).** The coordinator found that removing D7's table dropped the only instruction to install `browser-seccomp.json` in O1's default mode. Compared the removed table and the `f1bcec08` tasks against `6bae51ff`, fact by fact. Restored as D7 known traps: the seccomp file (the keeper uses it when present, otherwise Docker's default profile, so a run without it silently tests another sandbox; also in task 5.3), the first relay belonging to O2, the per-mode fixtures and routes in O3, `writeSessionFile`'s hard-coded directory no longer mattering for O1, L1 being a filtered run of the flow test PR-D moves, and journals being checked only in the default mode. Facts a derivation would surface (launch counts, session mounts, supervisor journal directories) were left to tasks 4.0 and 5.0.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
