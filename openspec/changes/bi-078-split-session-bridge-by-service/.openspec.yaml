@@ -9,11 +9,10 @@ x-planning:
   type: Maintenance
   # Decided Medium (Mitch, 2026-12-22): the most-changed intake-server file, but no defect depends on the split.
   priority: Medium
-  # Three refactor PRs over a 1,934-line file, each with new unit tests on loopback sockets.
+  # Three refactor PRs over a 1,922-line file, each with new unit tests on loopback sockets.
   size: L
   decision: Proposed
-  prerequisites:
-    - bi-077-move-agent-profiles-to-stage-inputs
+  prerequisites: []
   conditions: PR-A (peers and services) can start now; BI-011 PR-A has
     merged (#1144). PR-B (greeting and turn lanes) waits for
     `bi-011-remove-unused-legacy-code` PR-C (lane family rule) and PR-F (plain
