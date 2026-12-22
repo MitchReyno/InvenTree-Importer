@@ -208,6 +208,23 @@ Coordinator decisions folded in: BI-034's frozen corpus loses the synthetic entr
 
 **Form change regression check (2026-12-22 13:52 UTC).** The coordinator found that removing D7's table dropped the only instruction to install `browser-seccomp.json` in O1's default mode. Compared the removed table and the `f1bcec08` tasks against `6bae51ff`, fact by fact. Restored as D7 known traps: the seccomp file (the keeper uses it when present, otherwise Docker's default profile, so a run without it silently tests another sandbox; also in task 5.3), the first relay belonging to O2, the per-mode fixtures and routes in O3, `writeSessionFile`'s hard-coded directory no longer mattering for O1, L1 being a filtered run of the flow test PR-D moves, and journals being checked only in the default mode. Facts a derivation would surface (launch counts, session mounts, supervisor journal directories) were left to tasks 4.0 and 5.0.
 
+## Review round 5 (Codex, on `2736ef23`, recorded 2026-12-22 13:58 UTC)
+
+4 blocking and 2 non-blocking findings, all inaccurate statements; the mechanisms held. Each was checked against the code; none was rejected.
+
+| #  | Finding | Verified | Disposition |
+| -- | ------- | -------- | ----------- |
+| 1  | Browser commands need an explicit decoder digest | `media-browser.ts`, `part-attachment-browser.ts` throw `explicit_decoder_image_required`; `run-media-pg.cjs` and `dev-services.cjs` only forward the variable | Prerequisite stated in D6 and task 4.5 |
+| 2  | Wrong reason for the plain-lane stop condition | A plain Claude turn passes an empty `--tools`, which the fake filters; Codex reads its real overrides | Reason deleted; kept as a coverage stop condition |
+| 3  | Egress policy attributed to `turn-policy.ts` for plain key turns | `plainKeyPolicy` (`container-specs.mjs`) is written by the keeper; `turnPolicy` applies to isolated turns | Trap states both policies |
+| 4  | Release authority overstated: lot scope and earlier releases | `handlers.service.ts` checks the citing lot's manifest and notices; `image-tools.service.functional.test.ts` refuses another lot's private photo | Requirement says a release is necessary, not sufficient; release table rows qualified by an earlier surviving release; oracle and generator use a two-lot group |
+| N1 | Fixture claims groups itself | `processingFixture` calls `claimLotGroups` after commands unless inside `beforeClaim` | D7, trap and task 5.3 use `beforeClaim` |
+| N2 | Derivation order differs between D7 and tasks | Tasks 4.0 and 5.0 edited configuration first | Derivation now comes first in both, and the tests rule says so |
+
+**Sweep of D5 to D7 (2026-12-22 13:58 UTC).** Each statement that explains code rather than stating a decision, invariant, trap or stop condition was deleted or checked. Deleted: the smoke-guard explanation of what it will build (now left to PR-D's derivation), the real-run prerequisites list (points to `dispatch.md`), the O1/O2/O3 run descriptions in "How the smoke runs" (derivable, and wrong in earlier rounds), the plain-lane stop condition's reason. Checked and kept: `RELEASE_HOLD_MS` in `coordinator.ts`; `recordPhotoRelease` in `agents/tools/photo-release.service.ts`; `vm_view_release_failed`; `smoke-check.cjs` exists; the environment allowlist comment ("Readable only so `pnpm dev` can refuse them"); `configuredInputVersion` in `stage-policy.service.ts`; `plainTurn` in `smoke-guard.test.cjs`; seccomp being optional in `keeper.mjs`; `plainKeyPolicy`; `beforeClaim`.
+
+**Adversarial pass (2026-12-22 13:58 UTC).** Tried the qualified release rules against a two-lot group where lot A's private photo is released and lot B cites it (refused by scope, as the oracle now allows), and against a failed refetch after an earlier release (still citable). Tried the derivation-first order against 4.0's own `processingConfig` edit (derivation reads only harnesses and registers, so nothing depends on the edit). Tried the decoder prerequisite for `e2e` and `preview:manual` (neither imports a decoder fixture, so only the two media fixtures need it).
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").

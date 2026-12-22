@@ -100,7 +100,7 @@ The number of agent sessions actively running provider turns SHALL be limited by
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
 
-For `/7` sessions, delivery authority for a cited version SHALL be a release recorded on the current attempt for a view of that version; any released view of it grants it. A question's figures SHALL show only pages delivered to the session, a separate page-level check. A recorded release SHALL survive a worker restart for that attempt; a version with no released view SHALL be fetched again.
+For `/7` sessions, citing a version SHALL require a release recorded on the current attempt for a view of that version. A release is necessary, not sufficient: the citing lot's own evidence scope and the existing validity checks still apply. A question's figures SHALL show only pages delivered to the session, a separate page-level check. A recorded release SHALL survive a worker restart for that attempt; a version with no released view SHALL be fetched again.
 
 The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply that is not written in full or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
 
@@ -118,7 +118,7 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Released view after a restart
 
-- **GIVEN** a `/7` session whose fetch of one photo has a recorded release, and whose only fetch of another photo has no recorded release
+- **GIVEN** a `/7` session whose fetch of one photo of the citing lot's own evidence has a recorded release, and whose only fetch of another such photo has no recorded release
 - **WHEN** the worker restarts and the same attempt continues and cites both
 - **THEN** the first photo's citation is accepted, and the second is refused until that photo is fetched again.
 
