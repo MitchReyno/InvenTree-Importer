@@ -140,6 +140,8 @@ The development launcher SHALL default to the owned mock inventory and select th
 
 The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
 
+The mock SHALL be provisioned on `owned-fake-effects/4` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
+
 #### Scenario: External read-only target
 
 - **GIVEN** `INTAKE_INVENTREE_URL` set to a canonical HTTP(S) server origin without path, userinfo, query or fragment, and a printable `INTAKE_INVENTREE_TOKEN`

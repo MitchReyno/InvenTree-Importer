@@ -54,9 +54,9 @@ import {
 import { reportedMemory, vmTurnCapacity } from './turns/turn-capacity.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
+import { outdatedGuestService, type GuestService } from './guest-services.ts'
 import {
   guestProviderStatus,
-  LEGACY_STATUS_PROTOCOLS,
   MIN_STATUS_WITHIN_MS,
   STATUS_FRAME_LIMIT,
   STATUS_PROTOCOL,
@@ -68,7 +68,6 @@ import {
   COMMAND_FRAME_LIMIT,
   COMMAND_PROTOCOL,
   commandAnswer,
-  LEGACY_COMMAND_PROTOCOLS,
   type CredentialCommand,
   type GuestCommandAnswer,
 } from './credentials/credential-command.ts'
@@ -77,7 +76,6 @@ import {
   CATALOG_PROTOCOL,
   CATALOG_READ_MS,
   guestCatalogAnswer,
-  LEGACY_CATALOG_PROTOCOL,
   type GuestCatalogAnswer,
 } from './model-catalog.ts'
 
@@ -117,16 +115,6 @@ const CATALOG_TIMING: CatalogTiming = {
   readMs: CATALOG_READ_MS,
   peerWaitMs: 500,
 }
-
-/** The paired services whose support is decided by their own connection's greeting. */
-type GuestService = 'status' | 'catalog' | 'command'
-
-/** The protocol each service's outdated guest greets with. */
-const LEGACY_SERVICE_PROTOCOLS = new Map<unknown, GuestService>([
-  ...LEGACY_STATUS_PROTOCOLS.map((protocol) => [protocol, 'status'] as const),
-  [LEGACY_CATALOG_PROTOCOL, 'catalog'],
-  ...LEGACY_COMMAND_PROTOCOLS.map((protocol) => [protocol, 'command'] as const),
-])
 
 /** What a catalogue request got: the guest's answer, or why there was none. */
 export type BridgeCatalogAnswer = GuestCatalogAnswer
@@ -294,8 +282,8 @@ export async function startSessionBridge(
   const catalogPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
   const commandSockets = new Set<TLSSocket>()
   const commandPeers = { claude: new Map<TLSSocket, Frames>(), codex: new Map<TLSSocket, Frames>() }
-  // Each service's providers whose latest connection greeted with that service's version 1
-  // protocol; a current connection for the same service and provider clears the mark.
+  // Each service's providers whose latest connection greeted with an earlier version of that
+  // service's protocol; a current connection for the same service and provider clears the mark.
   const outdated: Record<GuestService, Set<StatusProvider>> = {
     status: new Set(),
     catalog: new Set(),
@@ -354,9 +342,9 @@ export async function startSessionBridge(
         try {
           const frames = new Frames(socket)
           const greeting = await frames.read()
-          const legacyService = LEGACY_SERVICE_PROTOCOLS.get(greeting.ready)
-          if (legacyService) {
-            refuseOutdatedPeer(legacyService, greeting)
+          const outdatedService = outdatedGuestService(greeting.ready)
+          if (outdatedService) {
+            refuseOutdatedPeer(outdatedService, greeting)
           }
           if (greeting.ready === STATUS_PROTOCOL) {
             admitStatusPeer(socket, frames, greeting)
@@ -527,7 +515,7 @@ export async function startSessionBridge(
     return provider
   }
 
-  /** A version 1 service connection marks its provider's service outdated and is refused. */
+  /** A service connection on an earlier protocol marks its provider's service outdated and is refused. */
   function refuseOutdatedPeer(service: GuestService, greeting: Record<string, unknown>): never {
     outdated[service].add(serviceProvider(greeting))
     throw new Error('runner_service_outdated')

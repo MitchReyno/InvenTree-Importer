@@ -17,8 +17,6 @@ import type { StatusProvider } from './provider-status.ts'
 import { VERSION_ID_PATTERN } from './credentials/credential-versions.ts'
 
 export const CATALOG_PROTOCOL = 'bench-model-catalog/2'
-/** The protocol an outdated guest greets with; the coordinator refuses it and reports it outdated. */
-export const LEGACY_CATALOG_PROTOCOL = 'bench-model-catalog/1'
 /** Beside the status socket, in the credential container's private `/tmp`. */
 export const CATALOG_SOCKET = '/tmp/bench-status/catalog.sock'
 /** The coordinator's whole budget for one read. */

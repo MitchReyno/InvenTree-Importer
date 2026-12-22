@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
 /**
  * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
@@ -11,9 +12,6 @@ import { parseAttachmentMultipart } from './part-attachment-fake.ts'
  */
 export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0'
 
-/** The tokens the fake's InvenTree 1.5.0 behaviour knows. */
-export const FAKE_WRITER_TOKEN = 'owned-fake-writer-token'
-export const FAKE_READER_TOKEN = 'owned-fake-reader-token'
 
 type Json = Record<string, unknown>
 
@@ -409,6 +407,7 @@ export async function inventreeFakeRequest(
   const url = new URL(request.url ?? '/', 'http://inventree-fake.invalid')
   const path = url.pathname
   const recordedRoute = routed(RECORDED_ROUTES, request.method, path)
+  // TODO(#1140): the location and supplier list searches Capture's pickers send are unrecorded, so they get 501 here.
   if (!recordedRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
     unmodelled(response, 'route')
     return true

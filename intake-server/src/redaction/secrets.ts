@@ -72,8 +72,8 @@ export function secretFromUrl(url: string): Secret {
 /** Bytes of randomness in a generated role password. */
 const GENERATED_PASSWORD_BYTES = 24
 
-/** A key naming a credential in a private configuration file. */
-const CONFIG_CREDENTIAL_KEY = /secret|token|credential|password/i
+/** A key naming a credential in a private configuration file, such as the dev state's `readKey`. */
+const CONFIG_CREDENTIAL_KEY = /secret|token|credential|password|^(?:api|read)Key$/i
 
 /**
  * Registers every credential a parsed private configuration holds, at any depth, before it is
