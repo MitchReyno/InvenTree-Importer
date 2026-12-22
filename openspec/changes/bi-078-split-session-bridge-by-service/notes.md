@@ -17,6 +17,7 @@ Planning only; no PR has been delivered yet.
   - both `shared-vm-raw-output` files and the extra core flows are named (N3);
   - sequencing reconciled (N9).
   - Recorded a smaller option, PR-A only, as recommended and open for Mitch.
+- **2026-12-23T01:02+11:00, planning:** Mitch chose the smaller option (2026-12-23): PR-A only (limits, peers and the three guest services). Removed tasks 2 and 3 and PR-B and PR-C; task 1 takes the docs and tech-debt updates; size M. Turn lanes and turn running are deferred until BI-034 PR-C2 and BI-077's bridge retirement PR land.
 
 ## Unexpected challenges
 
@@ -24,7 +25,7 @@ None.
 
 ## Decisions made during implementation
 
-None yet. Mitch decided (2026-12-22) that priority is Medium.
+None yet. Mitch decided (2026-12-22) that priority is Medium, and (2026-12-23) that the change splits only the three guest services.
 
 ## Open items
 
