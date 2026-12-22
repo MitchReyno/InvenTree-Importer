@@ -8,7 +8,7 @@ Planning only; no PR has been delivered yet.
 - **2026-12-23T00:30+11:00, review round 1:** Dropped the move of the reliance checks into Processing. They keep throwing `ToolRefusal` with their issue lists, and `refuseRemovedVersions` stays one throwing helper for every caller. The SQL stays in `evidence-reads.repository.ts`.
   - Replaced the module plan with five layers and no upward calls: context, evidence scope, envelope and messages, image delivery, then image tools, questions and publication.
   - `sessionTools` keeps each tool's orchestration, including the read tools.
-  - PR-A no longer waits for BI-077, which does not change this file.
+  - PR-A no longer waits for BI-077, which changes only the publication checks PR-C moves.
   - Size stays L.
 
 ## Unexpected challenges

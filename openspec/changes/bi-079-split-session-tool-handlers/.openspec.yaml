@@ -13,7 +13,7 @@ x-planning:
   size: L
   decision: Proposed
   prerequisites: []
-  conditions: PR-A can start now; BI-077 does not change this file. PR-B
+  conditions: PR-A can start now; BI-077 changes only code PR-C moves. PR-B
     waits for BI-011 (`bi-011-remove-unused-legacy-code`) PR-G, which removes
     the `/6` branches, and for `bi-071-decide-fields-from-confidence` PR-B and
     `revalidate-stale-lots-in-session` PR-C. PR-C waits for

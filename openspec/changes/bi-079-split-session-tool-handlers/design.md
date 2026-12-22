@@ -138,7 +138,7 @@ No migration, data change or runner image refresh. Rollback is reverting the PR.
 ## Risks and open decisions
 
 - **Ordering.**
-  - BI-077 does not change this file. It keeps `requirePreviewRelay` and adds its release helper in `tools/server.ts`. PR-A therefore waits for nothing.
+  - BI-077's host profile PR adds a web-source refusal for host sessions to the publication checks here, which only PR-C moves; PR-C re-traces them and moves the rule with them. BI-077 keeps `requirePreviewRelay` and adds its release helper in `tools/server.ts`. PR-A therefore waits for nothing.
   - BI-011 PR-G removes the `/6` branches. PR-A moves its four `/6` comparisons unchanged, and PR-B and PR-C start after PR-G.
   - BI-071 PR-B changes `publish` and the ask dedupe. BI-072 adds a `flag` tool and per-value reliance. `revalidate-stale-lots-in-session` adds `close_question` and changes `publish`'s refusal and `requireDeliveredSources`.
   - Because of those three, PR-B waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C, and PR-C waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D. A new helper those changes add goes into its layer's module when the matching PR re-traces.
