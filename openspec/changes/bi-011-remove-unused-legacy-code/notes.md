@@ -22,8 +22,10 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 - **2026-12-23, plan:** BI-077 retires the synthetic bridge (its D6), so PR-F removes every plain lane, and PR-G also removes the test-only `bridge` route and moves the fixtures to `/7`. BI-080 is cancelled into BI-031 task 9.
 - **2026-12-23, plan:** Tasks renumbered after PR-N was dropped: read levels are task 14, the archive task 15.
 
-- **2026-12-23T00:30+11:00, review round 3:** D9's write-level rule now follows `live-updates` and BI-034: any change to a non-GET operation's effective request or 2xx response schema, or to what a write means, moves `CLIENT_LEVEL`. The per-PR table is gone; each derivation compares the regenerated `openapi.json` and stops on an unmatched difference. Expected outcomes were derived by trial for the next two PRs and the trial discarded: PR-H no move (`openapi.json` identical after removing `media-inputs/1` and `/2`), PR-M move (`MediaEdit`, `MediaSnapshot`, `MediaReceipt` on the media commands and originals POSTs).
+- **2026-12-23T00:30+11:00, review round 3:** D9's write-level rule now follows BI-028's active `live-updates` delta and BI-034: any change to a non-GET operation's effective request or 2xx response schema, or to what a write means, moves `CLIENT_LEVEL`. The per-PR table is gone; each derivation compares the regenerated `openapi.json` and stops on an unmatched difference. Expected outcomes were derived by trial for the next two PRs and the trial discarded: PR-H no move (`openapi.json` identical after removing `media-inputs/1` and `/2`), PR-M move (`MediaEdit`, `MediaSnapshot`, `MediaReceipt` on the media commands and originals POSTs).
 - **2026-12-23T00:40+11:00, plan:** deferred resolutions remove only an earlier-version condition, never live `/7` behaviour sharing its sentence or scenario.
+
+- **2026-12-23T00:59+11:00, review round 4:** D9 and the derivation point at BI-034's effective write-contract projection, which includes `ErrorDto`, instead of restating it. "Writes from an outdated client are refused" is cited as BI-028's active `live-updates` delta; it is not in main yet.
 
 ## Unexpected challenges
 
@@ -122,7 +124,7 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 
 | # | Finding | Verdict | Fix |
 | - | ------- | ------- | --- |
-| B1 | D9 applies the wrong write-level rule (responses count) | Valid (`live-updates` "Writes from an outdated client are refused"; BI-034 design; client validates 2xx at `client-policy.ts`) | D9 rule replaced; derivation compares `openapi.json`; PR-H and PR-M outcomes derived by trial into tasks 8 and 13 |
+| B1 | D9 applies the wrong write-level rule (responses count) | Valid (BI-028's `live-updates` delta "Writes from an outdated client are refused"; BI-034 design; client validates 2xx at `client-policy.ts`) | D9 rule replaced; derivation compares `openapi.json`; PR-H and PR-M outcomes derived by trial into tasks 8 and 13 |
 | B2 | "Typed stage outputs" still promises earlier proposal versions | Valid (unaffected list was wrong) | MODIFIED delta (PR-G). Repeat search for "earlier profile", "earlier input", "existing proposal version", "earlier pipeline", "earlier proposal", `/6` and `native-agent/2` across main specs and active deltas: every hit has a delta or a named holder; one new hit, BI-040's `app-settings` "Host profile API key", added to the deferred list |
 | B3 | Deferred re-queue edit would drop the lead re-queue | Valid (`session-replacement.service.ts` supersedes and creates the next attempt for a lead) | Resolution removes only the earlier-input condition and rewrites the scenario as a lead restart. Same mistake found in the BI-077 row ("No Inventory session" is `/7` behaviour) and the BI-071 "Estimated count only" row; both corrected, and the rule now heads the deferred table |
 | N1 | D4 overstates the `/2` schema | Valid (the schema admits `/2` without attachments) | D4 states a producer invariant |
@@ -136,6 +138,22 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 - **Siblings.** The write-level rule now has one statement (D9) that the derivation, the stop conditions, tasks 7, 8, 13 and 14 and the proposal's Impact all point at; no other place predicts a move. The "remove only the earlier-version condition" rule was applied to every row of "Deferred spec deltas".
 - **What moved.** Level outcomes moved from a design table into each PR's derivation; only PR-H and PR-M carry a derived expectation.
 - **Set and clear.** No persisted-state row changed meaning; the PR-G profile row lost a wrong clause.
+
+## Review round 4 (Codex, at `dfb5bf38`, 2026-12-23T00:58+11:00)
+
+2 blocking and 1 non-blocking finding, all verified; none rejected. The coordinator added a fourth correction.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | D9 omits `ErrorDto` | Valid (BI-034's projection adds it once; the client validates errors in `client-policy.ts`) | D9, the derivation, the stop condition, tasks 7, 8, 13 and 14 and the proposal point at BI-034's projection. PR-H and PR-M outcomes unchanged: round 3's trial showed `ErrorDto` unchanged for both |
+| B2 | BI-071's "earlier pipelines SHALL keep it" clause left behind | Valid | Row split: remove the clause and the scenario, keep the `/7` outcome rules. Checked every other deferred row's requirement text (holder version where held) for a normative clause left behind: BI-029's "on both VM routes" and "on the host or a direct VM guest" were; row now restates them. The BI-071 `review-records` and `processing-lot-forming` texts have none |
+| N1 | PR-O's GET change described in the wrong direction | Valid (`read-level.ts` withholds fields; PR-O sends them) | D9 now says PR-O adds fields an older tab rejects |
+| C | "Writes from an outdated client are refused" cited as main | Valid (only in `bi-028-push-agent-activity-live/specs/live-updates/spec.md`) | Design and notes cite BI-028's delta |
+
+### Pre-review impact check for round 5
+
+- **Siblings.** Every mention of the write-level comparison (`grep -n "openapi\|non-GET\|2xx"` over the change) now points at BI-034's projection; no remaining one restates the projection.
+- **Readers.** The new BI-071 row split leaves one row per requirement; PR-Z's resolution table follows the rows.
 
 ## Adversarial pass on the plan
 
@@ -178,6 +196,8 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
   - Every deferred row against the new removal rule; corrected three rows (BI-077, `revalidate-stale-lots-in-session`, BI-071).
   - Prerequisites: unchanged by round 3.
 - **Found and fixed:** the two deferred rows beyond B3 that removed live behaviour.
+
+- **2026-12-23T01:00+11:00, after review round 4.** Tried: an error-only contract change slipping past the comparison (now covered by the projection); a deferred row whose scenario is handled but whose requirement text still promises earlier behaviour (found BI-029's route clauses, fixed); a citation to a spec that has not synced (only BI-028's requirement; `live-updates` "Protocol mismatch" is in main). Prerequisites and invariants unchanged.
 
 ## Open items
 
