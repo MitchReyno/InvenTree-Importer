@@ -344,8 +344,19 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 | B3 | No test covers the raised limit in the production reader | Valid | No longer applies: the reader keeps its default limit, which the capacity test uses |
 | N1 | Capacity fixture uses counts the system cannot reach | Valid | 10 predecessors, 9 images, 100 fills a Part, and the longest dismissal reason |
 
-- **Rule for the class.** Anything a review takes from outside the snapshot has a small fixed bound. Today that is up to 9 images, one fills digest, up to 10 predecessor IDs and one dismissal reason per warning. The largest lot review measures 253,392 bytes.
+- **Rule for the class.** Anything a review takes from outside the snapshot has a small fixed bound. Today that is up to 9 images, one fills digest, up to 10 predecessor IDs and one dismissal reason per warning. Together they come to under 9 KiB of the 16 KiB between the snapshot's limit and the review's. The capacity test's stress fixture measures 253,392 bytes; a chosen location, which a review holds twice, adds about 150.
 - **Pre-review check of the round 3 fixes.** Readers: a search for `dependency_bytes`, `dependencyBytes`, `fills` and `stageInputs` found only byte or digest comparisons, `usesLocationDraft`, and one test that reads `images`. Holding the fills in full fails the capacity test; dropping them fails the test that each fill change alters the review.
+
+## PR-H review round 4 (Codex, at `817419bd`)
+
+1 blocking and 1 non-blocking, both valid. The round confirmed the digest design: outside parts are bounded, no reader needs the values, and fills are sorted before hashing.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | 253,392 bytes is not the largest lot review: a chosen location makes it 253,544 | Valid | Called the stress fixture's size, with the bound stated separately |
+| N1 | The capacity fixture combines states no real lot has together | Valid | Labelled as a stress case |
+
+- **Pre-review check of the round 4 fixes.** Wording, a test name and a comment only. Searched the change's notes, the test and the migration for other claims of a largest size; none remain.
 
 ## Open items
 

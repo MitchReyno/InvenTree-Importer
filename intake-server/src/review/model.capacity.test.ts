@@ -67,7 +67,8 @@ describe('review capacity', () => {
     return { review, warnings: material.warnings.filter((item) => item.subjectId === VECTOR_LOT_B) }
   }
 
-  test('the largest lot review fits the row and the reader at apply', () => {
+  // A stress case: it combines each part's most bytes, which no one real lot does.
+  test('a lot with the most of every part fits the row and the reader at apply', () => {
     const snapshot = fullSnapshot()
     const stage: LotStageInputs = {
       images: Array.from({ length: IMAGES }, (_, index) => ({
