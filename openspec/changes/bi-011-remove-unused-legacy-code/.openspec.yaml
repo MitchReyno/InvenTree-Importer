@@ -3,9 +3,10 @@ created: 2026-11-07
 x-planning:
   type: Maintenance
   priority: Medium
-  # Fifteen delivery PRs of S to L plus the archive, across contracts,
-  # intake-server, frontend, media-decoder and tooling, several with their own
-  # migration and development wipe.
+  # Up to fourteen delivery PRs of S to L after PR-A, plus the archive, across
+  # contracts, intake-server, frontend, media-decoder and tooling, several with
+  # their own migration and development wipe (sizes per PR in design.md).
+  # Review round 1 left two questions for Mitch: Q7 (PR-N) and Q8 (PR-J).
   size: XL
   decision: Planned
   # Each PR waits only for the item named in conditions; PR-B, PR-C, PR-H and
@@ -24,10 +25,11 @@ x-planning:
     scenarios, and the effects versions (PR-L) follow PR-K without waiting for
     BI-043 to sync. The capture forks (PR-I, then PR-J) and the settings
     rollback columns (PR-D) follow BI-071 PR-B (#1138); PR-D also waits for
-    BI-040 task 11.1. The read-level removal (PR-O) waits for BI-032 and
-    BI-040 to sync. Rotated operator crops move to `bench-intake-view/2`
-    (PR-N) after PR-M. PR-Z adds the spec deltas other active changes still
-    hold once each has synced.
+    BI-040 task 11.1. The read-level and Inventory model selection removal
+    (PR-O) waits for BI-032 and BI-040 to sync. PR-J's scope waits for Q8.
+    Rotated operator crops move to `bench-intake-view/2` (PR-N) after PR-M
+    only if Q7 keeps Q2. PR-Z resolves every spec delta other active changes
+    still hold, leaving only BI-043's accepted lag open.
   intent: Sweep the backend, frontend, contracts, scripts and skills for unused
     legacy code and remove it. Candidates include superseded components,
     compatibility shims, fallback adapters and dead configuration; old-link

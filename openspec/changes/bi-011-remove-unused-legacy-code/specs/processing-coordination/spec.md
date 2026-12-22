@@ -55,3 +55,31 @@ An attempt MUST NOT be sealed unless a private processing-channel secret is conf
 - **GIVEN** a start already committed with idempotency key K
 - **WHEN** the browser resends the same payload with K
 - **THEN** the original receipt is returned; resending a changed payload with K fails with `payload_conflict`.
+
+### Requirement: Processing durable command dispatch
+
+Each attempt's command and outbox row SHALL commit with the domain change that created it, and a dispatcher SHALL deliver eligible rows to DBOS under the stable workflow ID `processing:<attempt id>` with the handler version as application version. An existing workflow SHALL be acknowledged only if its identity, queue, version and complete arguments equal the retained command, and the worker SHALL recheck its handler version, payload, profile and channel binding at claim.
+
+#### Scenario: Bounded eligible delivery
+
+- **GIVEN** more than ten queued current attempts for the configured actor, target and context
+- **WHEN** the dispatcher runs once
+- **THEN** it delivers the ten oldest commands, and attempts that are not current or belong to another handler or scope are not delivered. Successors are ordered by being queued only once their lot's identity is stable, not by a predecessor check at delivery.
+
+#### Scenario: Redelivery of the same command
+
+- **GIVEN** a command whose DBOS workflow was enqueued but whose acknowledgement was lost
+- **WHEN** the dispatcher delivers it again
+- **THEN** the existing workflow is compared argument by argument, found equal and acknowledged, and no second workflow starts.
+
+#### Scenario: Conflicting existing workflow
+
+- **GIVEN** an existing workflow with the same ID but a different application version or arguments
+- **WHEN** the dispatcher delivers the command
+- **THEN** the outbox row records a durable `version_conflict` or `payload_conflict`, leaves the eligible set and is not retried, and unrelated eligible rows are still delivered.
+
+#### Scenario: Retained command from an older handler
+
+- **GIVEN** a queued attempt whose retained command names an earlier handler version
+- **WHEN** a newer worker runs
+- **THEN** the command is not executed under the newer build, the attempt shows the `worker_version_conflict` blocker, and an explicit fresh attempt is needed.

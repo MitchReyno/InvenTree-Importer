@@ -38,7 +38,7 @@ Checked on `main` at `894db3ed` and the named branches on 2026-12-22. Paths are 
 - **Dead tables and reads.** Nothing writes `processing_dependency`, which `selectDispatchableCommands` still joins (`processing/attempts/attempt-state.repository.ts:282-293`), or `research_receipt`, or the drain tables of `0075` (`agent_vm_drain_fence`, `agent_session_parked`, `agent_session_drain_turn`), which keep only grants. Nothing sets `processing_lane.attempt_id`, yet `read.service.ts` derives `lane_occupied` from it (`:545`), the header passes it on (`header/work.service.ts:78`), the masthead reads it (`ActivityPopover.tsx:128,175`) and `session-list.repository.ts:124-125` adds it to `occupies_lane`.
 - **Byte-keeping forks.** `review/model.ts` picks `manual-lot-review/1`–`/3` (`lotFactsVersion`, `:264-269`), `manual-part-review/1`–`/2` (`:453-462`), `manual-selection/1`–`/3` (`:690-703`) and a raw or `manual-subject-review/3`-wrapped subject (`:299-347`) by which fields are present. `media/inputs.service.ts:237-250` picks `media-inputs/1`–`/3`; `/2` only marks a Part attachment, and Processing's check (`processing/model.ts:288-293`) already refuses any `part_attachment`, so its version test is redundant. `capture/capture.service.ts:189-280` omits a dozen optional snapshot fields when absent, per the rule in `capture/README.md:71`.
 - **Capture-intent dual write.** A settings save inserts the settings intent and also retains a batch-level `capture_context` row derived by `nextLegacyContext` (`capture/settings-intent.service.ts:310-327`), because Processing inputs (`processing/model.ts:228`, `brief/brief.service.ts:365`, `match/search.service.ts:549-555`), Review fingerprints (`review/model.ts:453,472`) and lot inheritance (`capture/operator-commands.service.ts:117-122,161-162`) read that row.
-- **Guest and VM guards.** PR-A replaced the per-version greeting lists. The lane offer still names `bench-lane/1` (`agents/shared-vm/lane-offers.ts:24-48`); the evidence envelope still accepts a `legacy` format (`shared-vm/evidence/evidence-release.ts:41`, `stage-evidence.ts:49`) although the tool server only sends `current` (`agents/tools/server.ts:310`). The credential worker imports pre-version stores on every start (`shared-vm/credentials/credential-import.ts`) and a rollback rebuilds the older layout (`credential-rollback.ts`, `shared-vm/rollback-main.ts`); the agent settings save keeps rollback columns for an older build (`legacySelection`, `agents/settings.service.ts:143-158,328-357`).
+- **Guest and VM guards.** PR-A replaced the per-version greeting lists. The lane offer still names `bench-lane/1` (`agents/shared-vm/lane-offers.ts:24-48`); the evidence envelope still accepts a `legacy` format (`shared-vm/evidence/evidence-release.ts:41`, `stage-evidence.ts:49`) although the tool server, built with the coordinator, only sends `current` (`agents/tools/server.ts:310`); `shared-vm-policy.functional.test.ts:173-216` shows a `legacy` preview still succeeding. The credential worker imports pre-version stores on every start (`shared-vm/credentials/credential-import.ts`) and a rollback rebuilds the older layout (`credential-rollback.ts`, `shared-vm/rollback-main.ts`); the agent settings save keeps rollback columns for an older build (`legacySelection`, `agents/settings.service.ts:143-158,328-357`).
 - **Execution plans.** `EFFECTS_VERSIONS` and `decodeEffectsPlan`'s `fourth`, `stage` and `records` flags (`execution/effects/effects-plan.ts:74-87,355-357`) keep `/1`–`/3`; `bench-stock-plan/1` and `bench-media-plan/1` keep about 20 source files each. Of about 197 `manualFixture(` calls, three pass `fourth: true`. `/4` sends attachments without `owned-fake-media/1` (`execution/apply.service.ts:85-88`), which survives only as a field the `pnpm dev` profile must carry (`dev/state.ts:259`). The cutover and activation code and the pre-0065 retained-deployment readers remain after BI-042 PR-E, which leaves them in place.
 - **Media recipes.** No source produces `documentary-crop/1`; the frontend produces only `documentary-rotated-region/1` (`frontend/src/media/crop-model.ts:33-45`), at any angle. `bench-intake-view/2` turns by quarter turns and straightens at most 15° (`contracts/src/media.ts:138`), so today it cannot express an oblique selection, though it cuts its window with the same sampler (`media-decoder/src/view-pixels.ts`). `bench-intake-view/1` is the current recipe for question figures (`agents/tools/figures.service.ts:176-177`), not a superseded one.
 - **Frontend compatibility.** `read-level.ts` strips `continuation` (level 1), five Match and session fields (level 2) and `read_underway` (level 3) for a tab on an older build; the frontend keeps "older server" fallbacks for them, and four other contract fields are marked absent from older servers. `AgentSessions.tsx` keeps a `batches` fallback only `ProcessingProof` passes.
@@ -58,12 +58,12 @@ In scope, by pull request (the [design](design.md) gives each one's removals, pr
 | PR-G | `bench-intake-input/6`, proposals `/1`, `/5`, `/6`, `native-agent/2`, `shared-vm-agent/1` and every Processing and agents `/6` branch            | After PR-E and PR-F                            |
 | PR-H | The review and media-input version forks                                                                                                        | Now                                            |
 | PR-I | Capture snapshot fields omitted to keep earlier bytes                                                                                           | After #1138 merges                             |
-| PR-J | The legacy batch capture context and its dual write, after moving its readers, and the pre-intent `settings` and `defaults` change kinds if nothing needs them | After PR-I |
-| PR-K | Effects cutover and activation, and the pre-0065 retained-deployment readers | After BI-042 PR-Z |
-| PR-L | Effects plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1`; fixtures moved to `/4` | After PR-K |
+| PR-J | The pre-intent `settings` and `defaults` change kinds if nothing needs them; the batch context's dual write only if Mitch chooses derivation (Q8) | After PR-I |
+| PR-K | Effects cutover, switch, run retirement and activation, and the pre-0065 retained-deployment readers; claim grants made unconditional | After BI-042 PR-Z |
+| PR-L | Effects plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1`; fixtures moved to `/4`; one deployment per target | After PR-K |
 | PR-M | `documentary-crop/1` | Now |
-| PR-N | `documentary-rotated-region/1`; operator crops become `bench-intake-view/2` with any rotation | After PR-M |
-| PR-O | Read-level negotiation and the frontend's older-server fallbacks | After BI-032 and BI-040 sync |
+| PR-N | Only if Mitch keeps Q2 (Q7): `documentary-rotated-region/1` goes and operator crops become `bench-intake-view/2` with any rotation | After PR-M and Q7 |
+| PR-O | Read-level negotiation, the frontend's older-server fallbacks and the Inventory model selection | After BI-032 and BI-040 sync |
 | PR-Z | Deferred spec deltas, sync and archive                                                                                                          | Last                                           |
 
 Non-goals, each with its reason:
@@ -103,30 +103,33 @@ None.
 Deltas written now, for requirements no other active change holds:
 
 - `header-workflow-status`: "An idle summary needs proof" (PR-B), "Stage rows in workflow details" (PR-E).
+- `batch-navigation`: "Second tab row" (PR-E).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).
 - `review-records`: "Steering routed to the proposing step" (PR-B), "Locations view" (PR-E).
 - `review-workspace`: "Review map" (PR-B).
 - `processing-agent-sessions`: "Configurable VM evidence delivery" (PR-C), "Stage sessions get only live groups' instructions" (PR-G).
 - `shared-vm-execution`: "Tool workers negotiate evidence release confirmation" and "Guest-staged evidence matches the delivered image" (PR-C).
-- `processing-workspace`: REMOVED "Inventory step page" and "Inventory session drawer" (PR-E).
-- `processing-stage-pipeline`: REMOVED "Structured catalogue proposals", MODIFIED "Successors start on a stable identity" (PR-G).
-- `processing-coordination`: "Processing start command" (PR-G).
-- `processing-match`: "Approval checks the latest search" (PR-G).
+- `processing-workspace`: REMOVED "Inventory step page" and "Inventory session drawer"; MODIFIED "Processing overview" and "The brief on the session page" (PR-E).
+- `processing-stage-pipeline`: REMOVED "Structured catalogue proposals"; MODIFIED "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately" and "Evidence removal and restore notices" (PR-G).
+- `processing-coordination`: "Processing durable command dispatch" (PR-B), "Processing start command" (PR-G).
+- `processing-match`: "Approval checks the latest search", "Validation searches are preparation reads" (PR-G).
 - `approval-preparation`: "Confirmed images and gap fills become effects" (PR-G).
-- `capture-media`: "Media immutable derived crops" (PR-N).
+- `capture-media`: "Media immutable derived crops" (PR-N, Option B of design D10; removed if Mitch chooses Option A).
 
-Requirements another active change's delta holds are listed in the design with their order; PR-Z adds their deltas once the holder has synced.
+Requirements another active change's delta holds are listed in the design with their order. PR-K and PR-O write three more deltas at their start (design, "Spec dispositions"). PR-Z resolves every deferred row before archiving; only BI-043's accepted lag may stay open.
 
 ## Impact and dependencies
 
 - **Applications:** `intake-server`, `contracts` (regenerated), `frontend`, `media-decoder`, `tooling/dev` and `tooling/deployment`. No backend (Python) change.
-- **State:** new migrations drop five tables and one column, narrow four CHECK constraints and delete retired `processing_profile` and `executor_deployment` rows; the design's state table lists each.
-- **Data:** PR-B, PR-G and PR-H to PR-N each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, PR-E to PR-G relying on BI-077's wipe; PR-K and PR-L also delete retired deployment rows. The design names the rows.
+- **State:** new migrations drop nine tables (five in PR-B, four in PR-K) and one column, narrow three CHECK constraints (two of them in both PR-B and PR-G), replace four partial unique indexes, delete retired `processing_profile` and `executor_deployment` rows and strip one `agent_settings` key; the design's state table lists each.
+
+- **Data:** PR-B, PR-G, PR-H, PR-I, PR-K to PR-M, and PR-J and PR-N if their options are chosen, each need the development batches wiped (`pnpm dev:wipe-batches --write --yes`) when they land, PR-E to PR-G relying on BI-077's wipe; PR-K and PR-L also delete retired deployment rows, and PR-O strips the Inventory model selection from the agent settings, which the wipe keeps. The wipe is a manual prerequisite: migrations refuse only the rows the design's D6 table lists.
 - **Known issues:** PR-G is the planned fix for #386, #411, #412 and #1043 and rechecks #393, #394, #410 and #506.
 
 ## Open decisions and assumptions
 
-Mitch decided Q1 to Q6 on 2026-12-22; the design's "Risks and open decisions" records each. No question is open. Assumptions:
+Mitch decided Q1 to Q6 on 2026-12-22; the design's "Risks and open decisions" records each. Review round 1 raised two questions, each with a recommendation: Q7 (keep `documentary-rotated-region/1` and drop PR-N) and Q8 (keep the stored batch capture context). Neither blocks the PRs that can start now (B, C, H, M). Assumptions:
+
 
 - A requirement that only describes a state no longer reachable does not block removing its code; its delta waits for the holder to sync (design D3).
 - Each PR re-runs the brief's search at its start and adds any new hit to its delta or the deferred list.
