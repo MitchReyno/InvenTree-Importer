@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-079-split-session-tool-handlers` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-077-move-agent-profiles-to-stage-inputs` and `bi-011-remove-unused-legacy-code` (land first), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
+- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-077-move-agent-profiles-to-stage-inputs` and `bi-011-remove-unused-legacy-code` PR-G (land first), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: move existing code by responsibility; no new dependency.
 
@@ -16,7 +16,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type             | Outcome                                                                                   | Prerequisites                                                                                        |
 | ---- | ---------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | 1    | Refactor         | Session envelope, evidence delivery and image stage tools in their own modules           | BI-077 merged                                                                                        |
-| 2    | Refactor         | Questions and previews in their own module                                               | Task 1; BI-011's `/6` removal, BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged        |
+| 2    | Refactor         | Questions and previews in their own module                                               | Task 1; BI-011 PR-G (`/6` removal), BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged        |
 | 3    | Refactor         | Reliance checks in `processing/proposals/reliance.service.ts`; publication module; slim registry | Task 2; BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D merged                       |
 | 4    | Sync and archive | Change archived                                                                           | Every other PR merged                                                                                |
 
@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: verbatim move after BI-071 PR-B (ask dedupe) and `revalidate-stale-lots-in-session` PR-C (`close_question`) have landed; `close_question` moves with the questions if it lives in this file by then.
 
-- Prerequisites: task 1; BI-011's `/6` removal, BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged.
+- Prerequisites: task 1; BI-011 PR-G (`/6` removal), BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged.
 
 - Acceptance: the questions row's tests pass unchanged.
 
@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: as task 1, with `src/agents/tools/handlers.service.asks.integration.test.ts` and `tests/agents/question-figures.integration.test.ts`.
 
-- Risks and decisions: if the prerequisite features are delayed, Mitch decides whether to land this first (proposal, open decisions).
+- Risks and decisions: Mitch decided to keep this order (proposal, open decisions); if a prerequisite is delayed, ask before reordering.
 
 - [ ] 2.1 Confirm the prerequisites have merged and list what `ask` now spans.
 

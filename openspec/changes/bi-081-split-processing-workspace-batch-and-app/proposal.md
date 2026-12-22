@@ -75,4 +75,4 @@ None. `skip_specs: true`: a behaviour-preserving refactor.
 
 ## Open decisions and assumptions
 
-- **Open (for Mitch):** priority, proposed Medium; and whether the three files should be three changes. Recommendation: one change with three PRs, because they share the reason, the ordering against BI-028 and the verification (feature tests and the screenshot diff).
+- **Decided (Mitch, 2026-12-22):** priority Medium, and one change with three PRs, because the three files share the reason, the ordering against BI-028 and the verification (feature tests and the screenshot diff).

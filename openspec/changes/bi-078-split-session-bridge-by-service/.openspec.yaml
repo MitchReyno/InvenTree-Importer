@@ -7,18 +7,19 @@ x-planning:
     request: 1d7c17d4-06ee-4017-8238-9a56b1f72cc0
     runId: "50809064757"
   type: Maintenance
-  # Proposed Medium: the most-changed intake-server file, but no defect depends on the split.
+  # Decided Medium (Mitch, 2026-12-22): the most-changed intake-server file, but no defect depends on the split.
   priority: Medium
   # Three refactor PRs over a 1,934-line file, each with new unit tests on loopback sockets.
   size: L
   decision: Proposed
   prerequisites:
     - bi-077-move-agent-profiles-to-stage-inputs
-  conditions: Starts after BI-077 merges and after BI-011
-    (`bi-011-remove-unused-legacy-code`) merges its guest-protocol item (PR-A,
-    PR-B) and its outdated VM image guards (PR-C), so the split does not move
-    code those removals delete. BI-034 PR-C (turn-greeting admission) and BI-032
-    task 6 (probe decoding) touch the same code; whichever lands second rebases.
+  conditions: PR-A (peers and services) can start now; BI-011 PR-A has
+    merged (#1144). PR-B (greeting and turn lanes) waits for
+    `bi-011-remove-unused-legacy-code` PR-C (lane family rule) and PR-F (plain
+    provider route). PR-C (one turn) also waits for BI-077 to merge. BI-034
+    PR-C (turn-greeting admission) and BI-032 task 6 (probe decoding) touch the
+    same code; whichever lands second rebases.
   intent: Split the shared-VM session bridge closure (`startSessionBridge`,
     about 1,510 lines holding 28 maps and sets) into one unit per guest service
     plus the turn lanes and shared admission, each owning named state passed

@@ -11,7 +11,7 @@ Nontrivial: the publication path runs validation, Processing and Capture reads, 
 - Each tool's transaction keeps its steps in today's order: capability and session checks, lock order (capture, then job and attempt, then the session row, per the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions-native-agent2-synthetic-session1)), validation, reads, writes, outbox and events.
 - Every refusal keeps its `SessionToolErrorDto` code and message text, because agents act on them.
 - No new import from processing into agents. The Processing service built here imports nothing from `agents/`.
-- Open TODOs move with their code (for example `TODO(#386)` in `requireCurrentReliance`, until BI-011 removes the `/6` branch it marks).
+- Open TODOs move with their code (for example `TODO(#386)` in `requireCurrentReliance`, until BI-011 PR-G removes the `/6` branch it marks).
 
 ## Decisions and alternatives
 
@@ -92,9 +92,9 @@ No migration, data change or runner image refresh. `table-ownership.json` change
 ## Risks and open decisions
 
 - **Ordering.** The split must not move code that pending changes delete or rewrite:
-  - BI-077 changes photo delivery and release for the synthetic bridge on `/7` (evidence delivery), and BI-011 removes the `/6` branches. PR-A starts after BI-077 merges; PR-B and PR-C after BI-011's `/6` removal.
+  - BI-077 changes photo delivery and release for the synthetic bridge on `/7` (evidence delivery), and BI-011 PR-G removes the `/6` branches. PR-A starts after BI-077 merges and moves its four `/6` comparisons unchanged; PR-B and PR-C start after BI-011 PR-G.
   - BI-071 PR-B changes `publish` and the ask dedupe; BI-072 adds a `flag` tool and per-value reliance; `revalidate-stale-lots-in-session` adds `close_question`, keeping an earlier output, and changes `publish`'s refusal and `requireDeliveredSources`. PR-B (questions) waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C; PR-C (publication and reliance) waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D.
   - BI-034 task 7 changes write tools' outcome reports; whichever lands second rebases.
 - **Hidden order inside a transaction.** Moving a check to another module could move it before or after a lock. The verbatim move keeps each call at its site; review checks the order of calls in each publication transaction against the old file.
 - **Ownership map churn.** Moving `evidence-reads.repository.ts` statements changes `joined` entries, a design change the policy test enforces; the PR lists each moved entry.
-- **Open (for Mitch):** whether to land before the three feature changes (proposal, open decisions); priority, proposed Medium.
+- **Decided (Mitch, 2026-12-22):** keep the planned order after the three feature changes; priority Medium.

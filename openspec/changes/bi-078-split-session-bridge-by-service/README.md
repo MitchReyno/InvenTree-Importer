@@ -1,4 +1,4 @@
 # bi-078-split-session-bridge-by-service
 
 Split the shared-VM session bridge closure (`startSessionBridge` in `intake-server/src/agents/shared-vm/coordinator.ts`) into one unit per guest service, with each unit's state owned and passed explicitly, without changing behaviour.
-Planned in full: see the [proposal](proposal.md), [design](design.md) and [tasks](tasks.md). It waits for the `/6` and old-guest removals in `bi-077-move-agent-profiles-to-stage-inputs` and `bi-011-remove-unused-legacy-code`.
+Planned in full: see the [proposal](proposal.md), [design](design.md) and [tasks](tasks.md). PR-A can start now; PR-B and PR-C wait for `bi-077-move-agent-profiles-to-stage-inputs` and for `bi-011-remove-unused-legacy-code` PR-C (lane family rule) and PR-F (plain provider route).

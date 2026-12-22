@@ -7,7 +7,7 @@ x-planning:
     request: 6948f0be-28ee-4404-8ee2-680690827c93
     runId: "50809160918"
   type: Maintenance
-  # Proposed Medium. Three planned features edit this file, which argues for doing it, but none needs it.
+  # Decided Medium (Mitch, 2026-12-22). Three planned features edit this file, but none needs the split.
   priority: Medium
   # A 3,532-line file split into five modules plus a Processing service with its PG test, in three PRs.
   size: L
@@ -15,7 +15,7 @@ x-planning:
   prerequisites:
     - bi-077-move-agent-profiles-to-stage-inputs
   conditions: PR-A after BI-077 merges. PR-B after BI-011
-    (`bi-011-remove-unused-legacy-code`) removes the `/6` branches and after
+    (`bi-011-remove-unused-legacy-code`) PR-G removes the `/6` branches and after
     `bi-071-decide-fields-from-confidence` PR-B and
     `revalidate-stale-lots-in-session` PR-C merge. PR-C after
     `bi-072-notify-sessions-of-overrides` PR-E and

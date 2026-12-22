@@ -94,4 +94,4 @@ No migration, setting change or deployment step. A worker built from this change
 - **Ordering.** BI-031 PR-D (refused write) and PR-E (settlement module) edit the same function; this change starts after both merge. BI-028's publication-hint changes and `revalidate-stale-lots-in-session`'s and BI-072's claim and settlement edits: whichever lands second rebases, and if one is being implemented when this starts, let it merge first. BI-077 changes the claim's synthetic `/7` refusal and the synthetic route check in `main`, so both PRs wait for it.
 - **Moved closures capture different values.** A step that used to read a `let` at call time could read a stale copy once passed as an argument. `TurnProgress` is one shared object, never copied; review checks each field's readers against the table.
 - **Listener cleanup on every exit.** `teardown()` must run on the early returns and on a throw in settlement, as the current code removes `stopTurn` and `discardRawOutput`. A unit test covers each exit.
-- **Open (for Mitch):** priority, proposed Medium.
+- **Decided (Mitch, 2026-12-22):** priority Medium.

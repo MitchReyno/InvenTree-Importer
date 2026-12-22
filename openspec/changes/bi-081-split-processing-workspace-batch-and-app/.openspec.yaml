@@ -7,6 +7,7 @@ x-planning:
     request: 8337e46e-c2b0-4b7a-bf07-3db51d7b3be7
     runId: "50809307396"
   type: Maintenance
+  # Decided Medium (Mitch, 2026-12-22).
   priority: Medium
   # Three components (1,712, 886 and 755 lines) into about ten hooks and modules, one PR each.
   size: L

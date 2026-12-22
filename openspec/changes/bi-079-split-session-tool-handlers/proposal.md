@@ -14,7 +14,7 @@ The outcome is a tool registry that maps each tool name to a short handler, modu
 - Canonical change name: `bi-079-split-session-tool-handlers`, used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
   - [`bi-053-module-public-surfaces`](../bi-053-module-public-surfaces/) (BI-053, a brief) owns the agents↔processing import cycle and the rule that modules import only each other's services and named types. This change removes some agents→processing internal imports and adds no processing→agents import; it does not add the lint rule. Kept separate because BI-053 covers every module's 175 cross-module import targets and is unplanned, while this change is one file's decomposition; folding it in would hold this work behind that plan.
-  - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) changes photo delivery and release for the synthetic bridge on `/7` through this file; [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) then removes the `/6` branches (23 comparisons with `'bench-intake-input/7'` today).
+  - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) changes photo delivery and release for the synthetic bridge on `/7` through this file; [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) PR-G removes the `/6` input and its branches (23 comparisons with `'bench-intake-input/7'` today, 4 of them in the code PR-A moves).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) PR-B (`publish` and the ask dedupe), [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (a `flag` tool, publication reliance per value) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) (`close_question`, keeping an earlier output, `publish`'s refusal and `requireDeliveredSources`) all change this file.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) task 7 changes what write tools report about uncertain outcomes.
   - Siblings: [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/), [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/), [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/).
@@ -50,7 +50,7 @@ Non-goals:
 
 - Any behaviour change, including refusal messages agents read.
 - Breaking the rest of the agents↔processing cycle (`resolve-selection.ts`, `session-list.repository.ts`, settings and instructions services): BI-053.
-- Removing `/6` branches (BI-011) or changing reliance rules (BI-071, BI-072, `revalidate-stale-lots-in-session`).
+- Removing `/6` branches (BI-011 PR-G) or changing reliance rules (BI-071, BI-072, `revalidate-stale-lots-in-session`).
 
 Behaviour preserving: `skip_specs: true`.
 
@@ -83,6 +83,6 @@ None. `skip_specs: true`: a behaviour-preserving refactor.
 
 ## Open decisions and assumptions
 
-- **Open (for Mitch): land before or after the three feature changes.** BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` each plan edits by line in this file. The plan sequences the split after the parts they touch (design, "Ordering"). The alternative is to land PR-A and PR-B first so they add to smaller files, at the cost of rebasing their plans' line references. Recommendation: keep the plan's order for publication and questions; land PR-A (evidence and image tools), which they do not touch, as soon as BI-077 and BI-011's `/6` removal allow.
-- **Open (for Mitch):** priority, proposed Medium.
-- **Assumption:** BI-011 removes the `/6` branches before PR-C; if not, PR-C moves them unchanged.
+- **Decided (Mitch, 2026-12-22): keep the planned order.** PR-B and PR-C land after BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` have made their edits to this file (design, "Ordering"); PR-A, which they do not touch, lands once BI-077 has merged.
+- **Decided (Mitch, 2026-12-22):** priority Medium.
+- **Assumption:** BI-011 PR-G lands before PR-B. PR-A moves its four `/6` comparisons unchanged, and PR-G removes them from the new modules.

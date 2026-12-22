@@ -7,6 +7,7 @@ x-planning:
     request: 42952188-25ee-4388-9cab-190656fb12d2
     runId: "50809236527"
   type: Maintenance
+  # Decided Medium (Mitch, 2026-12-22).
   priority: Medium
   # Two functions (about 700 and 480 lines) split into named steps, in two PRs.
   size: M
@@ -17,7 +18,7 @@ x-planning:
   conditions: The turn part (PR-A) needs BI-031 PR-D and PR-E merged, which
     create the settlement module it builds on; the rest of BI-031 is not
     needed. Both parts need BI-077 merged, because it changes the claim's
-    synthetic `/7` refusal and the synthetic route check in `main`. BI-011
+    synthetic `/7` refusal and the synthetic route check in `main`. BI-011 PR-G
     removes `/6` opening branches in the runner; whichever lands second
     rebases. BI-028, BI-072 and
     `revalidate-stale-lots-in-session` edit the same function; whichever lands

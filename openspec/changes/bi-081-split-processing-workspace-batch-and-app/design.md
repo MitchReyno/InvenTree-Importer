@@ -52,7 +52,7 @@ The commands stay in the workspace: they share the busy and error state with the
 
 - **One reducer per file** (`useReducer` over all of a component's state). Rejected: it groups state by file rather than by owner, and moves every update into one function, which is the problem being fixed.
 - **Moving commands into a `useProcessingCommands` hook.** Rejected above (form-editing rule).
-- **Three separate changes.** Possible; one change keeps the ordering condition and verification in one place. Mitch decides (proposal, open decisions).
+- **Three separate changes.** Rejected (Mitch, 2026-12-22): one change keeps the ordering condition and verification in one place.
 
 ## State, authority and failure behavior
 
@@ -96,4 +96,4 @@ None: a frontend build with the same behaviour. Rollback is reverting the PR.
 
 - **Ordering.** BI-028's remaining client bundles change these files: PR-B3 (reconciliation and command cutoffs), PR-B4 (inbox sends name their attempt, in the drawer's composer), PR-B5 (command and renderer qualification, including Start fresh and Capture's unused-file count) and PR-C (the progress overlay in Processing). This change starts after they merge; PR-B2 (history boundary) has already landed. `load-inventory-details-on-demand` task 6 may split the Batch route chunk in App; whichever lands second rebases.
 - **Hidden timing.** A test may pass while a render or Effect runs once more or less. The screenshot diff, request-target check and the feature suites' request counts guard it; a hook's StrictMode test checks it runs safely twice.
-- **Open (for Mitch):** priority (proposed Medium) and whether to keep this as one change.
+- **Decided (Mitch, 2026-12-22):** priority Medium; one change.
