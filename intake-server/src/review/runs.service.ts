@@ -15,7 +15,8 @@ import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { recordUsable } from '#/execution/effects/state-rules.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {
@@ -484,12 +485,15 @@ export async function manualRunSnapshot(
   const supported = isEffectsPlan(preparation.plan)
     ? await supportedStates(client, runId, preparation.plan)
     : null
+  const deleted = supported ? await provenDeleted(client, runId) : null
   const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
   const partOutputs = isEffectsPlan(preparation.plan)
     ? preparation.plan.parts.map((part) => {
         const output = supported!.find(
           (item) => item.operationKey === logicalEffectKey(part.subjectId, 'create_part'),
         )
+        const priorDeleted =
+          part.prior !== null && deleted!.has({ model: 'Part', pk: part.prior.pk })
         return {
           label: part.spec.name,
           operation_key: logicalEffectKey(part.subjectId, 'create_part'),
@@ -497,11 +501,8 @@ export async function manualRunSnapshot(
           spec_sha256: part.specDigest,
           certainty: part.prior ? ('confirmed' as const) : output!.certainty,
           remote_pks: part.prior ? [part.prior.pk] : output!.remotePks,
-          usable:
-            part.prior !== null ||
-            (output?.certainty === 'confirmed' &&
-              output.verification !== 'missing_or_changed' &&
-              output.verification !== 'unavailable'),
+          usable: part.prior ? !priorDeleted : recordUsable(output),
+          ...(priorDeleted || output?.recordDeleted ? { deleted: true as const } : {}),
           verification: output?.verification ?? null,
         }
       })

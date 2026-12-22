@@ -7,6 +7,7 @@ import { fixtureScope } from './test/render'
 import { render } from './test/render'
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -927,6 +928,39 @@ test('an unavailable pinned approval round never substitutes another retained ro
   )
   expect(command).not.toHaveBeenCalled()
 })
+
+const UNUSABLE_FROM_AN_EARLIER_ROUND = [
+  {
+    code: 'prior_part_unconfirmed',
+    message:
+      'A new Part from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another Part for its lots in Review › Lots.',
+  },
+  {
+    code: 'prior_record_unconfirmed',
+    message:
+      'A new location or supplier from an earlier round can’t be used for these lots as it stands. Changes › Added shows what happened to it; to go on, choose another in Capture › Batch settings.',
+  },
+]
+for (const { code, message } of UNUSABLE_FROM_AN_EARLIER_ROUND) {
+  test(`a preparation refused with ${code} says where to look and what to change`, async () => {
+    const client = fakeClient()
+    vi.mocked(client.prepare).mockRejectedValue(new IntakeRequestError(409, code))
+    const navigate = vi.fn()
+    const user = userEvent.setup()
+    render(<ManualWorkspace batch={batch} client={client} navigate={navigate} stage="review" />, {
+      commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
+    })
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Packet A' }))
+    await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Prepare exact selected effects' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Prepare exact selected effects' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+}
 
 test('a selected lot that becomes approved is neither counted nor sent', async () => {
   const client = fakeClient()

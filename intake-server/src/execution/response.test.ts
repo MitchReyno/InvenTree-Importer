@@ -17,6 +17,7 @@ describe('response', () => {
       ['stock_read_deleted', 'StockItem', 'Part'],
       ['stock_read_deleted_reader', 'StockItem', 'Part'],
       ['part_read_deleted', 'Part', 'StockItem'],
+      ['attachment_read_deleted', 'Attachment', 'Part'],
     ] as const) {
       const read = recorded(name)
       assert.strictEqual(recordGone(read.status, read.bytes, model), true, name)
