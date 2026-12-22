@@ -85,7 +85,7 @@ describe('session lead input manifest', () => {
     assert.deepEqual(
       manifest.notes.map(({ id, subject_id, text }) => [id, subject_id, text]),
       [
-        [capture.notes[0].id, null, ''],
+        [capture.notes[0].id, null, 'Two bags from one order.'],
         [NOTED_LOT_NOTE, capture.lots[0].id, 'Counted 17 by hand.'],
         [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.text],
         [NOTED_EVIDENCE_NOTE, null, 'Blurred label.'],

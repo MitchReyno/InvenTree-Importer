@@ -178,8 +178,11 @@ describe('operator-review-model', () => {
       derivations: [],
     }
     validate('MediaSnapshot', media)
-    const digests = new Map([[lotA.id, scopeMediaInputs(media, [lotA.id]).digest.toString('hex')]])
     const sourceOf = (lotId: string) => {
+      const inputs = scopeMediaInputs(media, [lotId])
+      const digests = new Map(
+        inputs.versions.length ? [[lotId, inputs.digest.toString('hex')]] : [],
+      )
       const material = materialize(
         capture,
         [lotId],

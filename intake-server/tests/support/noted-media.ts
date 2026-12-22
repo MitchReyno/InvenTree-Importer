@@ -42,7 +42,7 @@ export function decodedPhoto(n: number, placed: Partial<Evidence> = {}): Evidenc
         byte_size: '2048',
         media_type: 'image/png',
         state: 'ready',
-        decoder_build: 'media-decoder/1',
+        decoder_build: 'bench-media-decoder/1:test-toolchain:sha256:test-image',
         recipe: null,
         pages: [{ page: 1, width: 640, height: 480, preview_id: testId('7', n) }],
       },
@@ -63,11 +63,11 @@ export function decodedPhoto(n: number, placed: Partial<Evidence> = {}): Evidenc
  *   and 10 (`retainEvidenceNote` in `media/context.service.ts`).
  */
 export function notedMedia() {
-  const created = captureSnapshot()
+  const created = captureSnapshot({ notes: [captureNote({ text: 'Two bags from one order.' })] })
   const withLot = nextCapture(created, { events: 1, batch: 1 }, (read) => ({
     ...read,
     updated_at: LOT_ADDED_AT,
-    lots: [captureLot()],
+    lots: [captureLot({ formed_at: LOT_ADDED_AT })],
     notes: [
       ...read.notes,
       captureNote({

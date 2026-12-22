@@ -389,7 +389,14 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 | B4 | A lot's group had no evidence behind it | One media snapshot gives the digest, linked subject and groups |
 | N1 | The processing tests no longer checked a lot note's subject | The fixture has a noted lot, and both tests check its subject |
 
-- **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. Each value that depends on another is now computed from it by the shipped function or the checked step builder, not typed in.
+- **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. The Capture revision and cursor, the media inputs, the supplier context, and each lot's digest and groups are now computed by the checked step builder or the shipped function. The media revision and photo note versions are still typed in, with the edits behind them listed on the fixture.
+- **Pre-review check.** The support file has three users, the changed tests; all read it only through its exports. Ten deliberate breaks each failed one test. A lot without agent work has no Match row, because one is written only when a search opens.
+
+## PR-H review round 8 (Codex, at `3470e711`)
+
+1 blocking and 5 non-blocking, all valid and fixed. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
+
+- **Pre-review check of these fixes.** Every sentence above was read against the fixture. Blanking batch notes in a lead's input, which passed before, now fails its test.
 
 ## Open items
 
