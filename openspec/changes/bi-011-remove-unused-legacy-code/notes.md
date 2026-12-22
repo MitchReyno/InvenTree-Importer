@@ -358,6 +358,12 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 
 - **Pre-review check of the round 4 fixes.** Wording, a test name and a comment only. Searched the change's notes, the test and the migration for other claims of a largest size; none remain.
 
+## PR-H coverage fix, after review round 5
+
+- **The written-lines rule failed in CI.** Unit tests ran 10 of the 31 written lines (the rule is 80%), because this PR's services are mostly reached by database tests. The local checks before review did not include the rule, which needs `pnpm coverage`.
+- **What was added.** Unit tests for the group and evidence notes in the brief and in a lead's input, the location source fact, planned records and their logo, and the check for a new-location draft. That check moved from `runs.service.ts` to `model.ts`, beside the fact it reads; its behaviour is unchanged. Two files left the gap list.
+- **Pre-review check.** `runs.service.ts` is the check's only caller. Each new test was shown failing against a deliberate break in the code it covers. The lines still not run need a database.
+
 ## Open items
 
 - #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

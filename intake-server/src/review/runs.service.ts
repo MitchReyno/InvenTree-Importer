@@ -30,6 +30,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
+import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
@@ -54,19 +55,6 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
     typeof record.subjectId === 'string' &&
     new RegExp(Id.pattern!).test(record.subjectId)
   )
-}
-
-/** Only a lot that takes a new-location draft has the key in its review facts. */
-function usesLocationDraft(bytes: Buffer) {
-  const review: unknown = strictJson(bytes.toString('utf8'))
-  if (!review || typeof review !== 'object' || !('facts' in review)) {
-    fail('retained_preparation_corrupt', 409)
-  }
-  const { facts } = review
-  if (!facts || typeof facts !== 'object') {
-    fail('retained_preparation_corrupt', 409)
-  }
-  return 'locationDraft' in facts
 }
 
 export async function retainedPreparation(

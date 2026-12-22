@@ -2,7 +2,7 @@ import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { materialize, unresolvedWarnings } from '#/review/model.ts'
+import { materialize, unresolvedWarnings, usesLocationDraft } from '#/review/model.ts'
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
@@ -150,6 +150,81 @@ describe('operator-review-model', () => {
     const selection = JSON.parse(material.bytes.toString('utf8'))
     assert.strictEqual(selection.version, 'manual-selection/3')
     assert.deepEqual(selection.records, { locations: [], companies: [] })
+  })
+
+  test('an inherited location names the Part or groups it came from; other sources do not', () => {
+    const capture = snapshot()
+    const [lotA, lotB] = capture.lots
+    const [partP] = capture.parts
+    const assigned = capture.defaults.location
+    assert.ok(assigned.mode === 'set')
+    const group = randomUUID()
+    const linked = new Map([[lotA.id, [group]]])
+    const sourceOf = (lotId: string) => {
+      const material = materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        linked,
+      )
+      const review = material.subjects.find((value) => value.subjectId === lotId)!
+      return JSON.parse(review.bytes.toString('utf8')).facts.locationSource
+    }
+
+    assert.isNull(sourceOf(lotA.id))
+
+    capture.group_locations = [{ group_id: group, version: '1', location: assigned }]
+    assert.deepEqual(sourceOf(lotA.id), { scope: 'group', groupIds: [group] })
+
+    partP.location = assigned
+    assert.deepEqual(sourceOf(lotA.id), { scope: 'part' })
+    // Lot B clears its own location, which outranks its Part's.
+    assert.isNull(sourceOf(lotB.id))
+  })
+
+  test('only a lot that inherits the new-location draft reads as using it', () => {
+    const capture = snapshot()
+    const [lotA, lotB] = capture.lots
+    const provenance = {
+      version: '1',
+      actor_id: capture.actor_id,
+      created_at: '2026-11-02T00:00:00.000Z',
+    }
+    const draftId = randomUUID()
+    capture.defaults.location = { mode: 'unset' }
+    capture.reference_drafts = [
+      {
+        draft_id: draftId,
+        kind: 'location',
+        value: { name: 'Drawer 4', description: '', parent: null },
+        ...provenance,
+      },
+    ]
+    capture.settings_intent = {
+      value: {
+        supplier: { absent: false, selection: { mode: 'unset' } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      default_location_draft: draftId,
+      ...provenance,
+    }
+    validate('CaptureSnapshot', capture)
+
+    const material = materialize(capture, [lotA.id, lotB.id])
+    const reads = (lotId: string) =>
+      usesLocationDraft(material.subjects.find((value) => value.subjectId === lotId)!.bytes)
+
+    assert.strictEqual(reads(lotA.id), true)
+    assert.strictEqual(reads(lotB.id), false)
+  })
+
+  test('a retained review without facts is refused rather than read as using no draft', () => {
+    for (const review of ['null', '{}', '{"facts":null}', '{"facts":"text"}']) {
+      assert.throws(() => usesLocationDraft(Buffer.from(review)), /^retained_preparation_corrupt$/)
+    }
   })
 
   test('an empty note is not supporting evidence; a human note, Part note or predecessor note is', () => {

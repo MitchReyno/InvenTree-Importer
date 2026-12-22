@@ -10,7 +10,8 @@ import {
   type LotLocationGroups,
   type LotLocationResolution,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, strictJson } from '@invimport/contracts/json'
+import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
@@ -705,6 +706,19 @@ export function materialize(
     bytes,
     digest: sha256(bytes),
   }
+}
+
+/** Of the retained reviews, only a lot's that takes a new-location draft has this key. */
+export function usesLocationDraft(bytes: Buffer) {
+  const review: unknown = strictJson(bytes.toString('utf8'))
+  if (!review || typeof review !== 'object' || !('facts' in review)) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  const { facts } = review
+  if (!facts || typeof facts !== 'object') {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return 'locationDraft' in facts
 }
 
 /** Warnings without a current dismissal; they block marking the scope reviewed. */
