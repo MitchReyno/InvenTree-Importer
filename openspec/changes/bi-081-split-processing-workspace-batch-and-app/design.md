@@ -29,8 +29,8 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
 
 ### The update-required rule in one place
 
-- **Render-time comparisons** of the snapshot `writesBlocked` become one derived `updateRequired` value inside `useBootstrapLifecycle`. Every hook dependency list that named `writesBlocked` for these comparisons names `updateRequired` instead, so the Effects and callbacks rerun on the same snapshot changes.
-- **Live reads** of `writeGate.blocked()` become `writeGate.updateRequired()`, which exposes the gate's existing `isUpdateRequired`.
+- **Render-time comparisons** of the snapshot `writesBlocked` call one plain exported predicate, `requiresUpdate(writesBlocked)`, from `lifecycle/write-gate.ts`. Hook dependency lists keep `writesBlocked` itself, so every Effect, memo and callback reruns on the same snapshot changes as today, including a change that leaves the predicate false (for example `null` to `no_database`).
+- **Live reads** of `writeGate.blocked()` become `writeGate.updateRequired()`, which exposes the gate's existing `isUpdateRequired` rule.
 - **Latch calls** stay where the refusal is detected.
 
 ### Invariants the split must keep
@@ -49,10 +49,11 @@ The design does not list each run's inputs, outputs, imports or line numbers: re
 - the run's boundaries, checked to hold no hook from outside its responsibility;
 - its free variables and the values used after it, by a trial move and `pnpm typecheck`;
 - its imports, checked to need no import from `App.tsx` or a component;
-- hook dependency lists, by `pnpm lint:frontend` (`exhaustive-deps`);
-- the tests that reach it, and its obligations, from `pnpm test:obligations`.
+- hook dependency lists, by `pnpm lint:frontend` (`exhaustive-deps`), compared with today's lists: lint accepts a narrower list, so a list that no longer names `writesBlocked` where it did is a stop condition;
+- the tests that reach each moved file: the closure of the runtime import graph over test entry points, plus a search for tests that launch the moved code in a process (worker, guest or CLI entry points). The obligations register records chosen evidence only, so it does not list every reaching test;
+- its obligations, from `pnpm test:obligations`, used only to decide registrations.
 
-A PR stops and returns to design when a run is not contiguous, a moved hook would need an import from `App.tsx` or a component, a dependency list would have to change what reruns, or an invariant above would change.
+A PR stops and returns to design when a dependency list loses an entry it has today, a run is not contiguous, a moved hook would need an import from `App.tsx` or a component, a dependency list would have to change what reruns, or an invariant above would change.
 
 ### Alternatives
 
@@ -80,7 +81,7 @@ New tests, colocated:
   - each moved hook's behaviour;
   - for `useBootstrapLifecycle`, the `prepared` generation check, the two refetch options and `HistoryChanged` reaching the caller.
 - **`batchState.test.tsx` cases** for the moved route decisions.
-- **`write-gate.dom.test.ts`.** First a case characterizing `blocked()` for `update_required`, with and without a boundary. Then, with the new method, a case showing `updateRequired()` agrees with it.
+- **`write-gate.dom.test.ts`.** First a case characterizing `blocked()` for `update_required`, with and without a boundary. Then cases showing `requiresUpdate` and `updateRequired()` agree with it.
 - **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A separate case checks that `prepared` clears when the boundary ends.
 
 Each PR runs:

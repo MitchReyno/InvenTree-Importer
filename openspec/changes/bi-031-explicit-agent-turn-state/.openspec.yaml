@@ -11,7 +11,7 @@ x-planning:
     yet satisfied. No other BI item is a prerequisite; within BI-031 the child
     refactor and the refused-write fix follow its characterization PR.
     Optional task 9, folded in from the cancelled BI-080, waits for PR-E and
-    for BI-077's bridge retirement and cutover PRs."
+    for BI-077's host profile PR."
   prerequisites:
     - bi-029-capture-agent-raw-output
   intent: An agent turn's lifecycle is spread across flags, timers and call sites

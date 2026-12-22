@@ -39,10 +39,10 @@ Calls go downward only, at every PR: coordinator → turn-run → turn-lanes →
 ### Invariants the split must keep
 
 - **Greeting order and reservation.** The handler snapshots the peer key and its lane waiter (`offers.startedFor`) before it awaits the greeting, and `admitTurn` receives both. Then, in today's order: outdated-service refusal; status, catalogue or command admission; and only for anything else, the turn capacity check and the reservation in `turnSockets`, then capability, provider, policy, evidence and protocol checks, then lane binding with the snapshotted waiter. `classifyGreeting` decides only the service-or-turn branch. The turn steps move together, unchanged, into `TurnLanes.admitTurn`. A wrong-protocol turn greeting at full capacity stays refused for capacity, and a refused turn greeting holds its reserved place until its socket closes, as today. The greeting timeout is cleared only on admission, as today.
-- **Close cleanup.** One synchronous close listener, registered right after `connected.add`, clears every set before any other close listener runs. The deletions are on disjoint sets with nothing running between them, so the order of the units' `forget` calls is free; the single registration and its position are not.
+- **Close cleanup.** One synchronous close listener, registered right after `connected.add`, deletes the socket from the sets it clears today: `connected`, `turnSockets`, `admittedTurns`, `idle` and each service's sockets and peers. It is the first close listener the coordinator adds to the TLS socket. Other per-socket state is held in weak collections (`rich`, `reapPeers`, `probePeers`, `trailerPeers`, `providerRoutes`, `statusProvider`), and `routeAdmissions` is a per-route count that is never decremented; neither changes. The raw transport's own close listener, which removes it from `transports`, is on a different socket and stays where it is. The deletions are on disjoint collections with nothing running between them, so the order of the units' `forget` calls is free; the single registration and its position are not.
 - **Reassigned bindings.** `vmMemory` and `loggedCapacity` are reassigned by `noteMemory` and read by `turnCapacity()` and the capacity log. The owner writes them directly (`this.vmMemory = …`), so these assignments are exempt from the verbatim rule. Copying them into locals would let `turnCapacity()` read a stale value and log the same capacity twice. Every other reassigned binding the derivation finds gets the same treatment.
 - **Observation factory.** `options.beginObservation` allocates request order for both status reads and credential commands. Both services receive the same factory, and each keeps when it allocates, when it awaits persistence and when it rechecks its deadline.
-- **Failure contract.** Every refusal stays thrown from the function that throws it today. The handler's `catch` destroys the socket, and no other caller acts on a greeting refusal. The absent-service answers differ per service and stay so, in the order outdated, unreachable, unavailable:
+- **Failure contract.** Each greeting refusal stays thrown from the function that throws it today. The handler's `catch` destroys the socket, and no other caller acts on a greeting refusal. The absent-service answers differ per service and stay so, in the order outdated, unreachable, unavailable:
 
   | Service | Outdated | VM unreachable | Connected, no peer |
   | --- | --- | --- | --- |
@@ -60,14 +60,29 @@ The design does not list each moved body's inputs, line numbers, timers, types o
 - throws and the callers that act on them, listeners registered and their order;
 - runtime imports and importers (the import graph), checked against the dependency direction;
 - timer calls (`tooling/clock/timer-audits.cjs`) and the `clock-rule.json` entries they need, per file;
-- test obligations (`pnpm test:obligations`): register only what a new file owes, never an entry it does not owe;
-- the functional and core-flow tests that reach each moved file, from the obligations register.
+- test obligations (`pnpm test:obligations`), used only to decide registrations: register what a new file owes, never an entry it does not owe;
+- the tests that reach each moved file: the closure of the runtime import graph over test entry points, plus a search for tests that launch the moved code in a process (worker, guest or CLI entry points). The obligations register records chosen evidence only, so it does not list every reaching test.
 
 A PR stops and returns to design when the derivation finds a dependency that would go upward or form a cycle, a reassigned binding read by more than one unit, an invariant above that a move would change, or a refusal whose order or state would change.
 
 ### Alternatives considered
 
 - **A smaller split: the three guest services only.** PR-A alone (limits, peers, the three services and `serviceProvider`), leaving turn lanes and turn running in `coordinator.ts`. The services are where the churn in this file comes from, they have no reassigned bindings, and their traps are known (observation factory, absent answers). Turn admission holds the reservation order, the reassigned memory bindings, probe state shared with reap proofs, and helpers that close over turn state, and BI-034 PR-C2 and BI-077's bridge retirement PR are about to change it. **Recommended**, with turn lanes and turn running reconsidered once those land. Not decided: it is an open question for Mitch.
+- **Applying the smaller option, if Mitch chooses it.** The edits are mechanical:
+  - `tasks.md`:
+    - remove tasks 2 and 3, their task-map rows, and PR-B's and PR-C's rows in the delivery map;
+    - PR-Z then waits for PR-A only;
+    - task 1's scope gains the doc updates task 3 holds today: `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they describe the service code, and `docs/tech-debt.md`'s "Most-changed large files" entry, which then says the guest services are split and turn lanes and turn running remain in `coordinator.ts`. Task 1's verification adds `pnpm docs:check`.
+  - `design.md`:
+    - drop the `lane-routing.ts`, `turn-lanes.ts` and `turn-run.ts` rows, and leave `greeting.ts` holding `serviceProvider` only;
+    - shorten the dependency direction to coordinator → services → peers → limits;
+    - drop the greeting-order and reassigned-bindings invariants, whose code then stays unmoved in `coordinator.ts`;
+    - drop the PR-B and PR-C test bullets, and the `agent-turn`, `agent-raw-output`, `agent-web-tools` and `agent-cancel-recover` core flows;
+    - in the ordering risks, drop BI-011 PR-C and PR-F, BI-077, BI-034 and BI-032;
+    - record the decision under "Risks and open decisions".
+  - `proposal.md`: limit scope and impact to limits, peers and the three services, list turn lanes and turn running as non-goals for this change, and record the decision.
+  - `.openspec.yaml`: size M, conditions "PR-A can start now", and the intent narrowed to the three guest services. Also update `README.md`.
+  - `notes.md`: record the decision under "Changes to the plan".
 - **Split by protocol layer** (front, TLS admission, framing, services). Rejected: the churn comes from changes to one service at a time.
 - **One shared `ServicePool`.** Rejected: the three allowances differ, and making them uniform would change which connection is refused at the limit.
 - **Rewriting every body onto instance fields.** Rejected: it turns every line into written code. Bodies move verbatim, except the reassigned bindings above.
@@ -80,7 +95,7 @@ Authority stays where it is: only a paired, authorised guest whose greeting pass
 
 ## Verification strategy
 
-The functional suites that reach the coordinator run unchanged on each PR. Each PR's derivation task lists them from the obligations register. They include both `shared-vm-raw-output.functional.test.ts` files: `src/agents/` for record storage and redaction, and `src/agents/shared-vm/` for the trailer protocol.
+The functional suites that reach the coordinator run unchanged on each PR. Each PR's derivation task lists them from the import graph and the process-launch search. They include both `shared-vm-raw-output.functional.test.ts` files: `src/agents/` for record storage and redaction, and `src/agents/shared-vm/` for the trailer protocol.
 
 New unit tests are colocated with each new module and run in the unit project, with in-process fake guests speaking `Frames` over loopback TCP and the installed manual clock:
 

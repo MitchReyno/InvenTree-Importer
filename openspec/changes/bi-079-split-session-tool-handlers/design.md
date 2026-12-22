@@ -51,11 +51,14 @@ All files live in `agents/tools/`. Each module imports only modules in lower lay
 ### Invariants the split must keep
 
 - **Each tool's orchestration stays in `sessionTools`,** including the read tools, so one place shows each tool's checks, locks and writes in order.
-- **Refusals keep throwing.** Every check throws `ToolRefusal` (through `refuse`, `relianceRefusal` or `new ToolRefusal(code, message, issues)`) inside the same transaction at the same point. The wrappers keep catching it and returning `refusalOutput` with the issue list and the rollback. Image tools' returned refusals (for example `capacity_reached`) stay returned.
-- **Uncertain commits stay uncertain.** Evidence fetch and image tools tell a known rollback from a lost commit acknowledgement. A known refusal releases the inline budget; an uncertain result withholds the image and keeps the budget reserved. Pinned by `session-photo-views.integration.test.ts` (commit-outcome cases) and the `processing-agent-sessions` spec's "Commit outcome unknown".
+- **Each refusal and result keeps its place and form.** A check that throws `ToolRefusal` today (through `refuse`, `relianceRefusal` or `new ToolRefusal(code, message, issues)`) throws it from the same point. Most points are inside a transaction; some are not, such as `withLeadSession`'s capability, principal and writer-pool refusals, which come before its transaction opens. The wrappers keep catching the refusal and returning `refusalOutput` with the issue list and the rollback. Outcomes returned rather than thrown stay returned, with their fields:
+  - image tools' `capacity_reached`;
+  - `withLeadSession`'s `stale` result from inside its transaction, which carries the pending inbox, the revision and the conflicts.
+- **Evidence fetch: an uncertain commit stays uncertain.** When it records a photo view, evidence fetch tells a known rollback from a lost commit acknowledgement. A refusal, or a failure `finishEvidenceFetch` throws, releases the inline reservation before returning or rethrowing. An `uncertain` outcome withholds the image as `outcome_uncertain` and keeps the reservation. Pinned by `session-photo-views.integration.test.ts` and the `processing-agent-sessions` spec's "Commit outcome unknown".
+- **Image tools: only a refusal releases the reservation.** `finishImageTool` returns a refusal for a `ToolRefusal`, and its caller then releases the image reservation. It rethrows any other failure, which keeps the reservation, whether the failure came before the commit or was a lost acknowledgement.
 - **Preview outcomes stay distinct.** An expired or late preview, removed evidence and a failed render give different answers. The deadline path also cancels an outstanding statement and discards its connection. Pinned by `tests/agents/question-figures.integration.test.ts`.
 - **Two transaction shapes stay separate.** `withBriefRead` reads under repeatable read without row locks and keeps its result after commit. `withLeadSession` takes its row locks in its own order. They move, not merge.
-- **Worker-wide state stays in `context`.** `deliveredMedia`, `imageBudget` and the `imageToolsRunning` counter, released in `runImageTool`'s `finally`, are reached only through the `context` argument. No module keeps a copy.
+- **Worker-wide state stays in `context`.** `deliveredMedia`, `imageBudget` and the `imageToolsRunning` counter, released in `runImageTool`'s `finally`, are created once by `startSessionToolServer` in `tools/server.ts` and, in the handler modules, reached only through the `context` argument. No handler module keeps a copy.
 - **No re-exports.** External importers change their import path in the PR that moves a name.
 - **No SQL moves.** Repositories and `table-ownership.json` are unchanged. Transaction control moves with the wrappers, including the repeatable-read statement.
 
@@ -86,7 +89,7 @@ No persisted state is added or changed, so no field lifecycle table is needed. A
 
 ## Verification strategy
 
-The suites that reach each moved file run unchanged; each PR's derivation lists them from the obligations register and the import graph. These suites pin the invariants and must be among them:
+The suites that reach each moved file run unchanged; each PR's derivation lists them from the closure of the runtime import graph over test entry points, plus a search for tests that launch the moved code in a process. The obligations checker decides registrations only. These suites pin the invariants and must be among them:
 
 - `session-photo-views.integration.test.ts`, for uncertain commits and the budget;
 - `tests/agents/question-figures.integration.test.ts`, for preview outcomes;

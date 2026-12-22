@@ -63,3 +63,8 @@ None.
   - N6: uncertain commits and preview outcomes, now invariants;
   - N9: BI-011 sequencing.
   - Rejected: none.
+- **Round 3, Codex, on `d6c5e63f`:** this change's findings: B1 and B2 (blocking), N1 and N2 (non-blocking). All valid. Rejected: none.
+  - B1: evidence fetch and image tools now have separate contracts. Evidence fetch (`handlers.service.ts` 495–526) releases on a refusal or a thrown failure and keeps the reservation on `uncertain`. `finishImageTool` (2609–2640) turns only `ToolRefusal` into a refusal; its caller (2755–2767) releases only then.
+  - B2: `withLeadSession` refuses before its transaction (1033–1044) and returns `stale` from inside it (1072–1086). The invariant now keeps each refusal and returned result in its place and form.
+  - N1: reaching tests as in BI-078. N2: the proposal now says six `/7` comparisons and that BI-011 PR-F removes `requirePreviewRelay`.
+  - Pre-review pass: checked the other universal sentences. The worker-wide state is created in `tools/server.ts` 267–280, so the invariant now says it is created there and reached through `context` in the handler modules. The only SQL statement in the file is the repeatable-read one at 1003, so "no SQL moves" holds.

@@ -68,3 +68,8 @@ None.
   - B5 was checked against `obligations.cjs`'s duplicate and unowed rules and `triggers.cjs`'s `routes.ts` rule.
   - N2's remaining inputs are now derived by PR task, not listed.
   - Rejected: none.
+- **Round 3, Codex, on `d6c5e63f`:** this change's findings: N1, N3 and N4 (non-blocking). All valid. Rejected: none.
+  - N1: reaching tests now come from the runtime import graph's closure over test entry points plus a search for process launches. The obligations checker decides registrations only.
+  - N3: the design's alternatives list the exact edits that apply the smaller option. Not applied; the scope is still Mitch's decision.
+  - N4: PR-C's gate takes its functional files from task 3.1, and names BI-077's ask-resume scenario in place of the synthetic-failure one.
+  - Pre-review pass: checked each "every", "all" and "always" sentence in the invariants against `coordinator.ts`. The close listener at 320–335 deletes 14 entries, not every per-socket record: the weak collections and `routeAdmissions` stay, and `transports` has its own listener at 1157. The invariant now names exactly what the listener clears. "Every refusal" became "each greeting refusal". `close()` at 1751–1758 does destroy every transport, as written.

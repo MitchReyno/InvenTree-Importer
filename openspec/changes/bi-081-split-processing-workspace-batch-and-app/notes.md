@@ -57,3 +57,7 @@ None.
   - B8 and B9 (blocking): both valid, verified at `write-gate.ts:225–237`, `App.tsx:284–289` and `App.tsx:377–415`.
   - N8 (non-blocking): valid.
   - Rejected: none.
+- **Round 3, Codex, on `d6c5e63f`:** this change's findings: B5 (blocking) and N1 (non-blocking). Both valid. Rejected: none.
+  - B5: a derived `updateRequired` value in dependency lists would stop Effects that rerun today on `writesBlocked` changes that leave the predicate false (for example the effect at `App.tsx` 272–281). The plan now centralises only the comparison, as a plain exported predicate `requiresUpdate(writesBlocked)`; the lists keep `writesBlocked`. A dependency list losing an entry is now a stop condition, because `exhaustive-deps` accepts a narrower list.
+  - N1: reaching tests as in BI-078.
+  - Pre-review pass: checked "`prepared` … cleared only when the history boundary ends" against `App.tsx` 283–289 (the only `setPrepared(null)`), and the handoff's generation check at 307–308. Both hold.

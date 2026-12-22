@@ -92,7 +92,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
   - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change.
 
-- TDD approach: on today's code first, write the `blocked()` characterization case and the latch regression; both pass before and after the move. Then add `updateRequired()` with its agreement case.
+- TDD approach: on today's code first, write the `blocked()` characterization case and the latch regression; both pass before and after the move. Then add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 
 - Verification: as task 1, plus `pnpm docs:check`.
 
@@ -100,7 +100,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add `updateRequired()` with its agreement case.
+- [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 
 - [ ] 3.3 Move both runs into their hooks with their tests.
 

@@ -1205,3 +1205,9 @@ Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-m
 Overlapping entries this change does not fix: #390 and #391 (intermittent tests the child and adapter checks run), and the synthetic lead's #386, #387, #388, #393, #394, #396 to #401 and #410 to #412, whose behaviour PR-A preserves.
 
 The nine earlier review rounds' findings were all fixed in the plan; none was left open.
+
+## PR #1143 review round 3
+
+- **2026-12-23, planning:** Codex round 3 on PR #1143 at `d6c5e63f` found two problems with task 9. Both valid. Rejected: none.
+  - B3: BI-077 keeps the claim's synthetic `/7` bridge wait until BI-011's `/6` removal, and it is BI-077's host profile PR that changes the worker's host-profile predicate. Task 9 now waits for that PR only, and moves the bridge wait unchanged.
+  - B4: a declined optional task must not check work that was never done (`apply.md`, `archive.md`). Task 9.1 now records the decision. If Mitch declines, the same commit removes 9.2, 9.3 and PR-G's rows.
