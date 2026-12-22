@@ -187,6 +187,25 @@ Coordinator decisions folded in: BI-034's frozen corpus loses the synthetic entr
 
 **Adversarial pass (run walks and deltas).** Walked O1, O2, O3, `ask-resume`, L1 and `credentials.md` for after PR-C and after PR-D (design D7 table). Found: removing the default mode's general relay must not remove the controlled branch's first relay, since `smoke.sh` starts it before that branch (folded into the table and task 4.6); a key tool lane in O1 needs the seccomp file the default mode never installs (folded); L1's live case after PR-D gets `-egress` only with public pages on. Tried the PR-B/PR-C orders for the moved worker test and for D5b's site (unaffected by PR-C). Tried each launcher scenario with the default mock switch; the six that set VM on are fixed.
 
+## Review round 4 (Codex, 2026-12-23, on `f1bcec08`)
+
+4 blocking and 4 non-blocking findings. Each was checked against the code; none was rejected.
+
+| #  | Finding | Verified | Disposition |
+| -- | ------- | -------- | ----------- |
+| 1  | O1 cannot write per-lineage fake settings; `/7` groups need the writer connection | `smoke.sh` gives VM variables only to scenario modes; the test may run in the app container; `claimLotGroups` runs only with `writer` (`session-worker-main.ts`) | Decision: PR-D bakes `toolProfile: true` as a default into the `controlled-provider` fake (settings files still win; scenario modes already write `guest-tools`), and the worker gets `INTAKE_AGENT_WRITER_DATABASE_URL`. Holds for host-run and container-run tests. Stop condition if a plain lane still runs on that target |
+| 2  | Egress expectations wrong | `keeper.mjs` starts egress for plain key turns with a version and every tool turn with a version or subscription | Table removed; egress is a known trap in D7 |
+| 3  | `register.json` still names the old worker test path | Lines 7, 115 and 399; `obligations.cjs`, `flows.cjs` | D6 and task 4.6 update all three in order; PR-C runs `pnpm test:obligations`; `agent-question-answer` added to the core flows table |
+| 4  | Browser fixture commands wrong | `run-media-pg.cjs` takes pattern then suite; `dev-services.cjs` owns `e2e` and the previews; both previews bind 4330 | Owning commands in D6 and task 4.5; traps in D7 |
+| N1 | Release scenario overstates success; authority is per version | `handlers.service.ts` uses released version keys; `requireFigures` checks pages | Requirement says per version with a separate figure page check; the immediate-success scenario requires the commit within the hold; oracle and helper path fixed |
+| N2 | O3 summary conflated fixtures and routes | `smoke.sh` raw-output's Codex case; lifecycle and greeting targets | Table removed; D7 says each mode has its own target and route |
+| N3 | Internal reason is `vm_bridge_unavailable` | `vmReapProof` returns `unavailable` with no bridge | D6 corrected (round 3's table row said `vm_reap_unconfirmed`) |
+| N4 | Requeue step missing; host reliance assertion already exists | `runSessionTurn` needs a queued session; worker test asserts reliance on the answer item | D6 and task 4.1 name `queueSessionResume` and keep `after_seq`; task 4.2 keeps the existing assertion |
+
+**Form change (2026-12-22 13:50 UTC).** Rounds 2 to 4 kept finding hand-written predictions of VM runs, launches, journals, commands and file moves. D7's per-run table is gone. D7 keeps the decisions and invariants (lanes and flags after PR-C and PR-D, no run left broken, coverage each run proves) and says what PR-C's and PR-D's first tasks derive from the code and record here before the change, with stop conditions and a known-traps list for what derivation alone would not show.
+
+**Adversarial pass (2026-12-22 13:50 UTC).** Tried the baked fake default against every run on `controlled-provider`: scenario modes write `guest-tools`, which implies `toolProfile`; only O1 used a plain lane there and it moves to tools in the same PR (stop condition kept for any other). Tried the claim path for the container-run and host-run test: both need the writer URL, not VM access. Tried PR-B/PR-C order for the `register.json` move (PR-C moves whatever the file then holds). Checked the release scenarios against a failed and a slow commit: only the qualified scenario promises acceptance. Checked spec wording on figures against `requireFigures`.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").

@@ -100,7 +100,7 @@ The number of agent sessions actively running provider turns SHALL be limited by
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
 
-For `/7` sessions, delivery authority SHALL be a release recorded on the current attempt for a view of the cited version and page; any released view of that page grants it. A recorded release SHALL survive a worker restart for that attempt; a page with no released view SHALL be fetched again.
+For `/7` sessions, delivery authority for a cited version SHALL be a release recorded on the current attempt for a view of that version; any released view of it grants it. A question's figures SHALL show only pages delivered to the session, a separate page-level check. A recorded release SHALL survive a worker restart for that attempt; a version with no released view SHALL be fetched again.
 
 The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply that is not written in full or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
 
@@ -124,7 +124,7 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Host citation right after a fetch
 
-- **GIVEN** a `native-agent/3` session on a `/7` input whose `fetch_evidence` reply is `ok`, carries an image content block and a `view_seq`, and has been written in full
+- **GIVEN** a `native-agent/3` session on a `/7` input whose `fetch_evidence` reply is `ok`, carries an image content block and a `view_seq`, has been written in full, and whose release commits within the hold
 - **WHEN** its next tool call publishes a proposal citing that photo
 - **THEN** the call runs after the release commits and the citation is accepted
 
