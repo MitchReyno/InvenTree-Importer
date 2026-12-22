@@ -902,3 +902,11 @@ Codex found ten blocking findings and one non-blocking. Findings 2–5 are one c
 **Tried against C:** each SQLSTATE now waited on was matched with the setting or statement that raises it (`statement_timeout` and `idle_in_transaction_session_timeout` in `db/database.ts`; `55P03` needs `lock_timeout` or `NOWAIT`, neither used on this path), and each still permanent with the reason it can't pass by waiting.
 
 **Found and folded in:** the per-dispatch isolation above. The seeded search's three counterexamples were all in the test's model, not the code: a racing cancel the attempt didn't decide revokes the dispatch, and a runner already stopped before an attempt claims nothing, even when the step stops it again after the claim.
+
+### Live repeats after review round 1 (`2ae2e616`), 2026-12-23T02:55+11:00
+
+On the local stack, without a wipe or a throwaway user; evidence on the PR.
+
+- **Cancelling a waiting run, and one behind it.** With only `inventree-server` stopped, run A waited for the writer and run B queued behind it, never attempted. Cancelling B in the UI settled it through the runner's loop: `dispatch_cancelled`, source released, nothing sent, A unchanged. Cancelling A showed `stopping` with no wait reason for 0.6 s, then `settled_incomplete` at 0.8 s with its source released.
+- **Stopping while waiting, the writer back during the shutdown.** Run C waited; `pnpm dev` was stopped and the server started a second later. The runner drained for 30 s and exited with C still queued and unclaimed. After a restart C resumed and applied once (one stock item with its photo).
+- **Observed, not a defect:** a cancelled dispatch's workflow keeps the queue's worker until its pause ends (up to 1 min), so the next dispatch starts that much later; and when it wakes, it logs `manual_dispatch_resumed` though it only found the dispatch settled.
