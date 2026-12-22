@@ -20,6 +20,13 @@ import {
   type IssueDispositionRecord,
 } from '#/capture/review-context.service.ts'
 
+/**
+ * The most bytes one subject's review holds, as `manual_review` checks. A lot's facts repeat most
+ * of its snapshot (at most 240 KiB) and add up to about 140 KiB held outside it: a fill for each
+ * of a Part's 100 or so parameters, images, a dismissal and predecessors.
+ */
+export const MAX_REVIEW_BYTES = 512 * 1024
+
 export interface SubjectDependency {
   subjectId: string
   bytes: Buffer

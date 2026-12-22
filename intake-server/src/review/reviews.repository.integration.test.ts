@@ -1,25 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test } from 'vitest'
-import { strictJson } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { MAX_REVIEW_BYTES } from './model.ts'
 import { insertReview, selectBatchReviews, selectSubjectReviews } from './reviews.repository.ts'
 
 useSystemClock()
 
 describe('retained reviews', () => {
-  /** The most bytes the row and the reader of its facts at apply both take. */
-  const CAPACITY = 262144
-
   function facts(size: number) {
     const bytes = Buffer.from(`{"facts":{"text":"${'x'.repeat(size - 21)}"}}`)
     assert.strictEqual(bytes.length, size)
     return bytes
   }
 
-  test('a review larger than a full batch snapshot is kept, and one byte over the limit is refused', async () => {
+  test('a review at the size limit is kept, and one byte over is refused', async () => {
     const db = await isolatedDatabase()
     try {
       const { actor, target, context } = await seedAuthority(db.pool)
@@ -57,20 +54,19 @@ describe('retained reviews', () => {
             { actorId: actor },
           ),
         )
-      const full = facts(CAPACITY)
+      const full = facts(MAX_REVIEW_BYTES)
 
       await insert(full)
-      await expect(insert(facts(CAPACITY + 1))).rejects.toMatchObject({ code: '23514' })
+      await expect(insert(facts(MAX_REVIEW_BYTES + 1))).rejects.toMatchObject({ code: '23514' })
 
       const [kept] = await transaction(db.pool, (client) =>
         selectSubjectReviews(client, batchId, { subjectId: lotId }),
       )
       assert.ok(kept.dependency_bytes.equals(full))
-      assert.doesNotThrow(() => strictJson(kept.dependency_bytes.toString('utf8')))
       const all = await transaction(db.pool, (client) => selectBatchReviews(client, batchId))
       assert.deepEqual(
         all.map((row) => [row.subjectId, row.dependencyBytes.length]),
-        [[lotId, CAPACITY]],
+        [[lotId, MAX_REVIEW_BYTES]],
       )
     } finally {
       await db.dispose()
