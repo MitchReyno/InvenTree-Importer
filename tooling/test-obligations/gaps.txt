@@ -686,7 +686,6 @@ intake-server/src/execution/effects/stock-attribution.service.ts unit-test
 intake-server/src/execution/effects/stock-scan.ts unit-test
 intake-server/src/execution/effects/supported-assessments.repository.ts integration-test
 intake-server/src/execution/effects/supported-assessments.repository.ts unit-test
-intake-server/src/execution/effects/supported-journal.repository.ts integration-test
 intake-server/src/execution/effects/supported-journal.repository.ts unit-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts integration-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts unit-test

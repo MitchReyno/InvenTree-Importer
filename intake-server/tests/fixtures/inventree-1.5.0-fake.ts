@@ -253,9 +253,7 @@ export async function takeFromItem(pool: Pool, item: string) {
  */
 export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
-    if ((await client.query("SELECT to_regclass('fake_attachment') AS t")).rows[0].t) {
-      await client.query('DELETE FROM fake_attachment WHERE stock = $1', [item])
-    }
+    await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
   })
@@ -289,6 +287,13 @@ export async function deletePart(pool: Pool, part: string) {
           OR (family IN ('manufacturer', 'supplier') AND body->>'part' = $1)`,
       [part],
     )
+    const stock = await client.query<{ pk: string }>('SELECT pk FROM fake_stock WHERE part = $1', [
+      part,
+    ])
+    await deleteOwnedStockAttachments(
+      client,
+      stock.rows.map((row) => row.pk),
+    )
     for (const table of [
       'fake_match_manufacturer_part',
       'fake_match_supplier_part',
@@ -302,6 +307,13 @@ export async function deletePart(pool: Pool, part: string) {
       part,
     ])
   })
+}
+
+/** The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items. */
+async function deleteOwnedStockAttachments(client: { query: Pool['query'] }, items: string[]) {
+  if ((await client.query("SELECT to_regclass('fake_attachment') AS t")).rows[0].t) {
+    await client.query('DELETE FROM fake_attachment WHERE stock = ANY($1::bigint[])', [items])
+  }
 }
 
 async function deleteAttachments(

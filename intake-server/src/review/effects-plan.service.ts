@@ -31,7 +31,7 @@ import {
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
-import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { recordUsable, supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import {
   evidenceVersion,
@@ -68,13 +68,7 @@ export async function knownPartBindings(
     const state = (await supportedStates(client, prior.runId, authority.plan)).find(
       (item) => item.operationKey === prior.operationKey,
     )
-    if (
-      state?.certainty !== 'confirmed' ||
-      state.verification === 'missing_or_changed' ||
-      state.verification === 'unavailable' ||
-      state.remotePks.length !== 1 ||
-      !state.createIntentId
-    ) {
+    if (!recordUsable(state) || !state.createIntentId) {
       fail('prior_part_unconfirmed', 409)
     }
     parts.push({
@@ -115,13 +109,7 @@ export async function knownRecordBindings(
     const state = (await supportedStates(client, retained.runId, authority.plan)).find(
       (item) => item.operationKey === operationKey,
     )
-    if (
-      state?.certainty !== 'confirmed' ||
-      state.verification === 'missing_or_changed' ||
-      state.verification === 'unavailable' ||
-      state.remotePks.length !== 1 ||
-      !state.createIntentId
-    ) {
+    if (!recordUsable(state) || !state.createIntentId) {
       fail('prior_record_unconfirmed', 409)
     }
     return {

@@ -17812,6 +17812,8 @@ export interface components {
             certainty: "none" | "unknown" | "confirmed";
             remote_pks: string[];
             usable: boolean;
+            /** @constant */
+            deleted?: true;
             verification: null | "matches" | "missing_or_changed" | "unavailable";
         };
         SupportedEffectResult: {
@@ -17836,6 +17838,8 @@ export interface components {
             key_owner?: string;
             /** @constant */
             attribution_unreadable?: true;
+            /** @constant */
+            target_deleted?: true;
             /** Format: int64 */
             stock_item?: string;
         };
@@ -18299,6 +18303,8 @@ export interface components {
                 certainty: "none" | "unknown" | "confirmed";
                 remote_pks: string[];
                 usable: boolean;
+                /** @constant */
+                deleted?: true;
                 verification: null | "matches" | "missing_or_changed" | "unavailable";
             }[];
             supported_effects?: {
@@ -18323,6 +18329,8 @@ export interface components {
                 key_owner?: string;
                 /** @constant */
                 attribution_unreadable?: true;
+                /** @constant */
+                target_deleted?: true;
                 /** Format: int64 */
                 stock_item?: string;
             }[];
@@ -18436,6 +18444,8 @@ export interface components {
                     certainty: "none" | "unknown" | "confirmed";
                     remote_pks: string[];
                     usable: boolean;
+                    /** @constant */
+                    deleted?: true;
                     verification: null | "matches" | "missing_or_changed" | "unavailable";
                 }[];
                 supported_effects?: {
@@ -18460,6 +18470,8 @@ export interface components {
                     key_owner?: string;
                     /** @constant */
                     attribution_unreadable?: true;
+                    /** @constant */
+                    target_deleted?: true;
                     /** Format: int64 */
                     stock_item?: string;
                 }[];

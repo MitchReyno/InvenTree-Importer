@@ -23,7 +23,14 @@ export interface LinkFacts {
 
 export type LinkState = Pick<
   SupportedState,
-  'operationKey' | 'kind' | 'certainty' | 'remotePks' | 'conflict' | 'linkFacts' | 'verification'
+  | 'operationKey'
+  | 'kind'
+  | 'certainty'
+  | 'remotePks'
+  | 'conflict'
+  | 'linkFacts'
+  | 'verification'
+  | 'recordDeleted'
 >
 
 export type LinkRecovery = 'resend_link' | 'settle_without_link' | 'verify_effect'

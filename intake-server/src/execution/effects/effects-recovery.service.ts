@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
-import { supportedStates } from './effects-state.service.ts'
+import { resumable, supportedStates } from './effects-state.service.ts'
 import { linkRecovery } from './link-recovery.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
@@ -44,11 +44,7 @@ export async function selectSupportedRecovery(
     if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
       throw new Error('unattributed_effect_not_verifiable')
     }
-  } else if (
-    state.certainty !== 'none' ||
-    state.dependencyUnconfirmed ||
-    (await snapshot(client, runId)).state === 'recovery_required'
-  ) {
+  } else if (!resumable(state) || (await snapshot(client, runId)).state === 'recovery_required') {
     throw new Error('effect_create_not_recoverable')
   }
   const prior = await selectOtherSourceRuns(client, authority, runId)

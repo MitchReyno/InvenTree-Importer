@@ -271,6 +271,32 @@ test('an upload deleted with its record says neither is in InvenTree', () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
+test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
+  const view = render(
+    <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,
+  )
+  expect(
+    screen.getByText('Not sent, and never will be: Part 144 was deleted in InvenTree.'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  view.unmount()
+  render(
+    <EffectOutcome
+      effect={fill({
+        kind: 'stock_attachment',
+        inputs: {},
+        stock_item: '7101',
+        target_deleted: true,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText('Not sent, and never will be: stock item #7101 was deleted in InvenTree.'),
+  ).toBeVisible()
+})
+
 test('a lost stock photo upload names the stock item to inspect', () => {
   render(
     <EffectOutcome

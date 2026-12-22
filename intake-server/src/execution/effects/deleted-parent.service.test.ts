@@ -29,6 +29,8 @@ describe('deleted-parent', () => {
       attributionUnreadable: false,
       linkFacts: null,
       dependencyUnconfirmed: false,
+      recordDeleted: false,
+      targetDeleted: false,
       ...fields,
     }
   }

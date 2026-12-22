@@ -129,7 +129,10 @@ export const PartOutput = object({
   spec_sha256: Digest,
   certainty: Type.Union([Type.Literal('none'), Type.Literal('unknown'), Type.Literal('confirmed')]),
   remote_pks: Type.Array(PositivePk, { uniqueItems: true }),
+  /** Later work may use the Part: confirmed, not inspected as missing or changed, not deleted. */
   usable: Type.Boolean(),
+  /** InvenTree told this run that the Part was deleted; it is never created again. */
+  deleted: Type.Optional(Type.Literal(true)),
   verification: Type.Union([
     Type.Null(),
     Type.Literal('matches'),
@@ -167,6 +170,8 @@ export const SupportedEffectResult = object({
   key_owner: Type.Optional(PositivePk),
   /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
   attribution_unreadable: Type.Optional(Type.Literal(true)),
+  /** Never sent, and the Part or stock item it was for is deleted, so it never will be. */
+  target_deleted: Type.Optional(Type.Literal(true)),
   /** The confirmed stock item a `/4` link or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
 })

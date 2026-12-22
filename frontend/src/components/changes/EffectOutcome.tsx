@@ -117,6 +117,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       : 'Historical effect confirmed'
   } else if (effect.conflict) {
     status = conflictStatus(effect, effect.conflict)
+  } else if (effect.target_deleted) {
+    status = `Not sent, and never will be: ${inspectionTarget(effect)} was deleted in InvenTree.`
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'

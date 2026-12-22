@@ -57,7 +57,7 @@ describe('deleted-part-effects-sequence', () => {
     return version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
   }
   const MISSING = ['part_missing', 'attachment_parent_missing']
-  const REACHED = [...MISSING, 'orphan']
+  const REACHED = [...MISSING, 'orphan', 'barred']
 
   const SEEDS = Number(process.env.DELETED_PART_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
@@ -80,6 +80,31 @@ describe('deleted-part-effects-sequence', () => {
     final: Map<string, string>
     /** Whether an effect was left unknown with its own record outliving the deleted Part. */
     orphan: boolean
+    /** Which requests are each planned effect's own write, by key. */
+    writes: Map<string, (request: Request) => boolean>
+    /** Effects that may never be sent again, by key, with the writes each had by then. */
+    closed: Map<string, number>
+  }
+
+  type Request = Awaited<ReturnType<PartEffects['requests']>>[number]
+  type PlannedEffect = Awaited<ReturnType<typeof partEffect>>
+
+  /** Tells one planned effect's write from every other's; an upload names its artifact. */
+  function writeOf(effect: PlannedEffect): (request: Request) => boolean {
+    const { partAttachments = [], partImages = [], gapsFills = [] } = effect.plan
+    if (partImages.length) {
+      return ({ method, path }) => method === 'PATCH' && path === `/api/part/${PART}/`
+    }
+    const [fill] = gapsFills
+    if (fill?.kind === 'parameter') {
+      return fill.expected.row === null
+        ? ({ method, path }) => method === 'POST' && path === '/api/parameter/'
+        : ({ method, path }) =>
+            method === 'PATCH' && path === `/api/parameter/${fill.expected.row}/`
+    }
+    const { artifactKey } = fill ?? partAttachments[0]
+    return ({ method, path, body }) =>
+      method === 'POST' && path === '/api/attachment/' && body.includes(`bench-${artifactKey}.`)
   }
 
   /** Every write re-reads the Part first, so a refused read is drawn less often than a lost write. */
@@ -172,19 +197,31 @@ describe('deleted-part-effects-sequence', () => {
     }
   }
 
-  /** How many writes of each effect's kind InvenTree received. */
-  async function writes(f: PartEffects) {
-    return {
-      part_image: (await f.requests('PATCH', `/api/part/${PART}/`)).length,
-      parameter_update: (await f.requests('PATCH', '/api/parameter/5501/')).length,
-      parameter_create: (await f.requests('POST', '/api/parameter/')).length,
-      attachments: (await f.requests('POST', '/api/attachment/')).length,
+  /** Each planned effect's write reaches InvenTree at most once, and never once it is closed. */
+  async function assertSentOnce(f: PartEffects, states: SupportedState[], world: World) {
+    const requests = await f.requests()
+    for (const state of states) {
+      const own = world.writes.get(state.operationKey)
+      if (!own) {
+        continue
+      }
+      const sent = requests.filter(own).length
+      assert.ok(sent <= 1, `${state.kind} is sent once`)
+      const confirmed = state.certainty === 'confirmed'
+      assert.ok(!confirmed || sent === 1, `${state.kind} is confirmed only from its own write`)
+      const closed = world.closed.get(state.operationKey)
+      assert.ok(closed === undefined || closed === sent, `${state.kind} is not sent once closed`)
+      if (state.conflict || state.targetDeleted || state.certainty === 'confirmed') {
+        world.closed.set(state.operationKey, sent)
+      }
     }
   }
 
   /**
    * The invariants after every step:
-   * - each effect's write reaches InvenTree at most once;
+   * - each planned effect's write reaches InvenTree at most once, and never after it is confirmed,
+   *   settled or barred by a Part proven deleted (`assertSentOnce`);
+   * - an effect is barred only once the Part is deleted, stays barred and is never offered;
    * - an effect settles on a deleted Part only once the Part is deleted and InvenTree holds no
    *   attachment or parameter of the effect's own, and nothing is sent for it afterwards;
    * - a confirmed or settled effect stays so;
@@ -192,14 +229,20 @@ describe('deleted-part-effects-sequence', () => {
    *   attributed record, offers its verification.
    */
   async function invariants(f: PartEffects, runId: string, world: World) {
-    const sent = await writes(f)
-    assert.ok(sent.part_image <= 1, 'the image is sent once')
-    assert.ok(sent.parameter_update <= 1 && sent.parameter_create <= 1, 'each fill is sent once')
-    assert.ok(sent.attachments <= 2, 'the attachment and the datasheet are each uploaded once')
     const states = await f.states(runId)
+    await assertSentOnce(f, states, world)
+    const choices = offered(states, (await f.snapshot(runId)).state === 'recovery_required')
     for (const state of states) {
       const before = world.final.get(state.operationKey)
-      const now = state.conflict ?? (state.certainty === 'confirmed' ? 'confirmed' : undefined)
+      const now =
+        state.conflict ??
+        (state.targetDeleted ? 'barred' : undefined) ??
+        (state.certainty === 'confirmed' ? 'confirmed' : undefined)
+      if (state.targetDeleted) {
+        assert.ok(world.deleted, `${state.kind} is barred only by a deleted Part`)
+        const offer = choices.find((choice) => choice.key === state.operationKey)
+        assert.strictEqual(offer, undefined, `${state.kind} is never offered again`)
+      }
       assert.ok(before === undefined || before === now, `${state.kind} stays ${before}`)
       if (now) {
         world.final.set(state.operationKey, now)
@@ -226,6 +269,7 @@ describe('deleted-part-effects-sequence', () => {
       const action = offered(states, true).find((choice) => choice.key === unknown.operationKey)
       // A `/4` link has recoveries of its own (`linkRecovery`), which its own sequence test covers.
       if (unknown.kind !== 'link_stock_barcode') {
+        // An update interrupted before its result was kept has no record to check (#1157).
         assert.strictEqual(
           action?.action,
           unknown.remotePks.length === 1 ? 'verify_effect' : undefined,
@@ -300,7 +344,8 @@ describe('deleted-part-effects-sequence', () => {
   /**
    * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
    * the Part, was edited, or is gone from a Part that still exists. Deleting both then settles it,
-   * so only an unattributed effect can keep the run and its source blocked.
+   * so only an unattributed effect can keep the run and its source blocked: an upload or create
+   * whose reply was lost, or any write interrupted before its result was kept (#1157 for updates).
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
     await f.fixture.fake.fault('none')
@@ -372,7 +417,13 @@ describe('deleted-part-effects-sequence', () => {
         misreading: false,
         final: new Map(),
         orphan: false,
+        writes: new Map(effects.map((effect) => [effect.key, writeOf(effect)])),
+        closed: new Map(),
       }
+      world.writes.set(
+        f.capture.a.id,
+        ({ method, path }) => method === 'POST' && path === '/api/stock/',
+      )
       let interrupted = false
       for (let round = 0; round < ATTEMPTS; round += 1) {
         const states = await f.states(runId)
@@ -415,7 +466,8 @@ describe('deleted-part-effects-sequence', () => {
         console.log(`/${version} seed ${seed}:\n${log.join('\n')}`)
       }
       const conflicts: string[] = states.flatMap((state) => state.conflict ?? [])
-      return world.orphan ? [...conflicts, 'orphan'] : conflicts
+      const barred = states.some((state) => state.targetDeleted) ? ['barred'] : []
+      return [...conflicts, ...barred, ...(world.orphan ? ['orphan'] : [])]
     } catch (error) {
       assert.fail(`/${version} seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
     } finally {
@@ -438,7 +490,7 @@ describe('deleted-part-effects-sequence', () => {
           assert.deepEqual(
             REACHED.filter((outcome) => reached.has(outcome)),
             REACHED,
-            'the default seeds reach both outcomes and a record that outlives its Part',
+            'the default seeds reach both outcomes, an orphan and an effect barred by a deleted Part',
           )
         }
       },

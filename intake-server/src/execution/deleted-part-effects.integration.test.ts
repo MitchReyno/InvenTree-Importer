@@ -5,8 +5,14 @@ import {
   partDestinationKey,
   partTransferKey,
 } from '#/execution/attachments/part-attachment-plan.ts'
+import { transaction } from '#/db/database.ts'
+import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
-import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-plan.ts'
+import {
+  gapsFillKey,
+  partImageKey,
+  type StageEffectsPlanInput,
+} from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import {
   PART,
@@ -77,6 +83,90 @@ describe('deleted-part-effects', () => {
       'a Part that still exists settles nothing',
     )
     return { runId, key: effect.key }
+  }
+
+  /** A plan that creates a Part with one parameter, then its image or attachment and its stock. */
+  async function createdPartPlan(
+    f: PartEffects,
+    kind: 'part_image' | 'part_attachment' | 'both',
+    name = 'New crystal 16 MHz',
+    subject = f.capture.partId,
+    lot: 'a' | 'b' = 'a',
+  ) {
+    async function observe<M extends 'category' | 'parameter_template' | 'category_parameter'>(
+      model: M,
+      pk: string,
+    ) {
+      const path = `/batches/${f.capture.batch.id}/observations`
+      const observed = await f.fixture.http(path, { model, pk })
+      assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+      const target = observed.value.target_context_id as string
+      return { observation_id: observed.value.id as string, target_context_id: target, model, pk }
+    }
+
+    const spec = {
+      name,
+      category: await observe('category', '81'),
+      parameters: [
+        {
+          template: await observe('parameter_template', '201'),
+          category_mapping: await observe('category_parameter', '301'),
+          value: '16 MHz',
+        },
+      ],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    }
+    const createKey = logicalEffectKey(subject, 'create_part')
+    const evidence = await f.seedVersion('image/png', Buffer.from(`${name} photo`))
+    const part = { subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }
+    const created = { partSubjectId: subject, part: null, partOperationKey: createKey }
+    const image = { ...created, version: evidence, expected: { image: null } }
+    const transfer = {
+      ...created,
+      artifactKey: randomUUID(),
+      destinationKey: partDestinationKey(subject, null, part),
+      version: evidence,
+      prior: null,
+    }
+    const fields: Partial<StageEffectsPlanInput> = {
+      parts: [part],
+      operations: [f.stock(lot, { part: null, partOperationKey: createKey })],
+      evidence: [evidence],
+      partImages: kind === 'part_attachment' ? [] : [image],
+      partAttachments: kind === 'part_image' ? [] : [transfer],
+    }
+    return {
+      fields,
+      createKey,
+      parameterKey: logicalEffectKey(subject, 'parameter', '201'),
+      imageKey: partImageKey(image),
+      attachmentKey: partTransferKey(transfer),
+    }
+  }
+
+  /** Applies until `done` says the run has got far enough, then stops it as a supervisor does. */
+  async function applyUntil(f: PartEffects, runId: string, done: () => boolean | Promise<boolean>) {
+    let stopping = await done()
+    await f
+      .apply(runId, {
+        stopped: () => stopping,
+        checkpoint: async (phase, kind) => {
+          stopping ||= phase === 'result_committed' && kind === 'create' && (await done())
+        },
+      })
+      .catch((error: Error) => assert.match(error.message, /stop/))
+  }
+
+  /** An effect never sent on a record proven deleted: truthful, never offered and never sent. */
+  async function assertNeverSent(f: PartEffects, runId: string, key: string) {
+    const state = await stateOf(f, runId, key)
+    assert.deepEqual([state.certainty, state.targetDeleted], ['none', true], state.kind)
+    assert.deepEqual(await offer(f, runId, key), { recovery_action: null, target_deleted: true })
+    await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow(
+      /effect_create_not_recoverable/,
+    )
   }
 
   /** A later round of the same source, for a lot the first run didn't approve. */
@@ -295,44 +385,9 @@ describe('deleted-part-effects', () => {
         for (const kind of ['part_image', 'part_attachment'] as const) {
           const f = await partEffectsFixture(version)
           try {
-            const observed = await f.fixture.http(`/batches/${f.capture.batch.id}/observations`, {
-              model: 'category',
-              pk: '81',
-            })
-            const subject = f.capture.partId
-            const createKey = logicalEffectKey(subject, 'create_part')
-            const spec = {
-              name: 'New crystal 16 MHz',
-              category: {
-                observation_id: observed.value.id,
-                target_context_id: observed.value.target_context_id,
-                model: 'category' as const,
-                pk: '81',
-              },
-              parameters: [],
-              manufacturer: null,
-              supplier: null,
-              tags: [],
-            }
-            const evidence = await f.seedVersion('image/png', Buffer.from('created Part photo'))
-            const part = { subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }
-            const created = { partSubjectId: subject, part: null, partOperationKey: createKey }
-            const image = { ...created, version: evidence, expected: { image: null } }
-            const transfer = {
-              ...created,
-              artifactKey: randomUUID(),
-              destinationKey: partDestinationKey(subject, null, part),
-              version: evidence,
-              prior: null,
-            }
+            const { fields, createKey } = await createdPartPlan(f, kind)
             const isImage = kind === 'part_image'
-            const { runId, plan } = await f.reserve({
-              parts: [part],
-              operations: [f.stock('a', { part: null, partOperationKey: createKey })],
-              evidence: [evidence],
-              partImages: isImage ? [image] : [],
-              partAttachments: isImage ? [] : [transfer],
-            })
+            const { runId, plan } = await f.reserve(fields)
             const key = isImage
               ? partImageKey(plan.partImages![0])
               : partTransferKey(plan.partAttachments[0])
@@ -382,10 +437,9 @@ describe('deleted-part-effects', () => {
           const verified = await verify(f, runId, datasheet.key)
           assert.strictEqual(verified.state, 'settled_incomplete')
 
-          const sibling = await f.recover(runId, parameter.key, 'resume_effect')
-          const resumed = await f.apply(runId, { recoveryIds: [sibling] })
-          assert.strictEqual(resumed.state, 'settled_incomplete')
-          assert.strictEqual((await f.requests('PATCH')).length, 0, 'the re-read finds no Part')
+          await assertNeverSent(f, runId, parameter.key)
+          await assertNeverSent(f, runId, f.capture.a.id)
+          assert.strictEqual((await f.requests('PATCH')).length, 0)
 
           const line = await f.recover(runId, f.capture.b.id, 'resume_effect')
           await f.apply(runId, { recoveryIds: [line] })
@@ -451,6 +505,225 @@ describe('deleted-part-effects', () => {
       } finally {
         await f.dispose()
       }
+    }
+  })
+
+  for (const version of VERSIONS) {
+    test(
+      `a /${version} Part this run created and InvenTree deleted takes no more of its writes`,
+      { timeout: 180000 },
+      async () => {
+        for (const proof of ['attachment', 'image', 'create'] as const) {
+          const f = await partEffectsFixture(version)
+          try {
+            const made = await createdPartPlan(f, 'both')
+            const { runId } = await f.reserve(made.fields)
+            await applyUntil(f, runId, async () => {
+              return (await stateOf(f, runId, made.createKey)).certainty === 'confirmed'
+            })
+            const sent = proof === 'image' ? made.imageKey : made.attachmentKey
+            const kind = proof === 'image' ? 'part_image' : 'part_attachment'
+            const unsent = [made.parameterKey, made.imageKey, made.attachmentKey, f.capture.a.id]
+            await f.fixture.fake.fault((await partEffect(f, version, kind)).uncertain)
+            // Selected while the Part was still there, and dispatched only after it was deleted.
+            const stale = await f.recover(runId, made.parameterKey, 'resume_effect')
+            const resume = await f.recover(runId, sent, 'resume_effect')
+            await f.apply(runId, { recoveryIds: [resume] })
+            await f.fixture.fake.fault('none')
+            const writesBefore = (await writes(f)).length
+            const [pk] = (await stateOf(f, runId, made.createKey)).remotePks
+            await f.fixture.fake.deletePart(pk)
+
+            if (proof === 'create') {
+              await verify(f, runId, made.createKey)
+              assert.strictEqual((await stateOf(f, runId, made.createKey)).recordDeleted, true)
+            }
+            const result = await verify(f, runId, sent)
+
+            assert.strictEqual(result.state, 'settled_incomplete', proof)
+            const create = await stateOf(f, runId, made.createKey)
+            assert.deepEqual([create.certainty, create.recordDeleted], ['confirmed', true], proof)
+            for (const key of unsent.filter((item) => item !== sent)) {
+              await assertNeverSent(f, runId, key)
+            }
+            await f.apply(runId, { recoveryIds: [stale] })
+            assert.strictEqual((await writes(f)).length, writesBefore, proof)
+            await laterRun(f)
+          } finally {
+            await f.dispose()
+          }
+        }
+      },
+    )
+  }
+
+  for (const { version, kind } of EACH_EFFECT) {
+    test(
+      `once a /${version} ${kind} proves its existing Part deleted, no other effect is sent to it`,
+      { timeout: 180000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const effects = await Promise.all(
+            PART_EFFECT_KINDS.map((item) => partEffect(f, version, item)),
+          )
+          const { runId } = await f.reserve({
+            evidence: effects.flatMap((effect) => effect.plan.evidence ?? []),
+            partAttachments: effects.flatMap((effect) => effect.plan.partAttachments ?? []),
+            partImages: effects.flatMap((effect) => effect.plan.partImages ?? []),
+            gapsFills: effects.flatMap((effect) => effect.plan.gapsFills ?? []),
+          })
+          await applyUntil(f, runId, () => true)
+          const proof = effects[PART_EFFECT_KINDS.indexOf(kind)]
+          await f.fixture.fake.fault(proof.uncertain)
+          const resume = await f.recover(runId, proof.key, 'resume_effect')
+          await f.apply(runId, { recoveryIds: [resume] })
+          await f.fixture.fake.fault('none')
+          await f.fixture.fake.deletePart(PART)
+          const sent = (await writes(f)).length
+
+          await verify(f, runId, proof.key)
+
+          assert.strictEqual((await stateOf(f, runId, proof.key)).conflict, REASONS[kind])
+          for (const effect of effects.filter((item) => item !== proof)) {
+            await assertNeverSent(f, runId, effect.key)
+          }
+          await assertNeverSent(f, runId, f.capture.a.id)
+          assert.strictEqual((await writes(f)).length, sent)
+          await laterRun(f)
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  for (const version of VERSIONS) {
+    test(
+      `a Part deleted between two /${version} writes to it stops the second and settles the run`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const datasheet = await partEffect(f, version, 'datasheet_fill')
+          const attachment = await partEffect(f, version, 'part_attachment')
+          const { runId } = await f.reserve({
+            evidence: [...datasheet.plan.evidence!, ...attachment.plan.evidence!],
+            partAttachments: attachment.plan.partAttachments,
+            gapsFills: datasheet.plan.gapsFills,
+          })
+          let deleted = false
+          const result = await f.apply(runId, {
+            checkpoint: async () => {
+              const first = await stateOf(f, runId, attachment.key)
+              if (!deleted && first.certainty === 'confirmed') {
+                deleted = true
+                await f.fixture.fake.deletePart(PART)
+              }
+            },
+          })
+          assert.ok(deleted)
+          assert.strictEqual(result.state, 'settled_incomplete')
+          assert.strictEqual((await stateOf(f, runId, attachment.key)).certainty, 'confirmed')
+          assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
+          await assertNeverSent(f, runId, datasheet.key)
+          await laterRun(f)
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  for (const version of VERSIONS) {
+    test(
+      `one deleted Part of a /${version} run leaves the run’s other new Part usable`,
+      { timeout: 180000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          await f.capture.edit({ kind: 'add_part', label: 'Second Part' })
+          const second = f.capture.batch.parts.find((part) => part.id !== f.capture.partId)!
+          const gone = await createdPartPlan(f, 'part_attachment')
+          const kept = await createdPartPlan(f, 'part_attachment', 'Kept Part', second.id, 'b')
+          const { runId } = await f.reserve({
+            parts: [...gone.fields.parts!, ...kept.fields.parts!],
+            operations: [...gone.fields.operations!, ...kept.fields.operations!],
+            evidence: [...gone.fields.evidence!, ...kept.fields.evidence!],
+            partAttachments: [...gone.fields.partAttachments!, ...kept.fields.partAttachments!],
+          })
+          await applyUntil(f, runId, async () => {
+            const made = [gone.createKey, kept.createKey].map((key) => stateOf(f, runId, key))
+            return (await Promise.all(made)).every((state) => state.certainty === 'confirmed')
+          })
+          for (const effect of ['resume_effect', 'verify_effect'] as const) {
+            const wrong = version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
+            await f.fixture.fake.fault(effect === 'resume_effect' ? wrong : 'none')
+            const recovery = await f.recover(runId, gone.attachmentKey, effect)
+            await f.apply(runId, { recoveryIds: [recovery] })
+            await f.fixture.fake.deletePart((await stateOf(f, runId, gone.createKey)).remotePks[0])
+          }
+          assert.strictEqual(
+            (await stateOf(f, runId, gone.attachmentKey)).conflict,
+            'attachment_parent_missing',
+          )
+          await assertNeverSent(f, runId, f.capture.a.id)
+
+          const other = await stateOf(f, runId, kept.createKey)
+          assert.strictEqual(other.recordDeleted, false)
+          for (const key of [kept.parameterKey, kept.attachmentKey, f.capture.b.id]) {
+            if ((await stateOf(f, runId, key)).certainty === 'none') {
+              const resume = await f.recover(runId, key, 'resume_effect')
+              await f.apply(runId, { recoveryIds: [resume] })
+            }
+            assert.strictEqual((await stateOf(f, runId, key)).certainty, 'confirmed', key)
+          }
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  test('a /3 stock attachment, whose executor is separate, stays unknown when its Part is deleted', async () => {
+    const f = await partEffectsFixture(3)
+    try {
+      const evidence = await f.seedVersion('image/png', Buffer.from('synthetic stock photo'))
+      const line = f.stock('a')
+      const { runId } = await f.reserve({
+        operations: [line],
+        evidence: [evidence],
+        attachments: [
+          {
+            ...evidence,
+            artifactKey: randomUUID(),
+            stockOperationKey: line.operationKey,
+            destination: 'stock_attachment' as const,
+          },
+        ],
+      })
+      await f.fixture.fake.fault('attachment_changed_content')
+      const sent = await f.apply(runId)
+      await f.fixture.fake.fault('none')
+      assert.strictEqual(sent.attachments[0].certainty, 'unknown')
+      assert.strictEqual((await f.fixture.fake.stocks()).length, 1)
+
+      await f.fixture.fake.deletePart(PART)
+
+      assert.strictEqual((await f.fixture.fake.stocks()).length, 0, 'its stock goes with it')
+      const check = await transaction(f.fixture.db.pool, (client) =>
+        selectAttachmentRecovery(
+          client,
+          runId,
+          sent.attachments[0].artifactKey,
+          f.fixture.identity.actor,
+        ),
+      )
+      const after = await f.apply(runId, { recoveryIds: [check] })
+      assert.strictEqual(after.state, 'recovery_required')
+      assert.strictEqual(after.attachments[0].certainty, 'unknown')
+    } finally {
+      await f.dispose()
     }
   })
 })

@@ -287,7 +287,7 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 ### Requirement: An effect on a deleted record settles
 
-Under every plan version, an unknown attachment, datasheet, parameter fill or Part image SHALL settle, sending nothing, only when InvenTree's deleted-record 404 answers both the check's read of its own record and a read of the Part or stock item it was written to. For a Part image, a field of the Part, the Part's 404 is enough. It settles as `attachment_parent_missing` (attachment, datasheet) or `part_missing` (parameter, image). Any other answer SHALL leave it unknown and verifiable.
+An unknown Part attachment (`/1`–`/4`), datasheet, parameter fill or Part image (`/3`, `/4`) or stock attachment (`/4`) SHALL settle, sending nothing, only when InvenTree's deleted-record 404 answers both the check's read of it and a read of the Part or stock item it was written to. For a Part image, the Part's 404 is enough. It settles as `attachment_parent_missing` (attachment, datasheet) or `part_missing` (parameter, image). Any other answer SHALL leave it unknown and verifiable.
 
 #### Scenario: Stock item deleted
 
@@ -324,3 +324,25 @@ Under every plan version, an unknown attachment, datasheet, parameter fill or Pa
 - **GIVEN** a stock attachment left unknown whose item read answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name the deleted item
 - **WHEN** the operator verifies it
 - **THEN** it stays unknown, and `verify_effect` is still offered.
+
+### Requirement: A record proven deleted takes no more writes
+
+Once InvenTree answers any of a run's reads or checks with the deleted-record 404 for a Part or stock item, the run SHALL send no unsent effect to that record, offer no resume for it, and show the effect as never to be sent. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. Effects already sent SHALL still be verifiable.
+
+#### Scenario: Created Part deleted with effects unsent
+
+- **GIVEN** a run that created a Part and left its attachment unknown, with the Part's parameter, image and stock never sent, and someone deletes the Part
+- **WHEN** the operator verifies the attachment and it settles as `attachment_parent_missing`
+- **THEN** the parameter, image and stock are never sent and offer no resume, the Part reads as deleted rather than ready, the run settles `settled_incomplete`, and a later round of the source on another Part is accepted.
+
+#### Scenario: One of two Parts deleted
+
+- **GIVEN** a run that created two Parts, one of which is proven deleted
+- **WHEN** the operator resumes the other Part's unsent effects
+- **THEN** they are sent and confirmed.
+
+#### Scenario: Stock item deleted with a photo unsent
+
+- **GIVEN** a `/4` stock item proven deleted by the check of one of its photos
+- **WHEN** the operator opens the run
+- **THEN** its other, unsent photo offers no resume and is never uploaded.

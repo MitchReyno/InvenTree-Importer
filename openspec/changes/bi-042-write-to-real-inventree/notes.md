@@ -160,6 +160,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
 - \#1153 (merged code): an effect left unknown with its PK, whose own record is then deleted, never settles. It covers a create, since `inspectKnownEffect` records only that it is missing (found by reading the code during the #632 fix; not reproduced), and an attachment, datasheet or parameter fill whose Part or stock item still exists, since `settleDeletedParent` needs both gone (`deleted-part-effects.integration.test.ts` shows it staying unknown). Marked `TODO(#1153)` in `effects-apply.service.ts` and `deleted-parent.service.ts`.
+- \#1157 (merged code): an update of an existing Part (an image or a parameter value) interrupted after it was sent and before its result was kept, as by a crash, stays unknown with no PK, so no check is offered and its source stays blocked. It needs no deletion. Marked `TODO(#1157)` in `effects-state.service.ts`; `deleted-part-effects-sequence.integration.test.ts` exempts it by name.
+- For the coordinator to triage, merged code with no issue yet: a new Part's parameter create re-reads its template but not its Part, so one sent after the Part was deleted, and before any read has said so, is stored on no Part and confirmed. Its manufacturer and supplier creates re-read only the company (design "Risks and open decisions", "A Part deleted before InvenTree has said so"). Reproduced for the parameter against the fake, with the round 2 rule disabled; the other two are read from the code.
 - \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
@@ -834,3 +836,38 @@ Made by the coordinator, on `ee643ce1`.
 - The operator text is true in every case that settles.
 
 **Found:** nothing to change. #1153 is widened from creates to every unknown effect whose own record was deleted, including attachments, datasheets and parameter fills.
+
+### Round 2 (#632 fix, reviewed head `dec06e53`), 2026-12-23T03:05+11:00
+
+Codex raised six findings. The coordinator triaged them; five are fixed here and one is a separate, older defect.
+
+1. **An interrupted update with a known target strands.** Not fixed here: it needs no deletion, so it is #1157. `effects.md` said an update is attributed "even when its response is lost"; it now says a lost reply is, and a crash before the result is recorded is not.
+2. **A Part proven deleted still read as ready and could take dependent writes.** Fixed. `provenDeleted` derives the deleted Parts and stock items from the run's own journalled reads and checks that answered the deleted-record 404, so the parent proof, the create's own check and any other re-read all count. `supportedStates` marks the create `recordDeleted` and each unsent effect on that record `targetDeleted`.
+   - The create stays confirmed. The run's Part output says `deleted` and isn't `usable`, and a later round can't reuse the Part (`prior_part_unconfirmed`).
+   - Unsent siblings are skipped by apply, refused by recovery selection and not counted by the cutover. The Added view says they never will be sent, so the run settles `settled_incomplete`.
+   - A deleted stock item had the same gap: after one photo settled, a second still offered a resume that could only stop. The same rule covers it.
+   - RED: with the rule disabled, a parameter resumed after its new Part was proven deleted was sent and confirmed on no Part, and every unsent effect on a deleted Part still offered `resume_effect`, for created and existing Parts under `/3` and `/4`, and the Part read as usable. RED too: the Added view tests for the Part row, the stock line and the effect row.
+3. **"Every plan version" overclaimed.** The spec delta, D6, `effects.md` and the code comment now name the kinds and versions: Part attachments under `/1`–`/4`; datasheet and parameter fills and Part images under `/3` and `/4`; stock attachments under `/4`. The `/1`–`/3` stock attachment, which goes through the earlier executor, is a limit in Risks, shown by a `/3` test.
+4. **No flow-level regression.** `manual-runner.functional.test.ts`, which is registered, now takes a deleted Part through the HTTP API: the conflict, the Part's usability, no recovery offered or accepted for the unsent stock, an unchanged write count, and a later lot added on another Part.
+5. **The fake couldn't delete a Part whose stock had `/3` attachments.** Fixed: they go with their items, as `deleteItem` already did. The `/3` limit test is its regression.
+6. **The sequence test counted uploads in total.** It now matches each request to its planned effect (an upload by its artifact key), allows one, and allows none after the effect is confirmed, settled or barred by a deleted Part. A confirmed effect must also have its own request.
+
+**Impact check**, by `git grep` in `intake-server/src` for `supportedStates(`, `logicalEffectKey(`, `'create_part'`, `partOperationKey`, `.verification`, `missing_or_changed`, `dependencyMet(`, `usable`, `confirmedPartPk`, `remote_pks` and `part_outputs`, and in `frontend/src` for `part_outputs` and `usable`. Readers that resolve or display a run-created Part:
+
+- Changed, through `recordUsable`: `confirmedPartPk` (parameter, manufacturer, supplier, Part attachment and Part image), `runs.service.ts`'s Part outputs, `effects-plan.service.ts`'s reuse of a Part (and, with the same meaning as before, of a location or company), and `dependencyMet` for a stock attachment.
+- Changed, through `targetDeleted`: apply's step loop, which also covers `stockCreateBody` and the effects that name their Part by PK.
+- Changed, through `resumable`: Review's offer, `selectSupportedRecovery` and the cutover's pending-write check.
+- Unchanged, because they verify or report something already sent: `sentCreateBody`, `targetPart` when verifying, `resolvedStockOperation`, `confirmedTransfer` and `snapshot`.
+- Unchanged, because they read a run back and a refusal there would hide it: `requirePriorPart`. A round that reuses a Part deleted since is stopped by its stock line's own re-read, and that 404 then marks its effects.
+- Unchanged: `linkRecovery` and the link's gate. A link never sent reads its item itself and settles as `link_item_missing`.
+
+**Pre-review pass, by the implementer.** Tried:
+
+- Each of the five effects as the one that proves an existing Part deleted, with the other four and the stock line unsent, under `/3` and `/4`.
+- A created Part proven deleted by its attachment, its image, or its own create's check followed by the attachment's, with the parameter, image, attachment and stock unsent; and a resume selected before the deletion and dispatched after the proof.
+- A Part deleted between two writes in one attempt: the second write's re-read stops it, and that 404 alone bars the rest.
+- Two new Parts in one run with one deleted: the other's parameter, attachment and stock are still sent and confirmed.
+- A verification of an effect already sent, after the Part's own create was found deleted.
+- 480 seeded sequences (240 seeds under each of `/3` and `/4`) with the per-effect counts, whose default seeds now also reach an effect barred by a deleted Part.
+
+Found: the parameter, manufacturer and supplier window in the open items above. The proof can't close it, since nothing has read the Part yet.

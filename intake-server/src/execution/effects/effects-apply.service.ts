@@ -64,6 +64,10 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
+    // Some creates don't re-read their Part, and InvenTree would store them on none.
+    if (current.targetDeleted) {
+      continue
+    }
     if ('kind' in step && isStageStep(step)) {
       const next = await applyStageEffect(deps, context, transport, step, recovery, current, states)
       if (next === 'stop') {

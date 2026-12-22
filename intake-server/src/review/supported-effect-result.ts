@@ -1,5 +1,5 @@
 import type { SupportedEffectResultDto } from '@invimport/contracts'
-import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { resumable, type SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { linkRecovery, type LinkState } from '#/execution/effects/link-recovery.ts'
 import {
   STAGE_EFFECT_KINDS,
@@ -8,12 +8,18 @@ import {
 
 type ResultState = Pick<
   SupportedEffectResultDto,
-  'recovery_action' | 'conflict' | 'manual_inspection' | 'key_owner' | 'attribution_unreadable'
+  | 'recovery_action'
+  | 'conflict'
+  | 'manual_inspection'
+  | 'key_owner'
+  | 'attribution_unreadable'
+  | 'target_deleted'
 >
 
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
- * resuming one proven not sent, or nothing. A recorded conflict offers nothing; a `/3` effect
+ * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
+ * an unsent effect whose Part or stock item is proven deleted; a `/3` effect
  * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
  * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
  */
@@ -30,6 +36,8 @@ export function supportedEffectResultState(
     | 'operationKey'
     | 'linkFacts'
     | 'dependencyUnconfirmed'
+    | 'recordDeleted'
+    | 'targetDeleted'
   >,
   run: { inactive: boolean; recoveryRequired: boolean },
   /** Every effect of the run: a resend is offered only while nothing else is unknown. */
@@ -41,6 +49,9 @@ export function supportedEffectResultState(
       conflict: state.conflict,
       ...(state.keyOwner ? { key_owner: state.keyOwner } : {}),
     }
+  }
+  if (state.targetDeleted) {
+    return { recovery_action: null, target_deleted: true }
   }
   const unattributedUnknown = state.certainty === 'unknown' && state.remotePks.length === 0
   const inspection =
@@ -61,8 +72,7 @@ export function supportedEffectResultState(
     return { recovery_action: 'verify_effect' }
   }
   // A `/4` step runs only after its line and link are confirmed, so until then it offers no resume.
-  const resumable = state.certainty === 'none' && !state.dependencyUnconfirmed
-  if (resumable && !run.recoveryRequired) {
+  if (resumable(state) && !run.recoveryRequired) {
     return { recovery_action: 'resume_effect', ...unreadable }
   }
   return { recovery_action: null, ...inspection, ...unreadable }
