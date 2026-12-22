@@ -102,37 +102,31 @@ A successful fetch_evidence delivery SHALL include the complete source reference
 
 For `/7` sessions, when citation validation reads, a photo citation SHALL have delivery authority exactly when a release for a view of that version is persisted on the current attempt. The citing lot's own evidence scope and the existing validity checks SHALL still apply. Nothing else about the fetch, connection, request order, commit acknowledgement or worker restart SHALL decide it. A question's figures SHALL show only pages delivered to the session, a separate page-level check.
 
-The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply that is not written in full or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
+The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server when the HTTP response of an `ok` reply carrying the image and a `view_seq` emits `finish`; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply whose response does not finish, or that the guest does not acknowledge, SHALL record no release; a prepared view or a turn abort SHALL decide nothing by itself. Where the release is recorded after the reply, the server SHALL, when it checks the hold for a request, wait for the attempt's releases registered and unresolved at that check, for at most the same bound the VM route uses, before the request runs; when the client sent the request SHALL NOT matter.
 
 #### Scenario: New evidence during a session
 
 - **GIVEN** a same-batch evidence notice delivered to the citing lot after the initial manifest
-- **WHEN** the session successfully fetches that version (for `/7`, with its release persisted on the attempt) and cites the returned source reference
+- **WHEN** the session successfully fetches that version (for `/7`, with a release of that version persisted on the attempt when the citation is validated) and cites the returned source reference
 - **THEN** source validation accepts the delivered reference subject to existing currentness checks.
 
 #### Scenario: Failed or unauthorized fetch
 
-- **GIVEN** a wrong-batch version, failed byte delivery or exhausted budget, and no release of that version persisted on the attempt
-- **WHEN** fetch_evidence is attempted and the session then cites that version
-- **THEN** the attempt grants no delivery authority and the citation is refused, before and after a worker restart.
+- **GIVEN** a wrong-batch version, failed byte delivery, or an exhausted image budget on inline delivery (file delivery does not spend that budget)
+- **WHEN** fetch_evidence is attempted and the session then cites that version, and no release of that version is persisted on the attempt when the citation is validated
+- **THEN** that fetch grants no delivery authority and the citation is refused.
 
 #### Scenario: Released view after a restart
 
-- **GIVEN** a `/7` session with two photo versions in the citing lot's own evidence scope, one with a release persisted on the attempt and the other with none
-- **WHEN** the worker restarts and the same attempt continues and cites both in otherwise valid citations
+- **GIVEN** a `/7` session with two photo versions in the citing lot's own evidence scope
+- **WHEN** the worker restarts, the same attempt continues and cites both in otherwise valid citations, and when they are validated a release of the first is persisted on the attempt and none of the second
 - **THEN** the first citation is accepted and the second is refused.
 
-#### Scenario: Host citation right after a fetch
+#### Scenario: Host release follows the response
 
-- **GIVEN** a `native-agent/3` session on a `/7` input whose `fetch_evidence` reply of a photo in the citing lot's own evidence scope is `ok`, carries an image content block and a `view_seq`, has been written in full, and whose release commits within the hold
-- **WHEN** its next tool call publishes an otherwise valid proposal citing that photo
-- **THEN** the call runs after the release commits and the citation is accepted
-
-#### Scenario: Host reply not written
-
-- **GIVEN** a `native-agent/3` session on a `/7` input with no release of a photo version persisted on the attempt, whose connection closes before an `ok` `fetch_evidence` reply of that photo carrying an image content block and a `view_seq` is written in full
-- **WHEN** the session later cites that photo without fetching it again
-- **THEN** no release was attempted for that reply, and the citation is refused as unreleased
+- **GIVEN** a `native-agent/3` session on a `/7` input and an `ok` `fetch_evidence` reply carrying an image content block and a `view_seq`
+- **WHEN** the reply's HTTP response emits `finish`, or instead closes before `finish`
+- **THEN** the tool server attempts the view's release in the first case and attempts none in the second, whatever the turn or client did meanwhile
 
 ### Requirement: Instructions describe the VM web tools
 

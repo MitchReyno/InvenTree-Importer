@@ -245,9 +245,33 @@ Also from the coordinator: Mitch decided on 2026-12-23 that BI-078 is only its t
 
 **Adversarial pass (2026-12-22 14:06 UTC).** Tried each D5 event against the rule: a lost acknowledgement after commit leaves the release persisted, so the rule (not the log line) decides; a parallel request's validation reads whatever is persisted when it runs; a worker restart keeps persisted releases. Tried the main spec's "Staging cannot establish a new citation after a failed delivery" and "A peer cites a shared page after delivery": both follow from the rule with scope. Tried "New evidence during a session" for `/6`: the release clause is limited to `/7`.
 
+## Review round 7 (Codex, on `07b18661`, recorded 2026-12-22 14:14 UTC)
+
+4 blocking and 3 non-blocking findings. Each was checked against the code; none was rejected. All four blocking findings were event timings again (a pending earlier release committing after a failed refetch, file delivery ignoring the image budget, a parallel request reaching the hold check after `finish`, a turn abort while the response still finishes), so D5's event table was deleted with no replacement. D5 now states three rules by what the server observes, checked against `coordinator.ts` (its hold races the pending release against `RELEASE_HOLD_MS` at the check), `handlers.service.ts` (`deliveredSourcePredicate`, `releasedPages`) and `photo-release.service.ts`:
+
+1. Release: attempted when, and only when, the HTTP response of an `ok` image fetch reply with a `view_seq` emits `finish`.
+2. Hold: at a request's hold check, wait for the attempt's releases registered and unresolved at that check, up to `RELEASE_HOLD_MS`; send time is irrelevant; an unresolved release's outcome is the database's.
+3. Citation: authority exactly when a release of the version is persisted when validation reads, with lot scope and existing checks.
+
+| #  | Finding | Disposition |
+| -- | ------- | ----------- |
+| B1 | Pending earlier release can commit after a failed refetch | Scenarios state the release condition at validation time |
+| B2 | Exhausted budget applies only to inline delivery | "Failed or unauthorized fetch" says inline delivery; main's file-delivery behaviour kept |
+| B3 | Hold predicted from client send time | Rule 2, at the server's hold check |
+| B4 | Turn abort does not decide `finish` | Rule 1; the two host timing scenarios replaced by "Host release follows the response" |
+| N1 | Start returns a job, not an attempt | The test captures the job ID and observes the worker's claimed attempt; no `receiptAttempts` |
+| N2 | Two BI-078 references | Removed from D7 and the open items |
+| N3 | Hold timeout row | Gone with the table; rule 2 covers it |
+
+The sequence test's invariants are the three rules; its generator adds a pending earlier release, an abort while a response is being written, and a parallel request on each side of the hold check; its oracle reads persisted releases from the database. #1143 merged to `main` as `b36dfb30`; `origin/main` merged into this branch and the "draft PR #1143" references updated.
+
+**Search (2026-12-22 14:14 UTC).** `grep -n -i "next request|next tool|written in full|abort|refetch|fetch again|fetched again|unreleased|still committing|pending release"` over design, tasks, proposal, README and specs. Remaining matches are the rules themselves, the sequence generator's event list, and task 3's RED case, now stated by rule 1. The Failure paragraph and the state table row now point to the rules.
+
+**Adversarial pass by ordering (2026-12-22 14:14 UTC).** Rule 1: `finish` then client close attempts a release (the bytes were handed over); close before `finish` attempts none even if the view was prepared; a VM or synthetic principal never reaches it. Rule 2: a release registered just after a request's hold check does not hold that request, and rule 3 then reads whatever is persisted; two releases, one resolving and one not, hold the request until the bound; a worker restart drops the hold and changes no persisted row. Rule 3: an earlier pending release that commits after the hold deadline but before validation grants authority; one that commits after validation does not; a released version outside the citing lot's scope stays refused. No ordering made two rules disagree.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078, BI-031 task 9) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
+- **Other changes' plans** (BI-011 PR-F, BI-034, BI-079, BI-031 task 9) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
 - **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).
