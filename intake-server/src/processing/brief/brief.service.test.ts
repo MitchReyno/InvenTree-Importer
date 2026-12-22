@@ -16,7 +16,7 @@ describe('projected brief', () => {
       id: 'synthetic-session/1',
       web: { public_pages: false, prefer_datasheets: false },
     })
-    // What `readBriefFacts` returns for an operator's batch no agent has worked on.
+    // What `readBriefFacts` returns for this batch, whose lot has nothing to search Match for.
     const facts: BriefFacts = {
       instructions: [NOTED_INSTRUCTION],
       questions: [],

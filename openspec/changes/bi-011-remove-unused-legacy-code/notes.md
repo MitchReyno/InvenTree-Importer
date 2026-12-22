@@ -390,14 +390,27 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 | N1 | The processing tests no longer checked a lot note's subject | The fixture has a noted lot, and both tests check its subject |
 
 - **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. The Capture revision and cursor, the media inputs, the supplier context, and each lot's digest and groups are now computed by the checked step builder or the shipped function. The media revision and photo note versions are still typed in, with the edits behind them listed on the fixture.
-- **Pre-review check.** The support file has three users, the changed tests; all read it only through its exports. Ten deliberate breaks each failed one test. A lot without agent work has no Match row, because one is written only when a search opens.
+- **Pre-review check.** The support file has three users, the changed tests; all read it only through its exports. Ten deliberate breaks each failed one test. The fixture's lot has no Match row, because it has no Part, identifiers or earlier search. An operator's lot can have one without any agent work: confirming its identifiers opens a search.
 
 ## PR-H review round 8 (Codex, at `3470e711`)
 
-1 blocking and 5 non-blocking, all valid and fixed. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
+1 blocking and 5 non-blocking, all valid. Four were fixed in `d6ce2963`; the decoder build and the pre-review record were only partly fixed there and are finished after round 9. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
 
-- **Pre-review check of these fixes.** Every sentence above was read against the fixture. Blanking batch notes in a lead's input, which passed before, now fails its test.
-- **Round 9 (at `d6ce2963`)** had nothing blocking. Its one point, the decoder build's separators, is fixed by using the worker's own constants.
+- **Pre-review check of these fixes.** Blanking batch notes in a lead's input, which passed before, now fails its test.
+
+## PR-H review rounds 9 and 10 (Codex, at `d6ce2963` and `c1efc9a4`)
+
+Round 9 had 2 blocking and 2 non-blocking findings; round 10 had 1 blocking. All are valid, and none is in the code or in what a test proves.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| 9-B1 | These notes said a lot without agent work never has a Match row | Narrowed to the fixture's lot, here and in the brief test's comment |
+| 9-B2 | The round 8 record said every finding was fixed | It says which two were not |
+| 9-N1 | The decoder build still differed from the worker's | It uses the worker's constants (`c1efc9a4`) |
+| 9-N2 | The pre-review records omitted the sibling search | Below |
+| 10-B1 | `c1efc9a4` recorded round 9 from an interim answer, as one non-blocking finding | This record replaces it |
+
+- **Sibling search for the fixture fixes.** `grep -rl noted-media` over `src` and `tests` gives three files. `brief.service.test.ts` and `session-input.lead-manifest.test.ts` use `notedMedia()`, so the separate counters, the lot, its formation time and the batch note's text apply to both. `model.operator-review.test.ts` uses only `decodedPhoto()`, so only the decoder build applies to it. The creation note applies to that file and to `effects-plan.service.test.ts`, and the supplier context only to the latter.
 
 ## Open items
 
