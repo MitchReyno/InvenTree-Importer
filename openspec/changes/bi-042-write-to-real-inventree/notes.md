@@ -143,7 +143,6 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - **Rejected:** settling on any 404 from the effect's own read. A missing attachment or parameter on a Part that still exists says someone removed it, not that nothing can be left.
   - **What the 404 can't rule out.** 1.5.0 looks up no Part when it stores an attachment or parameter (`AttachmentSerializer.save`, `ParameterSerializer.save`), so an upload that arrives after the Part's deletion leaves a row on no record. It confirms if its check reads it back, and otherwise settles as above; no Part shows it either way.
   - **Impact check, by `git grep` for `supportedStates(`, `.conflict`, `selectSupportedConflicts` and `source_history_unsettled`.** A settled effect leaves no unknown, so `snapshot`, reservation, recovery selection (`effect_conflict_recorded`), the cutover check and Review's offers need only `supportedStates` to accept the new reason. `confirmedTransfer` (`part-attachment-index.service.ts`) still refuses a later upload of the same file to the deleted Part with `part_transfer_history_unconfirmed`, as it already did for `/4`; a lot matched to another Part is unaffected.
-  - **Adversarial pass.** Tried by test: seven Part read answers that prove nothing; the Part deleted before, between and after a write's own calls; a crash after the Part's read and before the settle is recorded; a second recovery after the settle; unsent siblings on the same Part; and 480 seeded sequences over `/3` and `/4` (`deleted-part-effects-sequence.integration.test.ts`), plus Part deletions in the stock-line sequence. It found the created-Part image above.
 
 ## Open items
 
@@ -160,6 +159,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
+- \#1153 (merged code): a create left unknown with its PK, whose own record is then deleted, never settles, since `inspectKnownEffect` records only that it is missing. Found by reading the code during the #632 fix; not reproduced. Marked `TODO(#1153)` in `effects-apply.service.ts`.
 - \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
@@ -777,3 +777,21 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 - Clean: Codex found nothing blocking or non-blocking. Both round 1 blocking findings are resolved, and the journals and digests support the claims.
 - The coordinator's pre-review pass matched each behaviour named as recorded to its fixture under `intake-server/tests/fixtures/inventree-1.5.0/`: `sequence_part_tag_writes`, `parameter_create` and `sequence_parameter_update`, the manufacturer and supplier Part lists, `manufacturer_create`, `barcode_link_taken`, `stock_read_deleted`, `part_read_deleted`, `attachment_read_deleted`, `attachment_over_upload_limit`, `user_me_*` and `sequence_invalid_token`.
 - Following the reviewer's note, recommendation (a) now says the photo is also held when its dependency's latest inspection is `unavailable`, as `dependencyReady` reads it. The recommendation itself is unchanged.
+
+### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
+
+The coordinator read the full diff.
+
+**Checked:**
+- `settleDeletedParent` reads the parent only for an unknown effect whose own verification isn't `matches`.
+- Only `recordGone`'s deleted-record 404 settles an effect, and a settled effect is never resent.
+- The Part image verification keeps to the Part the image was sent to.
+- `part_missing` reaches the database CHECK, the contract, `supportedStates` and the Added view.
+
+**Found:** nothing to change. #1153 is filed (Medium) for creates, which have the same defect.
+
+**Tried in order to break it, by the implementer:**
+- Seven Part read answers that prove nothing: 401, 403, 503, a dropped connection, the proxy's 404, another model's 404 and the unknown-route 404. Each leaves the effect unknown with its verification offered.
+- The Part deleted before a write, between its calls and after it; a crash after the Part's read and before the settle is recorded; a second recovery after the settle; and unsent siblings on the same Part.
+- 480 seeded sequences over `/3` and `/4` (`deleted-part-effects-sequence.integration.test.ts`), and Part deletions in the stock-line sequence (60 `mixed` and 40 `lost_links` seeds).
+- These found no defect in the fix. Tracing the callers before it had found the Part image on a created Part, recorded in the #632 entry above.

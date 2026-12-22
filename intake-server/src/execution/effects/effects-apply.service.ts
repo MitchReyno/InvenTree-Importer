@@ -223,6 +223,7 @@ async function selectedRecoveries(deps: ApplyDependencies, recoveryIds: readonly
   return selectSupportedRecoveries(deps.pool, recoveryIds)
 }
 
+// TODO(#1153): an unknown create whose own record was deleted is never settled by this check.
 async function inspectKnownEffect(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
