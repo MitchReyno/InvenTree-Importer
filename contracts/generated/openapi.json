@@ -69100,10 +69100,6 @@
               {
                 "const": "writer_identity_unreadable",
                 "type": "string"
-              },
-              {
-                "const": "database_unavailable",
-                "type": "string"
               }
             ]
           },
@@ -70242,10 +70238,6 @@
                     },
                     {
                       "const": "writer_identity_unreadable",
-                      "type": "string"
-                    },
-                    {
-                      "const": "database_unavailable",
                       "type": "string"
                     }
                   ]

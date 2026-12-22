@@ -276,11 +276,11 @@ describe('Added', () => {
     const changed = screen.getByRole('region', { name: 'Round 7' })
     expect(changed).toHaveTextContent('Waiting for the supervised runner.')
     expect(changed).toHaveTextContent(
-      'The runner’s InvenTree token belongs to another user, not intake-writer, so nothing is sent. The round starts once the runner has intake-writer’s token again.',
+      'The runner’s InvenTree token belongs to another user, not intake-writer, so nothing is sent. The round starts once the runner is restarted with intake-writer’s token.',
     )
     const unreadable = screen.getByRole('region', { name: 'Round 8' })
     expect(unreadable).toHaveTextContent(
-      'The runner can’t reach Workshop InvenTree to check whose token it holds, so nothing is sent. It keeps checking and starts the round once Workshop InvenTree answers.',
+      'The runner couldn’t confirm with Workshop InvenTree whose token it holds, so nothing is sent. Either Workshop InvenTree isn’t answering or it refused the token. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.',
     )
   })
 

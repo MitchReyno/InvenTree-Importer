@@ -131,6 +131,18 @@ describe('runner.service', () => {
       } finally {
         await down.close()
       }
+      // A check that lost the database before a claim that reaches it: wait, recording nothing.
+      const revision = (await readRun(fixture, dispatch.runId)).revision
+      const lost = Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+      assert.deepEqual(
+        await attemptDispatch(fixture, dispatch, async () => {
+          throw lost
+        }),
+        { kind: 'waiting', reason: 'database_unavailable' },
+      )
+      const shown = await readRun(fixture, dispatch.runId)
+      assert.strictEqual(shown.revision, revision)
+      assert.strictEqual(shown.dispatch_waiting, undefined)
       await expect(
         attemptDispatch(fixture, dispatch, async () => {
           throw new Error('apply_runner_profile_refused')

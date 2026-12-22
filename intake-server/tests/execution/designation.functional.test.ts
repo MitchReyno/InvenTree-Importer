@@ -846,6 +846,15 @@ describe('designation', () => {
           identityServer({ unreadableUser: true }).send,
         ),
       ).rejects.toThrow(/writer_identity_unreadable/)
+      // A revoked or expired token gets 401, which also can't say whose token it is.
+      await expect(
+        requireDesignatedWriter(
+          runner.pool,
+          deploymentId,
+          bound,
+          identityServer({ users: {} }).send,
+        ),
+      ).rejects.toThrow(/writer_identity_unreadable/)
       const echoed = await requireDesignatedWriter(
         runner.pool,
         deploymentId,

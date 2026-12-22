@@ -196,4 +196,6 @@ The Apply service above still runs owned fakes only, so an external server has n
 The command makes only identity reads, and checks the target, origin and gate, before it writes anything. It prints `designation_complete` or one `designation_refused` line with a code (and, for `designation_permission_missing`, the missing rulesets).
 It never prints a token or a token file path, and refuses a server that sends a token back (`designation_token_echoed`).
 A target is designated once. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then.
-The activation appears whole or not at all. The runner sends nothing while its write token belongs to any user other than the designated writer (`writer_identity_changed`) or the server can't say whose it is; the run stays queued and starts once the check passes.
+The activation appears whole or not at all.
+
+The runner sends nothing while its write token belongs to any user other than the designated writer (`writer_identity_changed`) or the server can't confirm whose it is (no answer, or the token refused); the run stays queued and starts once the check passes. The runner reads its token at start, so restart it after replacing the token.

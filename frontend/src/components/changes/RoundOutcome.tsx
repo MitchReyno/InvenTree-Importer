@@ -87,14 +87,12 @@ type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 const WAITING: Record<WaitReason, (writesTo?: ApprovalTarget) => string> = {
   writer_identity_changed: (writesTo) => {
     const writer = writesTo?.writer ?? 'the designated writer'
-    return `The runner’s InvenTree token belongs to another user, not ${writer}, so nothing is sent. The round starts once the runner has ${writer}’s token again.`
+    return `The runner’s InvenTree token belongs to another user, not ${writer}, so nothing is sent. The round starts once the runner is restarted with ${writer}’s token.`
   },
   writer_identity_unreadable: (writesTo) => {
     const destination = approvalDestination(writesTo)
-    return `The runner can’t reach ${destination} to check whose token it holds, so nothing is sent. It keeps checking and starts the round once ${destination} answers.`
+    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Either ${destination} isn’t answering or it refused the token. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.`
   },
-  database_unavailable: () =>
-    'The runner can’t reach the intake database. It keeps trying and starts the round once it can.',
 }
 
 const STATES: Record<ManualRunDto['state'], string> = {

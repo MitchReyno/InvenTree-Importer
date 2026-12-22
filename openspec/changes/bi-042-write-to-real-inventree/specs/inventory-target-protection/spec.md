@@ -272,11 +272,12 @@ The writer token SHALL reach only the apply runner, through its private configur
 - **WHEN** a run starts
 - **THEN** the runner sends nothing, the run stays queued and shows that the runner's token belongs to another user, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
 
-#### Scenario: Writer identity unreadable
+#### Scenario: Writer identity unconfirmed
 
-- **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`
+- **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, the run stays queued and shows that the runner can't reach the server, and once the server answers as the designated writer the run starts by itself and is applied once.
+- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds because the server isn't answering or refused the token
+- **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
 
 #### Scenario: Cancelled while waiting for the writer
 

@@ -29,7 +29,12 @@ import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
-import { waitReason, type DispatchAttempt, type DispatchWait } from './dispatch-wait.ts'
+import {
+  isWriterWait,
+  waitReason,
+  type DispatchAttempt,
+  type DispatchWait,
+} from './dispatch-wait.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string
@@ -107,6 +112,7 @@ export async function attemptManualDispatch(
     })
     return { kind: 'decided', result }
   } catch (error) {
+    // TODO(#1154): a database lost here leaves the dispatch running and its workflow in ERROR.
     await transaction(pool, async (client) => {
       const changed = await settleRunningDispatch(
         client,
@@ -265,9 +271,12 @@ async function retainDispatch(
       await publishManualRun(client, row.run_id)
       return { ...retained, launch: false }
     }
-    const noted = await noteDispatchWait(client, row, writerWait)
-    if (noted.rowCount) {
-      await publishManualRun(client, row.run_id)
+    // A database lost during the check is not recorded: the next attempt checks again.
+    if (isWriterWait(writerWait)) {
+      const noted = await noteDispatchWait(client, row, writerWait)
+      if (noted.rowCount) {
+        await publishManualRun(client, row.run_id)
+      }
     }
     return { kind: 'waiting', reason: writerWait }
   }

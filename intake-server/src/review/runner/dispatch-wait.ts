@@ -1,17 +1,28 @@
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 
+/** A wait on the writer check, which the queued dispatch records and its round shows. */
+export type WriterWait = 'writer_identity_changed' | 'writer_identity_unreadable'
+
 /**
  * Why a dispatch is left unclaimed for now. Each can pass by itself or be put right by the
- * operator, so the dispatch stays deliverable and is tried again.
+ * operator, so the dispatch stays deliverable and is tried again. A lost database can't be
+ * recorded in that database, so only a writer wait is.
  */
-export type DispatchWait =
-  'writer_identity_changed' | 'writer_identity_unreadable' | 'database_unavailable'
+export type DispatchWait = WriterWait | 'database_unavailable'
 
 /** One attempt's outcome: wait and try again, or the dispatch's final result. */
 export type DispatchAttempt<T> =
   { kind: 'waiting'; reason: DispatchWait } | { kind: 'decided'; result: T }
 
-const WRITER_WAITS = new Set<string>(['writer_identity_changed', 'writer_identity_unreadable'])
+const WRITER_WAITS = new Set<string>([
+  'writer_identity_changed',
+  'writer_identity_unreadable',
+] satisfies WriterWait[])
+
+/** Whether `value` is a writer wait, the only reason a queued dispatch records. */
+export function isWriterWait(value: unknown): value is WriterWait {
+  return typeof value === 'string' && WRITER_WAITS.has(value)
+}
 
 /** Node socket failures: the database or the path to it is down for now. */
 const SOCKET_CODES = new Set([
@@ -47,8 +58,8 @@ export function waitReason(error: unknown): DispatchWait | null {
   if (!(error instanceof Error)) {
     return null
   }
-  if (WRITER_WAITS.has(error.message)) {
-    return error.message as DispatchWait
+  if (isWriterWait(error.message)) {
+    return error.message
   }
   const code = (error as { code?: unknown }).code
   const lostDatabase =

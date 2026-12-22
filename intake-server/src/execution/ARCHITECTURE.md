@@ -120,8 +120,9 @@ The activation of a designated deployment names `targetClass: "designated"`, whi
 The runner binds a designated profile to its deployment's designation at start (`bindDesignatedProfile`): origin, target, context and capability must match it, and only then does the profile gain the origin the transport writes to.
 
 Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
-A user other than the designated writer (`writer_identity_changed`), an unreadable reply, including one that echoes the token (`writer_identity_unreadable`), or a lost or refused intake database connection (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
-The attempt records the reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`.
+A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
+The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
+The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
 
 The workflow (`durableDispatch` in `review/runner/dispatch-wait.ts`) runs each attempt as a recorded DBOS step and waits with `DBOS.sleep`, from 2 s doubling to 1 min, so a restart resumes the wait and replays the attempts already made. It logs the first wait and the resumption once each (`manual_dispatch_waiting`, `manual_dispatch_resumed`).
 A start cancelled while it waits is settled without the writer: its source guard is released with apply's own role, as apply would on finding the cancel, and nothing is sent.

@@ -154,7 +154,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - **Pre-claim failures that wait:**
     - `writer_identity_changed`;
     - `writer_identity_unreadable`, which includes 5xx, timeout, 401 and an echoed token;
-    - a lost or refused intake database: socket errors, class 08 and 28, 57P01–57P03, 53300, 40001 and 40P01, and node-postgres's lost-connection messages.
+    - a lost or refused intake database: socket errors, class 08 and 28, 57P01–57P03, 53300, 40001 and 40P01, and node-postgres's lost-connection messages. It is waited on but never recorded or shown.
   - **Permanent pre-claim failures, which fail the dispatch as before:**
     - `apply_runner_profile_refused`;
     - `manual_dispatch_authority_missing`;
@@ -165,6 +165,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
     None leaves a reachable run stuck: the runner binds its profile to the designation at start, the designation is immutable, a verify-only runner starts only after the switch, and the rest mean tampering.
   - **Cancel while waiting:** a cancelled start settles `finished` without the writer, as apply would find it: no intents, the source guard released with apply's own role (`settleRun` through `applyDatabaseUrl`, as `verifyInProcess` already connects).
   - **Logging:** one `manual_dispatch_waiting` and one `manual_dispatch_resumed` per workflow per runner process (`keyedFailureRun`). A recovered workflow logs its replayed wait once more.
+- **2026-12-23T01:55+11:00, #1152, after the coordinator's pre-review pass:**
+  - **Only writer waits are stored and shown.** `database_unavailable` is no longer written to `safe_code` or offered by the contract: a lost database can't be reported through that same database. A check that lost the database before a claim that reaches it waits without recording anything.
+  - **The unconfirmed-writer banner now holds in every case.** `writer_identity_unreadable` also covers a refused token's 401 and an unreadable reply, so the banner names both causes. Both banners say a replaced token takes effect only when the runner restarts.
 
 ## Open items
 
@@ -182,10 +185,10 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it, including a later cancel's settle. They all need the same writer.
   - A recovery dispatch of a cancelled run waits for the writer like any other. Once the check passes, apply finds the cancel and sends nothing.
   - Stopping the runner while a dispatch waits takes its whole 30 s drain.
-  - `database_unavailable` can be recorded only if the database comes back between the writer check and the claim. While the database is down, the round keeps its earlier reason, or shows none.
+  - While the database is down, the round keeps any earlier writer reason, or shows none.
   - A wait timer that fires between DBOS's shutdown and the runner's exit runs one attempt against a closing pool. That attempt fails, and the workflow stays `PENDING` because DBOS has stopped.
   - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
-  - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here.
+  - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here. Filed as #1154 (Medium) and marked `TODO(#1154)` in `runner.service.ts`.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
@@ -831,3 +834,18 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 **Found:** the `pnpm dev` stop and a refused database login (class 28), both folded in. Also, a literal `'running'` written in the repository broke the written-values rule; the service now passes it.
 
 **Seed search:** `runner.service.functional.test.ts` passed at `ci` and at `deep` (97 s).
+
+### Coordinator's pre-review pass (#1152 fix, `d450cad6`), 2026-12-23T01:55+11:00
+
+**Checked:**
+- The writer check runs before the claim.
+- A resumed claim is only inspected.
+- If a claim commits but its acknowledgement is lost, the dispatch settles as interrupted and is never relaunched.
+- `releaseCancelledStart` takes no lock that the outer transaction holds.
+- Every reader of `safe_code` (`git grep -nE "safeCode|safe_code"`).
+
+**Found:**
+- The unconfirmed-writer banner said "can't reach … once it answers", which is false for a refused token or an unreadable reply. It is reworded for every case. The spec scenario, now "Writer identity unconfirmed", and the design say the same. `designation.functional.test.ts` now covers a 401.
+- `database_unavailable` should not be stored or shown. It is now an internal wait only. `runner.service.integration.test.ts` covers a check that lost the database followed by a claim that reaches it; when the wait was recorded, the test failed.
+
+**Filed:** #1154, for a database lost after the claim.
