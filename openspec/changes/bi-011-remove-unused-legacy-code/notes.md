@@ -294,13 +294,26 @@ Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRe
 | `projection.ts`, `worker.service.ts` | Keep: they validate retained recipes against the schema |
 | Frontend | Keep: it only makes rotated regions |
 | `quarter_turns` on views and lit crops | Keep: `bench-intake-view/1` and `/2` own it |
-| `contracts/src/evidence-observations.ts` comment | Reworded: it described its pixels by the old recipe's name |
+| `contracts/src/evidence-observations.ts` comment, `intake-server/media.md` | Reworded: both described the old recipe |
 
 - **Write level moves, 3 to 4.** Resolving every reference in `openapi.json` before and after gives three changed operations: `POST …/media/commands` (request and 200), `POST …/media/originals` (200) and `GET …/media` (200). `ErrorDto` is unchanged. This matches D9. BI-034's ledger has not landed, so there is no entry to add.
-- **Wipe.** Batches: a derived version or queued derivation holding the old recipe makes its batch's media read fail.
+- **Wipe.** Batches: a derived version holding the old recipe makes its batch's media read fail, and so does a derivation of a photo that has not been removed.
 - **RED.** The old recipe was accepted by both unions, the edit, the decoder header and `checkedInput`.
+- **Core flow: `capture-media-pipeline`.** `media.functional.test.ts` makes a crop through the edit, the worker and the real decoder, and checks its pixels. It is now registered for the flow, beside the journey, busy-decoder and renditions tests.
 - **Moved tests.** Six crops became rotated regions with the same window, size and content; a clockwise quarter turn is `270000`. The decoder test's source is now four colours, so it checks orientation. Setting `90000` fails it.
 - **Pre-review pass.** Tried the old recipe at each boundary, a region outside its source, a recipe for other bytes, and a wrong turn. Checked that every reader of the level uses the constant, and that the removed bounds check in `decode` still runs in `decodeRotatedRegion`. Nothing further found.
+
+## PR-M review round 1 (Codex, at `20aa03ea`)
+
+2 blocking and 1 non-blocking, all valid. No finding in the code.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | `intake-server/media.md` still says the quarter-turn recipe is supported | Valid: the search used the recipe's names, and the guide describes it in words | Reworded |
+| B2 | The wipe note ignores that a removed photo's derivations are not read | Valid | Qualified |
+| N1 | The derivation names no evidence for its core flow | Valid | Named, and the crop test registered |
+
+- **Pre-review check of the round 1 fixes.** Searched every guide and main spec for "quarter turn", "original recipe", "legacy recipe" and "crop recipe". The other hits describe views, lit crops, parity fixtures, or behaviour a rotated region still gives.
 
 ## Open items
 
