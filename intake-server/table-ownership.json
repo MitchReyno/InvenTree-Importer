@@ -2804,6 +2804,22 @@
     },
     {
       "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "6956d8defa22f5bf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_cancel": "execution",
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "constants": ["executorCancels"],
+      "reason": "Pages the runner's queued dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
       "fingerprint": "360edeb2df78ab17",
       "count": 1,
       "access": "read",

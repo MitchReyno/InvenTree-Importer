@@ -49,7 +49,6 @@ interface Props {
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
-/** Changes › Added: what each approval added, what is still being checked, and what was refused. */
 /** What the batch's rounds are doing now, if one is in flight: only a running round is adding. */
 function roundsActivity(runs: ManualRunDto[]) {
   const active = runs.filter(activeRun)
@@ -65,6 +64,7 @@ function roundsActivity(runs: ManualRunDto[]) {
   return active.length ? 'Queued' : null
 }
 
+/** Changes › Added: what each approval added, what is still being checked, and what was refused. */
 export function Added({
   batch,
   workspace,

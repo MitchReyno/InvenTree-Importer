@@ -1,9 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { commands, outbox } from '#/db/schema.ts'
-import { executorRuns } from '#/execution/schema.ts'
+import { executorCancels, executorRuns } from '#/execution/schema.ts'
 import {
   manualApprovals,
   manualDispatches,
@@ -130,15 +130,24 @@ export function selectUndeliveredDispatches(
   )
 }
 
-/** Joined: up to `limit` queued dispatches of the runner's deployment and context, oldest first. */
-export function selectQueuedDispatches(
+/**
+ * Joined: up to `limit` queued dispatches of the runner's deployment and context whose run has a
+ * cancellation, after `after` in sequence order. Only these can be revoked, so others never fill
+ * a page.
+ */
+export function selectCancelledQueuedDispatches(
   pool: Pool,
   config: { deploymentId: string; profile: { targetId: string; contextId: string } },
+  after: bigint,
   limit: number,
 ) {
   return executeDatabaseQuery(
     queryDatabase(pool)
-      .select({ id: manualDispatches.id, command_id: manualDispatches.commandId })
+      .select({
+        id: manualDispatches.id,
+        command_id: manualDispatches.commandId,
+        sequence: manualDispatches.sequence,
+      })
       .from(manualDispatches)
       .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
       .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
@@ -153,6 +162,13 @@ export function selectQueuedDispatches(
           eq(manualPrepareCommands.targetId, config.profile.targetId),
           eq(manualPrepareCommands.contextId, config.profile.contextId),
           eq(manualDispatches.state, 'queued'),
+          gt(manualDispatches.sequence, after),
+          exists(
+            queryDatabase(pool)
+              .select({ id: executorCancels.id })
+              .from(executorCancels)
+              .where(eq(executorCancels.runId, manualDispatches.runId)),
+          ),
         ),
       )
       .orderBy(manualDispatches.sequence)

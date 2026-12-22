@@ -48,6 +48,7 @@ export async function authorizeSupportedRequest(
       recovery &&
       (recovery.cancelVersion !== BigInt(version) || recovery.operationKey !== effectStepKey(step))
     ) {
+      // TODO(#1159): a cancel after the claim skips apply's guard release, so the source stays held.
       throw new Error('recovery_authority_changed')
     }
     if (kind === 'create') {

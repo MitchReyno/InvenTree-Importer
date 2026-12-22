@@ -188,6 +188,63 @@ describe('runner.service', () => {
     }
   })
 
+  test(
+    'a cancellation is settled however many dispatches are queued before it',
+    { timeout: 120000 },
+    async () => {
+      const fixture = await manualFixture()
+      try {
+        // More than one pass's worth, none cancelled, ahead of the one that is.
+        for (let i = 0; i < 11; i += 1) {
+          await startedDispatch(fixture)
+        }
+        const cancelled = await startedDispatch(fixture)
+        await requestCancel(fixture, cancelled.runId)
+        assert.strictEqual(
+          await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+          1,
+        )
+        assert.deepEqual(await dispatchRow(fixture, cancelled.runId), {
+          state: 'finished',
+          safe_code: 'dispatch_cancelled',
+        })
+        assert.strictEqual(await guardHolder(fixture, cancelled.runId), 0)
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
+  test(
+    'a page of recoveries chosen after their cancellation does not hide a revoked dispatch',
+    { timeout: 120000 },
+    async () => {
+      const fixture = await manualFixture()
+      try {
+        // Queued, in cancelled runs, and not revoked: a full page of candidates that stay queued.
+        const fresh = []
+        for (let i = 0; i < 10; i += 1) {
+          fresh.push(await recoveryDispatch(fixture))
+        }
+        const cancelled = await startedDispatch(fixture)
+        await requestCancel(fixture, cancelled.runId)
+        assert.strictEqual(
+          await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+          1,
+        )
+        assert.deepEqual(await dispatchRow(fixture, cancelled.runId), {
+          state: 'finished',
+          safe_code: 'dispatch_cancelled',
+        })
+        for (const dispatch of fresh) {
+          assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'queued')
+        }
+      } finally {
+        await fixture.dispose()
+      }
+    },
+  )
+
   test('one dispatch that cannot be read does not hold back settling the others', async () => {
     const fixture = await manualFixture()
     try {

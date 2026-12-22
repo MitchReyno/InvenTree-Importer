@@ -183,7 +183,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - \#1152 limits, deferred because fixing them is out of proportion to this change:
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
-  - A cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns; recorded for follow-up.
+  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns.
   - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
   - While the database is down, the round keeps any earlier writer reason, or shows none.
   - A wait timer that fires between DBOS's shutdown and the runner's exit runs one attempt against a closing pool. That attempt fails, and the workflow stays `PENDING` because DBOS has stopped.
@@ -910,3 +910,12 @@ On the local stack, without a wipe or a throwaway user; evidence on the PR.
 - **Cancelling a waiting run, and one behind it.** With only `inventree-server` stopped, run A waited for the writer and run B queued behind it, never attempted. Cancelling B in the UI settled it through the runner's loop: `dispatch_cancelled`, source released, nothing sent, A unchanged. Cancelling A showed `stopping` with no wait reason for 0.6 s, then `settled_incomplete` at 0.8 s with its source released.
 - **Stopping while waiting, the writer back during the shutdown.** Run C waited; `pnpm dev` was stopped and the server started a second later. The runner drained for 30 s and exited with C still queued and unclaimed. After a restart C resumed and applied once (one stock item with its photo).
 - **Observed, not a defect:** a cancelled dispatch's workflow keeps the queue's worker until its pause ends (up to 1 min), so the next dispatch starts that much later; and when it wakes, it logs `manual_dispatch_resumed` though it only found the dispatch settled.
+
+### Coordinator's second pre-review pass (`8c6fd75e`), 2026-12-23T03:30+11:00
+
+**Checked:** the runner's lock order (dispatch row, then the advisory lock, then the run's locks) against the web's (advisory lock, then the run's) and `settleRun`'s separate connection; the claim against a stop; the drain with a live child; a revoked start and a revoked recovery; the UI's state precedence.
+
+**Found:**
+- The loop's pass took the ten oldest queued dispatches, cancelled or not, so with more than ten waiting a later cancellation was settled only once earlier ones moved: rule A still depended on the queue. Fixed: the pass reads only queued dispatches of runs with a cancellation (`selectCancelledQueuedDispatches`) and pages through all of them, so a recovery chosen after the cancellation (queued, not revoked) or a dispatch that keeps failing never hides the rest. Tests: twelve queued with the newest cancelled (failed before the fix), and a full page of such recoveries ahead of a cancelled start (failed with a single page).
+- `Added.tsx`'s component comment had moved onto `roundsActivity`; moved back.
+- #1159 filed for a cancellation after a `/4` recovery's claim; named in the design's Risks, the open items and a `TODO(#1159)` at the throw.

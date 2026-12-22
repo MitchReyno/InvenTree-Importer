@@ -9,7 +9,7 @@ import {
   lockRunDispatchDecision,
   lockWorkflowDispatch,
   noteDispatchWait,
-  selectQueuedDispatches,
+  selectCancelledQueuedDispatches,
   selectUndeliveredDispatches,
   settleDispatch,
   settleRunningDispatch,
@@ -76,32 +76,41 @@ export async function dispatchManualCommands(
 }
 
 /**
- * One pass over the runner's queued dispatches, settling each that a cancellation revoked. It
- * runs from the runner's own loop, so a cancelled dispatch settles and its source is released
- * even while another dispatch holds the queue's only worker. With `failures`, one dispatch's
- * failure is reported under its ID and the pass goes on to the rest; without, it is thrown.
+ * One pass over every queued dispatch whose run has a cancellation, settling each that the
+ * cancellation revoked. It runs from the runner's own loop, so a cancelled dispatch settles and its
+ * source is released even while another dispatch holds the queue's only worker. With `failures`,
+ * one dispatch's failure is reported under its ID and the pass goes on to the rest; without, it
+ * is thrown.
  */
 export async function settleRevokedDispatches(
   pool: Pool,
   config: ManualRunnerConfig,
   failures?: KeyedFailureRun,
 ) {
-  const queued = await selectQueuedDispatches(pool, config, DISPATCHES_PER_PASS)
   let settled = 0
-  for (const dispatch of queued) {
-    try {
-      if (await settleIfRevokedCommand(pool, config, dispatch.command_id)) {
-        settled += 1
+  let after = 0n
+  for (;;) {
+    // Pages of candidates, so one that stays queued (a recovery chosen after the cancellation,
+    // or one that fails) never hides those behind it.
+    const page = await selectCancelledQueuedDispatches(pool, config, after, DISPATCHES_PER_PASS)
+    for (const dispatch of page) {
+      after = dispatch.sequence
+      try {
+        if (await settleIfRevokedCommand(pool, config, dispatch.command_id)) {
+          settled += 1
+        }
+        failures?.succeeded(dispatch.id)
+      } catch (error) {
+        if (!failures) {
+          throw error
+        }
+        failures.failed(dispatch.id, { dispatch_id: dispatch.id, error })
       }
-      failures?.succeeded(dispatch.id)
-    } catch (error) {
-      if (!failures) {
-        throw error
-      }
-      failures.failed(dispatch.id, { dispatch_id: dispatch.id, error })
+    }
+    if (page.length < DISPATCHES_PER_PASS) {
+      return settled
     }
   }
-  return settled
 }
 
 async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, commandId: string) {
