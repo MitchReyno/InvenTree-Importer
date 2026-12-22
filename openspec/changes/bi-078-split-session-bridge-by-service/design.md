@@ -3,7 +3,7 @@
 ## Context and grounding
 
 The [proposal](proposal.md) describes the closure. The [agent runtime boundary](../../../intake-server/src/agents/ARCHITECTURE.md#shared-vm-session-driver) and [worker setup](../../../intake-server/src/agents/worker.md#shared-vm-session-driver) describe what the coordinator guarantees: one TLS server for paired guests, lane offers from relays on a TCP front, per-service allowances, and turn admission bound to an offer.
-None of those guarantees change. This is a nontrivial refactor because the four services share connection bookkeeping and two values (`connected` and `vmMemory`) that more than one service reads.
+None of those guarantees change. This is a nontrivial refactor because the four services share connection bookkeeping and `connected`, which the status, catalogue and command answers all read. `vmMemory` is turn state: `noteMemory` sets it from a turn greeting and `turnCapacity()` reads it.
 
 The shared-VM folder already keeps state in small classes with explicit lifetimes: `LaneOffers` (`lane-offers.ts`), `StartupGate` (`startup-gate.ts`) and `Frames` (`frames.ts`). The split follows that pattern.
 
@@ -49,7 +49,7 @@ Calls go downward only, at every PR: coordinator → turn-run → turn-lanes →
   | Status | `'guest_outdated'` | `'vm_unreachable'` (`!vmReachable()`) | `'service_unavailable'` |
   | Catalogue | `failure: 'guest_outdated'` | `failure: 'vm_unreachable'` (`connected.size === 0`) | `failure: 'unavailable'` |
   | Command | `outcome: 'guest_outdated'` | `outcome: 'vm_unreachable'` (`!vmReachable()`) | `outcome: 'service_unavailable'` |
-- **Detached callbacks.** `confirmReaped`, `credentialCommand`, `driver` and `turnCapacity` are passed around detached by the worker. They stay callable without `this`.
+- **Detached callbacks.** The worker detaches `confirmReaped`, `credentialCommand` (as `send`), `driver` and `turnCapacity` from the returned object. It calls `providerStatus` and `modelCatalog` through the object, but a functional test detaches `providerStatus`. All six stay callable without `this`. The returned object binds each service function to its service, so a class method is never copied onto the bridge unbound.
 - **Lifetimes.** State is created when `startSessionBridge` runs, cleared per socket on close and ended by `close()`, which aborts `lifetime` and `closing`, destroys every transport and closes the front server, as today.
 
 ### Derived, not planned
@@ -96,7 +96,7 @@ A PR stops and returns to design when the derivation finds a dependency that wou
   - `notes.md`: one entry under "Changes to the plan" recording the decision.
   - `docs/tech-debt.md`: the "Most-changed large files" entry sizes `bi-078` M and says the turn lanes and turn running stay in `coordinator.ts` until those changes land.
 - **Split by protocol layer** (front, TLS admission, framing, services). Rejected: the churn comes from changes to one service at a time.
-- **One shared `ServicePool`.** Rejected: the three allowances differ, and making them uniform would change which connection is refused at the limit.
+- **One shared `ServicePool`.** Rejected: the three allowances are equal (two connections per provider) but counted differently. Status counts admitted sockets, the catalogue counts idle peers plus borrowed reads, and commands count idle peers plus a reservation flag. Making the counting uniform would change which connection is refused at the limit.
 - **Rewriting every body onto instance fields.** Rejected: it turns every line into written code. Bodies move verbatim, except the reassigned bindings above.
 
 ## State, authority and failure behavior

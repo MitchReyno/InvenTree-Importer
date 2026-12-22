@@ -60,7 +60,7 @@ None.
   - **Finding 11 (non-blocking, valid):** the five native socket timeouts and their `clock-rule.json` entry. Fixed in design E and tasks 1.3 and 2.3.
   - **Finding 15 (non-blocking, valid):** BI-077, BI-034 and BI-032 overlaps and the `testedBy` entries. Fixed.
   - Rejected: none.
-- **Round 2 (partial), Codex, on `06dc1937`:** relayed by the coordinator.
+- **2026-12-23T00:29+11:00, round 2 (partial), Codex, on `06dc1937`:** relayed by the coordinator.
   - **Turn admission order (valid).** The handler checks `turnSockets.size` and reserves the turn place before the capability and protocol checks (`coordinator.ts:362–415`), so a pure classifier must not run those first. Fixed in design D, B and task 2.
   - **Missing inputs (valid).** Fixed in design A.
   - The full round is still running.
@@ -73,10 +73,15 @@ None.
   - N3: the design's alternatives list the exact edits that apply the smaller option. Not applied; the scope is still Mitch's decision.
   - N4: PR-C's gate takes its functional files from task 3.1, and names BI-077's ask-resume scenario in place of the synthetic-failure one.
   - Pre-review pass: checked each "every", "all" and "always" sentence in the invariants against `coordinator.ts`. The close listener at 321–335 makes 13 deletions, not every per-socket record: the weak collections and `routeAdmissions` stay, and `transports` has its own listener at 1157. The invariant now names exactly what the listener clears. "Every refusal" became "each greeting refusal". `close()` at 1751–1758 does destroy every transport, as written.
-- **2026-12-23T00:57+11:00, round 4, Codex, on `77cb484b`:** this change's findings: B2 and B3 (blocking), N1 and N3 (non-blocking), and the deletion count. All valid. Rejected: none.
+- **2026-12-23T00:51+11:00, round 4, Codex, on `77cb484b`:** this change's findings: B2 and B3 (blocking), N1 and N3 (non-blocking), and the deletion count. All valid. Rejected: none.
   - B2: the failure contract now keeps each refusal at the same logical check, in the same order relative to state changes, reaching the handler's `catch`; inline throws may move with their checks. Today's inline turn refusals are at `coordinator.ts` 363–413.
   - B3: the smaller-option instructions now cover every file: goals, the coordinator's ownership, the intended outcome, BI-036's bullet, task 1's cleanup wording and the stale prerequisites. To check them I applied them to a scratch copy, read each result file whole, and kept the patch outside the repository for Mitch's decision. It is not applied.
   - N1: PR-C reports a paired-VM scenario such as `shared-vm-ask-resume` as skipped when no paired VM is available, and task 3.1 marks which files need one.
   - The close listener makes 13 deletions (321–335), not 14; corrected in the round 3 entry.
-  - N3: every review entry in this file now carries a timestamp. The earlier "00:30", "01:30" and "02:30" timestamps did not match the commits that recorded them; they now give the commit times (`9d06a06d` 00:03, `d6c5e63f` 00:29).
+  - N3: review entries now carry timestamps.
   - Pre-review pass: read the patched files for contradictions between the decision and the remaining text (the coordinator's ownership, the close-cleanup turn sets, the failure contract's inline throws, the detached callbacks and task 1's cleanup). Each now matches.
+- **2026-12-23T00:57+11:00, round 5, Codex, on `5a56af4f`:** no branch finding for this change except N3 (timestamps); the smaller-option patch had B1 (blocking), N4, N5 and N6. All valid. Rejected: none.
+  - The branch shared N4, N5 and N6, so they are fixed here first. `vmMemory` is turn state read only by `turnCapacity()` (`coordinator.ts` 306, 485–492, 1750). The three allowances are equal but counted differently (128–135, 528–529, 542, 554–555). The closure creates about thirty collections, not 28 (the earlier entry's 28 stands corrected).
+  - B1: the branch's detached-callbacks invariant was accurate for the four turn-side functions (`session-worker-main.ts` 280, 417, 465–471). It now also covers `providerStatus` and `modelCatalog`, which PR-A moves onto services: the worker calls them through the bridge object (434, 299), and a functional test detaches `providerStatus`. The patch states the same.
+  - N3: the two partial round 2 entries now carry timestamps; the claim that timestamps match commits is dropped.
+  - Pre-review pass: regenerated the smaller-option patch against the new head and checked it in a scratch worktree (strict validation, Prettier, docs check, `git apply --check`).

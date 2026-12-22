@@ -1215,8 +1215,13 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 ## PR #1143 review round 4
 
-- **2026-12-23T00:57+11:00, planning:** Codex round 4 on PR #1143 at `77cb484b` found task 9 waiting for the wrong BI-077 PR (B1) and the worker suite named at its old path (N2). Both valid. Rejected: none.
+- **2026-12-23T00:51+11:00, planning:** Codex round 4 on PR #1143 at `77cb484b` found task 9 waiting for the wrong BI-077 PR (B1) and the worker suite named at its old path (N2). Both valid. Rejected: none.
   - B1: BI-077's bridge retirement PR removes the synthetic pairing and its route check inside the worker's first configuration block (`session-worker-main.ts` 158–197), so task 9 now waits for it as well as the host profile PR. The two can merge in either order. Updated the task map, delivery map, task 9's prerequisites, `.openspec.yaml` and the design risk together.
   - N2: task 9's acceptance names the worker suite at its path after BI-077's bridge retirement PR moves it.
   - N3: the round 3 entry now carries its timestamp and pre-review impact check.
   - Pre-review impact check: searched this change for "host profile", "bridge retirement" and "session-worker.functional"; every match is updated.
+
+## PR #1143 review round 5
+
+- **2026-12-23T00:57+11:00, planning:** Codex round 5 on PR #1143 at `5a56af4f` found PR-G's delivery gate still naming the worker suite's old path (N1). Valid; the gate now names the path after BI-077's bridge retirement PR. Rejected: none. The round 4 entry's timestamp is corrected to when it was written.
+  - Pre-review impact check: searched this change for `session-worker.functional`; task 9's acceptance and PR-G's gate are the only matches, and both now agree.

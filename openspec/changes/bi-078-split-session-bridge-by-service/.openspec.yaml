@@ -21,6 +21,6 @@ x-planning:
     and BI-032 task 6 (`readProbeAnswer`) touch the same code; whichever lands
     second rebases.
   intent: Split the shared-VM session bridge closure (`startSessionBridge`,
-    about 1,510 lines holding 28 maps and sets) into one unit per guest service
+    about 1,510 lines holding about thirty maps and sets) into one unit per guest service
     plus the turn lanes and shared admission, each owning named state passed
     explicitly, without changing behaviour.

@@ -3,7 +3,7 @@
 ## Problem and intended outcome
 
 `startSessionBridge` in `intake-server/src/agents/shared-vm/coordinator.ts` is one closure from line 252 to line 1761 of a 1,922-line file (measured on `main` at `765e9c8a`, 2026-12-22, after BI-011 PR-A moved the outdated-protocol lists into `shared-vm/guest-services.ts`).
-It declares 28 `Map`, `Set`, `WeakMap` and `WeakSet` values and 38 top-level `const` and `let` bindings, and runs four guest services through one TLS server: agent turns (lane offers, guest starts, the idle pool, `runTurn`), provider status, the model catalogue and credential commands.
+It creates about thirty `Map`, `Set`, `WeakMap` and `WeakSet` values and 38 top-level `const` and `let` bindings, and runs four guest services through one TLS server: agent turns (lane offers, guest starts, the idle pool, `runTurn`), provider status, the model catalogue and credential commands.
 Every inner function can read and change any of that state, so a reader has to hold the whole closure in mind to know what one service touches. The file had 52 commits in the three months to 2026-12-22, one more than `session-worker-main.ts` and `main.ts` (51 each), the most of any intake-server source file.
 The [shared code guidelines](../../../CODE_GUIDELINES.md#readable-typescript) ask for extraction by responsibility "without line quotas or helpers that hide state in closures".
 

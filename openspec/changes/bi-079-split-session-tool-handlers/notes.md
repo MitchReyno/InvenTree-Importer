@@ -56,7 +56,7 @@ None.
   - **Finding 13 (non-blocking, valid):** the read tools, `withBriefRead` versus `withLeadSession`, and the `imageToolsRunning` counter. All are now named in the design.
   - **Finding 15 (non-blocking, valid):** BI-077's role, the `evidenceImageMode` import shared with BI-080, and the `testedBy` entries. Fixed.
   - Rejected: none.
-- **Round 2 (partial), Codex, on `06dc1937`:** the shared types had no home (valid). Fixed in the layer table and design E. The full round is still running.
+- **2026-12-23T00:29+11:00, round 2 (partial), Codex, on `06dc1937`:** the shared types had no home (valid). Fixed in the layer table and design E. The full round is still running.
 - **2026-12-23T00:29+11:00, round 2, Codex, on `06dc1937`:** this change's findings, all non-blocking and all valid:
   - N4: six `/7` comparisons;
   - N5: type homes and test ownership, now derived;
@@ -68,6 +68,11 @@ None.
   - B2: `withLeadSession` refuses before its transaction (1033–1044) and returns `stale` from inside it (1072–1086). The invariant now keeps each refusal and returned result in its place and form.
   - N1: reaching tests as in BI-078. N2: the proposal now says six `/7` comparisons and that BI-011 PR-F removes `requirePreviewRelay`.
   - Pre-review pass: checked the other universal sentences. The worker-wide state is created in `tools/server.ts` 267–280, so the invariant now says it is created there and reached through `context` in the handler modules. The only SQL statement in the file is the repeatable-read one at 1003, so "no SQL moves" holds.
-- **2026-12-23T00:57+11:00, round 4, Codex, on `77cb484b`:** N2 and N3 (non-blocking). Both valid. Rejected: none.
+- **2026-12-23T00:51+11:00, round 4, Codex, on `77cb484b`:** N2 and N3 (non-blocking). Both valid. Rejected: none.
   - N2: `agent-question-answer` names the session worker suite at its old path for PR-A and at BI-077's new path for PR-B and PR-C, which follow it. Each PR's derivation confirms the path.
-  - N3: review entries now carry timestamps matching their commits.
+  - N3: review entries now carry timestamps.
+  - Pre-review impact check: searched the change for `session-worker.functional`; the core-flow line was the only match.
+- **2026-12-23T00:57+11:00, round 5, Codex, on `5a56af4f`:** N2 and N3 (non-blocking). Both valid. Rejected: none.
+  - N2: PR-A has no BI-077 prerequisite, so it runs the worker suite at whichever path its base has.
+  - N3: the partial round 2 entry now carries a timestamp; the claim that timestamps match commits is dropped, and round 4 records its impact check.
+  - Pre-review impact check: the core-flow line is the only reference to the worker suite in this change.

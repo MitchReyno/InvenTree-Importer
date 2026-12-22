@@ -110,7 +110,7 @@ Core flows touched: none in behaviour. Their flow tests are the evidence, unchan
 
 - `processing-images`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts`.
 - `processing-rework`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/processing/facts-identity-sequence.integration.test.ts`.
-- `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts` and the session worker's functional suite. PR-A runs it at `tests/agents/session-worker.functional.test.ts`; PR-B and PR-C follow BI-077's bridge retirement PR, which moves it to `src/agents/session/session-worker-main.functional.test.ts`, so they run it there.
+- `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts` and the session worker's functional suite. BI-077's bridge retirement PR moves it from `tests/agents/session-worker.functional.test.ts` to `src/agents/session/session-worker-main.functional.test.ts`. PR-A has no BI-077 prerequisite, so it runs whichever path its base has. PR-B and PR-C follow that PR, so they run the new path.
 - `processing-examine`: `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`.
 
 ## Migration, rollout and recovery
