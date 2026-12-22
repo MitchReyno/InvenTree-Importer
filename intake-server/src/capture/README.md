@@ -73,5 +73,5 @@ Snapshot fields `settings_intent`, `setting_notes` and `reference_drafts` are om
 Location precedence: migration `0015_capture_group_location.sql` adds append-only `capture_group_location` (owned by `capture/locations.service.ts`) for evidence-group assignments; shared-Part assignments reuse `capture_selection` with `field='location'` on the Part subject.
 Both are `set` (a same-batch location observation) or `clear`; `unset` removes one, and snapshot fields (`parts[].location`, `group_locations`) are omitted when absent.
 A retired group's assignment is dropped from the snapshot. The pure `resolveLotLocation` in contracts resolves each physical lot: its own value, then its shared Part, then every active group holding evidence linked to the lot (these must agree), then the batch default; `clear` stops the fallback.
-`review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts only when one applies, so legacy fact bytes are unchanged.
+`review/model.ts` blocks `location_conflict` and `location_groups_unavailable` rather than choosing, and records a Part or group source in the lot's review facts, or null for a lot or batch source.
 Processing never reads locations and leaves Part assignments out of every sealed input version.

@@ -1,6 +1,6 @@
 # Implementation notes
 
-BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
+BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
 
 ## Changes to the plan
 
@@ -295,14 +295,30 @@ Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm type
 | `media/inputs.service.ts`, `media/input-manifest.ts` | Always `/3` with context |
 | Context readers (`processing/model.ts`, `session-input.ts`, `brief.service.ts`, `brief-read.service.ts`, `synthetic-lead.ts`) | `context` is no longer optional; none told an absent context from an empty one |
 | `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
-| Frontend, tooling, e2e, migrations, grants | No hit |
+| Other readers of whole documents: preparation publication and currency (`prepare-selection.service.ts`, `manual.service.ts`), locked media command replay (`locked-inputs.service.ts`), retained preparation media (`media-preparation.service.ts`), `provenance.ts` | Keep: they compare or decode the one version |
+| Frontend, tooling, e2e, grants | No hit |
+| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0081` (review round 1) |
 
 - **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
 - **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
 - **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
+- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0081` raises that limit to 256 KiB, the JSON reader's own limit. It refuses no row.
 - **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
 - **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
 
+## PR-H review round 1 (Codex, at `40f9fabc`)
+
+3 blocking and 1 non-blocking, all verified against the code; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0081` and a boundary test on the real table |
+| B2 | Capture README still says legacy fact bytes are unchanged | Valid | States the null source |
+| B3 | Task 8.4 ticked before review and CI | Valid | Unticked until both are done |
+| N1 | Derivation omits several whole-document readers | Valid | Row added |
+
+Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156); this file's task count (corrected).
+
 ## Open items
 
-- None.
+- #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

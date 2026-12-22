@@ -159,7 +159,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [x] 8.1 Derive, including the presence search on every field D2 makes required.
 - [x] 8.2 RED tests.
 - [x] 8.3 Remove the forks and the older manifest schemas; regenerate contracts and confirm `openapi.json` is unchanged; rewrite pinning and mixed tests.
-- [x] 8.4 Update docs; run the common gates and the files the derivation names.
+- [ ] 8.4 Update docs; run the common gates and the files the derivation names.
 
 ## 9. Capture snapshot fields
 

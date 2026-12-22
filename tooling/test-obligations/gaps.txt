@@ -1044,7 +1044,6 @@ intake-server/src/review/prepare-selection.service.ts unit-test
 intake-server/src/review/reads.service.ts unit-test
 intake-server/src/review/recovery-command.ts unit-test
 intake-server/src/review/resolved-target.ts unit-test
-intake-server/src/review/reviews.repository.ts integration-test
 intake-server/src/review/reviews.repository.ts unit-test
 intake-server/src/review/routes.ts unit-test
 intake-server/src/review/run-access.service.ts unit-test
