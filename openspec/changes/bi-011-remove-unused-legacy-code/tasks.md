@@ -13,7 +13,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 Each delivery task gives the outcome, prerequisites, the design's invariants and traps that apply, spec obligations and wipe scope. It does not list readers, tests, docs or lines: the first box of every task derives them (design, "Derived, not planned"):
 
-> **Derive.** Confirm the prerequisites. Re-run the spec search for the family (main specs and active deltas, by version, profile, stage and behaviour) and re-read this task's deltas against `main`. Derive the readers with the design's tools: trial removal and every package's typecheck; searches by field, type, table, column and enclosing schema; presence and absence tests on each changed field; grants, `ifRelation` blocks, row locks, foreign keys, CHECKs, triggers, functions and `table-ownership.json`; frontend producers and the write level (design D9); the fast suite and the integration and functional files that reach each changed file. Record each hit and its disposition (remove, rewrite, keep and why) in `notes.md`, classifying each failing test as dedicated, mixed (keep the current part and refusal controls) or pinning (rewrite with independent expectations). Stop and return to design on any stop condition in "Derived, not planned".
+> **Derive.** Confirm the prerequisites. Re-run the spec search for the family (main specs and active deltas, by version, profile, stage and behaviour) and re-read this task's deltas against `main`. Derive the readers with the design's tools: trial removal and every package's typecheck; searches by field, type, table, column and enclosing schema; presence and absence tests on each changed field; grants, `ifRelation` blocks, row locks, foreign keys, CHECKs, triggers, functions and `table-ownership.json`; frontend producers; regenerated contracts compared with the base for every non-GET operation's request and 2xx response, moving `CLIENT_LEVEL` on any difference (design D9); the fast suite and the integration and functional files that reach each changed file. Record each hit and its disposition (remove, rewrite, keep and why) in `notes.md`, classifying each failing test as dedicated, mixed (keep the current part and refusal controls) or pinning (rewrite with independent expectations). Stop and return to design on any stop condition in "Derived, not planned".
 
 A RED test must fail before the change. A test that already passes is a characterisation test and is named as one.
 
@@ -135,14 +135,14 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-G. Prerequisites: PR-E and PR-F merged.
 - Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
-- Invariants: D6's PR-G row; the write level moves (D9).
+- Invariants: D6's PR-G row.
 - Traps: design "Known traps", PR-G.
-- Spec obligations: the nine PR-G deltas; the BI-077, BI-071, BI-040 and `revalidate-stale-lots-in-session` rows. Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
-- Wipe: batches, the two profile rows and their stage instructions.
+- Spec obligations: the ten PR-G deltas; the BI-077, BI-071, BI-040 and `revalidate-stale-lots-in-session` rows. Known issues: recheck #386, #411, #412 and #1043 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
+- Wipe: batches, the two profile rows.
 
 - [ ] 7.1 Derive.
 - [ ] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
-- [ ] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; move the client write level.
+- [ ] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the derivation's `openapi.json` comparison shows a non-GET difference.
 - [ ] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
 
 ## 8. Review and media-input forks
@@ -152,12 +152,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Invariants: D2's table and its meaningful absence (`locationDraft` stays optional); the fact digest dismissals key on keeps its meaning; a Part attachment is still refused.
 - Traps: design "Known traps", PR-H, and D6 (nothing refuses an older document at startup; the PR body names the wipe).
 - Spec obligations: none expected. The derivation confirms `approval-preparation`'s byte-identical facts and fact-digest dismissals still hold.
+- Write level: **no move** (design D9, derived by trial on 2026-12-23). Removing `media-inputs/1` and `/2` from `MediaInputManifest` leaves `contracts/generated/openapi.json` identical; the review fact, subject and selection versions are not in contracts. If the PR's own comparison shows any non-GET difference, that is a stop condition.
 - RED: document-bytes tests whose expected values are built independently of `materialize` (absent parts written, the subject always wrapped); a selected media input with no relevant context written as `/3` with empty context. Both fail today. The existing Part-attachment refusal test keeps passing.
 - Starting points for the derivation: the producers in `review/model.ts` and `media/inputs.service.ts`, the schemas in `contracts/src/media.ts`, and every reader of the review, selection and manifest bytes, by content and by digest.
 
 - [ ] 8.1 Derive, including the presence search on every field D2 makes required.
 - [ ] 8.2 RED tests.
-- [ ] 8.3 Remove the forks and the older manifest schemas; regenerate contracts; rewrite pinning and mixed tests.
+- [ ] 8.3 Remove the forks and the older manifest schemas; regenerate contracts and confirm `openapi.json` is unchanged; rewrite pinning and mixed tests.
 - [ ] 8.4 Update docs; run the common gates and the files the derivation names.
 
 ## 9. Capture snapshot fields
@@ -207,7 +208,8 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-M. Prerequisites: none. Wipe: batches.
 - Outcome: `documentary-crop/1` is gone from the contracts (`LegacyMediaRecipe` and every union that embeds it), the bounds helper and the decoder. `documentary-rotated-region/1` and `bench-intake-view/1` stay (Q7; question figures).
-- Invariants: no current producer sends the recipe, so no write level moves (D9); every schema that embeds the recipe unions narrows with it.
+- Invariants: every schema that embeds the recipe unions narrows with it.
+- Write level: **moves** (design D9, derived by trial on 2026-12-23). The narrowing reaches `MediaEdit` and `MediaSnapshot` on `POST /api/v1/batches/{batchId}/media/commands` and `MediaReceipt` on `POST /api/v1/batches/{batchId}/media/originals`. Bump `CLIENT_LEVEL` in `contracts/src/client-level.ts`; its readers and tests (`client-policy.ts`, `intake-server/src/api/client-level.ts`, `intake-server/tests/support/client-level.ts`, `frontend/src/test/fake-intake.ts`, `contracts/src/client*.integration.test.ts`, `intake-server/src/api/server.integration.test.ts`) use it symbolically. Append a ledger entry if BI-034's `contracts/tests/fixtures/client-write-levels.json` has landed. The PR body names the bump.
 - Traps: design "Known traps", PR-M (270000 millidegrees; refusal at the decoder protocol).
 - Spec obligations: none; `capture-media` does not name the recipe.
 - RED: `MediaRecipe` and `MediaDerivedRecipe` reject `documentary-crop/1`, and the decoder protocol rejects it as input; both accept it today. Tests that need a quarter-turn crop move to a rotated region with the same content, size and orientation.
@@ -215,19 +217,19 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [ ] 13.1 Derive, including every enclosing schema and the decoder's input validation.
 - [ ] 13.2 RED tests.
-- [ ] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts.
+- [ ] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
 - [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection
 
 - PR delivery: PR-O. Prerequisites: BI-032 and BI-040 synced; BI-077 PR-D merged. Wipe: none.
 - Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
-- Invariants: meaningful optional fields stay optional; the write level moves (D9).
+- Invariants: meaningful optional fields stay optional.
 - Spec obligations: BI-032's two and BI-040's two read-level and Inventory deltas.
 
 - [ ] 14.1 Derive; classify every optional field the PR touches by D9's rule.
 - [ ] 14.2 RED: required-field contract tests; a settings migration test with an `inventory` selection saved.
-- [ ] 14.3 Remove; migration; move the write level; write the deltas; regenerate contracts.
+- [ ] 14.3 Remove; migration; write the deltas; regenerate contracts and move the write level on any non-GET difference.
 - [ ] 14.4 Run the common gates, with the three `legacy`-mode feature files unchanged.
 
 ## 15. Sync specs and archive

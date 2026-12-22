@@ -63,7 +63,7 @@ Retired scenarios keep their headings and state the behaviour after the removal,
 
 ### D4. What replaces the `media-inputs/2` signal
 
-`/2` meant "contains a Part attachment and no context". Processing refuses such an input (`unsupported_processing_input`) by two tests: the version is not `/1` or `/3`, or an attachment's destination is `part_attachment`. The destination test covers every `/2`, so PR-H keeps it as the only rule. The Part-attachment refusal already has a test, which must keep passing; the new failing case is a selected media input with no relevant context, which must now be written as `/3` with empty context instead of `/1`.
+The producer writes `/2` for an input with a Part attachment and no context; the schema itself also admits a `/2` with no attachments, which only tests build. Processing refuses such an input (`unsupported_processing_input`) by two tests: the version is not `/1` or `/3`, or an attachment's destination is `part_attachment`. Every `/2` the producer writes has a Part attachment, so the destination test covers it, and PR-H keeps that test as the only rule; the `/2` schema goes with `/1`. The Part-attachment refusal already has a test, which must keep passing; the new failing case is a selected media input with no relevant context, which must now be written as `/3` with empty context instead of `/1`.
 
 Rejected: a new field marking Part attachments; the destination already says it.
 
@@ -126,18 +126,14 @@ What stays (Mitch, 2026-12-22, Q3): the `legacy` server mode in `frontend/src/te
 
 PR-O also removes the Inventory model selection: `inventory` in `AGENT_SETTINGS_STAGES`, its picker, and a migration that strips the key from stored `stage_selections` and keeps every other selection. It waits for BI-077's cutover (its PR-D) as well as the two syncs, because until then `/6` Inventory work resolves its model from that saved choice.
 
-**Write-level rule.** A PR moves `CLIENT_LEVEL` when it narrows or changes the meaning of a write request that a shipped browser build can send, so an open tab gets `update_required` instead of `invalid_request`. The route checks the level before parsing the body. Per PR:
+**Write-level rule.** `live-updates` "Writes from an outdated client are refused" requires a server whose write contract changes to change its levels, and BI-034's design records Mitch's decision that success responses count, additive changes included: an old tab that cannot decode a committed write's response reports a failure for a write that landed. So a PR moves `CLIENT_LEVEL` when it changes any non-GET operation's effective request or 2xx response schema, or what a write means. The route checks the level before parsing the body.
 
-| PR | Write change | Level |
-| -- | ------------ | ----- |
-| PR-E | The frontend stops sending `inventory` in Start; the server already accepts both | No move |
-| PR-G | Start refuses `inventory`, which builds before PR-E send | Move |
-| PR-J | The `settings` and `defaults` kinds go; no shipped build sends them | No move |
-| PR-M | `derive` refuses `documentary-crop/1`; no shipped build sends it | No move |
-| PR-O | The settings write refuses an `inventory` selection, which the current build sends | Move |
-| Others | No write request changes | No move |
+There is no hand-predicted table: each PR's derivation regenerates contracts and compares `contracts/generated/openapi.json` before and after for every non-GET operation, with `$ref`s resolved (as BI-034's ledger test does). A difference without a level move is a stop condition. A frontend producer change ahead of a narrowing (PR-E before PR-G) does not by itself remove the move. Expected outcomes, derived by trial for the two PRs that start next:
 
-If BI-034's ledger of levels has landed by then, the PR records its move there. Removing a required response field (PR-B's `lane_occupied`, PR-G's `/6` fields, PR-O's read-level fields) breaks an open older tab's response validation until reload. That is accepted, as for Q3, and each PR body says so.
+- **PR-H: no move.** Removing `media-inputs/1` and `/2` from `MediaInputManifest` leaves `openapi.json` identical; the review fact, subject and selection versions are not in contracts, and no write's meaning changes.
+- **PR-M: move.** Removing `documentary-crop/1` narrows `MediaRecipe`, `MediaVersion`, `MediaSnapshot`, `MediaReceipt` and `MediaEdit`, reaching `POST /api/v1/batches/{batchId}/media/commands` (request and 2xx) and `POST /api/v1/batches/{batchId}/media/originals` (2xx).
+
+A move changes only the constant in `contracts/src/client-level.ts`: its readers (`client-policy.ts`, `intake-server/src/api/client-level.ts`, `intake-server/tests/support/client-level.ts`, `frontend/src/test/fake-intake.ts`) and tests use it symbolically or as `CLIENT_LEVEL ± 1`. If BI-034's ledger (`contracts/tests/fixtures/client-write-levels.json`) has landed by then, the PR appends an entry. Removing a required field from a GET response (PR-B's `lane_occupied`, PR-G's `/6` fields, PR-O's read-level fields) is outside the write level and breaks an open older tab's response validation until reload. That is accepted, as for Q3, and each PR body says so.
 
 ### D10. Operator rotated crops keep `documentary-rotated-region/1` (Q7, decided)
 
@@ -152,9 +148,9 @@ The design does not list each removal's readers, tests, docs or lines. Each PR's
 - **Presence and absence.** For each field the PR makes required or removes, the presence search in D2.
 - **Database.** Grants (including `ifRelation` blocks keyed on a dropped relation and row locks that need an `UPDATE` grant), foreign keys in both directions, CHECKs, triggers and functions on dropped tables, `table-ownership.json`, `tooling/dev/wipe-batches.cjs`.
 - **Tests.** The fast suite after the trial removal, then the integration and functional files that reach each changed file (from `pnpm test:obligations` and the search). Each failing test is classified: dedicated to the retired version (delete), mixed (keep its current-format part and its refusal controls), or pinning bytes or digests (rewrite with independently computed expectations, not the code's own output).
-- **Frontend producers.** Every request the frontend sends that carries the removed value, and the client write level (D9).
+- **Frontend producers and the write level.** Every request the frontend sends that carries the removed value. Regenerate contracts and compare `contracts/generated/openapi.json` with the base for every non-GET operation's request and 2xx response (D9).
 
-A PR stops and returns to design when its derivation finds: a presence reader of a field it would make required; a current producer of a value it removes; a reader that needs the removed state for a behaviour a spec requires; a write change the D9 table does not cover; or a migration refusal different from D6's table.
+A PR stops and returns to design when its derivation finds: a presence reader of a field it would make required; a current producer of a value it removes; a reader that needs the removed state for a behaviour a spec requires; a non-GET request or 2xx response difference in `openapi.json` without a level move (D9); or a migration refusal different from D6's table.
 
 ## Known traps
 
@@ -182,7 +178,7 @@ Traps a derivation would not surface on its own, by PR:
 - **PR-J.** The change kinds carry still-supported edits (D7).
 - **PR-K, PR-L.** D8's traps.
 - **PR-M.** The decoder applies a clockwise quarter turn after extraction, while a rotated region turns its window the other way. A test moved from a one-quarter-turn crop to a rotated region needs `rotation_millidegrees: 270000`, not `90000`, for the same content. Keep the 400 × 500 window centred at (350, 250) and the 256 × 320 thumbnail, and assert orientation as well as size. The decoder validates its input schema before dispatch, so the refusal test goes through the decoder protocol, not only the contract.
-- **PR-O.** The write-level move and the BI-077 prerequisite (D9).
+- **PR-O.** The BI-077 prerequisite (D9).
 
 ## Spec dispositions
 
@@ -208,6 +204,7 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 | `processing-stage-pipeline` "Structured catalogue proposals" | REMOVED | PR-G | `native-agent/2` proposal shape |
 | `processing-stage-pipeline` "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately", "Evidence removal and restore notices" | MODIFIED | PR-G | Earlier input and Inventory wording go; PR-G checks the `/7` consumer wording first |
 | `processing-agent-sessions` "Stage sessions get only live groups' instructions" | MODIFIED | PR-G | The `/6` branch goes |
+| `processing-agent-sessions` "Typed stage outputs" | MODIFIED | PR-G | Earlier profiles no longer publish their proposal versions |
 | `processing-coordination` "Processing start command" | MODIFIED | PR-G | Earlier-input start and Inventory go |
 | `processing-match` "Approval checks the latest search", "Validation searches are preparation reads" | MODIFIED | PR-G | No configuration or batch from before `/7` |
 | `approval-preparation` "Confirmed images and gap fills become effects" | MODIFIED | PR-G | The retained `/6` lot cannot exist |
@@ -222,18 +219,21 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 
 ### Deferred spec deltas
 
+A resolution that removes text removes only the earlier-version condition. Behaviour the sentence or scenario also states for `/7` stays, and a retired scenario is rewritten on the `/7` case wherever that behaviour still exists.
+
 Each row is resolved before PR-Z archives: the holder has synced and PR-Z adds the delta; the holder removed the text itself; or the holder is still active and records in its own `notes.md`, in a one-line cross-reference, that it takes the edit over before its sync. Only BI-043's effects lag may stay open (Q5). Task 15.2 keeps the resolution table in `notes.md`, and an unresolved row blocks PR-Z, because the overlap check does not detect an omitted delta.
 
 | Requirement or scenario | Holder | Resolution |
 | ----------------------- | ------ | ---------- |
-| `processing-stage-pipeline` "Examine stage and parallel successors" (`/6` paragraph, "No Inventory session") | BI-077 | Remove the earlier-input paragraph and scenarios (PR-G) |
+| `processing-stage-pipeline` "Examine stage and parallel successors" (`/6` paragraph, "No Inventory session") | BI-077 | Remove the earlier-profile stage order and the Inventory wait; keep any per-lot Examine duty the `/7` paragraph does not restate, and keep "No Inventory session", which is `/7` behaviour (PR-G) |
 | `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools"; `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools"; `development-launcher` three requirements | BI-077 | Recheck for `native-agent/2` and `shared-vm-agent/1` |
 | `processing-coordination` Purpose (lists the profiles) | BI-077 | Recheck |
-| `processing-coordination` "Processing job and attempt identity" (earlier-input re-queue) | `revalidate-stale-lots-in-session` | Remove the sentence (PR-G) |
+| `processing-coordination` "Processing job and attempt identity" (earlier-input re-queue, "Re-queue a stage") | `revalidate-stale-lots-in-session` | Remove only "In a batch on an input earlier than `/7`, and": a lead job is still superseded and given its next numbered attempt at once. Rewrite "Re-queue a stage" as a lead restart: attempt 2 is queued at once with a new input whose parent is attempt 1's, attempt 1 and its question are superseded, and its messages and proposals stay readable (PR-G) |
 | `processing-stage-pipeline` "Selective rework from answers and edits" ("Corrected part number") | `revalidate-stale-lots-in-session` | Recheck for `/6` wording (PR-G) |
 | `review-records` "Agent values fill records by their outcome" ("Retained earlier proposal") | BI-071 | Remove the scenario (PR-G) |
-| `approval-preparation` "Doubtful values block approval" ("An earlier pipeline"); `processing-lot-forming` "Agent-attributed lot writes stay within draft authority" ("Estimated count only") | BI-071 | Remove the `/6` scenario or clause (PR-G) |
+| `approval-preparation` "Doubtful values block approval" ("An earlier pipeline"); `processing-lot-forming` "Agent-attributed lot writes stay within draft authority" ("Estimated count only") | BI-071 | Remove the `/6` scenario, or rewrite it on a `/7` lead's estimate if `/7` still records the count as an estimated suggestion (PR-G) |
 | `provider-runtime` "Provider default sealed at queue time" ("No default saved") | BI-040 | Rewrite for `/7` (PR-G) |
+| `app-settings` "Credential changes held until the page saves" ("Host profile API key", `native-agent/2`) | BI-040 | Remove the scenario, or restate it for a kept profile that reads the key from the worker environment (PR-G) |
 | `processing-agent-sessions` "VM turns carry their raw output" ("A direct guest turn"), "Provider credentials never enter raw output" (direct guest) | BI-029 | Remove the direct-guest cases (PR-F) |
 | `processing-agent-sessions` "Outcome reports reach the agent through the host response" ("on the plain route"); BI-034's ADDED "A `/6` proposal with a superseded source is stored stale" and its `/6` and plain-guest manifest scenarios | BI-034 | BI-034 drops them before it syncs; otherwise PR-Z removes them (PR-F, PR-G) |
 | `shared-vm-execution` "API keys kept in the guest" ("A plain-profile API-key turn") | BI-040 | Restate for the tool route (PR-F) |
@@ -252,7 +252,7 @@ Each row is resolved before PR-Z archives: the holder has synced and PR-Z adds t
 - `processing-agent-sessions` "Questions carry pictures": question figures keep `bench-intake-view/1`.
 - `processing-agent-sessions` "VM web tool sessions run under the stage profile": its refusal of retired profiles stays, through the configuration check.
 - `processing-agent-sessions` "Legacy conversation compatibility": any pre-policy conversation, not a retired version.
-- `processing-match` "Lots the operator adds"; `processing-workspace` "Processing › Match"; `processing-stage-pipeline` "Evidence-based currentness", "Identify first when nothing can be searched"; `processing-agent-sessions` "Typed stage outputs": their `/7` conditions stay true of every batch.
+- `processing-match` "Lots the operator adds"; `processing-workspace` "Processing › Match"; `processing-stage-pipeline` "Evidence-based currentness", "Identify first when nothing can be searched"; their `/7` conditions stay true of every batch.
 - Session slots and relay lanes (`header-workflow-status` "Active-agent occupancy and scoped freshness", `provider-runtime` "Restart with an occupied lane" and BI-029's "Provider bounded supervision and reap", BI-040's "Relays carry concurrent turns", "Held capacity writes need the supervisor lock", `ui-design-system` "Research lanes") stay.
 - "Inventory" as the InvenTree target (`header-connection-status`, `import-request-observation`, "Protected destinations come from the deployment").
 - `capture-records` lineage predecessors are lots, not attempts.
@@ -272,7 +272,7 @@ Persisted state this change alters, after the owning PR has merged:
 | `processing_lane` row | The actor's start, cancel and Start fresh lock | Processing, insert only | Never | Locked with `UPDATE(actor_id)` granted and updates refused by trigger | PR-B |
 | `processing_lane.attempt_id`, `lane_occupied` | An attempt holding the actor lane (never written) | Nothing | Migration | Absent; `occupies_lane` comes from `agent_slot` only, within the target context | PR-B |
 | `processing_job.stage` CHECK | Allowed stages | — | — | PR-B: no `reading`, `identifying`. PR-G: no `inventory` | PR-B, PR-G |
-| `processing_profile` rows and pair CHECK | Profiles an attempt can bind | Migrations | PR-B: the six fixture and earlier profiles. PR-G: `native-agent/2`, `shared-vm-agent/1` and their stage instructions | Only selectable profiles | PR-B, PR-G |
+| `processing_profile` rows and pair CHECK | Profiles an attempt can bind | Migrations | PR-B: the six fixture and earlier profiles. PR-G: `native-agent/2`, `shared-vm-agent/1` (neither has stage instructions) | Only selectable profiles | PR-B, PR-G |
 | `processing_input.manifest_bytes` | Sealed session input | Processing | Wipe | `bench-intake-input/7` only | PR-G |
 | `processing_proposal.value_bytes` `schema_version` | Proposal kind | Stage outputs | Wipe | Always present; no `/1` default, no `/5` or `/6` | PR-G |
 | Review fact and subject bytes, their digests | Review subject facts | Review (D2) | Wipe | One version per document; byte-keeping absence written; meaningful absence kept | PR-H, PR-I |
@@ -297,7 +297,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 | PR-C | None; rebuild a guest image older than release confirmation (`pnpm vm:setup`) | No persisted state |
 | PR-D | The settings rollback columns; guest credential stores from before versioned stores, after which the operator signs in again | Older stores are not imported |
 | PR-E, PR-F | None beyond BI-077's wipe | Reads and routes only |
-| PR-G | Batches; the two profile rows and their stage instructions | D6's explicit check |
+| PR-G | Batches; the two profile rows | D6's explicit check |
 | PR-H, PR-I | Batches | Digests change |
 | PR-J | None | No persisted change |
 | PR-K | Batches; the cutover tables | Tables dropped |
@@ -314,7 +314,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 - **BI-081:** keeps `useLegacySubjectRedirect`.
 - **BI-042:** PR-K and PR-L wait for its PR-Z (D8).
 - **BI-043:** its rework drops effects `/1`–`/3` (Q5); PR-L does not wait for it. Accepted lag in "Deferred spec deltas".
-- **BI-034:** its PR-E is no longer needed. If its client-level ledger lands first, PR-G and PR-O record their write-level moves there (D9).
+- **BI-034:** its PR-E is no longer needed. If its client-level ledger lands first, every PR that moves the level appends an entry (D9).
 
 ## Verification strategy
 

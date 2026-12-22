@@ -66,3 +66,19 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 - **GIVEN** a pairing that negotiated evidence release confirmation
 - **WHEN** a reply's envelope labels its image format `legacy`, or carries a preview without a delivered digest
 - **THEN** the guest refuses it before exposing the image or confirming release, and stages nothing.
+
+### Requirement: Typed stage outputs
+
+Each agent stage SHALL publish only its own output kind: `examine-identity/2` and `examine-facts/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. An `examine-facts/1` SHALL hold any of quantity, packaging, date code, condition and NOS signals, and a quantity with a value SHALL state its basis; a field the identity holds SHALL be refused in it. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
+
+#### Scenario: Images can't research
+
+- **GIVEN** an Images session
+- **WHEN** it proposes a category or description
+- **THEN** the proposal is refused with a correctable validation result naming the disallowed fields.
+
+#### Scenario: An identity field among the facts
+
+- **GIVEN** an Examine session with a lot whose maker it read from a logo
+- **WHEN** it publishes the lot's facts with a maker, and then again with only a date code
+- **THEN** the first is refused with a correctable validation result naming the field, and the second is accepted.

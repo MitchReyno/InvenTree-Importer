@@ -22,6 +22,9 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 - **2026-12-23, plan:** BI-077 retires the synthetic bridge (its D6), so PR-F removes every plain lane, and PR-G also removes the test-only `bridge` route and moves the fixtures to `/7`. BI-080 is cancelled into BI-031 task 9.
 - **2026-12-23, plan:** Tasks renumbered after PR-N was dropped: read levels are task 14, the archive task 15.
 
+- **2026-12-23T00:30+11:00, review round 3:** D9's write-level rule now follows `live-updates` and BI-034: any change to a non-GET operation's effective request or 2xx response schema, or to what a write means, moves `CLIENT_LEVEL`. The per-PR table is gone; each derivation compares the regenerated `openapi.json` and stops on an unmatched difference. Expected outcomes were derived by trial for the next two PRs and the trial discarded: PR-H no move (`openapi.json` identical after removing `media-inputs/1` and `/2`), PR-M move (`MediaEdit`, `MediaSnapshot`, `MediaReceipt` on the media commands and originals POSTs).
+- **2026-12-23T00:40+11:00, plan:** deferred resolutions remove only an earlier-version condition, never live `/7` behaviour sharing its sentence or scenario.
+
 ## Unexpected challenges
 
 - **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
@@ -113,6 +116,27 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 - **What moved.** The Start producer moved into PR-E. Deployment uniqueness stays in PR-L without a duplicate check. PR-O gained BI-077 PR-D as a prerequisite.
 - **Set and clear.** Claims and origin bindings are never cleared. Agent settings are changed only by PR-O's migration.
 
+## Review round 3 (Codex, at `18b9b571`, 2026-12-23T00:20+11:00)
+
+3 blocking and 4 non-blocking findings. All verified against the code and specs; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | D9 applies the wrong write-level rule (responses count) | Valid (`live-updates` "Writes from an outdated client are refused"; BI-034 design; client validates 2xx at `client-policy.ts`) | D9 rule replaced; derivation compares `openapi.json`; PR-H and PR-M outcomes derived by trial into tasks 8 and 13 |
+| B2 | "Typed stage outputs" still promises earlier proposal versions | Valid (unaffected list was wrong) | MODIFIED delta (PR-G). Repeat search for "earlier profile", "earlier input", "existing proposal version", "earlier pipeline", "earlier proposal", `/6` and `native-agent/2` across main specs and active deltas: every hit has a delta or a named holder; one new hit, BI-040's `app-settings` "Host profile API key", added to the deferred list |
+| B3 | Deferred re-queue edit would drop the lead re-queue | Valid (`session-replacement.service.ts` supersedes and creates the next attempt for a lead) | Resolution removes only the earlier-input condition and rewrites the scenario as a lead restart. Same mistake found in the BI-077 row ("No Inventory session" is `/7` behaviour) and the BI-071 "Estimated count only" row; both corrected, and the rule now heads the deferred table |
+| N1 | D4 overstates the `/2` schema | Valid (the schema admits `/2` without attachments) | D4 states a producer invariant |
+| N2 | Proposal's effects text contradicts D6 and D8 | Valid | `owned-fake-media/1` paths, K/L roles, column count and PR-B's conditional wipe corrected |
+| N3 | README and proposal keep superseded decisions | Valid | Context-row instruction, synthetic bridge, #506 wording, BI-080 and PR-D prerequisite corrected |
+| N4 | Retired profiles have no stage instructions | Valid (`stage-policy.service.ts` `stagePacks`) | State and wipe tables and task 7 corrected |
+
+### Pre-review impact check for round 4
+
+- **Readers of the plan.** Validate, overlap, backlog and docs:check read the files; the new `processing-agent-sessions` requirement is held by no other change (checked with the holder search).
+- **Siblings.** The write-level rule now has one statement (D9) that the derivation, the stop conditions, tasks 7, 8, 13 and 14 and the proposal's Impact all point at; no other place predicts a move. The "remove only the earlier-version condition" rule was applied to every row of "Deferred spec deltas".
+- **What moved.** Level outcomes moved from a design table into each PR's derivation; only PR-H and PR-M carry a derived expectation.
+- **Set and clear.** No persisted-state row changed meaning; the PR-G profile row lost a wrong clause.
+
 ## Adversarial pass on the plan
 
 - **2026-12-22T23:44+11:00, before the first external review.** What was tried:
@@ -146,6 +170,14 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
   - **Spec dispositions.** Re-ran the behaviour search for the synthetic route and the plain route after BI-077's D6, and for the older-image scenarios after PR-D's delta. Checked that the dropped `capture-media` delta leaves its main requirement true: its "Rotated region" scenario names the kept recipe. Checked that the header delta's target scoping and the BI-028 row agree.
   - **The new form.** Checked that each task's first box, plus the design's traps, give PR-H and PR-M enough to start: the outcome, the D2 table and its absence rule, the traps, the RED cases and the starting points for the derivation.
 - **Found and fixed:** the claim-row deletion in the wipe table; the NB4 path, corrected to `agents/tools/server.ts`.
+
+- **2026-12-23T00:55+11:00, after review round 3, aimed at invariants, prerequisites and spec dispositions.** What was tried:
+  - Whether PR-H could still change a non-GET contract through a path the trial missed: the review fact, subject and selection versions are built in `review/model.ts` and are not contract schemas, and digests stay plain strings in responses. None found.
+  - Whether PR-M's level move needs a frontend change: the crop dialog already sends only rotated regions, so only the constant moves; the fake intake and server test helpers use it symbolically.
+  - Whether PR-E's Start change could need a level move alone: it changes no schema, so it should not; its derivation still runs the comparison.
+  - Every deferred row against the new removal rule; corrected three rows (BI-077, `revalidate-stale-lots-in-session`, BI-071).
+  - Prerequisites: unchanged by round 3.
+- **Found and fixed:** the two deferred rows beyond B3 that removed live behaviour.
 
 ## Open items
 
