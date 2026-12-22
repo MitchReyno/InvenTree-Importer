@@ -28,4 +28,10 @@ A batch SHALL follow its Examine lead's sealed input version, or the configurati
 
 - **GIVEN** `synthetic-session/1` with the synthetic route `bridge` on the web process and the paired session worker
 - **WHEN** a `/7` input is sealed
-- **THEN** it seals `session_route` `bridge`, the bridge worker claims and runs it on the paired guest, and a worker on the local route leaves it queued
+- **THEN** it seals `session_route` `bridge`, the bridge worker claims and runs it on the paired guest, and a worker on the local route, or a host-profile worker whatever its synthetic route setting, leaves it queued
+
+#### Scenario: Synthetic bridge lot group
+
+- **GIVEN** two lots whose Match allows Research, claimed together by one synthetic Research group on the VM bridge, sharing one photo
+- **WHEN** the guest runs the turn
+- **THEN** it runs the group turn the local driver runs: both lots publish their output, each call names its lot, and the group's inbox items are acknowledged with the read's token

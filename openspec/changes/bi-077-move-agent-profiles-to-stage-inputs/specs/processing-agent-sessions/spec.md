@@ -8,7 +8,7 @@ Provider sessions run directly on the host SHALL run under `native-agent/3`, whi
 
 - **GIVEN** a server configured with `native-agent/3`, saved Agent settings resolving Research to Claude, and a lot whose Match allows Research
 - **WHEN** a lot group claims the lot
-- **THEN** the lot's input is `bench-intake-input/7` with profile `native-agent/3`, tool profile `native-session-stage-tools/1`, the host Research pack's digest and `session_route` `local`, and its web setting sealed off
+- **THEN** the lot's input is `bench-intake-input/7` with profile `native-agent/3`, the stage tool profile current `/7` inputs seal, the host Research pack's digest and `session_route` `local`, and its web setting sealed off
 
 #### Scenario: Host pack changed after sealing
 
@@ -25,8 +25,8 @@ Provider sessions run directly on the host SHALL run under `native-agent/3`, whi
 #### Scenario: Host Research without web
 
 - **GIVEN** a `native-agent/3` Research session in full mode whose brief and evidence hold no datasheet
-- **WHEN** it publishes
-- **THEN** its `research/1` cites only delivered evidence, notes and proposals, lists no web page, and leaves the values no delivered source gives empty
+- **WHEN** it publishes `research/1` citing a datasheet URL
+- **THEN** the publication is refused as `web_source_unavailable`, a correctable result, nothing is stored, and the session can publish again citing only delivered evidence, notes and proposals
 
 ## MODIFIED Requirements
 
@@ -80,7 +80,7 @@ A successful fetch_evidence delivery SHALL include the complete source reference
 
 For `/7` sessions, delivery authority SHALL be a release recorded for the view on the current attempt. A recorded release SHALL survive a worker restart for that attempt; a view without one SHALL be fetched again.
 
-The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session on the local route, the driver once it has inspected a result carrying the image; for a synthetic session on the VM bridge, the coordinator once it has sent a result carrying the image to the guest. A reply that is not written, sent or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
+The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session on the local route, the driver once it has inspected a result carrying the image; for a synthetic session on the VM bridge, the coordinator once it has received a result carrying the image and finished sending that result's delivery details to the guest, which needs no image bytes. A reply that is not written, sent or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
 
 #### Scenario: New evidence during a session
 
@@ -116,7 +116,13 @@ The component that hands a fetched image to the session SHALL record its release
 
 - **GIVEN** a synthetic `/7` Research session on the VM bridge whose fetch of its lot's first photo returned an image
 - **WHEN** it publishes `research/1` citing that photo
-- **THEN** the citation is accepted, because the coordinator recorded the release after sending the result to the guest
+- **THEN** the citation is accepted, because the coordinator recorded the release after sending the fetch's delivery details to the guest
+
+#### Scenario: Synthetic bridge send fails
+
+- **GIVEN** a synthetic `/7` session on the VM bridge whose guest connection closes before the coordinator finishes sending a fetch's result
+- **WHEN** a later attempt or turn cites that photo without fetching it again
+- **THEN** the citation is refused as unreleased
 
 ### Requirement: Instructions describe the VM web tools
 
@@ -134,3 +140,25 @@ Sessions without web tools SHALL receive no web guidance. A host session's base 
 - **GIVEN** a `native-agent/3` session
 - **WHEN** it opens
 - **THEN** its instructions, stage pack, guide sections and opening message mention no web tools, and its instructions say it has no web access
+
+### Requirement: Agent-reported web page sources
+
+A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that cites a web page anywhere SHALL be refused as `web_source_unavailable`, a correctable result, and its `propose` description SHALL NOT offer web-page sources.
+
+#### Scenario: Cited datasheet
+
+- **GIVEN** a VM Research session that read a datasheet with WebFetch
+- **WHEN** it proposes an identity citing that URL
+- **THEN** the proposal is accepted without the URL counting as delivered evidence, its source chip reads "Web page" marked agent-reported, and the session page lists the URL as a web read linked to that proposal.
+
+#### Scenario: Invalid URL
+
+- **GIVEN** a proposal citing `file:///etc/passwd` or a URL over 2048 characters
+- **WHEN** the tool server validates it
+- **THEN** it returns a correctable validation result naming the source, and nothing is stored.
+
+#### Scenario: Host session cites a web page
+
+- **GIVEN** a `native-agent/3` Research session
+- **WHEN** it proposes `research/1` with a web page in its top-level sources or a value citing one
+- **THEN** the tool server returns `web_source_unavailable`, nothing is stored, and a synthetic or VM session's identical proposal is still accepted

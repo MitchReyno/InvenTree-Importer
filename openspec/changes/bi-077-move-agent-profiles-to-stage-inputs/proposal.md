@@ -24,7 +24,8 @@ The outcome: every profile a server can be configured with seals `/7`, so no con
 - Related changes:
   - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) removes the `/6` pipeline once this merges: the `/6` input, proposals `/5` and `/6`, the Processing `/6` branches, `native-agent/2`'s and `shared-vm-agent/1`'s contract literals and profile entries, and, in its PR-F, the plain provider route that only `shared-vm-agent/1` reached (design D7). BI-011's guest-protocol item merged in #1144 (`guest-services.ts`); this plan does not touch it.
   - [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) (BI-010, Blocked) owns confining Codex's extra tools on host subscription turns. `native-agent/3` keeps `native_unverified` until it lands.
-  - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) (BI-034): its PR-E is no longer needed once this merges ([its notes](../bi-034-catch-version-skew-early/notes.md)).
+  - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) (BI-034): its PR-E is no longer needed once this merges ([its notes](../bi-034-catch-version-skew-early/notes.md)). Its guest manifest revisions and this change's guest changes are ordered in design D6.
+  - [`bi-048-match-with-examine`](../bi-048-match-with-examine/) (BI-048) adds a second stage tool profile; the host seals whichever is current (design D9).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) (PR-B), [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) each add a pack migration for `shared-vm-agent/4`. Design D3 makes the host packs follow `/4`'s, checked by a test, so whichever lands second carries both.
   - [`bi-040-save-agent-settings-together`](../bi-040-save-agent-settings-together/) and [`bi-029-capture-agent-raw-output`](../bi-029-capture-agent-raw-output/) hold deltas on requirements whose scenarios name `native-agent/2` or the plain guest route; design "Spec ordering" records how those are updated.
   - Draft PR #1143 plans `bi-078-split-session-bridge-by-service`, `bi-079-split-session-tool-handlers` and `bi-080-split-session-turn-and-worker-start`, which wait for this change. This plan keeps its edits to `coordinator.ts`, `handlers.service.ts`, `session-runner.service.ts` and `session-worker-main.ts` local, so those refactors move the result unchanged (design "Effect on other changes").
@@ -46,9 +47,9 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 
 In scope:
 
-- The `native-agent/3` profile: its migration (profile row, three stage packs, guides), digests, contract literals, host predicate, driver, photo release by the tool server, and tests.
-- The synthetic bridge on `/7`: route sealed from configuration, the claim's route check, release and hold in the coordinator, and the guest's route check (fixes #506).
-- Cutover: every selectable profile seals `/7`; the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile; the launcher selects `native-agent/3`, refuses `INTAKE_VM_AGENT_TOOLS` as unused and always starts relays with the tool worker.
+- The `native-agent/3` profile: its contract variant with every reader, migration (profile row, three stage packs, guides), digests, host predicate, driver, photo release by the tool server, refusal of web-page sources in host publications, and tests.
+- The synthetic bridge on `/7`: route sealed from configuration, one rule for which worker runs a synthetic attempt, lot groups carried to the guest, release and hold in the coordinator, the guest's route check (fixes #506), a VM image rebuild, and a test-only field so the fixtures that use the bridge to select `/6` keep their pipeline until BI-011.
+- Cutover: every selectable profile seals `/7`; the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile; the launcher selects `native-agent/3`, refuses `INTAKE_VM_AGENT_TOOLS` as unused from every command that loads settings, and always starts relays with the tool worker; the deployment smoke and the paired VM flow test move to `/4`.
 - Docs: `docs/development.md`, `docs/development-vm.md`, `.env.example`, `tooling/deployment/dispatch.md`, `intake-server/src/agents/worker.md`, `stages.md`, `agents/ARCHITECTURE.md` and the root `ARCHITECTURE.md` where they name a profile.
 - Wiping the development databases' batches when the cutover lands.
 
@@ -89,10 +90,10 @@ None.
 
 ## Impact and dependencies
 
-- **Applications:** `contracts` (the `/7` input and the `/5` command), `intake-server` (migration, Processing policy, agents runtime, coordinator, guest), `tooling/dev` (launcher), docs. No frontend source change: the session page reads `runs_on`, which `runsOn` already gives as `host`; two frontend fixtures that name `native-agent/2` are test data BI-011 sweeps.
+- **Applications:** `contracts` (the `/7` input and the `/5` command), `intake-server` (migration, Processing policy, agents runtime, coordinator, guest), `tooling/dev` (launcher), `tooling/deployment` (smoke harness, runner image), test fixtures, docs. No frontend source change: the session page reads `runs_on`, which `runsOn` already gives as `host`; two frontend fixtures that name `native-agent/2` are test data BI-011 sweeps.
 - **State:** new `processing_profile`, `processing_stage_instructions` and `processing_stage_guide` rows; new setters of `photo_release`; synthetic `/7` inputs may seal `session_route: 'bridge'`. See the design's state table.
 - **Data:** the development databases' batches are removed when the cutover lands (`pnpm dev:wipe-batches --write --yes`); configuration stays.
-- **Deployment:** a host deployment changes `INTAKE_PROCESSING_PROFILE=native-agent/2` to `native-agent/3`; one on `shared-vm-agent/1` moves to `shared-vm-agent/4` with public web pages off in Agent settings.
+- **Deployment:** a host deployment changes `INTAKE_PROCESSING_PROFILE=native-agent/2` to `native-agent/3`; one on `shared-vm-agent/1` moves to `shared-vm-agent/4` with public web pages off in Agent settings. The VM runner image is rebuilt with the synthetic bridge PR.
 
 ## Open decisions and assumptions
 

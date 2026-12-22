@@ -7,11 +7,12 @@ x-planning:
     runId: "50804710796"
   type: Improvement
   priority: Medium
-  # Four delivery PRs plus archive: contracts (S), the host profile with its
-  # migration, parity test and photo release (M-L), the synthetic bridge on /7
-  # (M), and the cutover with the launcher, docs and wipe (M). The host tool
-  # server already offers the stage tools and image decoding.
-  size: L
+  # Three delivery PRs plus archive, after review round 1: the host profile
+  # with its contract readers, migration, parity test, release and web-source
+  # rule (L); the synthetic bridge with lot groups across the VM, the run-route
+  # rule, the fixture field and the image rebuild (L); and the cutover with the
+  # launcher, entry points, smoke harness, docs and wipe (M).
+  size: XL
   decision: Planned
   prerequisites: []
   conditions: The host profile keeps `native_unverified` until
