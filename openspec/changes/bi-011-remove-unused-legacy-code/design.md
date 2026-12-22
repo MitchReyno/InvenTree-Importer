@@ -56,7 +56,7 @@ Each spec hit is one of:
 
 - **Delta here.** No other active change's delta holds the requirement. This change holds the MODIFIED or REMOVED block, and PR-Z syncs it.
 - **Written by a waiting PR.** No holder, or a holder the PR already waits for, but the text depends on what the PR's first task finds.
-- **Deferred.** Another active change holds the requirement. The code removal may still land when the requirement then describes a state no configuration reaches. PR-Z must resolve every deferred row (see "Deferred spec deltas"); only BI-043's effects lag stays open (Q5).
+- **Deferred.** Another active change holds the requirement. The code removal may still land when the requirement then describes a state no configuration reaches. The owning task follows the rule in "Deferred spec deltas"; an open row blocks PR-Z, except BI-043's effects lag (Q5).
 - **Unaffected,** with the reason.
 
 Retired scenarios keep their headings and state the behaviour after the removal, because the validator refuses a MODIFIED block that drops a scenario (as in BI-069).
@@ -126,7 +126,7 @@ What stays (Mitch, 2026-12-22, Q3): the `legacy` server mode in `frontend/src/te
 
 PR-O also removes the Inventory model selection: `inventory` in `AGENT_SETTINGS_STAGES`, its picker, and a migration that strips the key from stored `stage_selections` and keeps every other selection. It waits for BI-077's cutover (its PR-D) as well as the two syncs, because until then `/6` Inventory work resolves its model from that saved choice.
 
-**Write-level rule.** BI-028's active `live-updates` delta, "Writes from an outdated client are refused" (not yet synced to main), requires a server whose write contract changes to change its levels, and BI-034's design records Mitch's decision that success responses count, additive changes included: an old tab that cannot decode a committed write's response reports a failure for a write that landed. So a PR moves `CLIENT_LEVEL` when its effective write contract changes, or when what a write means changes. The effective write contract is BI-034's effective write-contract projection ([BI-034 design](../bi-034-catch-version-skew-early/design.md), "The client level is tied to a ledger of effective write contracts"): every non-GET operation's merged parameters, request body and media constraints, and 2xx responses, plus `ErrorDto` once, with annotations stripped. This plan does not restate it, so the two cannot differ. The route checks the level before parsing the body.
+**Write-level rule.** BI-028's active `live-updates` delta, "Writes from an outdated client are refused" (not yet synced to main), requires a server whose write contract changes to change its levels, and BI-034's design records Mitch's decision that success responses count, additive changes included: an old tab that cannot decode a committed write's response reports a failure for a write that landed. So a PR moves `CLIENT_LEVEL` when its effective write contract changes, or when what a write means changes. The effective write contract is BI-034's effective write-contract projection ([BI-034 design](../bi-034-catch-version-skew-early/design.md), "The client level is tied to a ledger of effective write contracts"), which defines the operations, parts and schemas it covers, `ErrorDto` included. This plan does not restate it, so the two cannot differ. The route checks the level before parsing the body.
 
 There is no hand-predicted table: each PR's derivation regenerates contracts and computes that projection of `contracts/generated/openapi.json` at its base and at its head, with BI-034's ledger test once it has landed and by the projection's definition before then. A difference without a level move is a stop condition. A frontend producer change ahead of a narrowing (PR-E before PR-G) does not by itself remove the move. Expected outcomes, derived by trial for the two PRs that start next:
 
@@ -180,6 +180,17 @@ Traps a derivation would not surface on its own, by PR:
 - **PR-M.** The decoder applies a clockwise quarter turn after extraction, while a rotated region turns its window the other way. A test moved from a one-quarter-turn crop to a rotated region needs `rotation_millidegrees: 270000`, not `90000`, for the same content. Keep the 400 × 500 window centred at (350, 250) and the 256 × 320 thumbnail, and assert orientation as well as size. The decoder validates its input schema before dispatch, so the refusal test goes through the decoder protocol, not only the contract.
 - **PR-O.** The BI-077 prerequisite (D9).
 
+### Spec traps
+
+Found in the deferred rows by review rounds 3 to 5, each checked against the code:
+
+- **Lead jobs still supersede at once.** "Processing job and attempt identity" puts lead jobs and earlier inputs in one sentence. A `/7` lead restart still supersedes the prior attempt and creates the next numbered attempt at once (`processing/sessions/session-replacement.service.ts`); only `/7` lot stages wait unclaimed. Remove only the earlier-input condition.
+- **API-key tool turns keep raw text.** BI-029 allows text for an API key "on the host or a direct VM guest". `/7` API-key turns run in the isolated tool worker and keep text too (`agents/session/session-raw-output.ts`, `agents/shared-vm/raw-output-trailer.ts`). Removing the direct guest must restate the allowance for the tool worker, keeping redaction and the subscription limits.
+- **BI-034 defines manifest revisions by `/6` schemas in normative text,** not only in scenarios. Restate cumulative validation and guest and tool-worker agreement on `/7`. Its connection wait is 45 s for a tool worker and 15 s otherwise (`toolWorkerPeerWaitMs`, `peerWaitMs` in `agents/shared-vm/coordinator.ts`); the 15 s case goes with plain lanes, the 45 s one stays.
+- **BI-071's "earlier pipelines SHALL keep it"** in "Doubtful values block approval" is normative text beside its scenario; both go, and the `/7` quantity rules stay.
+- **"No Inventory session"** in "Examine stage and parallel successors" is `/7` behaviour and stays.
+- **BI-028's "Lane occupancy outside the subscription"** shows another target context's lane release through the aggregate flag. After PR-B a foreign target's slot release never changes this target's header, so the scenario must exercise a release with an in-scope slot.
+
 ## Spec dispositions
 
 Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active change's deltas, including the BI-077 and BI-078 to BI-081 plans on their branches, by version and profile string and by behaviour: the Inventory stage and step, earlier inputs and pipelines, the plain and synthetic routes, lanes and the aggregate lane flag, legacy formats, outdated guests, rollback and older images, older builds and read levels, rotated recipes, byte stability, cutover and earlier runs.
@@ -219,36 +230,44 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 
 ### Deferred spec deltas
 
-A resolution that removes text removes only the earlier-version condition. Behaviour the sentence or scenario also states for `/7` stays, and a retired scenario is rewritten on the `/7` case wherever that behaviour still exists.
+The table names what to edit, not the wording: the holders' text can still change. One rule covers every row.
 
-Each row is resolved before PR-Z archives: the holder has synced and PR-Z adds the delta; the holder removed the text itself; or the holder is still active and records in its own `notes.md`, in a one-line cross-reference, that it takes the edit over before its sync. Only BI-043's effects lag may stay open (Q5). Task 15.2 keeps the resolution table in `notes.md`, and an unresolved row blocks PR-Z, because the overlap check does not detect an omitted delta.
+- **Owning task.** The row's PR owns it. When the holder has synced, the owning task (or PR-Z, if the holder syncs later) re-reads the whole requirement, normative text and every scenario, and writes a MODIFIED delta. It removes only what describes the removed version, profile or route, restates every behaviour that survives on a kept route, and keeps retired scenario headings with the surviving behaviour, as D3 says.
+- **Whole delta.** The owning task also searches the holder's whole delta by version, profile, route and schema, not only the named requirement, and adds any new hit as a row.
+- **Stop conditions.** A clause left describing a removed family, or a kept route left without its rule, returns the task to design.
+- **Open rows.** If the holder has not synced, the row stays open. Task 15.2 tracks the rows in `notes.md`; an open row blocks PR-Z, except BI-043's accepted effects lag (Q5), because the overlap check does not detect an omitted delta.
 
-| Requirement or scenario | Holder | Resolution |
-| ----------------------- | ------ | ---------- |
-| `processing-stage-pipeline` "Examine stage and parallel successors" (`/6` paragraph, "No Inventory session") | BI-077 | Remove the earlier-profile stage order and the Inventory wait; keep any per-lot Examine duty the `/7` paragraph does not restate, and keep "No Inventory session", which is `/7` behaviour (PR-G) |
-| `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools"; `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools"; `development-launcher` three requirements | BI-077 | Recheck for `native-agent/2` and `shared-vm-agent/1` |
-| `processing-coordination` Purpose (lists the profiles) | BI-077 | Recheck |
-| `processing-coordination` "Processing job and attempt identity" (earlier-input re-queue, "Re-queue a stage") | `revalidate-stale-lots-in-session` | Remove only "In a batch on an input earlier than `/7`, and": a lead job is still superseded and given its next numbered attempt at once. Rewrite "Re-queue a stage" as a lead restart: attempt 2 is queued at once with a new input whose parent is attempt 1's, attempt 1 and its question are superseded, and its messages and proposals stay readable (PR-G) |
-| `processing-stage-pipeline` "Selective rework from answers and edits" ("Corrected part number") | `revalidate-stale-lots-in-session` | Recheck for `/6` wording (PR-G) |
-| `review-records` "Agent values fill records by their outcome" ("Retained earlier proposal") | BI-071 | Remove the scenario (PR-G) |
-| `approval-preparation` "Doubtful values block approval" ("earlier pipelines SHALL keep it", "An earlier pipeline") | BI-071 | Remove the clause "earlier pipelines SHALL keep it" and the scenario; keep the `/7` outcome rules, including the block on a lot with no accepted or operator quantity (PR-G) |
-| `processing-lot-forming` "Agent-attributed lot writes stay within draft authority" ("Estimated count only") | BI-071 | The requirement text has no earlier-input clause. Remove the `/6` scenario, or rewrite it on a `/7` lead's estimate if `/7` still records the count as an estimated suggestion (PR-G) |
-| `provider-runtime` "Provider default sealed at queue time" ("No default saved") | BI-040 | Rewrite for `/7` (PR-G) |
-| `app-settings` "Credential changes held until the page saves" ("Host profile API key", `native-agent/2`) | BI-040 | Remove the scenario, or restate it for a kept profile that reads the key from the worker environment (PR-G) |
-| `processing-agent-sessions` "VM turns carry their raw output" ("on both VM routes", "A direct guest turn"), "Provider credentials never enter raw output" ("on the host or a direct VM guest") | BI-029 | Restate "both VM routes" as the tool route and drop the direct-guest scenario and route from both requirements (PR-F); recheck the host route once `native-agent/2` goes (PR-G) |
-| `processing-agent-sessions` "Outcome reports reach the agent through the host response" ("on the plain route"); BI-034's ADDED "A `/6` proposal with a superseded source is stored stale" and its `/6` and plain-guest manifest scenarios | BI-034 | BI-034 drops them before it syncs; otherwise PR-Z removes them (PR-F, PR-G) |
-| `shared-vm-execution` "API keys kept in the guest" ("A plain-profile API-key turn") | BI-040 | Restate for the tool route (PR-F) |
-| `apply-execution` "Apply supported capability scope"; `inventory-target-protection` "Target effect capability gating" | BI-042, BI-043 | PR-K and PR-L wait for BI-042's sync; BI-043's rework drops `/1`–`/3` (Q5); accepted lag until it syncs |
-| `changes-commit` "Added" (import-reference check before `/4`); `approval-preparation` "Parameter fills create or update" (`owned-fake-effects/3`) | BI-042 | PR-L writes both once BI-042 has synced |
-| `processing-agent-sessions` "Resume idle sessions for pending input" ("Chat during the cutover drain") | BI-072 | Recheck after PR-B drops the fence |
-| `shared-vm-execution` "Relays carry concurrent turns", "Relays start guests only on demand", "Read-only provider sign-in status", "Model lists read without a provider turn" | BI-040, BI-034 | Unaffected by PR-C; PR-D rechecks the older-image scenarios |
-| `processing-agent-sessions` "Every surface renders the session's continuation" ("A build that doesn't read continuations") | BI-032 | Remove with the read levels (PR-O) |
-| `app-settings` "Model list read again by hand" ("A tab left open across the update") | BI-040 | Remove the read-level clause (PR-O) |
-| `live-updates` "Live client reconciliation and polling fallback" ("Lane occupancy outside the subscription") | BI-028 | The scenario relies on the aggregate flag to show another target context's lane release, which contradicts target isolation once PR-B removes it. Replace it: a foreign target's slot release never changes this target's header, and a release outside the subscription is exercised with an in-scope slot (PR-B) |
-| `live-updates` "Live authorized channel" ("Protocol mismatch") | BI-028 | Unaffected: the refusal stays |
+The traps rounds 3 to 5 found in these rows are under "Known traps", "Spec traps".
+
+| Requirement | Holder | Removed family | PR |
+| ----------- | ------ | -------------- | -- |
+| `processing-stage-pipeline` "Examine stage and parallel successors" | BI-077 | `/6` input, `native-agent/2` | PR-G |
+| `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
+| `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
+| `development-launcher` (three requirements naming the profiles) | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
+| `processing-coordination` Purpose | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
+| `processing-coordination` "Processing job and attempt identity" | `revalidate-stale-lots-in-session` | `/6` input | PR-G |
+| `processing-stage-pipeline` "Selective rework from answers and edits" | `revalidate-stale-lots-in-session` | `/6` input | PR-G |
+| `review-records` "Agent values fill records by their outcome" | BI-071 | `/6` proposals | PR-G |
+| `approval-preparation` "Doubtful values block approval" | BI-071 | `/6` input | PR-G |
+| `processing-lot-forming` "Agent-attributed lot writes stay within draft authority" | BI-071 | `/6` input | PR-G |
+| `provider-runtime` "Provider default sealed at queue time" | BI-040 | `native-agent/2` | PR-G |
+| `app-settings` "Credential changes held until the page saves" | BI-040 | `native-agent/2` | PR-G |
+| `processing-agent-sessions` "VM turns carry their raw output", "Provider credentials never enter raw output" | BI-029 | Plain lanes; `native-agent/2` | PR-F, PR-G |
+| `processing-agent-sessions` "Outcome reports reach the agent through the host response", "A turn without a free VM connection goes back to the queue", "A `/6` proposal with a superseded source is stored stale" | BI-034 | Plain lanes, `/6` input | PR-F, PR-G |
+| `shared-vm-execution` "Guests advertise a cumulative manifest revision" and the rest of BI-034's delta | BI-034 | `/6` input, plain lanes | PR-F, PR-G |
+| `shared-vm-execution` "API keys kept in the guest" | BI-040 | Plain lanes | PR-F |
+| `shared-vm-execution` "Relays carry concurrent turns", "Relays start guests only on demand", "Read-only provider sign-in status", "Model lists read without a provider turn" | BI-040, BI-034 | Older guest credential stores | PR-D |
+| `apply-execution` "Apply supported capability scope"; `inventory-target-protection` "Target effect capability gating" | BI-042, BI-043 | Effects `/1`–`/3` | PR-K, PR-L (BI-043: accepted lag) |
+| `changes-commit` "Added"; `approval-preparation` "Parameter fills create or update" | BI-042 | Effects before `/4` | PR-L |
+| `processing-agent-sessions` "Resume idle sessions for pending input" | BI-072 | The drain fence | PR-B |
+| `processing-agent-sessions` "Every surface renders the session's continuation" | BI-032 | Read levels | PR-O |
+| `app-settings` "Model list read again by hand" | BI-040 | Read levels | PR-O |
+| `live-updates` "Live client reconciliation and polling fallback" | BI-028 | The aggregate lane flag | PR-B |
 
 ### Unaffected hits
 
+- `live-updates` "Live authorized channel" (BI-028's delta), "Protocol mismatch": the refusal stays.
 - `capture-media` "Media immutable derived crops": its "Rotated region" scenario names `documentary-rotated-region/1`, which stays (Q7); `documentary-crop/1` is named nowhere.
 - `processing-agent-sessions` "Questions carry pictures": question figures keep `bench-intake-view/1`.
 - `processing-agent-sessions` "VM web tool sessions run under the stage profile": its refusal of retired profiles stays, through the configuration check.
@@ -309,7 +328,7 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 ## Effect on other changes
 
 - **BI-077:** PR-E, PR-F, PR-G and PR-O follow its PR-D (cutover and wipe). It retires the synthetic bridge (its D6, decided 2026-12-23), so no lane without a provider remains: PR-F refuses every plain lane offer. PR-G removes the test-only `bridge` value of `ProcessingConfig.syntheticRoute` and the claim's `bridge` wait, and moves `processingFixture` and `manualFixture` to `/7`. The deferred rows naming the synthetic route are gone with its PR-C.
-- **BI-078:** waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`, which stays (Q6).
+- **BI-078:** only the three guest services ([#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143)). It waits for nothing beyond PR-A, and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`, so PR-C and PR-F do not conflict with it (Q6).
 - **BI-079:** its later bundles wait for PR-G (and PR-F for `requirePreviewRelay`). `TODO(#386)` goes with PR-G.
 - **BI-031 task 9** (formerly BI-080): PR-G removes the `/6` opening branches in the runner; whichever lands second rebases.
 - **BI-081:** keeps `useLegacySubjectRedirect`.
@@ -350,7 +369,7 @@ Decisions by Mitch:
 - **Q3 (2026-12-22). `legacy` server mode:** stays (D9).
 - **Q4 (2026-12-22). Old-link redirects:** stay.
 - **Q5 (2026-12-22). BI-043:** its rework drops `/1`–`/3`; PR-L does not wait for it.
-- **Q6 (2026-12-22). BI-078:** waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`.
+- **Q6 (2026-12-22, revised 2026-12-23). BI-078:** only the three guest services; it waits for nothing beyond PR-A and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`.
 - **Q7 (2026-12-23). Operator rotated crops:** keep `documentary-rotated-region/1`; PR-N, its delta and Option B are dropped (D10).
 - **Q8 (2026-12-23). Batch capture context:** keep the stored row; no derivation (D7).
 

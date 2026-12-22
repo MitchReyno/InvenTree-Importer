@@ -27,7 +27,7 @@ The work is split into independent pull requests, each landable alone, because m
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) draft [#1138](https://github.com/MitchReyno/InvenTree-Importer/pull/1138) edits `capture.service.ts`, `contracts/src/capture.ts` and the agent settings service. PR-D and PR-I follow it.
   - [`bi-040-save-agent-settings-together`](../bi-040-save-agent-settings-together/) still needs the VM credential import and rollback (its task 11.1) and its `app-settings` delta requires the read-level negotiation for `read_underway` (task 19.5, done; scenario "A tab left open across the update"). [`bi-032-name-agent-failure-causes`](../bi-032-name-agent-failure-causes/) requires the negotiation for `continuation`. PR-D and PR-O follow them.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) no longer needs its PR-E once `/6` is gone; its delta still holds `/6` requirements (design, "Deferred spec deltas").
-  - Draft [#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143) plans BI-078 to BI-081. BI-078 waits for PR-A, PR-C and PR-F; BI-079's later bundles wait for PR-G; BI-080 was cancelled into BI-031 task 9, which rebases on PR-G or the reverse; BI-081 keeps the old-link redirect this plan keeps (design, "Effect on other changes").
+  - Draft [#1143](https://github.com/MitchReyno/InvenTree-Importer/pull/1143) plans BI-078 to BI-081. BI-078 covers only the three guest services and waits for nothing beyond PR-A; BI-079's later bundles wait for PR-G; BI-080 was cancelled into BI-031 task 9, which rebases on PR-G or the reverse; BI-081 keeps the old-link redirect this plan keeps (design, "Effect on other changes").
 
 ## Current behavior and evidence
 

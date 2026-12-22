@@ -27,6 +27,9 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 
 - **2026-12-23T00:59+11:00, review round 4:** D9 and the derivation point at BI-034's effective write-contract projection, which includes `ErrorDto`, instead of restating it. "Writes from an outdated client are refused" is cited as BI-028's active `live-updates` delta; it is not in main yet.
 
+- **2026-12-23T01:06+11:00, review round 5, form change:** "Deferred spec deltas" no longer prescribes wording. Rounds 3 to 5 each found a hand-written resolution that was wrong, the same class as the reader lists, and the holders' text can still change. The table now holds requirement, holder, removed family and PR; one rule above it says how the owning task re-reads the whole requirement and the holder's whole delta, what it keeps, and its stop conditions. What those rounds learned is in the design's "Spec traps".
+- **2026-12-23T01:06+11:00, Mitch (via the coordinator):** Q6 revised. BI-078 is only the three guest services (#1143 at `88383ae1`); it waits for nothing beyond PR-A and leaves `noteOutdatedLane`, turn lanes and turn running in `coordinator.ts`.
+
 ## Unexpected challenges
 
 - **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
@@ -155,6 +158,21 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 - **Siblings.** Every mention of the write-level comparison (`grep -n "openapi\|non-GET\|2xx"` over the change) now points at BI-034's projection; no remaining one restates the projection.
 - **Readers.** The new BI-071 row split leaves one row per requirement; PR-Z's resolution table follows the rows.
 
+## Review round 5 (Codex, at `df44701a`, 2026-12-23T01:02+11:00)
+
+2 blocking and 2 non-blocking findings, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | BI-029 edit would drop API-key tool turns' raw text | Valid (`rawOutputRoute` keeps text for `api_key`; the trailer's `keepsText` agrees) | Spec trap; the row rule requires restating surviving routes |
+| B2 | BI-034 defines manifest revisions by `/6` schemas in normative text; 15 s wait | Valid (`peerWaitMs` 15 s, `toolWorkerPeerWaitMs` 45 s in `coordinator.ts`) | Spec trap; both BI-034 requirements in the table |
+| N1 | D9 lists methods differently from BI-034 | Valid | D9 leaves the definition to BI-034 |
+| N2 | Removing scenarios conflicts with D3 | Valid | The row rule keeps retired headings |
+
+### Pre-review impact check for round 6
+
+- **Siblings.** No row prescribes wording now; D3's "Deferred" bullet and task 15.2 point at the one rule. BI-078 mentions searched (`grep -n "BI-078\|noteOutdatedLane\|Q6"`): design "Effect on other changes" and Q6, proposal, task map PR-C row and notes open items corrected; the notes entry of 2026-12-22 stays as history with the revision recorded.
+
 ## Adversarial pass on the plan
 
 - **2026-12-22T23:44+11:00, before the first external review.** What was tried:
@@ -199,6 +217,8 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 
 - **2026-12-23T01:00+11:00, after review round 4.** Tried: an error-only contract change slipping past the comparison (now covered by the projection); a deferred row whose scenario is handled but whose requirement text still promises earlier behaviour (found BI-029's route clauses, fixed); a citation to a spec that has not synced (only BI-028's requirement; `live-updates` "Protocol mismatch" is in main). Prerequisites and invariants unchanged.
 
+- **2026-12-23T01:07+11:00, after review round 5.** Tried: a deferred row whose holder syncs after its owning PR (PR-Z applies the rule); a holder delta hit outside the named requirement (whole-delta search adds a row); a trap stated without code evidence (each now cites its file); BI-078 overlap with PR-C and PR-F (none after its narrowing). Invariants and other prerequisites unchanged.
+
 ## Open items
 
-- BI-078's own plan is being updated in #1143 (Q6).
+- None.

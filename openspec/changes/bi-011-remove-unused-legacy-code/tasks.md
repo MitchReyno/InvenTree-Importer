@@ -43,7 +43,7 @@ A RED test must fail before the change. A test that already passes is a characte
 | ------ | ------- | ----- | ----------------- | ------------- | ------------------------ | ---------------------------- |
 | PR-A | Guest greeting lists replaced by one rule per family | 1 | Delivered first | None | `main`; `refactor/bi-011-outdated-guest-rule` | As in #1144 |
 | PR-B | Dead state and wording | 2 | Nothing writes any of it; can start now | None | `main`; `refactor/bi-011-remove-unused-legacy-code-dead-state`; `refactor(bi-011-remove-unused-legacy-code): drop tables and reads nothing writes` | Migration test; restricted-role lane lock test |
-| PR-C | Evidence format and lane offer by rule | 3 | Same seam as PR-A; BI-078 waits for it | PR-A merged | `main`; `refactor/bi-011-remove-unused-legacy-code-vm-guards`; `refactor(bi-011-remove-unused-legacy-code): refuse outdated evidence and lane offers by rule` | `pnpm test:deployment:smoke` |
+| PR-C | Evidence format and lane offer by rule | 3 | Same seam as PR-A | PR-A merged | `main`; `refactor/bi-011-remove-unused-legacy-code-vm-guards`; `refactor(bi-011-remove-unused-legacy-code): refuse outdated evidence and lane offers by rule` | `pnpm test:deployment:smoke` |
 | PR-D | Credential import, rollback, settings rollback columns | 4 | Waits for BI-040's own use | BI-040 task 11.1, #1138 | `main`; `refactor/bi-011-remove-unused-legacy-code-credential-rollback`; `refactor(bi-011-remove-unused-legacy-code): remove the pre-BI-040 credential import and rollback` | Settings and credential files |
 | PR-E | Frontend without `/6` | 5 | Lets PR-G narrow contracts | BI-077 PR-D | `main`; `refactor/bi-011-remove-unused-legacy-code-frontend-6`; `refactor(bi-011-remove-unused-legacy-code): remove the Inventory step and earlier proposal views` | Frontend checks |
 | PR-F | Plain lanes | 6 | VM-specific and large | BI-077 PR-D | `main`; `refactor/bi-011-remove-unused-legacy-code-plain-route`; `refactor(bi-011-remove-unused-legacy-code): remove plain lanes` | `pnpm test:deployment:smoke` |
@@ -240,7 +240,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Verification: `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
 - [ ] 15.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
-- [ ] 15.2 Resolve every row of the design's "Deferred spec deltas": add the delta if its holder has synced and the text remains; record that the holder removed it; or, if the holder is still active, add a one-line cross-reference to its `notes.md` that it takes the edit over before its sync. Keep a table in `notes.md` with one line per row and its resolution. Only BI-043's accepted lag may stay open; any other row without a resolution blocks PR-Z.
+- [ ] 15.2 For every row of the design's "Deferred spec deltas" not already handled by its owning task, apply the rule above that table once its holder has synced, including the whole-delta search and the stop conditions. Keep a table in `notes.md` with one line per row and its state. Only BI-043's accepted lag may stay open; any other open row blocks PR-Z.
 - [ ] 15.3 Run `pnpm openspec:overlap --change bi-011-remove-unused-legacy-code`, then sync the delta specs into the main specs.
 - [ ] 15.4 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
