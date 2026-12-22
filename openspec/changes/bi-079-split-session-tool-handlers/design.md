@@ -106,11 +106,11 @@ Locally each PR runs:
 
 Full tiers run in CI.
 
-Core flows touched: none in behaviour. Their flow tests are the evidence, unchanged:
+Core flows touched: none in behaviour. Their flow tests are the evidence, unchanged. Each PR's derivation confirms the paths at its base:
 
 - `processing-images`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts`.
 - `processing-rework`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/processing/facts-identity-sequence.integration.test.ts`.
-- `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts`, `tests/agents/session-worker.functional.test.ts`.
+- `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts` and the session worker's functional suite. PR-A runs it at `tests/agents/session-worker.functional.test.ts`; PR-B and PR-C follow BI-077's bridge retirement PR, which moves it to `src/agents/session/session-worker-main.functional.test.ts`, so they run it there.
 - `processing-examine`: `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`.
 
 ## Migration, rollout and recovery

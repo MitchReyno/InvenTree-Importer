@@ -1208,6 +1208,15 @@ The nine earlier review rounds' findings were all fixed in the plan; none was le
 
 ## PR #1143 review round 3
 
-- **2026-12-23, planning:** Codex round 3 on PR #1143 at `d6c5e63f` found two problems with task 9. Both valid. Rejected: none.
+- **2026-12-23T00:42+11:00, planning:** Codex round 3 on PR #1143 at `d6c5e63f` found two problems with task 9. Both valid. Rejected: none.
   - B3: BI-077 keeps the claim's synthetic `/7` bridge wait until BI-011's `/6` removal, and it is BI-077's host profile PR that changes the worker's host-profile predicate. Task 9 now waits for that PR only, and moves the bridge wait unchanged.
   - B4: a declined optional task must not check work that was never done (`apply.md`, `archive.md`). Task 9.1 now records the decision. If Mitch declines, the same commit removes 9.2, 9.3 and PR-G's rows.
+  - Pre-review impact check: read every task 9 reader (task map, delivery map, delivery evidence, closeout wording, `.openspec.yaml` conditions, the design's risk bullet, the BI-080 README) and updated them together.
+
+## PR #1143 review round 4
+
+- **2026-12-23T00:57+11:00, planning:** Codex round 4 on PR #1143 at `77cb484b` found task 9 waiting for the wrong BI-077 PR (B1) and the worker suite named at its old path (N2). Both valid. Rejected: none.
+  - B1: BI-077's bridge retirement PR removes the synthetic pairing and its route check inside the worker's first configuration block (`session-worker-main.ts` 158–197), so task 9 now waits for it as well as the host profile PR. The two can merge in either order. Updated the task map, delivery map, task 9's prerequisites, `.openspec.yaml` and the design risk together.
+  - N2: task 9's acceptance names the worker suite at its path after BI-077's bridge retirement PR moves it.
+  - N3: the round 3 entry now carries its timestamp and pre-review impact check.
+  - Pre-review impact check: searched this change for "host profile", "bridge retirement" and "session-worker.functional"; every match is updated.

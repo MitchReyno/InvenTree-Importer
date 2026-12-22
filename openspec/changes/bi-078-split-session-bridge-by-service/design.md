@@ -42,7 +42,7 @@ Calls go downward only, at every PR: coordinator → turn-run → turn-lanes →
 - **Close cleanup.** One synchronous close listener, registered right after `connected.add`, deletes the socket from the sets it clears today: `connected`, `turnSockets`, `admittedTurns`, `idle` and each service's sockets and peers. It is the first close listener the coordinator adds to the TLS socket. Other per-socket state is held in weak collections (`rich`, `reapPeers`, `probePeers`, `trailerPeers`, `providerRoutes`, `statusProvider`), and `routeAdmissions` is a per-route count that is never decremented; neither changes. The raw transport's own close listener, which removes it from `transports`, is on a different socket and stays where it is. The deletions are on disjoint collections with nothing running between them, so the order of the units' `forget` calls is free; the single registration and its position are not.
 - **Reassigned bindings.** `vmMemory` and `loggedCapacity` are reassigned by `noteMemory` and read by `turnCapacity()` and the capacity log. The owner writes them directly (`this.vmMemory = …`), so these assignments are exempt from the verbatim rule. Copying them into locals would let `turnCapacity()` read a stale value and log the same capacity twice. Every other reassigned binding the derivation finds gets the same treatment.
 - **Observation factory.** `options.beginObservation` allocates request order for both status reads and credential commands. Both services receive the same factory, and each keeps when it allocates, when it awaits persistence and when it rechecks its deadline.
-- **Failure contract.** Each greeting refusal stays thrown from the function that throws it today. The handler's `catch` destroys the socket, and no other caller acts on a greeting refusal. The absent-service answers differ per service and stay so, in the order outdated, unreachable, unavailable:
+- **Failure contract.** Each greeting refusal stays thrown at the same logical check, in the same order relative to the state changes around it, and still reaches the TLS handler's existing `catch`. A throw written inline in the handler today (for example `runner_capacity` and `runner_protocol_mismatch`) may move into `admitTurn` or a service's `admit` together with its check; no refusal becomes a returned value or is caught on the way. The handler's `catch` destroys the socket, and no other caller acts on a greeting refusal. The absent-service answers differ per service and stay so, in the order outdated, unreachable, unavailable:
 
   | Service | Outdated | VM unreachable | Connected, no peer |
   | --- | --- | --- | --- |
@@ -68,21 +68,33 @@ A PR stops and returns to design when the derivation finds a dependency that wou
 ### Alternatives considered
 
 - **A smaller split: the three guest services only.** PR-A alone (limits, peers, the three services and `serviceProvider`), leaving turn lanes and turn running in `coordinator.ts`. The services are where the churn in this file comes from, they have no reassigned bindings, and their traps are known (observation factory, absent answers). Turn admission holds the reservation order, the reassigned memory bindings, probe state shared with reap proofs, and helpers that close over turn state, and BI-034 PR-C2 and BI-077's bridge retirement PR are about to change it. **Recommended**, with turn lanes and turn running reconsidered once those land. Not decided: it is an open question for Mitch.
-- **Applying the smaller option, if Mitch chooses it.** The edits are mechanical:
-  - `tasks.md`:
-    - remove tasks 2 and 3, their task-map rows, and PR-B's and PR-C's rows in the delivery map;
-    - PR-Z then waits for PR-A only;
-    - task 1's scope gains the doc updates task 3 holds today: `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they describe the service code, and `docs/tech-debt.md`'s "Most-changed large files" entry, which then says the guest services are split and turn lanes and turn running remain in `coordinator.ts`. Task 1's verification adds `pnpm docs:check`.
+- **Applying the smaller option, if Mitch chooses it.** Every edit, by file. `<date>` is the decision date.
   - `design.md`:
-    - drop the `lane-routing.ts`, `turn-lanes.ts` and `turn-run.ts` rows, and leave `greeting.ts` holding `serviceProvider` only;
-    - shorten the dependency direction to coordinator → services → peers → limits;
-    - drop the greeting-order and reassigned-bindings invariants, whose code then stays unmoved in `coordinator.ts`;
-    - drop the PR-B and PR-C test bullets, and the `agent-turn`, `agent-raw-output`, `agent-web-tools` and `agent-cancel-recover` core flows;
-    - in the ordering risks, drop BI-011 PR-C and PR-F, BI-077, BI-034 and BI-032;
-    - record the decision under "Risks and open decisions".
-  - `proposal.md`: limit scope and impact to limits, peers and the three services, list turn lanes and turn running as non-goals for this change, and record the decision.
-  - `.openspec.yaml`: size M, conditions "PR-A can start now", and the intent narrowed to the three guest services. Also update `README.md`.
-  - `notes.md`: record the decision under "Changes to the plan".
+    - Goals: the first bullet names the limits, the peer bookkeeping and the three guest services as separate modules, and says turn admission, the turn lanes and turn running stay in `coordinator.ts`.
+    - Module owners: drop the `lane-routing.ts`, `turn-lanes.ts` and `turn-run.ts` rows; `greeting.ts` owns `serviceProvider` only (PR A); the `coordinator.ts` row also lists, unmoved, the greeting dispatch and turn admission, the front server, lane offers, the idle pool, turn lanes, probes, reap proofs, the VM memory report, `runTurn` and the `driver`.
+    - Dependency direction: coordinator → services → peers → limits; greeting imports nothing from the bridge.
+    - Invariants: drop "Greeting order and reservation" and "Reassigned bindings". Close cleanup adds that `coordinator.ts` keeps the turn sets and registers their deletions in the same listener. Failure contract: the turn refusals inline in the handler stay there; only a service refusal may move, into the service's `admit`. Detached callbacks: `credentialCommand`, `providerStatus` and `modelCatalog` now come from service objects; `confirmReaped`, `driver` and `turnCapacity` are unmoved.
+    - Derived, not planned: "each PR" becomes PR-A; the stop condition's "reassigned binding read by more than one unit" becomes "a reassigned binding a service would need".
+    - Alternatives: replace this bullet and the smaller-option bullet with one recording the full split as deferred, with the reasons now given for the smaller option, to be reconsidered as a new change once BI-034 PR-C2 and BI-077's bridge retirement PR land. "Bodies move verbatim, except the reassigned bindings above" loses its exception.
+    - Verification: PR-A only. The suites named are the provider-status, model-catalogue, credential-command and policy files; drop the PR-B and PR-C unit-test bullets; core flows are `settings-agents` only.
+    - Risks: ordering says PR-A can start now and that BI-011, BI-077, BI-034 and BI-032 change only code this change no longer moves; the hidden-ordering guard is PR-A's derivation and the service suites; the open question becomes the decision.
+  - `proposal.md`:
+    - Intended outcome: the three services are units, the limits and peer bookkeeping are owned once, the returned object is unchanged; no "short composition"; turn admission, lanes and running stay in the closure.
+    - Related changes: BI-011's bullet keeps only PR-A. BI-077, BI-011 PR-C and PR-F, BI-034 and BI-032 become one bullet on the turn side this change no longer moves. BI-036's bullet says this change leaves that code in place, not that BI-036 builds on a turn-lane unit.
+    - Current behaviour: "Code other changes will change" adds that this is why only the services move.
+    - Scope: the first in-scope bullet names the limits, peers and three services; the docs bullet adds `docs/tech-debt.md`. Non-goals add turn admission, greeting dispatch, turn lanes, `runTurn` and the `driver`; `noteOutdatedLane` and `refuseOutdatedPeer` "stay unchanged" rather than move.
+    - Impact: ordering is PR-A only.
+    - Open decisions: the open item becomes the decision; drop the stale BI-077 and BI-011 prerequisites from the priority decision; drop the BI-011 PR-F assumption.
+  - `tasks.md`:
+    - Plan context: related changes keep BI-011 PR-A, and list the rest as the turn side's dependencies; drop BI-036.
+    - Task map: remove tasks 2 and 3; renumber the archive task to 2, waiting for PR-A.
+    - Delivery map: remove PR-B and PR-C. PR-A's gates are the functional files task 1.1 derives plus the docs check. PR-Z covers task 2 and waits for PR-A.
+    - Task 1: the turn sets stay in the closure, with `coordinator.ts` registering their cleanup in the same listener (no "until PR-B"); the scope adds the `ARCHITECTURE.md`, `worker.md`, `credentials.md` and `docs/tech-debt.md` updates; verification adds `pnpm docs:check`; 1.3 adds the doc updates; 1.4 checks moved bodies are unchanged, with no exemption.
+    - Remove sections 2 and 3; the archive section becomes section 2 with boxes 2.1 to 2.3 and prerequisites "task 1 complete and PR-A merged".
+  - `.openspec.yaml`: size M with a matching comment; conditions say PR-A can start now and the turn side is out of scope until BI-034 PR-C2 and BI-077's bridge retirement PR land; the intent names the limits, peers and three services.
+  - `README.md`: the summary and status say the same.
+  - `notes.md`: one entry under "Changes to the plan" recording the decision.
+  - `docs/tech-debt.md`: the "Most-changed large files" entry sizes `bi-078` M and says the turn lanes and turn running stay in `coordinator.ts` until those changes land.
 - **Split by protocol layer** (front, TLS admission, framing, services). Rejected: the churn comes from changes to one service at a time.
 - **One shared `ServicePool`.** Rejected: the three allowances differ, and making them uniform would change which connection is refused at the limit.
 - **Rewriting every body onto instance fields.** Rejected: it turns every line into written code. Bodies move verbatim, except the reassigned bindings above.
