@@ -20,8 +20,6 @@ import { contributionBarcode } from '#/execution/plan.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.service.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { upgradeRetainedApply } from '#/operations/retained-apply.service.ts'
-import { bindRetainedRunner } from '#/dev/retained-grants.ts'
-import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '#test/support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
@@ -1436,33 +1434,6 @@ describe('effects-cutover', () => {
           await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
           await realpath(fixture.gateRoot),
         )
-      } finally {
-        await fixture.dispose()
-      }
-    },
-  )
-
-  test(
-    'development setup binds its retained runner’s own gate, once, and leaves a new deployment to bind by writing',
-    { timeout: 120000 },
-    async () => {
-      const fixture = await manualFixture({ records: true })
-      try {
-        const cutover = await cutoverFixture(fixture)
-        const state = {
-          version: 1,
-          runnerConfig: fixture.runnerConfig,
-          runnerConfigPath: fixture.runnerConfigPath,
-        } as unknown as DevState
-        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null)
-        assert.strictEqual(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
-        await cutover.retain()
-        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null)
-        assert.strictEqual(
-          await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
-          await realpath(fixture.gateRoot),
-        )
-        assert.strictEqual(await bindRetainedRunner(fixture.db.pool, state), null, 'already bound')
       } finally {
         await fixture.dispose()
       }

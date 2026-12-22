@@ -1,10 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
-import {
-  guestProviderStatus,
-  LEGACY_STATUS_PROTOCOLS,
-  STATUS_PROTOCOL,
-  type StatusProvider,
-} from './provider-status.ts'
+import { guestProviderStatus, STATUS_PROTOCOL, type StatusProvider } from './provider-status.ts'
 
 describe('provider-status', () => {
   const version = 'a'.repeat(32)
@@ -67,11 +62,7 @@ describe('provider-status', () => {
     }
   })
 
-  test('the greeting is version 3, and both earlier versions are named as outdated', () => {
+  test('the greeting is version 3', () => {
     assert.strictEqual(STATUS_PROTOCOL, 'bench-provider-status/3')
-    assert.deepEqual(
-      [...LEGACY_STATUS_PROTOCOLS],
-      ['bench-provider-status/1', 'bench-provider-status/2'],
-    )
   })
 })

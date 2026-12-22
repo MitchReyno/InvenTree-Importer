@@ -89,20 +89,112 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 - **WHEN** the tagged stock read is requested for its PK
 - **THEN** it reads that item with `tags=true` at the fixed stock path, and no other query is accepted.
 
+### Requirement: Target development profiles
+
+The development launcher SHALL default to the owned mock inventory and select the local or an external InvenTree only from explicit settings: `INTAKE_USE_LOCAL_INVENTREE=true` selects the local development InvenTree and `INTAKE_INVENTREE_URL` selects an external server. `INTAKE_USE_MOCK_INVENTREE=true` SHALL select the mock even when local or external settings are present. `INTAKE_INVENTREE_READ_ONLY` SHALL default to false for the mock and true otherwise.
+
+The local development InvenTree with `INTAKE_INVENTREE_READ_ONLY=false` SHALL be provisioned as a designated writable target using the local stack's writer token, and SHALL start an apply runner. External targets and read-only targets MUST start no apply worker and receive no executor deployment from the launcher; an external server becomes writable only through designation. Local and external targets start no fake inventory service.
+
+The mock SHALL be provisioned on `owned-fake-effects/5` in a new namespace. Development setup MUST NOT migrate a retained mock namespace whose runner holds an earlier effects capability; such a namespace fails setup's normal validation (`invalid_dev_profile`), and the developer starts with a fresh namespace.
+
+#### Scenario: External read-only target
+
+- **GIVEN** `INTAKE_INVENTREE_URL` set to a canonical HTTP(S) server origin without path, userinfo, query or fragment, and a printable `INTAKE_INVENTREE_TOKEN`
+- **WHEN** `pnpm dev` starts
+- **THEN** the token reaches only the API process, is not saved in retained state, and the namespace is bound to the origin and credential reference so changing either selects a different default namespace.
+
+#### Scenario: Derived credential reference
+
+- **GIVEN** an external URL and no `INTAKE_CREDENTIAL_REF`
+- **WHEN** the launcher resolves the target
+- **THEN** the credential reference is `inventree_` followed by the URL's host name, without the port, with characters outside `[A-Za-z0-9_-]` replaced by `_`, truncated to 128 characters; an explicit valid `INTAKE_CREDENTIAL_REF` is used instead.
+
+#### Scenario: Local development InvenTree
+
+- **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true`
+- **WHEN** the launcher starts
+- **THEN** it reads only from `http://127.0.0.1:4320` with the view-only reader token from private state, binds the namespace to the local instance ID, and refuses any supplied URL, credential reference, token or admin URL.
+
+#### Scenario: Writable local development InvenTree
+
+- **GIVEN** `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false`
+- **WHEN** `pnpm dev` starts
+- **THEN** reads still use the reader token. The local writer token reaches only the apply runner's private configuration. The deployment is designated for `http://127.0.0.1:4320` with `inventree-effects/2`, and the runner starts.
+
+#### Scenario: Mock takes precedence
+
+- **GIVEN** `INTAKE_USE_MOCK_INVENTREE=true` together with `INTAKE_USE_LOCAL_INVENTREE=true` or an external URL
+- **WHEN** the launcher resolves the target
+- **THEN** it selects the mock, ignores the local and external settings, and names the ignored settings in its startup output.
+
+#### Scenario: Mock explicitly disabled without a server
+
+- **GIVEN** `INTAKE_USE_MOCK_INVENTREE=false` and neither the local switch nor a URL
+- **WHEN** the launcher resolves the target
+- **THEN** it refuses with `inventree_server_required`.
+
+#### Scenario: Read-only mock
+
+- **GIVEN** the mock target and `INTAKE_INVENTREE_READ_ONLY=true`
+- **WHEN** `pnpm dev` starts
+- **THEN** the fake inventory serves reads, the API receives no executor deployment and no apply worker starts, so preparation cannot authorize an effect; the retained mock namespace is the same one the writable mock uses.
+
+#### Scenario: Writes to a real server
+
+- **GIVEN** an external target and `INTAKE_INVENTREE_READ_ONLY=false`
+- **WHEN** the launcher resolves the target
+- **THEN** it refuses with `inventree_writes_need_designation` before any setup, naming the designation command.
+
+#### Scenario: Owned fake target label
+
+- **GIVEN** the mock target, the writable local development InvenTree, a designated external server, or a read-only local or external target
+- **WHEN** connection status is read
+- **THEN** `target.kind` is `owned_test` for the mock, `configured` otherwise, and `target.writes` is `owned_test`, `local_inventree`, `designated_server` or `none` respectively.
+
+#### Scenario: Incomplete external settings
+
+- **GIVEN** a URL without a token, a token without a URL, a non-origin URL, an invalid credential reference, or both the local switch and a URL without the mock override
+- **WHEN** the launcher resolves the target
+- **THEN** it refuses with a fixed error code that does not include the supplied values; the local switch with a URL fails with `conflicting_development_target_settings`.
+
+#### Scenario: Profile selection
+
+- **GIVEN** no inventory settings, `INTAKE_USE_LOCAL_INVENTREE=true`, or `INTAKE_INVENTREE_URL` with a token
+- **WHEN** the launcher resolves the target
+- **THEN** it selects the mock, the local development InvenTree or the external server respectively, and passes the child processes the same internal target values (`fake`, `local-inventree`, `read-only`) as before, so existing namespaces stay bound.
+
+### Requirement: Designation creates one bound deployment
+
+A successful designation SHALL create the deployment, the private external gate and its enabled activation in one step, bound to the target and context, the exact origin, the writer user's identity, and the build and capability.
+
+A second designation for the same target SHALL be refused while a deployment for it still holds write authority.
+
+#### Scenario: Designate the local development InvenTree
+
+- **GIVEN** the local stack at `http://127.0.0.1:4320` with its `intake-writer` token
+- **WHEN** designation runs
+- **THEN** it reads the API version and the token's user and roles, and creates one `inventree-effects/2` deployment with an enabled activation bound to that origin and user.
+
+#### Scenario: Designating again
+
+- **GIVEN** a designated target whose deployment has a queued run
+- **WHEN** designation runs again for that target
+- **THEN** it refuses with `designation_exists` and changes nothing.
+
 ## ADDED Requirements
 
-### Requirement: Next build for a designated target
+### Requirement: Designation on the fifth version
 
-A designated target SHALL reach `/5` only through the effects cutover, as an `inventree-effects/2` deployment provisioned by `pnpm apply:designate --next-build` under its existing designation. This is not a second designation and is exempt from `designation_exists`. The step SHALL check the server version and the writer's roles again, and SHALL refuse with `writer_identity_changed`, creating nothing, when the writer differs from the one bound at designation.
+Designation SHALL provision an `inventree-effects/2` deployment for a target with no designation. A target already designated on `inventree-effects/1` MUST NOT be moved to `/5` in place: designating it again SHALL refuse with `designation_exists`, creating nothing. It reaches `/5` only after the intake database holding its designation is wiped and it is designated again.
 
-#### Scenario: Next build for a designated target
+#### Scenario: New designation on the fifth version
 
-- **GIVEN** a designated target on `inventree-effects/1`
-- **WHEN** the operator provisions the next build for it
-- **THEN** the server and writer are checked again, one `inventree-effects/2` deployment is created under the existing designation, and the cutover's fence and switch apply as for owned targets.
+- **GIVEN** a target with no designation and a server that passes designation's checks
+- **WHEN** the operator designates it
+- **THEN** one `inventree-effects/2` deployment and its designation row are created.
 
-#### Scenario: Writer changed before the next build
+#### Scenario: Target designated on the fourth version
 
-- **GIVEN** a target designated with user `intake-writer`, and a runner token now for `admin`
-- **WHEN** the next build is provisioned
-- **THEN** it refuses with `writer_identity_changed` and creates nothing.
+- **GIVEN** a target designated on `inventree-effects/1`
+- **WHEN** the operator designates it again
+- **THEN** it refuses with `designation_exists`, creates nothing, and the target stays on `/4` until its intake database is wiped.

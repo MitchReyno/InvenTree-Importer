@@ -607,7 +607,6 @@ intake-server/src/db/stream.repository.ts unit-test
 intake-server/src/db/targets.repository.ts integration-test
 intake-server/src/db/targets.repository.ts unit-test
 intake-server/src/dev/connection-limit.ts unit-test
-intake-server/src/dev/effects-migration.ts unit-test
 intake-server/src/dev/fake-main.ts unit-test
 intake-server/src/dev/local-inventree.ts unit-test
 intake-server/src/dev/local-writer.ts integration-test
@@ -618,7 +617,6 @@ intake-server/src/dev/pg-identity.ts unit-test
 intake-server/src/dev/readonly-setup.ts integration-test
 intake-server/src/dev/readonly-setup.ts unit-test
 intake-server/src/dev/retained-grants.ts unit-test
-intake-server/src/dev/setup-refusal.ts unit-test
 intake-server/src/dev/setup.ts integration-test
 intake-server/src/dev/setup.ts unit-test
 intake-server/src/digest.ts unit-test

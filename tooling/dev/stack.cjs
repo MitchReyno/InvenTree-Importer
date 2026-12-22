@@ -30,9 +30,10 @@ function apiTargetEnv(target, state, key, { readOnly } = {}) {
     throw new Error('read_only_decision_required')
   }
   if (state.version === 1) {
+    // The fake's reader token; the API never gets its writer token, which only the runner uses.
     return {
       INTAKE_CREDENTIAL_REF: 'owned_development',
-      INTAKE_DEV_API_KEY: state.runnerConfig.profile.credential,
+      INTAKE_DEV_API_KEY: state.readKey,
       INTAKE_READ_ORIGIN: state.runnerConfig.profile.origin,
       ...(readOnly ? {} : { INTAKE_DEPLOYMENT_ID: state.runnerConfig.deploymentId }),
     }

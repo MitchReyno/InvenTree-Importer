@@ -599,6 +599,7 @@ function stockItems(query: URLSearchParams): MatchPage {
         SELECT part.pk FROM fake_match_part part JOIN tree ON part.variant_of = tree.pk
         WHERE $2::boolean
       )
+      -- TODO(#1141): lists only seeded stock, not stock the import created in fake_stock.
       SELECT * FROM fake_match_stock
       WHERE ($1::bigint IS NULL OR part IN (SELECT pk FROM tree))
         AND ($3::text IS NULL OR lower(batch) = lower($3))

@@ -28,7 +28,6 @@ import {
 } from './credentials/claude-credential.ts'
 import { claudeStatusReader, codexStatusReader } from './credentials/credential-status.ts'
 import {
-  LEGACY_STATUS_PROTOCOLS,
   STATUS_PROTOCOL,
   serveProviderStatus,
   type StatusReader,
@@ -206,7 +205,7 @@ describe('shared-vm-provider-status', () => {
     root: string,
     port: number,
     provider: string,
-    protocol: string = LEGACY_STATUS_PROTOCOLS[0],
+    protocol: string = 'bench-provider-status/1',
   ) {
     const socket = connectTls({
       ...(await pairing(join(root, 'bench-guest'))),
