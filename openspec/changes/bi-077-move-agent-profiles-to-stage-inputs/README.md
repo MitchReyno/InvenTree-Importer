@@ -1,6 +1,8 @@
 # bi-077-move-agent-profiles-to-stage-inputs
 
-Make every agent profile seal `bench-intake-input/7` stage inputs, so no configuration can start a `/6` session. Mitch decided on 2026-12-21 to move everything to `/7` rather than keep the `/6` pipeline for the opt-in profiles. Brief only; no proposal yet.
+Make every agent profile seal `bench-intake-input/7` stage inputs, so no configuration can start a `/6` session. Mitch decided on 2026-12-21 to move everything to `/7` rather than keep the `/6` pipeline for the opt-in profiles.
+
+Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided the three open questions below on 2026-12-22 (design A1 to A3, [notes](notes.md#decisions)). On 2026-12-23 he decided to retire the synthetic bridge instead of moving it to `/7` (design A4, D6), so the brief's "Synthetic bridge on `/7`" item below is superseded.
 
 ## Why
 
