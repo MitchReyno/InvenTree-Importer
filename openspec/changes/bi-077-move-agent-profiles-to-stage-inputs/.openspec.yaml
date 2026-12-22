@@ -11,7 +11,8 @@ x-planning:
   # with its contract readers, migration, parity test, release and web-source
   # rule (L); the synthetic bridge with lot groups across the VM, the run-route
   # rule, the fixture field and the image rebuild (L); and the cutover with the
-  # launcher, entry points, smoke harness, docs and wipe (M).
+  # launcher, entry points, smoke harness, docs and wipe (M). XL assumes the
+  # bridge is kept (design option A); retiring it (option B, M) makes it L.
   size: XL
   decision: Planned
   prerequisites: []
@@ -27,5 +28,5 @@ x-planning:
     updates BI-010's blocker text to name `native-agent/3`.
   intent: Make every agent profile seal `/7` stage inputs, so no configuration
     can start a `/6` session. A host stage profile replaces `native-agent/2`,
-    the synthetic route through the VM bridge seals `/7`, and
+    the synthetic route through the VM bridge seals `/7` or is retired (open for Mitch), and
     `shared-vm-agent/1` is retired.

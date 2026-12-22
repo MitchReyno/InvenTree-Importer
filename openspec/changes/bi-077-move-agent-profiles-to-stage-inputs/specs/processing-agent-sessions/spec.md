@@ -25,8 +25,8 @@ Provider sessions run directly on the host SHALL run under `native-agent/3`, whi
 #### Scenario: Host Research without web
 
 - **GIVEN** a `native-agent/3` Research session in full mode whose brief and evidence hold no datasheet
-- **WHEN** it publishes `research/1` citing a datasheet URL
-- **THEN** the publication is refused as `web_source_unavailable`, a correctable result, nothing is stored, and the session can publish again citing only delivered evidence, notes and proposals
+- **WHEN** it publishes `research/1` with a `datasheet.url`
+- **THEN** the publication is refused as `web_source_unavailable`, a correctable result, nothing is stored, and the session can publish again citing only delivered evidence, notes and proposals; a datasheet given as a retained batch PDF (`datasheet.version`) with delivered sources is accepted
 
 ## MODIFIED Requirements
 
@@ -102,25 +102,25 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Host citation right after a fetch
 
-- **GIVEN** a `native-agent/3` session whose fetch_evidence reply carrying a photo has been written in full
+- **GIVEN** a `native-agent/3` session on a `/7` input whose `fetch_evidence` reply is `ok`, carries an image content block and a `view_seq`, and has been written in full
 - **WHEN** its next tool call publishes a proposal citing that photo
 - **THEN** the call runs after the release commits and the citation is accepted
 
 #### Scenario: Host reply not written
 
-- **GIVEN** a `native-agent/3` session whose connection closes before a fetch_evidence reply carrying a photo is written in full
+- **GIVEN** a `native-agent/3` session on a `/7` input whose connection closes before an `ok` `fetch_evidence` reply carrying an image content block and a `view_seq` is written in full
 - **WHEN** the session later cites that photo without fetching it again
 - **THEN** the citation is refused as unreleased
 
 #### Scenario: Synthetic bridge citation
 
-- **GIVEN** a synthetic `/7` Research session on the VM bridge whose fetch of its lot's first photo returned an image
+- **GIVEN** a synthetic `/7` Research session on the VM bridge whose `fetch_evidence` of its lot's first photo returned an `ok` result with an image content block and a `view_seq`
 - **WHEN** it publishes `research/1` citing that photo
 - **THEN** the citation is accepted, because the coordinator recorded the release after sending the fetch's delivery details to the guest
 
 #### Scenario: Synthetic bridge send fails
 
-- **GIVEN** a synthetic `/7` session on the VM bridge whose guest connection closes before the coordinator finishes sending a fetch's result
+- **GIVEN** a synthetic `/7` session on the VM bridge whose guest connection closes before the coordinator finishes sending an `ok` `fetch_evidence` result with an image content block and a `view_seq`
 - **WHEN** a later attempt or turn cites that photo without fetching it again
 - **THEN** the citation is refused as unreleased
 
@@ -143,7 +143,7 @@ Sessions without web tools SHALL receive no web guidance. A host session's base 
 
 ### Requirement: Agent-reported web page sources
 
-A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that cites a web page anywhere SHALL be refused as `web_source_unavailable`, a correctable result, and its `propose` description SHALL NOT offer web-page sources.
+A proposal MAY cite a web page by URL in its top-level sources, with an optional title and the time the agent says it read it. The app SHALL show such a source as reported by the agent, with no saved copy, and SHALL NOT treat it as verified evidence. A cited URL SHALL be an absolute `https` or `http` URL of at most 2048 characters. A session run on the host (`native-agent/3`) has no web access, so a `/7` publication from it that carries a web address in any field SHALL be refused as `web_source_unavailable`, a correctable result: a `web_page` source anywhere (top-level sources, a value's or an alternative's sources, identity evidence) or a `datasheet.url`. Its `propose` description SHALL NOT offer web-page sources or a datasheet URL.
 
 #### Scenario: Cited datasheet
 
@@ -160,5 +160,5 @@ A proposal MAY cite a web page by URL in its top-level sources, with an optional
 #### Scenario: Host session cites a web page
 
 - **GIVEN** a `native-agent/3` Research session
-- **WHEN** it proposes `research/1` with a web page in its top-level sources or a value citing one
-- **THEN** the tool server returns `web_source_unavailable`, nothing is stored, and a synthetic or VM session's identical proposal is still accepted
+- **WHEN** it proposes `research/1` listing a web page in its top-level sources with a value citing that page, or with a `datasheet.url`
+- **THEN** the tool server returns `web_source_unavailable`, nothing is stored, and a synthetic or VM session's identical proposal is still accepted, since the page it cites is listed among its own sources

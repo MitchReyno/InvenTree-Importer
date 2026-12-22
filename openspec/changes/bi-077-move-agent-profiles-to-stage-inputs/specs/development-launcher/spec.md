@@ -95,19 +95,19 @@ Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and tre
 
 ### Requirement: Launcher brings up the VM, tunnels and relays
 
-When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start one Claude and one Codex subscription relay on `INTAKE_VM_PORT`, each with built-in tools. It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
+When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start four relays on `INTAKE_VM_PORT`, one per provider route: Claude subscription (`INTAKE_VM_CLAUDE_SUBSCRIPTION=1`), Codex subscription (`INTAKE_VM_CODEX_SUBSCRIPTION=1`), Claude API key and Codex API key (`INTAKE_VM_API_KEY_PROVIDER=claude` or `codex`). Each relay SHALL carry only its own route's flag and SHALL run with built-in tools (`INTAKE_VM_BUILTIN_TOOLS=1`). It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
 
 #### Scenario: Stopped VM
 
 - **GIVEN** the named VM is stopped
 - **WHEN** `pnpm dev` starts with VM management
-- **THEN** it boots the VM, then starts both relays, and the app reports ready
+- **THEN** it boots the VM, then starts the four relays, and the app reports ready
 
 #### Scenario: Relays without tools
 
 - **GIVEN** real agents in the VM with VM management on, under any setting
 - **WHEN** the launcher starts the relays
-- **THEN** each relay runs with its provider's subscription flag and the built-in tools flag, and none runs without tools
+- **THEN** each of the four relays runs with its own route's flag (a subscription flag or `INTAKE_VM_API_KEY_PROVIDER`, never both) and the built-in tools flag, and none runs without tools
 
 #### Scenario: Credential paths are not proxied
 

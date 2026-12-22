@@ -15,7 +15,7 @@ While they do, every Processing change keeps a `/6` branch, the known issues rea
 The outcome: every profile a server can be configured with seals `/7`, so no configuration starts a `/6` session.
 
 - A host stage profile, `native-agent/3`, replaces `native-agent/2`: Claude Code or Codex on the host, the `/7` stage tools, its own base instructions, stage packs and guides with no web or guest-workspace lines, and no web access.
-- The synthetic route through the VM bridge seals `/7`, with the photo release `/7` citations need.
+- The synthetic route through the VM bridge either seals `/7`, with the photo release `/7` citations need, or is retired; Mitch has not decided which (design "Risks and open decisions").
 - `shared-vm-agent/1` and the `INTAKE_VM_AGENT_TOOLS` switch are retired: the launcher refuses the switch as unused, and the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile.
 
 ## Change identity and linked items
@@ -48,7 +48,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 In scope:
 
 - The `native-agent/3` profile: its contract variant with every reader, migration (profile row, three stage packs, guides), digests, host predicate, driver, photo release by the tool server, refusal of web-page sources in host publications, and tests.
-- The synthetic bridge on `/7`: route sealed from configuration, one rule for which worker runs a synthetic attempt, lot groups carried to the guest, release and hold in the coordinator, the guest's route check (fixes #506), a VM image rebuild, and a test-only field so the fixtures that use the bridge to select `/6` keep their pipeline until BI-011.
+- Option A, held for that decision: the synthetic bridge on `/7`: route sealed from configuration, one rule for which worker runs a synthetic attempt, lot groups carried to the guest, release and hold in the coordinator, the guest's route check (fixes #506), a VM image rebuild, and a test-only field so the fixtures that use the bridge to select `/6` keep their pipeline until BI-011.
 - Cutover: every selectable profile seals `/7`; the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile; the launcher selects `native-agent/3`, refuses `INTAKE_VM_AGENT_TOOLS` as unused from every command that loads settings, and always starts relays with the tool worker; the deployment smoke and the paired VM flow test move to `/4`.
 - Docs: `docs/development.md`, `docs/development-vm.md`, `.env.example`, `tooling/deployment/dispatch.md`, `intake-server/src/agents/worker.md`, `stages.md`, `agents/ARCHITECTURE.md` and the root `ARCHITECTURE.md` where they name a profile.
 - Wiping the development databases' batches when the cutover lands.
@@ -103,4 +103,6 @@ Mitch decided the brief's three open questions on 2026-12-22 ("go with the recom
 2. Host Research runs without web, as every host stage does today, accepting the quality limit; no per-profile stage gating.
 3. The host texts are `/4`'s with the web and guest-workspace lines removed and one no-web line added, as their own rows and digests.
 
-He also decided that BI-011's PR-F removes the plain provider route, that the pack changes in BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows once `native-agent/3` exists, and that BI-010's blocker text is updated with the retirement (task 5.7). No open question remains.
+He also decided that BI-011's PR-F removes the plain provider route, that the pack changes in BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows once `native-agent/3` exists, and that BI-010's blocker text is updated with the retirement (task 5.7).
+
+One question is open: keep the synthetic bridge and move it to `/7` (option A, PR-C) or retire it (option B, one smaller PR). The design sets out both, with sizes and the coverage B loses, and recommends B. PR-C's tasks are held until Mitch decides.

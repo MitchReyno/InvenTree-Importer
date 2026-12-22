@@ -34,4 +34,4 @@ A batch SHALL follow its Examine lead's sealed input version, or the configurati
 
 - **GIVEN** two lots whose Match allows Research, claimed together by one synthetic Research group on the VM bridge, sharing one photo
 - **WHEN** the guest runs the turn
-- **THEN** it runs the group turn the local driver runs: both lots publish their output, each call names its lot, and the group's inbox items are acknowledged with the read's token
+- **THEN** it runs the group turn the local driver runs: both lots publish their output, each call on the shared photo names the lot it is for, and the group's inbox items are acknowledged with the read's token

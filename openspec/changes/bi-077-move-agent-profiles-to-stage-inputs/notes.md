@@ -48,7 +48,7 @@ What was tried, and what was found:
 - **Release hold, every event order.** Abort, lost connection, retry, parallel request, slow or failed commit, worker restart: design "Release and route checks by event order". Found: the coordinator holds only its latest release (`releaseCommit` is overwritten), and the host design had copied that; two fetches finishing together could leave the first unheld. The host hold now waits for every pending release of the attempt. The bridge path is sequential, so one pending release suffices there.
 - **Route check.** Route changed between seal and claim (waits; dev only, wiped), replacement sealed after a change (mixed routes, each claimed by its own worker), `local` manifest at the guest (refused). No gap found.
 - **Pack parity, either order.** If a `/4` pack migration lands first, task 2.1 copies it and task 2.8 re-checks before merge; if this lands first, the parity test's message names the obligation (task 2.2).
-- **Agreement.** Proposal, design, tasks, notes, README and `.openspec.yaml` now record the decisions above. No "assumption" or open question is left.
+- **Agreement.** Proposal, design, tasks, notes, README and `.openspec.yaml` now record the decisions above. No "assumption" is left; the one open question is the synthetic bridge (see Open items).
 
 ## Review round 1 (Codex, 2026-12-22, on `e5563e82`)
 
@@ -86,14 +86,49 @@ What was tried, and what was found:
 ### Adversarial pass after round 1 (callers and consumers)
 
 - The test-only `sealInputVersion` reaches `configuredInputVersion` only; `processingConfig` never sets it, so a deployed server cannot. `lot-pipeline.ts` must forward it (added to the consumers).
-- Moving `processingConfig` before `if (db)` only adds the profile and route checks it already makes; it reads no database or secret, so no database-free start that works today starts failing for another reason.
+- Moving `processingConfig` before `if (db)` adds its profile and route checks to a database-free start. It reads no database. It does read `INTAKE_PROCESSING_CHANNEL_SECRET`, defaulting to empty without throwing, and it refuses an `INTAKE_SYNTHETIC_ROUTE` other than `local` or `bridge` (`unsupported_synthetic_route`), so a database-free start with a bad route value now fails too. That is intended: it is the refusal a database start already makes. (Corrected in round 2; this line first said it read no secret.)
 - `syntheticRunRoute` for a `/4` worker is irrelevant: `workerRuns` never lets a VM worker claim a synthetic attempt.
 - The D5b rule sits in the shared source check every publishing tool calls, so a later publishing tool (for example `revalidate-stale-lots-in-session`'s `keep_output`) inherits it.
 - `lots` frames: at most 20 members (`lots_per_session` maximum); the coordinator checks the encoded size against the guest's 4 MiB `frameLimit` before recording the child, so an oversized group fails before any guest effect.
 - The PR-C smoke still runs `shared-vm.functional` on the plain route until PR-D, since the plain route stays; PR-D converts it.
 
+## Review round 2 (Codex, 2026-12-23, on `b1496bf9`)
+
+11 blocking and 5 non-blocking findings. The same class as round 1: consumers and tests the plan did not trace. So the fix is a rule, not more list entries: design "Verification strategy" now has a tests rule, and each PR's first task (2.0, 4.0, 5.0) makes its contract or configuration change alone, runs typecheck, the fast suite and the integration and functional files a named `git grep` finds, and records every failure with its disposition here before going on. The plan keeps only the test consequences that need a design decision.
+
+Each finding was checked against the code before it was fixed. None was rejected.
+
+| #  | Finding | Verified | Disposition |
+| -- | ------- | -------- | ----------- |
+| 1  | `web_source_unavailable` is not in `SessionToolError` | `contracts/src/sessions.ts` union; `refusal.ts` requires it | D5b adds the literal in PR-B; tests go through the real tool response (task 2.0, TDD) |
+| 2  | `datasheet.url` bypasses the `web_page` check | `contracts/src/processing.ts` (`datasheet.url` reuses `WebPageSource.properties.url`; not a `web_page` source) | D5b is now one rule over a field list taken from the stage output schemas: a `web_page` source anywhere, plus `datasheet.url`. Examine and Images outputs carry neither. Regressions for a batch-PDF datasheet and notes-only provenance |
+| 3  | The host scenario's synthetic control would hit the unlisted-page refusal | Main spec "A Research value may cite a listed web page"; `handlers.service.ts` | Scenario uses a listed page; the host check runs before the listed-page check (D5b); spec ordering lists the requirement as unaffected |
+| 4  | `session-schema.integration.test.ts` asserts six profiles and the migration's row count | Lines 95–106 and 483 | Consumers row added (PR-B); task 2.0 names it as an expected change |
+| 5  | `sealInputVersion` on `/4` fixtures and route-switching callers | `processingFixture` defaults `bridge` for every profile; `lot-pipeline.ts` sets `local` to reach `/7`; the named tests | Option A only: honoured only for `synthetic-session/1`; one helper sets route and field (D6b) |
+| 6  | `manual-process.ts` starts the real `main.ts` from env, cannot inherit the field; Match hooks race | `manual-process.ts` sets `INTAKE_SYNTHETIC_ROUTE=bridge`; `processing/match/validation.service.ts` | Option A only: moves to `local` `/7` with Match served and a settled-Match wait (D6b). Under option B, unchanged |
+| 7  | The recovery envelope is 39 bytes larger than the command | `coordinator.ts` resends as `{"inspectTerminal":…,"requireReap":true}` | Option A only: size check on the recovery envelope with boundary tests (D6) |
+| 8  | Paired flow tests need a settled, Research-eligible Match for `/7` | `processing/match/start.service.ts` returns 409 `match_waiting` | Provider half: D7 and task 5.3 for `shared-vm.functional`. Synthetic half: option A only (D6b) |
+| 9  | `smoke-guard.test.cjs` builds journals with `plainTurn`; `dev-vm.test.cjs` asserts relay flags | `tooling/tests/smoke-guard.test.cjs`; `keeper/container-specs.mjs` tool peer mounts | D7, consumers row and task 5.3 |
+| 10 | `pnpm test:deployment:smoke` is syntax-only | `smoke-check.cjs`; real runs are `smoke.sh` on runner targets | D7 "How the smoke runs" names qualification rows O1 (`controlled-provider`), O2 (`controlled-lifecycle`) and O3, the keeper and image prerequisites; gates in tasks fixed |
+| 11 | The launcher delta named two subscription relays; `vm.cjs` starts four routes | `tooling/dev/vm.cjs` routes; `relay.mjs` rejects a key with a subscription flag | Delta names the four routes, each with only its own flag, all with tools. The main spec's "Default on" scenario says "both relays" too; outside the requirements this change modifies, so PR-Z corrects it at sync (task 6.4) |
+| N1 | "each call names its lot" is too broad | Lot selection applies to shared photos | Scenario narrowed to calls on the shared photo |
+| N2 | Release preconditions missing from scenarios | D5 and D6 release only for `/7`, `ok`, image block and `view_seq` | The four release scenarios state them |
+| N3 | Wrong command reader; D5b's handler change not in "Effect on other changes"; spec ordering omits the web-source requirement | `agents/session/session-execution.service.ts` validates `ProcessingCommandV5` | All three corrected |
+| N4 | "No open question remains" contradicts the bridge decision | — | Design, proposal, README and notes now name the bridge as the one open question |
+| N5 | Notes said `processingConfig` reads no secret | `config.ts` reads `INTAKE_PROCESSING_CHANNEL_SECRET` and validates the route | Corrected above |
+
+**Bridge rationale corrected.** Round 1's recommendation said the bridge was "the only VM path tested without a provider". That is false: the runner's `controlled-provider` and `controlled-lifecycle` targets replace both CLIs, and `smoke.sh`'s modes run `/4` tool sessions on them. Design "Risks and open decisions" now sets out keep (A) and retire (B) as two complete options, verified from code (launcher resolution, coordinator routing, relay offers, the scenario modes' relay flags, fixture plumbing), and recommends B. Not decided; for Mitch.
+
+### Adversarial pass after round 2
+
+- **D5b field list.** Searched `contracts/src` for `WebPageSource`, `web_page` and `url`. The `web_page` walk covers every `researchSources` and `researchValueSources` array, whatever its path, so a future value field inherits the rule; `datasheet.url` is the only bare URL field in a stage output. History entries (`external_url`, `web_read`) are app-written. Free text stays instruction-only.
+- **Order of host and listed-page checks.** With the host check first, a host proposal citing an unlisted page gets `web_source_unavailable`, not the listed-page error; both are correctable and the host has no page to list, so the more specific host error is the useful one.
+- **Option B's fixture claim.** `session-worker-main.ts` already refuses `bridge` without a VM pairing; with B no worker has one, so a `bridge` input is sealed but never claimed. Fixtures run sessions in process (`processingFixture`) or not at all (`manual-process.ts` starts only the web process), so they keep `/6` behaviour.
+- **Scenario modes and the general lane.** `smoke.sh` exports `INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1` for the controlled and scenario modes, and `vm-smoke-world.ts` drives `shared-vm-agent/4`; only the default mode's flagless relay offers `none none plain`.
+- **Tests rule.** Each first task's search terms are the identifiers its PR changes; a term missed there can leave an integration or functional file unrun locally, which CI's full tiers then catch before merge.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Synthetic bridge scope.** Round 1 grew PR-C to L and the change to XL. Design "Risks and open decisions" sets out keeping the bridge (recommended) or retiring it, for Mitch to decide.
+- **Synthetic bridge: keep or retire (open, for Mitch).** Design "Risks and open decisions" sets out option A (keep on `/7`, PR-C size L, change XL) and option B (retire, one M PR, change L), with what each removes or still needs and the coverage B loses. Recommendation: B. PR-C's tasks are held until Mitch decides.
