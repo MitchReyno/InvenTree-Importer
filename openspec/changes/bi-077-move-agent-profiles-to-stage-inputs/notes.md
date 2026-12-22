@@ -146,10 +146,10 @@ No other main requirement names a synthetic VM session. Searched the same terms 
 
 **Other changes** (searched their plans on `main` and on draft PRs #1143 and #1148 for synthetic, bridge, general relay, `none none` and `INTAKE_SYNTHETIC_ROUTE`). Design "Effect on other changes" lists what each owner must change. None is edited here.
 - **BI-011 (#1148).** PR-F's acceptance keeps "the synthetic bridge's `none none plain` lane"; it should now refuse every plain offer. Its `/6` removal also takes the test-only `bridge` value and the claim's `bridge` wait.
-- **BI-034.** Its rule says a dropped guest profile needs a new schema identifier. Its owner decides how its frozen corpus treats `synthetic-session/1`.
+- **BI-034.** Its rule says a dropped guest profile needs a new schema identifier. Settled by the no-compatibility rule (round 3): if its PR-C1 lands first, PR-C removes the synthetic corpus entry without a new identifier.
 - **BI-032.** Its delta adds a scenario about "no relay connected for a synthetic session's route". Its owner drops or rewords it; PR-Z here removes it if BI-032 syncs first.
 - **BI-040.** Its merged work includes the synthetic journals check and `catalogRoute`'s synthetic guest route, both removed by PR-C. Its open tasks name neither.
-- **BI-078 and BI-080 (#1143).** BI-078 waits for a "release hold in the synthetic tool path" and lists `shared-vm-synthetic-failure`. BI-080 expects a route comparison in the claim and a kept pairing check. All are gone or different now.
+- **BI-078 and BI-080 (#1143).** BI-078 waits for a "release hold in the synthetic tool path" and lists `shared-vm-synthetic-failure`. BI-080 expects a route comparison in the claim and a kept pairing check. All are gone or different now. BI-080 has since been cancelled into BI-031's optional task 9, and BI-078 may shrink to its guest services PR; design "Effect on other changes" is worded to hold either way.
 
 ### Adversarial pass after the rewrite (readers of what is removed; what still needs the general lane)
 
@@ -157,14 +157,39 @@ No other main requirement names a synthetic VM session. Searched the same terms 
 - **Readers the first draft missed.** The guest's non-VM branch requiring lane route `none` (`guest-turn.ts`), `guest-main.ts`'s `none` default, `lane-binding.ts`'s `ROUTES`, and tests that bind lanes on route `none`: `shared-vm-protected-hosts.test.ts`, `vm-hops.ts`, `tooling/tests/turn-keeper-specs.test.cjs` and `turn-keeper.test.cjs`. All were added to D6 and to task 4.0's search.
 - **Deployment default.** `host-runner.compose.yaml` sets `INTAKE_SYNTHETIC_ROUTE` to `bridge` by default, even under `/4`. With `processingConfig` refusing `bridge`, the deployment would stop starting, so PR-C drops both lines.
 - **`main.ts` order.** The database-free refusal is needed for the bridge route in PR-C, so the `processingConfig` move happens there, before PR-D's profile refusals.
-- **Upgrade with a recorded synthetic VM child.** No lane remains to reap it. Expected `agent_vm_unavailable`; no compatibility added. The PR body says to finish turns or wipe first.
+- **Upgrade with a recorded synthetic VM child.** No lane remains to reap it. Round 3 corrected the outcome to `agent_reap_confirmation_required` at worker start; no compatibility added. The PR body says to finish turns or wipe first.
 - **Fixtures.** Test configs are object literals (`tests/support/processing.ts`) and never reach `processingConfig`, so the test-only `bridge` value keeps them on `/6`. `manual-process.ts` is the one env-started fixture, and it moves to `/7`.
 - **`ask-resume` on the fake.** `ask-steps` and `crash` live in `work()`, reached by both CLIs' guest paths. `steppedQuestion` parses a `/6` JSON opening, so the fake gains `settings.subjectId`. `settings.toolProfile` reports guest built-ins as `guest-tools` mode does.
 - **`session_route: 'bridge'`** remains the `/4` input's route (`session-input.ts`) and is unrelated. Task 4.7 records it as such.
+
+## Review round 3 (Codex, 2026-12-23, on `e27c36de`)
+
+6 blocking and 4 non-blocking findings. Each was checked against the code before it was fixed. None was rejected.
+
+| #  | Finding | Verified | Disposition |
+| -- | ------- | -------- | ----------- |
+| 1  | `ask-resume` reads by `after_seq`, but a `/7` group acknowledges by `read_token`; steering could deliver the answer instead | `handlers.service.ts` group branch of `read_inbox` (`readGroupInbox` with `read_token`); `lot-delivery.service.ts` | D6: the fake passes the previous `read_token`, steering is off, and the test asserts an empty pending inbox and one provider session. `smokeWorld` calls `runSessionTurn` directly, so worker wake-up stays on the host `local` worker case, which gains a proposal relying on the answer (task 4.2) |
+| 2  | VM runs not walked for the state after PR-D: O1's fake reports no built-ins on a key tool lane, whose mount is not `tool-sessions` | `session-agent.cjs` (built-ins only with `toolProfile` or `guest-tools`); `writeSessionFile` hard-codes `tool-sessions`; `sessionDirectory` gives key routes `<route>-key-<role>-sessions` | D7 run table: PR-D writes `toolProfile` into each key worker's mount, installs `browser-seccomp.json` in the default mode, and checks the supervisors' journals (task 5.3) |
+| 3  | L1 and `credentials.md` relay instructions not updated | `qualification.md` L1 (plain subscription relays, tools unset); `credentials.md` ordinary relay, `pnpm dev` line, key relay text | PR-C: no flagless relay, both switches for `pnpm dev`; PR-D: every relay with tools, L1 on the tool lane (tasks 4.8, 5.4) |
+| 4  | `session-worker.functional` stays `vm-mounted` with no smoke script naming it | `placement.json` entry; `check.cjs` `unmounted-vm-entry`; `KEPT_ON_NODE_TEST`; `test:functional:mounted` | PR-C moves it to `src/agents/session/session-worker-main.functional.test.ts` on Vitest, as `session-worker-main.media-removal.functional.test.ts` is; valid in either PR-B/PR-C order (D6, tasks 2.6, 4.6). The new `ask-resume` file is registered `vm-mounted` (task 4.1) |
+| 5  | Launcher scenarios use a configuration the plan refuses | "VM pairing required", "VM pairing defaults" and "VM credential management" set VM on with mock agents at their default | Every delta scenario checked (below). Also fixed: "Credential paths are not proxied", "Explicit values win", "Pairing follows the state directory" (real VM agents), and "Cited datasheet" (public pages on, which WebFetch needs) |
+| 6  | D5b names `valuePages`, which skips top-level sources; `mpn_evidence` is research-identity/1 | `valuePages` walks values only; `proposalCitations` (`processing/provenance.ts`) covers top-level, values and `match_notes`, and `requireDeliveredSources` skips `web_page` there | The host refusal goes in that loop before the skip; regressions add a top-level-only web page and move `mpn_evidence` to research-identity/1 (D5b, tasks 2.5 and TDD) |
+| N1 | Release scenarios and the sequence oracle treat authority as per view | `releasedPages` (`photo-release.service.ts`) grants per version and page across views | Requirement text and two scenarios qualified; oracle states per-page authority |
+| N2 | `turn-policy.ts` gives route `none` to a manifest without `agent` | `turns/turn-policy.ts` lines 40–42 | Added to D6's removal table: a policy requires an admitted provider manifest |
+| N3 | Upgrade outcome and the "15 s otherwise" row are wrong | `heldCapacityVerdict` keeps a VM child without proof (`vm_reap_unconfirmed`); `requireFreeCapacity` throws `agent_reap_confirmation_required` | D6 upgrade corrected; "otherwise" is the plain provider route until BI-011 |
+| N4 | `manual-process` browser fixtures are not run by `test:files` | `e2e/package.json`, `run-media-pg.cjs` `browser`, `preview:manual`, `preview:attachments` | Task 4.5 names the commands; D6 and Risks no longer say the first task runs them |
+
+Coordinator decisions folded in: BI-034's frozen corpus loses the synthetic entry without a new schema identifier if its PR-C1 lands first (design "Effect on other changes"); BI-080 is cancelled into BI-031's optional task 9 and BI-078 may shrink, so those references now hold either way; BI-011 (#1148) has been told to refuse every plain lane and remove the test-only `bridge` value.
+
+**Delta scenario sweep.** Every GIVEN in the four deltas was checked against the plan's refusals (scripted VM agents, bridge route, retired profiles and switches, host web addresses). Refused configurations were found only in the launcher scenarios listed under finding 5; "Cited datasheet" needed public pages on. The others name a selectable configuration or a state the code can still reach (an older coordinator's synthetic manifest, a pre-PR-D VM conversation).
+
+**Pre-review impact check.** Readers of what changed: the worker test path (tasks 2.6, 5 verification, core flows table, D6 note covering old-path mentions); `smoke.sh`'s first relay, which O2's controlled branch still needs; `writeSessionFile`'s callers (scenario modes keep `tool-sessions`); `proposalCitations`' other readers (`retained.service.ts`, history entries) are unchanged because the refusal is host-only and in the tool path. Searches: `git grep -n "session-worker.functional"` over the change (every match updated or covered by D6's path note); `git grep -n "BI-080\|BI-034\|PR-C1"` over the change (every match updated).
+
+**Adversarial pass (run walks and deltas).** Walked O1, O2, O3, `ask-resume`, L1 and `credentials.md` for after PR-C and after PR-D (design D7 table). Found: removing the default mode's general relay must not remove the controlled branch's first relay, since `smoke.sh` starts it before that branch (folded into the table and task 4.6); a key tool lane in O1 needs the seccomp file the default mode never installs (folded); L1's live case after PR-D gets `-egress` only with public pages on. Tried the PR-B/PR-C orders for the moved worker test and for D5b's site (unaffected by PR-C). Tried each launcher scenario with the default mock switch; the six that set VM on are fixed.
 
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078, BI-080) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here.
-- **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C asks its owner how the frozen guest corpus treats the dropped synthetic profile.
+- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078, BI-031 task 9) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
+- **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).

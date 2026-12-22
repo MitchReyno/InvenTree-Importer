@@ -100,7 +100,7 @@ The number of agent sessions actively running provider turns SHALL be limited by
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
 
-For `/7` sessions, delivery authority SHALL be a release recorded for the view on the current attempt. A recorded release SHALL survive a worker restart for that attempt; a view without one SHALL be fetched again.
+For `/7` sessions, delivery authority SHALL be a release recorded on the current attempt for a view of the cited version and page; any released view of that page grants it. A recorded release SHALL survive a worker restart for that attempt; a page with no released view SHALL be fetched again.
 
 The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply that is not written in full or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
 
@@ -118,9 +118,9 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Released view after a restart
 
-- **GIVEN** a `/7` session whose fetch of a photo has a recorded release, and another fetch whose release was never recorded
+- **GIVEN** a `/7` session whose fetch of one photo has a recorded release, and whose only fetch of another photo has no recorded release
 - **WHEN** the worker restarts and the same attempt continues and cites both
-- **THEN** the released view's citation is accepted, and the other is refused until the photo is fetched again.
+- **THEN** the first photo's citation is accepted, and the second is refused until that photo is fetched again.
 
 #### Scenario: Host citation right after a fetch
 
@@ -130,7 +130,7 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Host reply not written
 
-- **GIVEN** a `native-agent/3` session on a `/7` input whose connection closes before an `ok` `fetch_evidence` reply carrying an image content block and a `view_seq` is written in full
+- **GIVEN** a `native-agent/3` session on a `/7` input with no released view of a photo, whose connection closes before an `ok` `fetch_evidence` reply of that photo carrying an image content block and a `view_seq` is written in full
 - **WHEN** the session later cites that photo without fetching it again
 - **THEN** the citation is refused as unreleased
 
@@ -157,7 +157,7 @@ A proposal MAY cite a web page by URL in its top-level sources, with an optional
 
 #### Scenario: Cited datasheet
 
-- **GIVEN** a VM Research session that read a datasheet with WebFetch
+- **GIVEN** a VM Research session sealed with public web pages on that read a datasheet with WebFetch
 - **WHEN** it proposes an identity citing that URL
 - **THEN** the proposal is accepted without the URL counting as delivered evidence, its source chip reads "Web page" marked agent-reported, and the session page lists the URL as a web read linked to that proposal.
 

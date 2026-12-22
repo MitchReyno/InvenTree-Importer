@@ -25,19 +25,19 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: VM pairing required
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
 - **WHEN** the launcher resolves the profile
 - **THEN** it refuses with `invalid_vm_launch_setting` before any setup, naming `INTAKE_VM_PORT`.
 
 #### Scenario: VM pairing defaults
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
 - **WHEN** the launcher resolves the profile
 - **THEN** it uses the default pairing directory and port 14313 instead of refusing.
 
 #### Scenario: VM credential management
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` or the VM switch off
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
 - **WHEN** the UI process starts
 - **THEN** it proxies no `/personal-runner` path; credential changes go through the intake API.
 
@@ -117,7 +117,7 @@ When it manages the VM, the launcher SHALL, before the agent worker starts, boot
 
 #### Scenario: Credential paths are not proxied
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` or the VM switch off
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
 - **WHEN** the UI process starts
 - **THEN** it does not proxy `/personal-runner/claude` or `/personal-runner/codex`
 
@@ -139,7 +139,7 @@ With agents in the VM, the development launcher SHALL default `INTAKE_VM_PORT` t
 
 #### Scenario: Explicit values win
 
-- **GIVEN** `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) with `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
 - **WHEN** `pnpm dev` starts
 - **THEN** it uses those values, and the summary does not mark them as defaults
 
@@ -151,7 +151,7 @@ With agents in the VM, the development launcher SHALL default `INTAKE_VM_PORT` t
 
 #### Scenario: Pairing follows the state directory
 
-- **GIVEN** `INTAKE_DEV_STATE` names another private directory and `INTAKE_VM_PAIR` is unset
+- **GIVEN** real agents in the VM, `INTAKE_DEV_STATE` naming another private directory and `INTAKE_VM_PAIR` unset
 - **WHEN** the launcher resolves the pairing directory
 - **THEN** it uses `vm-pair` inside that directory
 
