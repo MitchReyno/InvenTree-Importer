@@ -109,7 +109,7 @@ One deleted-record 404 for a Part or stock item, in any read or check the run jo
 - **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it.
 - **`targetDeleted`**, on each effect never sent that would be written to it, whether the Part was created, reused or existing. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
 
-An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Until InvenTree has given that answer, a new Part's parameter, manufacturer or supplier create can still be sent, because those re-read only their template or company.
+An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Until InvenTree has given that answer, a new Part's parameter, manufacturer or supplier create can still be sent, because those re-read only their template or company (#1160).
 
 ## Effects plan 4: barcode attribution, real replies and stock attachments
 

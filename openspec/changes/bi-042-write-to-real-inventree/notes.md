@@ -161,7 +161,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
 - \#1153 (merged code): an effect left unknown with its PK, whose own record is then deleted, never settles. It covers a create, since `inspectKnownEffect` records only that it is missing (found by reading the code during the #632 fix; not reproduced), and an attachment, datasheet or parameter fill whose Part or stock item still exists, since `settleDeletedParent` needs both gone (`deleted-part-effects.integration.test.ts` shows it staying unknown). Marked `TODO(#1153)` in `effects-apply.service.ts` and `deleted-parent.service.ts`.
 - \#1157 (merged code): an update of an existing Part (an image or a parameter value) interrupted after it was sent and before its result was kept, as by a crash, stays unknown with no PK, so no check is offered and its source stays blocked. It needs no deletion. Marked `TODO(#1157)` in `effects-state.service.ts`; `deleted-part-effects-sequence.integration.test.ts` exempts it by name.
-- For the coordinator to triage, merged code with no issue yet: a new Part's parameter create re-reads its template but not its Part, so one sent after the Part was deleted, and before any read has said so, is stored on no Part and confirmed. Its manufacturer and supplier creates re-read only the company (design "Risks and open decisions", "A Part deleted before InvenTree has said so"). Reproduced for the parameter against the fake, with the round 2 rule disabled; the other two are read from the code.
+- \#1160 (merged code): a new Part's parameter create re-reads its template but not its Part, so one sent after the Part was deleted, and before any read has said so, is stored on no Part and confirmed. Its manufacturer and supplier creates re-read only the company (design "Risks and open decisions", "A Part deleted before InvenTree has said so"). Reproduced for the parameter against the fake, with the round 2 rule disabled; the other two are read from the code. Marked `TODO(#1160)` in `effects-preconditions.service.ts`.
 - \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
@@ -870,4 +870,19 @@ Codex raised six findings. The coordinator triaged them; five are fixed here and
 - A verification of an effect already sent, after the Part's own create was found deleted.
 - 480 seeded sequences (240 seeds under each of `/3` and `/4`) with the per-effect counts, whose default seeds now also reach an effect barred by a deleted Part.
 
-Found: the parameter, manufacturer and supplier window in the open items above. The proof can't close it, since nothing has read the Part yet.
+Found: the parameter, manufacturer and supplier window, now #1160. The proof can't close it, since nothing has read the Part yet.
+
+### Third pre-review pass (#632 fix, head `b68e1725`), 2026-12-23
+
+Made by the coordinator, who read the whole diff `dec06e53..b68e1725`.
+
+**Checked:**
+
+- `recordUsable` and `resumable` at every reader, against the conditions they replaced.
+- `targetDeleted` is set only on effects never sent, so a verification still runs.
+- The skip in apply's loop, against recovery.
+- Digests are checked before a 404 counts as proof.
+- Existing, reused and created Parts, and stock items.
+- A later lot moved to another Part still prepares.
+
+**Found:** no code defect. The window the implementer reported is filed as #1160 (Medium).
