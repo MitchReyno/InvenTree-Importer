@@ -4,18 +4,19 @@ import {
   NOTED_EVIDENCE,
   NOTED_EVIDENCE_NOTE,
   NOTED_INSTRUCTION,
+  NOTED_LOT_NOTE,
   notedMedia,
 } from '#test/support/noted-media.ts'
 import { projectBrief, type BriefFacts } from './brief.service.ts'
 
 describe('projected brief', () => {
-  test('a note keeps the group or evidence it is about, and a blank one is left out', () => {
+  test('a note keeps the lot, group or evidence it is about, and a blank photo note is left out', () => {
     const { capture, media, descriptor } = notedMedia()
     const input = sessionLeadInputManifest(capture, descriptor, {
       id: 'synthetic-session/1',
       web: { public_pages: false, prefer_datasheets: false },
     })
-    // What `readBriefFacts` returns for a batch with no lots and no agent work yet.
+    // What `readBriefFacts` returns for an operator's batch no agent has worked on.
     const facts: BriefFacts = {
       instructions: [NOTED_INSTRUCTION],
       questions: [],
@@ -33,11 +34,12 @@ describe('projected brief', () => {
 
     const notes = brief.entries.flatMap((entry) => (entry.kind === 'note' ? [entry] : []))
     assert.deepEqual(
-      notes.map((entry) => [entry.note_id, entry.group_id, entry.evidence_id]),
+      notes.map((entry) => [entry.note_id, entry.subject_id, entry.group_id, entry.evidence_id]),
       [
-        [capture.notes[0].id, null, null],
-        [NOTED_INSTRUCTION.id, NOTED_INSTRUCTION.groupId, null],
-        [NOTED_EVIDENCE_NOTE, null, NOTED_EVIDENCE],
+        [capture.notes[0].id, null, null, null],
+        [NOTED_LOT_NOTE, capture.lots[0].id, null, null],
+        [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.groupId, null],
+        [NOTED_EVIDENCE_NOTE, null, null, NOTED_EVIDENCE],
       ],
     )
   })

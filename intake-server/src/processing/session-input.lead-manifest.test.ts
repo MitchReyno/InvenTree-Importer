@@ -9,7 +9,12 @@ import {
   sessionLeadInputManifest,
   stageInputManifest,
 } from '#/processing/session-input.ts'
-import { NOTED_EVIDENCE_NOTE, NOTED_INSTRUCTION, notedMedia } from '#test/support/noted-media.ts'
+import {
+  NOTED_EVIDENCE_NOTE,
+  NOTED_INSTRUCTION,
+  NOTED_LOT_NOTE,
+  notedMedia,
+} from '#test/support/noted-media.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 
 describe('session lead input manifest', () => {
@@ -72,7 +77,7 @@ describe('session lead input manifest', () => {
     assert.deepEqual<unknown>(decodeSessionInput(input.bytes, input.digest), manifest)
   })
 
-  test('notes on groups and evidence join the capture notes, without the blank ones', () => {
+  test('notes on groups and evidence join the capture notes, without a blank photo note', () => {
     const { capture, descriptor } = notedMedia()
 
     const manifest = sessionLeadInputManifest(capture, descriptor, SYNTHETIC)
@@ -80,7 +85,8 @@ describe('session lead input manifest', () => {
     assert.deepEqual(
       manifest.notes.map(({ id, subject_id, text }) => [id, subject_id, text]),
       [
-        [capture.notes[0].id, null, 'Two bags from one order.'],
+        [capture.notes[0].id, null, ''],
+        [NOTED_LOT_NOTE, capture.lots[0].id, 'Counted 17 by hand.'],
         [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.text],
         [NOTED_EVIDENCE_NOTE, null, 'Blurred label.'],
       ],

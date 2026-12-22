@@ -1,9 +1,18 @@
-import { type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
-import { captureSnapshot, checked, testId, TEST_IDS } from '@invimport/contracts/testing'
+import type { MediaSnapshotDto } from '@invimport/contracts'
+import {
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  checked,
+  nextCapture,
+  testId,
+  TEST_IDS,
+} from '@invimport/contracts/testing'
 import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
 
-const REVISION = '11'
-const EDITED_AT = '2026-11-02T01:00:00.000Z'
+const LOT_ADDED_AT = '2026-11-02T01:00:00.000Z'
+const INSTRUCTED_AT = '2026-11-02T02:00:00.000Z'
+const NOTED_AT = '2026-11-02T03:00:00.000Z'
 
 /** The one instruction the batch holds; its group's media note is this same row. */
 export const NOTED_INSTRUCTION = {
@@ -11,45 +20,18 @@ export const NOTED_INSTRUCTION = {
   groupId: testId('4', 2),
   text: 'All from one reel.',
 }
+export const NOTED_LOT_NOTE = testId('4', 6)
 export const NOTED_EVIDENCE = testId('5', 2)
 export const NOTED_EVIDENCE_NOTE = testId('4', 3)
 
-/**
- * A batch with no lots, its three photos and their notes, after eleven revisions: creation, three
- * uploads, two groups (`group`), two moves into them (`move`), the first group's instruction
- * (`recordInstruction` in `capture/operator-commands.service.ts`) and two photo notes, the second
- * of them blank (`evidence_note` in `media/edit.service.ts`). Each raises the revision by one, and
- * a note's version is the revision that saved it.
- */
-export function notedMedia() {
-  const capture: CaptureSnapshotDto = captureSnapshot({
-    revision: REVISION,
-    cursor: { stream_id: TEST_IDS.stream, sequence: REVISION },
-    notes: [
-      {
-        id: TEST_IDS.note,
-        subject_id: null,
-        text: 'Two bags from one order.',
-        actor_id: TEST_IDS.actor,
-        created_at: '2026-11-02T00:00:00.000Z',
-        producer: 'human',
-      },
-    ],
-  })
+type Evidence = MediaSnapshotDto['evidence'][number]
 
-  const note = (id: string, version: string, text: string) => ({
-    id,
-    version,
-    text,
-    actor_id: capture.actor_id,
-    created_at: EDITED_AT,
-  })
-
-  /** A decoded one-page photo. */
-  const photo = (n: number, groupId: string | null): MediaSnapshotDto['evidence'][number] => ({
+/** Evidence holding one uploaded and decoded single-page photo. */
+export function decodedPhoto(n: number, placed: Partial<Evidence> = {}): Evidence {
+  return {
     id: testId('5', n),
     label: `Photo ${n}`,
-    group_id: groupId,
+    group_id: null,
     linked_subject_ids: [],
     versions: [
       {
@@ -65,23 +47,73 @@ export function notedMedia() {
         pages: [{ page: 1, width: 640, height: 480, preview_id: testId('7', n) }],
       },
     ],
+    ...placed,
+  }
+}
+
+/**
+ * An operator's batch with one noted lot and three photos, two of them in groups. The steps, in
+ * order, with the counters each raises:
+ * - Capture creates the batch and adds the lot (Capture revision 2).
+ * - Media takes three uploads, two groups and two moves (media revision 1 to 8), each with an
+ *   event, and each photo's decode adds another (`media_prepared` in `media/worker.service.ts`).
+ * - The first group's instruction is a Capture edit, so its version is Capture revision 3
+ *   (`recordInstruction` in `capture/operator-commands.service.ts`).
+ * - Two photo notes, the second blank, are media edits, so their versions are media revisions 9
+ *   and 10 (`retainEvidenceNote` in `media/context.service.ts`).
+ */
+export function notedMedia() {
+  const created = captureSnapshot()
+  const withLot = nextCapture(created, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    updated_at: LOT_ADDED_AT,
+    lots: [captureLot()],
+    notes: [
+      ...read.notes,
+      captureNote({
+        id: NOTED_LOT_NOTE,
+        subject_id: TEST_IDS.lot,
+        text: 'Counted 17 by hand.',
+        created_at: LOT_ADDED_AT,
+      }),
+    ],
+  }))
+  const withPhotos = nextCapture(withLot, { events: 10 })
+  const instructed = nextCapture(withPhotos, { events: 1, batch: 1 }, (read) => ({
+    ...read,
+    updated_at: INSTRUCTED_AT,
+  }))
+  const capture = nextCapture(instructed, { events: 2 })
+
+  const photoNote = (id: string, version: string, text: string) => ({
+    id,
+    version,
+    text,
+    actor_id: capture.actor_id,
+    created_at: NOTED_AT,
   })
 
   const quietGroup = testId('4', 4)
   const media = checked('MediaSnapshot', {
     batch_id: capture.id,
-    revision: REVISION,
+    revision: '10',
     evidence: [
-      photo(1, NOTED_INSTRUCTION.groupId),
-      { ...photo(2, null), note: note(NOTED_EVIDENCE_NOTE, '10', 'Blurred label.') },
-      { ...photo(3, quietGroup), note: note(testId('4', 5), REVISION, '  ') },
+      decodedPhoto(1, { group_id: NOTED_INSTRUCTION.groupId }),
+      decodedPhoto(2, { note: photoNote(NOTED_EVIDENCE_NOTE, '9', 'Blurred label.') }),
+      decodedPhoto(3, { group_id: quietGroup, note: photoNote(testId('4', 5), '10', '  ') }),
     ],
     attachments: [],
     groups: [
       {
         id: NOTED_INSTRUCTION.groupId,
         label: 'Bag 1',
-        note: note(NOTED_INSTRUCTION.id, '9', NOTED_INSTRUCTION.text),
+        note: {
+          id: NOTED_INSTRUCTION.id,
+          version: instructed.revision,
+          text: NOTED_INSTRUCTION.text,
+          actor_id: capture.actor_id,
+          created_at: INSTRUCTED_AT,
+        },
       },
       { id: quietGroup, label: 'Bag 2' },
     ],

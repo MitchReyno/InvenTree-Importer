@@ -1,8 +1,16 @@
 import { assert, test, describe, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import {
+  lotLocationGroups,
+  validate,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+} from '@invimport/contracts'
+import { captureNote } from '@invimport/contracts/testing'
 import { canonical } from '@invimport/contracts/json'
 import { materialize, unresolvedWarnings, usesLocationDraft } from '#/review/model.ts'
+import { scopeMediaInputs } from '#/media/inputs.service.ts'
+import { decodedPhoto } from '#test/support/noted-media.ts'
 import {
   EMPTY_REVIEW_CONTEXT,
   type CaptureReviewContext,
@@ -79,6 +87,7 @@ describe('operator-review-model', () => {
         },
       ],
       notes: [
+        captureNote({ id: randomUUID(), actor_id: actor }),
         {
           id: randomUUID(),
           subject_id: lotA,
@@ -159,15 +168,25 @@ describe('operator-review-model', () => {
     const assigned = capture.defaults.location
     assert.ok(assigned.mode === 'set')
     const group = randomUUID()
-    const linked = new Map([[lotA.id, [group]]])
+    // One photo of lot A, in the group: its lot digest, linked subject and groups all come from it.
+    const media: MediaSnapshotDto = {
+      batch_id: capture.id,
+      revision: '5',
+      evidence: [decodedPhoto(1, { group_id: group, linked_subject_ids: [lotA.id] })],
+      attachments: [],
+      groups: [{ id: group, label: 'Bag 1' }],
+      derivations: [],
+    }
+    validate('MediaSnapshot', media)
+    const digests = new Map([[lotA.id, scopeMediaInputs(media, [lotA.id]).digest.toString('hex')]])
     const sourceOf = (lotId: string) => {
       const material = materialize(
         capture,
         [lotId],
-        new Map(),
+        digests,
         EMPTY_REVIEW_CONTEXT,
-        new Set(),
-        linked,
+        new Set([lotA.id]),
+        lotLocationGroups(media.evidence),
       )
       const review = material.subjects.find((value) => value.subjectId === lotId)!
       return JSON.parse(review.bytes.toString('utf8')).facts.locationSource

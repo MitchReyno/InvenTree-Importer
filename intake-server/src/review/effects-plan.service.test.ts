@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest'
-import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import { legacyContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { testId } from '@invimport/contracts/testing'
+import { captureNote, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/db/authority.ts'
 import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
@@ -28,9 +28,16 @@ describe('effects plan', () => {
     recipe: null,
   }
 
-  /** The vector batch with a new location and a new supplier chosen in its settings. */
-  function draftSnapshot(): CaptureSnapshotDto {
+  /** The vector batch with the note every batch is created with, which the frozen vector lacks. */
+  function plainSnapshot(): CaptureSnapshotDto {
     const snapshot = structuredClone(reviewVectorSnapshot)
+    snapshot.notes.unshift(captureNote({ actor_id: snapshot.actor_id }))
+    return snapshot
+  }
+
+  /** The plain batch with a new location and a new supplier chosen in its settings. */
+  function draftSnapshot(): CaptureSnapshotDto {
+    const snapshot = plainSnapshot()
     const parent = snapshot.defaults.location
     assert.ok(parent.mode === 'set')
     const saved = {
@@ -71,6 +78,15 @@ describe('effects plan', () => {
       ...saved,
     }
     snapshot.defaults.location = { mode: 'unset' }
+    // A settings save keeps the context it implies (`applyIntent` in `capture/settings-intent.service.ts`).
+    snapshot.context = [
+      {
+        id: testId('a', 6),
+        subject_id: null,
+        value: legacyContextFromIntent(snapshot.settings_intent.value),
+        ...saved,
+      },
+    ]
     validate('CaptureSnapshot', snapshot)
     return snapshot
   }
@@ -148,7 +164,7 @@ describe('effects plan', () => {
   })
 
   test('a deployment that cannot create records plans a lot at an existing location', async () => {
-    const plan = await decodedPlan(1, material(reviewVectorSnapshot))
+    const plan = await decodedPlan(1, material(plainSnapshot()))
 
     assert.deepEqual([plan.effects, plan.evidence], [[], []])
     assert.strictEqual(plan.operations[0].location, '43')

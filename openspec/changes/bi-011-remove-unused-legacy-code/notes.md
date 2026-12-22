@@ -377,6 +377,20 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 
 - **Shared cause.** B1 to B7 are one class: hand-built states no writer produces. The rule applied to every fixture this PR's tests add is to build it from a checked builder or the real producer, and to pass the result through its real reader.
 
+## PR-H review round 7 (Codex, at `cb4bad40`)
+
+4 blocking and 1 non-blocking, all valid and all in fixtures or tests.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1 | The notes fixture used one counter for Capture, media and the event stream | `nextCapture` steps the Capture revision and cursor; media revisions are counted apart |
+| B2 | A chosen supplier draft lacked the batch context its save writes | Derived with `legacyContextFromIntent` |
+| B3 | Two review snapshots lacked the batch's creation note | Added in the tests; the frozen vector is unchanged |
+| B4 | A lot's group had no evidence behind it | One media snapshot gives the digest, linked subject and groups |
+| N1 | The processing tests no longer checked a lot note's subject | The fixture has a noted lot, and both tests check its subject |
+
+- **Not converging, and the change made.** Rounds 6 and 7 found one class: fixture values that disagree with each other. Each value that depends on another is now computed from it by the shipped function or the checked step builder, not typed in.
+
 ## Open items
 
 - #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.
