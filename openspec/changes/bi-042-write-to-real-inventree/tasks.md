@@ -26,7 +26,7 @@
 | 3. Designation, migration and writer identity   | Behaviour, migration    | Task 2; task 1 for role names              | "Designating a writable InvenTree", "Designation creates one bound deployment", "Runner write credential"                                                                                                                                                                                                                                                                  |
 | 4. The fake follows InvenTree 1.5.0 for `/4`    | Test support            | Task 1                                     | D10                                                                                                                                                                                                                                                                                                                                                                        |
 | 5. `bench-effects-plan/4` execution             | Behaviour               | Tasks 2–4                                  | "Apply supported capability scope", "Apply unknown outcomes block further creates", "Apply real stock attribution", "Apply real response shapes", "Apply real stock attachments", "Apply links only to unkeyed items", "Attachments within the server's upload limit", "Apply original-run recovery", "Parameter fills create or update", "Target semantic read allowlist" |
-| 6. Cutover generalised and mock on `/4`         | Behaviour               | Task 5; BI-022 PR-G2c merged               | "Apply supported capability scope" (fourth-version scenario)                                                                                                                                                                                                                                                                                                               |
+| 6. Mock on `/4`                                 | Behaviour               | Task 5                                     | "Apply supported capability scope" (fourth-version scenario), "Target development profiles" (mock on `/4`)                                                                                                                                                                                                                                                         |
 | 7. Writable local profile, readiness and labels | Behaviour, UI           | Tasks 3, 5                                 | "Target development profiles", "Operations liveness and readiness", "Safe target details and navigation", "InvenTree and appearance sections", "Ready to add", "Added"                                                                                                                                                                                                     |
 | 8. Local qualification and documentation        | Verification, docs      | Tasks 6, 7                                 | Design verification row "Local qualification"                                                                                                                                                                                                                                                                                                                              |
 | 9. Sync specs and archive                       | Lifecycle               | Every other bundle merged; BI-022 archived | –                                                                                                                                                                                                                                                                                                                                                                          |
@@ -39,7 +39,7 @@
 | PR-B   | Designated profile, manifest gating, designation command, migration and writer identity                                                                                                       | Tasks 2, 3              | Together they give a target authority to write, and no `/4` plan exists yet to use it | PR-A                                       | `main`; `feat/bi-042-write-to-real-inventree-designation`; `feat(bi-042-write-to-real-inventree): designate a writable InvenTree`              | Fast, PG and process tests for the touched files; zero forbidden sends; migration check; review; CI                                                                                                                        |
 | PR-C   | Conformant fake for `/4`                                                                                                                                                                      | Task 4                  | Test-support change reviewable on its own against the recorded behaviour              | PR-A                                       | `main`; `test/bi-042-write-to-real-inventree-fake`; `test(bi-042-write-to-real-inventree): make the fake follow InvenTree 1.5.0`               | Each behaviour cites its source; existing fake tests unchanged; review; CI                                                                                                                                                 |
 | PR-D   | `/4` plan, attribution, reply decoding, stock attachments and preparation                                                                                                                     | Task 5                  | One plan version and its executor belong together                                     | PR-B, PR-C                                 | `main`; `feat/bi-042-write-to-real-inventree-effects-4`; `feat(bi-042-write-to-real-inventree): apply effects plan 4 with barcode attribution` | Seeded sequence test; `/1`–`/3` byte stability; PG tests; review; CI                                                                                                                                                       |
-| PR-E   | Cutover to the next build; `pnpm dev` mock on `/4`                                                                                                                                            | Task 6                  | Changes retained-target behaviour; reviewed apart from new code                       | PR-D; BI-022 PR-G2c                        | `main`; `feat/bi-042-write-to-real-inventree-cutover`; `feat(bi-042-write-to-real-inventree): cut targets over to effects plan 4`              | Cutover tests over the build list; dev setup test; review; CI                                                                                                                                                              |
+| PR-E   | `pnpm dev` mock on `/4`; an earlier-build mock fails validation, not migrated                                                                                                                 | Task 6                  | Changes how development state starts; reviewed apart from new code                    | PR-D                                       | `main`; `feat/bi-042-write-to-real-inventree-mock-effects-4`; `feat(bi-042-write-to-real-inventree): run the pnpm dev mock on effects plan 4`  | Dev state, refusal and setup tests; `/2`→`/3` cutover tests unchanged; review; CI                                                                                                                                          |
 | PR-F   | Writable local profile, readiness contract and UI labels                                                                                                                                      | Task 7                  | One operator-visible switch with its labels                                           | PR-B, PR-D                                 | `main`; `feat/bi-042-write-to-real-inventree-local-target`; `feat(bi-042-write-to-real-inventree): write to the local development InvenTree`   | Launcher, contract and frontend checks; review; CI                                                                                                                                                                         |
 | PR-G   | Local qualification evidence and documentation                                                                                                                                                | Task 8                  | Evidence for real-server claims, and docs that describe them                          | PR-E, PR-F                                 | `main`; `docs/bi-042-write-to-real-inventree-qualification`; `docs(bi-042-write-to-real-inventree): qualify writes on the local InvenTree`     | Qualification evidence attached to the PR; doc reference checks; review; CI                                                                                                                                                |
 | PR-Z   | Sync the delta specs into the main specs and archive the change. After this pull request merges into `main`, remove its worktrees and local branches. The change is fully archived only then. | Task 9                  | It closes the change once its delivered work has merged                               | Every other bundle merged; BI-022 archived | `main`; `docs/bi-042-write-to-real-inventree-archive`; `docs(bi-042-write-to-real-inventree): sync specs and archive`                          | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, after this pull request merges into `main`, its worktrees and local branches are removed and the change is fully archived, review, CI green |
@@ -245,7 +245,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 5.1 Baseline: run the supported-effects, stage-effects and record-effects PG tests.
 
-- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets until task 6 generalises the `0065` indexes.
+- [x] 5.2 RED: add the attribution, reply and attachment scenario tests, and the seeded sequence test with the event list above. The sequence test also lets a lost link commit late, before or after `resend_link`. Provision `/4` on fresh targets; task 6 then dropped the cutover to `/4` (D8).
 
 - [x] 5.3 GREEN: implement the plan version, manifests, migration and executor steps.
   - [x] 5.3.1 `/4` plan and decoder with `link_stock_barcode` and `stock_attachment`; parameter creates and fills sent with `model_type` "part", with `/3`'s bytes unchanged.
@@ -263,36 +263,37 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [ ] 5.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
-## 6. Cutover generalised and mock on `/4`
+## 6. Mock on `/4`
 
 - PR delivery: PR-E.
 
-- Outcome: A target moves from its earlier build to the next one under the existing fence, switch and verify-only rules. `pnpm dev`'s writable mock then runs `/4`.
+- Outcome: `pnpm dev`'s writable mock runs `owned-fake-effects/4` (`bench-effects-plan/4`), provisioned directly in a new namespace, with the fake answering as InvenTree 1.5.0. A retained mock namespace on an earlier build fails setup's normal validation with `invalid_dev_profile`, since only a `/4` mock passes; it is neither migrated nor specially refused (Mitch, 2026-12-22). The developer starts with a fresh `INTAKE_APP_STATE`. (D8)
 
 - Scope and approach:
-  - `execution/cutover-policy.service.ts` and `execution/cutover.service.ts` take an ordered build list instead of the `/3` constant;
-  - a migration generalises the `0065` partial indexes;
-  - `src/dev/setup.ts` provisions the mock on `/4` with the cutover;
-  - `review/cutover.service.ts` follows;
-  - **limit from task 5:** `execution/cutover.service.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment. A `/4` run whose only offer is `resend_link` (an unknown link, its read-back finding no owner) would not block the switch. No build follows `/4` yet, so this is unreachable until the build list goes past it; when it does, treat `resend_link` as a pending write.
+  - `src/dev/setup.ts` provisions a new mock namespace with `manualFixture({ fourth: true })` and stores the fake's reader token as the state's `readKey`;
+  - `src/dev/state.ts` accepts only a `/4` mock, so an `owned-fake-effects/1` or `/3` one fails with `invalid_dev_profile`; there is no dedicated refusal (Mitch, 2026-12-22);
+  - `src/dev/fake-main.ts` runs the fake's `inventree-1.5.0` behaviour, and the launcher gives the API the reader token;
+  - the dev `/1`→`/3` migration (`src/dev/effects-migration.ts`), its verify-only child, its retained-runner bind and its launch gate go, since nothing can reach them now;
+  - no cutover to `/4`: the `/2`→`/3` cutover code stays as it is, with no build list and no change to migration `0065`'s indexes;
+  - **limit from task 5:** `execution/cutover.service.ts`'s `earlierRunFinding` counts a write offer only as a `none` effect or an untouched attachment, so a `/4` run whose only offer is `resend_link` would not block a switch. No cutover from `/4` exists or is planned here, so nothing reaches it. A later change that switches a target from `/4` must count `resend_link` as a pending write.
 
-- Prerequisites: task 5; BI-022 PR-G2c merged (its `/3` activation and cutover run).
+- Prerequisites: task 5.
 
-- Acceptance: "Owned fake moves to the fourth version", and the existing `/2`→`/3` scenarios still pass.
+- Acceptance: "Owned fake moves to the fourth version"; the existing `/2`→`/3` cutover scenarios still pass.
 
-- TDD approach: RED by parameterising the existing cutover tests over `/3`→`/4`; they fail on the hard-coded build. GREEN once generalised.
+- TDD approach: RED with a dev state test that accepts `/4` and fails a `/3` capability, a setup process test (a new namespace lands on `/4` and its fake answers the reader token as 1.5.0) and the launcher's API-environment test. GREEN by moving setup, state, fake and launcher to `/4`.
 
-- Verification: the cutover test files; the dev setup test; process tests for `pnpm dev` setup.
+- Verification: `src/dev/state.test.ts`, `src/dev/setup-refusal.test.ts`, `src/dev/setup.functional.test.ts`, `tooling/tests/dev-stack.test.cjs`, `tests/dev/dev-stack.functional.serial.test.ts` and the cutover and activation test files, each run alone.
 
-- Risks and decisions: a retained dev namespace with a `/3` deployment must cut over cleanly; test it with a retained namespace fixture.
+- Risks and decisions: Mitch's decision of 2026-12-21 removes backward compatibility for development state; see D8 and `notes.md`.
 
-- [ ] 6.1 Baseline: run the cutover tests.
+- [x] 6.1 RED: the dev state, refusal, setup and launcher tests fail on the `/1`→`/3` mock.
 
-- [ ] 6.2 RED: parameterise them over the build list.
+- [x] 6.2 GREEN: provision the mock on `/4` and remove the dev migration; an earlier build fails normal validation.
 
-- [ ] 6.3 GREEN: generalise the policy and indexes, and move the mock to `/4`.
+- [x] 6.3 Verify a `/3`-capability mock state fails validation, and the `/2`→`/3` cutover tests still pass.
 
-- [ ] 6.4 Verify a retained `/3` dev namespace cuts over, and an earlier run still verifies read-only.
+- [x] 6.4 Record what removing the remaining cutover machinery would take in `notes.md`, as a candidate follow-up.
 
 - [ ] 6.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
@@ -341,6 +342,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 - Outcome: Recorded evidence that a `/4` approval applies correctly to the local InvenTree 1.5.0, including a crash-and-recover case, plus documentation of what is and isn't qualified.
 
 - Scope and approach:
+  - Precondition: start from wiped development data. With every `pnpm dev` stopped, run `pnpm inventree:dev reset --yes --database-server`, which removes the local InvenTree's data and every intake dev database (Mitch approved wiping both on 2026-12-21), then `pnpm inventree:dev up`, which seeds the new InvenTree, so neither keeps state from before `/4`.
   - Precondition: adopt task 7's media proxy on the local stack. The first `pnpm inventree:dev up` after task 7 recreates `inventree-server` to move port 4320 to `inventree-proxy`, which briefly interrupts every session using the stack, so agree a time with them first. Task 7 ordered the two starts but could not rehearse the adoption: the tooling fixes the Compose project name, the database container name and the volume names, so a second stack would share them with the shared one. Check afterwards that `/api/` answers through the proxy and a token download of an attachment returns its bytes.
   - A scripted run on a freshly seeded local stack through the app:
     - one batch with a new Part, existing-Part stock, a stock image, a Part image and a gaps fill;
@@ -362,15 +364,15 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - Risks and decisions: if the run finds a defect, fix it in this PR when small, or reopen the owning task's PR scope, and record it in `notes.md`.
 
-- [ ] 8.1 Adopt the media proxy on the local stack (precondition above), then seed a fresh local stack and enable the writable local profile.
+- [x] 8.1 Wipe the local InvenTree and the intake dev databases, adopt the media proxy on the local stack (preconditions above), then seed the fresh stack and enable the writable local profile.
 
-- [ ] 8.2 Run the first batch and read every record back in InvenTree.
+- [x] 8.2 Run the first batch and read every record back in InvenTree.
 
-- [ ] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
+- [x] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
 
 - [ ] 8.4 Attach the evidence to the PR in a collapsed section.
 
-- [ ] 8.5 Update the architecture documents, keeping qualified and unqualified behaviour distinct.
+- [x] 8.5 Update the architecture documents, keeping qualified and unqualified behaviour distinct.
 
 - [ ] 8.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

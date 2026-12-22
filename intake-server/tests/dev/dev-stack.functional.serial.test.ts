@@ -314,7 +314,7 @@ describe('dev-stack', () => {
             INTAKE_TARGET_ID: legacy.identity.target,
             INTAKE_TARGET_CONTEXT_ID: legacy.identity.context,
             INTAKE_CREDENTIAL_REF: 'owned_legacy_fixture',
-            INTAKE_DEV_API_KEY: 'owned-fake-token',
+            INTAKE_DEV_API_KEY: legacy.readKey,
             INTAKE_BLOB_ROOT: legacy.blobRoot,
           },
           stdio: ['ignore', 'pipe', 'pipe'],

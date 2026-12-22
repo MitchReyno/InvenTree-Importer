@@ -3,7 +3,6 @@ import { claudeApiModels } from '#/agents/model-catalog/normalise.ts'
 import {
   COMMAND_ANSWER_LIMIT,
   COMMAND_PROTOCOL,
-  LEGACY_COMMAND_PROTOCOLS,
   guestCommandAnswer,
   listedPages,
 } from './credential-command.ts'
@@ -56,10 +55,9 @@ describe('shared-vm-credential-command-check-list', () => {
     assert.strictEqual(listedPages(large), null)
   })
 
-  test('the answer frame has the catalogue’s room; requests keep theirs; /3 is now outdated', () => {
+  test('the answer frame has the catalogue’s room; requests keep theirs; version 4', () => {
     assert.strictEqual(COMMAND_ANSWER_LIMIT, 64 * 1024)
     assert.strictEqual(COMMAND_PROTOCOL, 'bench-credential-command/4')
-    assert.include(LEGACY_COMMAND_PROTOCOLS, 'bench-credential-command/3')
   })
 
   test('a held answer carries the guest’s pages or the worker’s mark, never both or neither', () => {

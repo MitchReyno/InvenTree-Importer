@@ -169,17 +169,6 @@ export function selectDesignatedDeployment(pool: Pool, targetId: string) {
   )
 }
 
-export function selectRetainedRunnerTarget(
-  pool: Pool,
-  state: { runnerConfig: { deploymentId: string } },
-) {
-  return pool.query<{ target_id: string }>(
-    `SELECT d.target_id FROM executor_deployment d
-     JOIN executor_retained_deployment r ON r.deployment_id=d.id WHERE d.id=$1`,
-    [state.runnerConfig.deploymentId],
-  )
-}
-
 export function selectTargetDeployment(
   client: Pool | PoolClient,
   deploymentId: string,

@@ -399,7 +399,6 @@ async function main() {
       ...env,
       INTAKE_PROCESSING_PROFILE: resolved.profile,
       INTAKE_SYNTHETIC_ROUTE: resolved.syntheticRoute,
-      INTAKE_DEV_STAGE_CUTOVER: reapAgents ? 'reap' : '1',
       INTAKE_TARGET_PROFILE: target.kind,
       ...(target.kind === 'read-only'
         ? { INTAKE_READ_ORIGIN: target.origin, INTAKE_CREDENTIAL_REF: target.credentialRef }
@@ -557,14 +556,6 @@ async function main() {
           { INTAKE_RUNNER_CONFIG: applyRunnerConfigPath(state) },
           (text) => text.includes('manual runner ready'),
         ).ready()
-        if (state.version === 1 && state.verifyRunnerConfigPath) {
-          await child(
-            'apply-verify',
-            'src/review/runner/runner-main.ts',
-            { INTAKE_RUNNER_CONFIG: state.verifyRunnerConfigPath },
-            (text) => text.includes('manual runner ready'),
-          ).ready()
-        }
       }
       await child('media', 'src/dev/media-main.ts', { INTAKE_MEDIA_DECODER_IMAGE: image }, (text) =>
         text.includes('DEV_MEDIA_READY'),

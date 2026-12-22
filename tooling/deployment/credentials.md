@@ -100,7 +100,6 @@ If its startup check finds a stored value could be logged (either limit isn't `0
 
 When the earlier verify-only Apply runner and the stage writer share database roles, budget eight connections for their runner role and eight for their Apply role.
 With the session worker on the same scheduler role, allow twenty scheduler connections for the three processes, including SDK listeners and startup probes.
-The owned-fake development setup raises lower role limits when it activates the stage writer.
 
 The session worker opens one connection more than builds before raw output was kept, for raw output's store and sweep, and holds every connection open from startup rather than only while busy: the coordinator role's four for turns and one for raw output, the writer role's four when `INTAKE_AGENT_WRITER_DATABASE_URL` is set, and the scheduler's four (three system, one client).
 That is thirteen held at all times, or nine without the writer. Size the server's `max_connections`, net of its reserved slots, and any `CONNECTION LIMIT` on the database for those plus the API's and every other client's: the startup check counts only the room left when the worker starts, not connections the API opens later.

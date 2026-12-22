@@ -1,6 +1,6 @@
 # Implementation notes
 
-Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D, #649) adds `bench-effects-plan/4` and its executor. Task 7 (PR-F) makes the local stack writable from `pnpm dev`, adds its media proxy and says where approvals write. Tasks 6, 8 and 9 remain.
+Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stack as fixtures. Tasks 2 and 3 (PR-B, #608) add the designated profile, capability gates, designation command and writer identity check. Task 4 (PR-C, #613) makes the owned fake answer as InvenTree 1.5.0 for `/4`. Task 5 (PR-D, #649) adds `bench-effects-plan/4` and its executor. Task 7 (PR-F) makes the local stack writable from `pnpm dev`, adds its media proxy and says where approvals write. Task 6 (PR-E, #1145) runs the mock on `/4`. Task 8 (PR-G) qualified writes on the local stack on 2026-12-22 ("Local qualification run" below). Task 9 remains.
 
 ## Changes to the plan
 
@@ -42,7 +42,27 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 - **2026-12-11T14:22+11:00, task 7 (PR-F):** What the Added view says about an uncertain stock line follows the run's own plan, never the current connection: the run now carries its preparation's `capability`, and each stock line its `part_label` and `location_label` (`review/runs.service.ts`, from the approved preview). A plan before `/4` keeps "checked by its import reference"; a `/4` line, or a run that doesn't name its plan, never claims it. The workspace's `preparations` lists only unapproved ones, so it could never supply the labels. `writesTo` now only names the destination.
 
+- **2026-12-21T23:28+11:00, task 6 (PR-E):** Task 6 is rescoped by Mitch's decision of 2026-12-21: "We don't need to build in backward compatibility or cater for safe cutover — we can wipe databases freely." The generalised cutover (an ordered build list in `cutover-policy.service.ts` and `cutover.service.ts`, `review/cutover.service.ts`'s changes), the migration generalising `0065`'s partial indexes and the retained-`/3`-namespace cutover test are dropped. `pnpm dev`'s mock is provisioned directly on `/4` in a new namespace, and a retained `/1` or `/3` mock is refused (`development_state_earlier_effects_build`) with the reset that wipes it, changing nothing. BI-022 is archived, so it left task 6's prerequisites. Design D8, the state table, Migrations, Rollout and the Verification table, the proposal, the `apply-execution` scenario "Owned fake moves to the fourth version" and a new `inventory-target-protection` scenario, "Retained mock namespace on an earlier build", now say so. Task 8's precondition now wipes the local InvenTree and the intake dev databases with `pnpm inventree:dev reset --yes --database-server`, which Mitch approved.
+
+- **2026-12-21T23:28+11:00, task 6 (PR-E):** The existing `/2`→`/3` cutover and the packaged `effects-activation` command stay, since moving the mock to `/4` doesn't need them gone. What moving the mock removed: the dev `/1`→`/3` migration (`src/dev/effects-migration.ts`, its process test and `setup.stage-cutover.functional.test.ts`), the launcher's `apply-verify` child and `INTAKE_DEV_STAGE_CUTOVER` gate, the dev retained-runner bind (`bindRetainedRunner` and its test in `tests/execution/effects-cutover.functional.test.ts`), and the two exports only they used (`ownership.service.ts`'s `replaceDurably`, `deployments`' `selectRetainedRunnerTarget`). The dev migration's known issue #680 sat only in the removed file, so PR-E fixes it.
+
+- **2026-12-22T02:29+11:00, task 8 (PR-G):** The gaps fill exercised is the existing Part's image and datasheet, not a parameter fill: Match reported the seeded Part `SEED-IC-0001` missing only a datasheet and a Part image (`parameters_known`), so no `confirm_fill` was possible. Parameter fills stay unqualified on a real server.
+
+- **2026-12-22T02:29+11:00, task 8 (PR-G):** The crash killed the apply worker, the runner's physical child, not the runner process. A killed supervisor keeps its host claim with no recovery command (`execution/ARCHITECTURE.md`, physical ownership), so it would have blocked the recovery the task checks. The supervisor saw its child exit (`apply_interrupted_inspect_original_run`) and the run became recovery-required; `pnpm dev` was then stopped with SIGTERM and started again before the recovery. No product code or test hook was added.
+
+## Local qualification run
+
+- **2026-12-22T02:29+11:00, task 8.1:** No supervisor lock was held and the stack had been stopped for about nine days. `pnpm inventree:dev reset --yes --database-server` at 02:05 wiped InvenTree and every intake dev database and ran `up`, which adopted the proxy: `inventree-proxy` publishes `127.0.0.1:4320`, `inventree-server` nothing. Through the proxy, `GET /api/` answered 1.5.0 / API 530 (`Via: 1.1 Caddy`), and `/media/` answered 401 without a token and Caddy's 404 for a missing file with the reader token. Token downloads of real files were checked in 8.2, by the runner with the writer token and by the read-back with the reader token. `pnpm dev` then started writable (`INTAKE_USE_LOCAL_INVENTREE=true`, `INTAKE_INVENTREE_READ_ONLY=false`) and designated the stack (`manual runner ready (designated-inventree)`).
+- **2026-12-22T02:29+11:00, task 8.2:** Batch 1 (two lots) was approved and applied at 02:19–02:20 in one run: new Part 5 (`QUAL555N timer`) with stock item 5 (qty 3) and its image; stock item 6 (qty 5) on seeded Part 1 by Match's "fill what's missing", with Part 1's image and datasheet (attachment 1); stock photos as attachments 2 and 3; both items keyed and in Drawer A1 (location 2). The run settled complete with every effect confirmed. The reader-token read-back of the Parts, stock, attachments, images, key scans and location matched, and all five downloaded files matched their approved digests.
+- **2026-12-22T02:29+11:00, task 8.3:** Batch 2 (one lot, add stock to Part 1, qty 4, one photo). A read-only watcher on the run's journal stopped and killed the worker once `create_stock`'s result committed (journal #41, stock item 7) and before any link intent. After the restart the run offered `verify_effect` on the stock line and `resume_effect` on the never-sent link (a link never sent resumes; `resend_link` was not offered). The operator inspected the stock line (matches), resumed the link (sent once, confirmed by scan), then resumed the photo (attachment 4, digest matched). InvenTree held exactly one new stock item, 7, whose `barcode_hash` is the key's MD5 and which the key's scan names; the app's run settled complete with `confirmed_stock_ids` `["7"]`.
+- **Staged steps** (the app or scripted agents can't produce them): photos were rendered JPEGs of drawn packets, and the datasheet a one-page PDF; photo notes scripted the identities (`MPN=… MAKER=… ×N`); the operator API set the new Part's spec (`start_part`, category 49), the batch location, the lot quantities and the image selections. The Part image had to go through the API, because the scripted Images session proposes only a stock image and the Images page offers a Part image only for a proposed one. Match was answered through its API (`fill_gaps_1`, `add_stock_1`). Ready to add, approval, queueing and the three recoveries used the UI in headless Chromium.
+- **Evidence** (outcome views at 1920 wide, JSON read-backs, digest list and trimmed journals) is kept outside the repository for the PR.
+- **Observations, not defects:** the header said "No provider can run agents" while scripted sessions ran; the uploaded datasheet PDF became a lot of its own, which was left out of the selection; a resume continues only the selected effect, so the stock photo needed its own resume after the link.
+- **Stack ownership:** the reset and `up` ran from this change's worktree, so the stack's Compose working directory is that checkout. `up` from another checkout refuses with `inventree_dev_owned_by_other_checkout` until `pnpm inventree:dev down` runs here.
+
 ## Unexpected challenges
+
+- **2026-12-22T02:29+11:00, task 8.1:** The `up` after the reset, and one `pnpm inventree:dev seed` after it, both failed with `inventree_dev_seed_import_failed`. Run by hand, `invimport parameters --write` then succeeded, creating the last 40 of 158 templates, and the next `seed` finished cleanly (22 fixtures created). The seed discards the importer's output, so the cause of the first failures is unknown. Not fixed here; filed as #1149 (see "Open items").
 
 - **2026-12-11T04:38+11:00, task 1:** The shared local stack was already running for other work, so it was not reset to a fresh seed as task 1.1 says. The recording created its own category, location and Part, named `bi042-recording-<run>`, and wrote nothing else. The fixtures pin the PKs it got.
 
@@ -59,6 +79,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T13:51+11:00, task 7:** The proxy must answer at `127.0.0.1:4320`, the designated origin fixed in migration 0069 and the transport, because downloads go to the designated origin. The running stack publishes that port from `inventree-server`, which the hard rules for this session forbid recreating. The compose change (`inventree-proxy` publishes 4320; `inventree-server` publishes nothing) is committed but not applied; it takes effect at the next `pnpm inventree:dev up`, which recreates `inventree-server`. The recordings ran the same Caddyfile in a separate container beside the stack (on the stack's network, the data volume mounted read-only, loopback port 4329), removed afterwards; the stack's containers were not touched.
 
 - **2026-12-11T13:51+11:00, task 7:** The recording created only `bi04x-recording-51d508` records on the shared stack: category 126, location 11, Part 14 with an image, stock item 40 with attachment 15, and then created and deleted its own stock item 41, Part 15 and attachment 16 to record the deleted reads.
+
+- **2026-12-21T23:28+11:00, task 6 (PR-E):** BI-043 (`bi-043-import-parity-with-cli`) relies on "BI-042's generalised cutover" for `/4`→`/5` (its design "Cutover from /4 to /5", rollback, proposal prerequisites and task 8). Task 6 no longer builds it. BI-043's task 8 now carries a replan note; its design and proposal still describe the cutover and need reworking before that task starts.
 
 ## Decisions made during implementation
 
@@ -104,6 +126,17 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 - **2026-12-11T13:51+11:00, task 7 (PR-F):** RED was confirmed before the code for the recorded downloads (`pg/inventree-1.5.0-fake.test.ts`, 2 failing on the missing `Content-Disposition`), `recordGone` (2 failing), the proxy compose and CLI (2), the contracts (2), the apply target (missing module), connection status (2), the four UI labels (6), the launcher settings (2), the runner start (2) and the writer block in app state (1). `readLocalWriter`, `ensureLocalWriter` and the readiness assertions were written before their tests ran, so their tests passed on first run.
 
+- **2026-12-21T23:28+11:00, task 6 (PR-E):** The mock's state now stores `readKey`, the fake's reader token, and the launcher gives the API that token, since InvenTree 1.5.0's fake refuses unknown tokens and the writer token stays with the runner. The simplest honest behaviour for a retained earlier build is to refuse it in `parseDevState`, before setup touches the database, with a remedy line from `setup-refusal.ts`: wiping is the supported path and nothing in setup can half-migrate.
+
+- **2026-12-22, task 8:** Mitch accepted both of task 8's recommendations (see "Open items"): the held stock photo is captured as `bi-082-release-held-stock-photos`, and #632 is raised to Medium. Design "Risks and open decisions" now says so.
+  - **Search:** `git grep -n -iE "attach anyway|operator release|#632|issues/632"` over `openspec/` and every `ARCHITECTURE.md`, and a search for held-photo wording (`missing_or_changed`, "photo … held", "never sent") over the Markdown outside the archive. The matches that concern this decision:
+    - BI-042 `design.md:363` (the held photo, "owned by task 8") and `design.md:364` (#632 "Priority Low"): now wrong; updated.
+    - BI-042 `notes.md`, the open items on the held photo and #632: marked decided.
+    - BI-042 `design.md:204` ("left to #632"), `specs/apply-execution/spec.md:282–286` ("Stock line found changed before its photo") and `intake-server/src/execution/effects.md:135` ("Nothing releases an attachment held by a lot found changed"): describe behaviour, still correct; unchanged.
+    - BI-042 `tasks.md:354–355`: task 8's scope, which asked for the two decisions; still correct as scope; unchanged.
+    - BI-042 `notes.md`'s PR-D rounds 4 and 6 ("revisits #632's priority", "operator release"): dated review history; unchanged.
+  - No `ARCHITECTURE.md` mentions either.
+
 ## Open items
 
 - \#592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
@@ -114,13 +147,26 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test waits for a designated deployment that runs `/4`. `pnpm dev` can start one since task 7; task 8's local qualification owns the end-to-end run.
-- The shared local stack has not adopted the media proxy: the next `pnpm inventree:dev up` recreates `inventree-server` and then starts `inventree-proxy` on `127.0.0.1:4320`. Until then downloads on the stack still get 302, and a writable local run can't confirm attachments. Adoption is task 8's precondition; it was not rehearsed (see review round 1).
-- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"; task 8 decides whether an operator release is needed).
+- A full "run stays queued" scenario test (a changed writer refused with `writer_identity_changed` before any mutation) waits for a designated deployment that runs `/4`. It is still outstanding: task 8 exercised successful designated dispatch and crash recovery, not a changed writer, and `tests/execution/designation.functional.test.ts` covers the refusal with an identity stub and a `manual-no-dispatch` runner.
+- The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
+- A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
+  - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
+  - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
 - \#632 (merged code): a `/3` Part attachment left unknown whose Part was deleted offers only a verification that can't succeed, and the run stays `recovery_required`. `/3` and `/4` datasheet fills, Part images and parameter fills (stage effects) do the same. Marked `TODO(#632)` in `part-attachment-apply.service.ts` and `stage-effects-apply.service.ts`.
+  - **Decided by Mitch on 2026-12-22** (the same decision): #632's Priority is now Medium, and it is to be fixed before the first external server is designated.
+  - **Recommendation (2026-12-22T02:29+11:00, task 8):** raise #632 from Low to Medium and fix it before the first external server is designated. The qualification ran `/4` Part images and a datasheet fill against a real server through the stage-effects code #632 names. On a shared server other users can delete a Part, and a lost upload reply is likelier over a remote link than on loopback. The outcome blocks the source with no way out in the app (`source_history_unsettled`). It still needs two uncommon events in order, which is why Medium rather than High. The defect itself was not reproduced on the real server.
+- \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
-- The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It is unreachable while `/4` is the last build; task 6's scope now carries it.
+- The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
+- Candidate follow-up, removing the cutover and activation machinery now that development data is wiped rather than migrated (overlaps BI-011's "effects cutover and activation" candidate). Estimate, on `main` after PR-E:
+  - delete about 1,800 lines of source: `execution/cutover-policy.service.ts` (198), `cutover.service.ts` (228), `cutover-bind.service.ts` (110), `cutover.repository.ts` (162), `review/cutover.service.ts` (87), `operations/effects-activation.service.ts` (850) and its `-main.ts` (70), `operations/retained-apply*.ts` (69), `activation-lock.repository.ts` (27) and `dev/retained-grants.ts`;
+  - delete about 4,100 lines of tests: `tests/execution/effects-cutover*.functional.test.ts` (2,344), `tests/support/effects-cutover.ts` (231), `operations/effects-activation*.functional.test.ts` (1,504) and `dev/retained-grants.integration.test.ts`;
+  - edit about 15 readers: verify-only runner support (`runner-config.ts`, `runner-main.ts`, `runner.service.ts`), `authority.service.ts`, `verification-entry.service.ts`, `selection.service.ts`, the effects and attachment recovery services, `deployments.repository.ts`, `ownership.service.ts`, `execution/grants.ts`, `designate.service.ts`, `tooling/dev/wipe-batches.cjs`, the `apply-verify` and `apply-upgrade` Compose profiles and `tooling/deployment/release.md`;
+  - one forward migration dropping `executor_retained_deployment` and the fence state, and replacing `0065`'s partial unique indexes with one deployment per target (checking `0069`'s references), plus `execution/cutover.md` and the architecture sections that cite it.
+  - About a medium change: roughly 6,000 lines removed, mostly tests. A retained `/2` or `/3` target would then need wiping, which the decision allows.
 - Cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
+- \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
+- \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
 
 ## Review rounds
 
@@ -484,3 +530,245 @@ Clean. One optional minor, fixed in its own commit: if `pg_advisory_unlock` fail
 ### Rebase onto the moved test layout, 2026-12-11T15:28+11:00
 
 Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on their moved files, and its two new tests now sit where #652's rules put them: `tests/pg/dev-local-writer.test.ts` is `src/dev/dev-local-writer.integration.test.ts` (it calls the writer setup directly and starts no entry point, beside `dev-retained-grants`), and `tests/record-gone.test.ts` is `src/execution/response.test.ts` (it tests `src/execution/response.ts`). Paths in the entries above are as they were when written.
+
+### Pre-review pass (task 6, `d987f070`), 2026-12-21
+
+Made by the coordinator, on `d987f070`, before the first review round.
+
+**What the change does:**
+- The mock is provisioned on `owned-fake-effects/4`, with the 1.5.0 fake and the web reading with the reader token.
+- A `/1` or `/3` mock state is refused with `development_state_earlier_effects_build`, with a remedy naming the reset.
+- The launcher's cutover guard and `apply-verify` child are removed.
+
+**Tried:**
+- References to the removed names (`INTAKE_DEV_STAGE_CUTOVER`, `migrateDevEffects`, `bindRetainedRunner`, `selectRetainedRunnerTarget`, `development_cutover_restart_required`): none remain. `verifyRunnerConfigPath` and `effectsRunnerConfigNames` remain only in the real-deployment effects activation, which is out of scope. `replaceDurably` matches are a different function in shared-vm credentials. `apply-verify` remains only in `tooling/deployment/host-apply.compose.yaml`.
+- Retained capabilities: dev mock states could only hold `/1` or `/3` before, because the old parse accepted no other. A `/2` mock state can't exist, so the generic `invalid_dev_profile` for unknown values is right.
+- The remedy works:
+  - `reset --yes --database-server` removes the database volume.
+  - Default mock state lives under `app-<server id>`, so the next start makes a new namespace.
+  - With `INTAKE_APP_STATE` set, the reset refuses, and the remedy and docs say to choose a new directory.
+- A launcher started before the upgrade and reloading children: its old `stack.cjs` would give the API the fake's writer token rather than `readKey`. This is accepted under D8. It's a fake token on the owned mock, and the guard that stopped it was cutover machinery.
+
+**Left for review:**
+- `src/dev/state.ts` now imports `tests/fixtures/inventree-1.5.0-tokens.ts`. `setup.ts` already imports `tests/support/manual.ts`; check this against the guidelines.
+- Does the 1.5.0 fake give the reader token every read the web makes on the mock, including media and Part images?
+
+### Review round 1 (task 6, `6bb40391`), 2026-12-22T00:02+11:00
+
+Codex reviewed `6bb40391`. The coordinator verified nine blocking findings and one non-blocking one. All are fixed in the next commit except finding 2, which is stopped for a decision.
+
+**Findings and fixes:**
+1. With `INTAKE_DEV_ADMIN_URL` set, the namespace's database is on that server (`pg-identity.ts`, `serverIdentity`), which the reset never reaches. `setupRefusal` now takes the environment setup runs with and names only a new `INTAKE_APP_STATE` in that case, never the URL. `docs/development.md`, BI-042's development-profiles requirement and its scenario, D8's fake-targets line and task 6's note name both remedies. Unit tests cover both cases, and the process test (which sets `INTAKE_DEV_ADMIN_URL`) expects the new-directory remedy and no reset.
+2. Capture's location and supplier pickers (`GET /api/stock/location/?…` and `GET /api/company/?is_supplier=true…`) get 501 from the 1.5.0 fake. The earlier owned fake answered both with 404, so both behaviours already gave `catalogue_unavailable`; this is not a regression from task 6. No 1.5.0 recording covers either list (company lists are recorded only with exact `name=` filters), and the earlier fake models no list to carry over. Not built and no picker test added: recording them needs the local stack, which task 8 resets. Judged pre-existing and filed as #1140.
+3. BI-043's apply-execution scenario now provisions a new mock on `bench-effects/5` with `owned-fake-effects/5`. BI-043's inventory-target delta adds a MODIFIED "Target development profiles": the mock on `/5`, local designation with `inventree-effects/2`, and retained `/1`, `/3` and `/4` mocks refused with the remedy.
+4. `tests/support/earlier-mock-namespace.ts` writes the `/1` and `/3` layouts as `cac75cfa` left them: first setup's `initializing`, `app.json`, `agent-writer.json`, `retained/runner.json`, the gate with its activation and the blob store; for `/3`, `migrateDevEffects`'s `runner-effects-3-<stage>.json` and `runner-verify-<stage>.json` (`{...earlier, verifyOnly: true}`), the `/3` activation and `app.json` naming both. `namespaceSnapshot` compares every entry's kind, mode and bytes before and after the refusal, in `state.test.ts` and the process test. Overwriting a runner file in the refusal path fails both unit cases.
+5. The process test's cleanup reads the databases and fixture roles setup logs through `INTAKE_TEST_DATABASE_LOG`, adds every role holding a privilege or object in a logged database (`pg_shdepend`) and its agent writer, drops them and asserts none is left. It no longer reads `app.json`. The fresh-namespace test asserts that cleanup finds every role the namespace names, and the refusal tests assert that setup logged no database.
+6. `CONFIG_CREDENTIAL_KEY` now matches `readKey`, so `registerConfigSecrets` hides it. `state.credential-redaction.test.ts` asserts it (red before the matcher change).
+7. `tests/fixtures/README.md` says downloads follow the recorded media proxy and deleted-record reads replay their recordings.
+8. `setup.functional.test.ts` imports `./state.ts`.
+9. BI-049's PM-9 paragraph, task 3, its tasks' prerequisite line and the proposal's PR-H description no longer assign cutover work; C5's refusal names both remedies. Re-grep of BI-049 for `cutover`, `migrat` and `compatib`: the remaining matches state that there is no cutover (design 18, C5, proposal 51) or concern pipeline and storage migrations.
+
+**Non-blocking:** Match's `/api/stock/` list reads `fake_match_stock` (`tests/fixtures/inventory-fake.ts:602`) while a stock create inserts into `fake_stock` (`inventree-1.5.0-fake.ts:605`), so Match on the mock doesn't see stock the import created. Confirmed and filed as #1141; not fixed in this round.
+
+**Impact check:**
+- `setupRefusal` callers (`grep -rn setupRefusal intake-server tooling`): `src/dev/setup.ts:246` passes `process.env`; `src/dev/dev-local-writer.integration.test.ts:308` passes `{}` (a local-writer refusal, not an earlier build); `setup-refusal.test.ts`. The launcher passes `INTAKE_DEV_ADMIN_URL` to setup when it is set (`tooling/dev.cjs:410`), and setup and `pg-identity.ts` both treat an empty value as unset.
+- `readKey` readers (`grep -rn readKey intake-server/src tooling`): `state.ts`, `setup.ts`, `tooling/dev/stack.cjs:36` and `tooling/dev.cjs:396` (the local stack's key, a separate variable). `model-catalog/worker.service.ts:91` is an unrelated function. `registerConfigSecrets` callers (`grep -rn registerConfigSecrets intake-server/src tooling`): `dev/state.ts:193`, `tooling/dev.cjs:422`, `review/runner/runner-config.ts:47` and `execution/worker-main.ts:38`; neither runner configuration nor worker input has a `readKey`, so only the dev state's reader token is newly hidden, and a wrongly matched key could only over-redact.
+- Mentions of the reset remedy (`grep -rln 'inventree:dev reset --yes --database-server'`): `docs/development.md`, BI-042 spec, design, tasks and notes, BI-043 spec and design, `setup-refusal.ts` and its test name both remedies. `intake-server/README.md:75` is about the database container's lifetime and is unchanged.
+- `INTAKE_TEST_DATABASE_LOG` users: `tests/support/database.ts:611,619` (writes) and the process test (reads). The log sits beside the namespace root in the temporary directory and is removed by cleanup.
+
+**Adversarial pass:** tried an empty `INTAKE_DEV_ADMIN_URL` (treated as unset, as `pg-identity.ts` does); a refusal leaking the admin URL's password or port (asserted absent); a refusal that rewrites a retained file (the snapshot catches modes and bytes, checked by mutation); a setup that fails before `app.json` (cleanup reads only the log); and a role granted only `CONNECT` on the database (found through `pg_shdepend`'s database entry, checked by the every-role assertion).
+
+### Review round 2 (task 6, `e9b71a72`), 2026-12-22T00:30+11:00
+
+Codex reviewed `e9b71a72`: five blocking findings and two non-blocking ones. Three classes recurred from round 1, so this round changes the design so that none of them can recur, rather than patching each case.
+
+**Class A, the refusal remedy (R1-1, R2-2).** Round 1 branched the advice on `INTAKE_DEV_ADMIN_URL`. Round 2 found the reset branch also fails with an explicit `INTAKE_APP_STATE`, because the reset refuses then (`reset_refused_explicit_app_state`), and setup can't tell the cases apart, since it always receives a resolved directory. The shared rule is that a remedy depending on the database server or the launcher's settings has a configuration it misses. Design change: one remedy that works everywhere. The refusal prints the namespace directory (`INTAKE_APP_STATE`, to the developer's terminal only) and says to delete or move it, then start again.
+- Checked in `dev/setup.ts` that this works:
+  - With no `app.json`, `main` calls `newState`.
+  - `newState` creates `initializing` with `wx` and `retained/` without `recursive`, so leftover files block it (EEXIST). The remedy therefore says to remove the whole directory.
+  - The launcher's `privateState` (`tooling/dev.cjs:183`) makes the directory again.
+- The earlier `intake_dev_…` database stays on its server, unused, which D8 allows. `docs/development.md` says when the shared-server reset also clears it.
+- `setupRefusal(error, root)` replaces the `env` parameter.
+- The process test deletes the directory after the refusal and checks that setup then makes a new `/4` namespace with a new database.
+
+**Class B, test fixtures and cleanup (R1-4, R1-5, R2-1, R2-3).** Hand-built historical layouts kept drifting from what the real code wrote; round 2 found an agent-writer login no reader accepts. Cleanup that discovered roles (`pg_shdepend`) could drop a role the test did not create.
+- **Fixture change:** the earlier namespace is one today's setup made on `/4`, with only `runnerConfig.profile.effectsCapability` in `app.json` rewritten to `/1` or `/3`. The refusal reads that before any other field, path, file or database (`dev/state.ts`), so no other part of an earlier layout can change the outcome. The unit test does the same on its `/4` state.
+- `tests/support/earlier-mock-namespace.ts` is removed. `tests/support/directory-snapshot.ts` keeps the every-entry kind, mode and bytes comparison.
+- **Cleanup change:** setup's own roles (`dev/setup.ts`, `role`) and the agent writer (`ensureAgentWriter`'s new `beforeCreate`, passed `logTestRole` by setup) are logged by name before creation, as `manualFixture`'s roles and `isolatedDatabase` already were (`tests/support/database.ts`, `logTestRole` and `logDatabase`). Cleanup drops only logged names; the `pg_shdepend` discovery is gone.
+- Regression: an independently created `intake_*` role granted `CONNECT` on the fixture database survives cleanup. It failed against the round-1 cleanup (RED), and passes now.
+- The fresh-namespace test checks that the log names every role the namespace uses.
+- `shard-durations.json` gives the process test its new 68.6 s.
+
+**Class C, plan text drift (R1-3, R1-7, R1-9, R2-4, R2-5, non-blocking 1 and 2).** Each round found more stale sentences. Design change: one exhaustive sweep over the active changes under `openspec/changes/` (41, not `archive/`), `docs/`, `tooling/`, and `intake-server/README.md` and every `ARCHITECTURE.md`/`README.md` under `intake-server/src`.
+
+Search 1: `grep -rniIn -E "cutover|generalis|bindRetainedRunner|retained bind|effects activation|stage writer|verify-only|apply-verify|writer token"` found 189 matches. `retained bind` had none.
+- **Fixed:**
+  - BI-042 `tasks.md:248` (task 6 "generalises the `0065` indexes").
+  - BI-042 `.openspec.yaml:4` ("a generalised cutover").
+  - BI-042 `design.md:227`, `274` and `tasks.md:274`, `292`: the remedy.
+  - BI-042 `specs/apply-execution/spec.md:76` and BI-043 `specs/apply-execution/spec.md:77` (R2-4): these now state the actual guarantee. The API is given only the reader token, and only the apply runner writes with the writer token, which the private `app.json` and runner configuration hold.
+  - BI-043 `design.md:310` (remedy) and `design.md:361`: the media proxy is now described as merged in BI-042 PR-F (#687).
+  - BI-033 `design.md:398` and `tasks.md:182` (non-blocking 1): there is no dev bind left to keep.
+  - `tooling/deployment/credentials.md:103` (non-blocking 2): the sentence is deleted.
+  - `tooling/dev/stack.cjs:33` and `tooling/tests/dev-stack.test.cjs:105`: comments claimed the writer token stays in the runner's configuration. They now say the API never gets it.
+- **Accurate, unchanged:**
+  - Packaged `/2`→`/3` cutover, activation and verify-only code, which still exists (`execution/cutover*.ts`, `operations/effects-activation.service.ts`, `runner-config.ts` `verifyOnly`): `intake-server/src/execution/ARCHITECTURE.md:7,76,80,125`, `docs/tech-debt.md:128`, `tooling/deployment/credentials.md:101`, `host-apply.compose.yaml:27,28`, `release.md:155,156,181`, `tooling/test-obligations/gaps.txt:653–657,1016`, `tooling/tests/test-scripts.test.mjs:135`, `tooling/dev/wipe-batches.cjs:48`.
+  - BI-033 `design.md:21,75,148,150,180`, `proposal.md:35`, `tasks.md:194`: the packaged apply-upgrade bind (`bindEarlierClaimLocation`).
+  - BI-011 `README.md:15,20`. BI-042 `design.md:223,225,228,236,243,267,275,281,285,312`, `proposal.md:37,71`, `tasks.md:42,134,276–278,282,286,294,296,310,332`, `specs/apply-execution/spec.md:46`. BI-042 `specs/inventory-target-protection/spec.md:141,167,224,231,249,273,275,285`: the real designated writer token, which does reach only the runner's private configuration.
+  - BI-043 `.openspec.yaml:11`, `design.md:64`, `proposal.md:101`, `tasks.md:10,333`, `specs/apply-execution/spec.md:47`, `specs/inventory-target-protection/spec.md:96,122`. BI-049 `design.md:18,116,119`, `proposal.md:51`, `tasks.md:11`.
+  - `docs/development.md:118,179,185,188` and `intake-server/README.md:90,94`: writer-token statements, all accurate.
+  - `tooling/inventree-dev/lib.cjs:639` and `tooling/tests/inventree-dev-contract.test.cjs:27`, `dev-stack.test.cjs:286`, `dev-settings.test.cjs:845`.
+  - Other senses of "cutover", unrelated to effects: pack cutovers in BI-071 (`.openspec.yaml:4`, `design.md:217`, `proposal.md:63,99`, `tasks.md:21,35,92,108,120`), BI-072 (`.openspec.yaml:4`, `design.md:233`, `proposal.md:82,95,127`, `tasks.md:22,25,28,39`, `specs/processing-agent-sessions/spec.md:267`) and `revalidate-stale-lots-in-session` (`.openspec.yaml:4`, `design.md:33,305,352`, `proposal.md:66,80,113`, `tasks.md:24,28,38,76,86`); BI-028 `design.md:322,527`; BI-034 `design.md:224`, `proposal.md:50`, `tasks.md:292`; the OpenSpec store cutover in `tooling/openspec/allocation.cjs:102`, `create.cjs:25,82`, `verify.cjs:165,304`. `speed-up-intake-test-tiers` `design.md:52` and `tasks.md:181,189,196` name the packaged cutover tests, which still exist.
+  - Dated history in `notes.md` files, which records what was true then: BI-042 `notes.md` (30 lines: 21, 45, 47, 61, 67, 85, 103, 107, 113, 130–135, 159, 167, 187, 201, 239, 249, 273, 286, 356, 455, 474, 511, 514, 520, 539), BI-049 `notes.md:15,31,35,47,48,58,79,81,101`, BI-043 `notes.md:27`, BI-033 `notes.md:37,44`, BI-034 `notes.md:43`, BI-029 `notes.md:262`, BI-040 `notes.md:245`, `revalidate-stale-lots-in-session/notes.md:265,296`.
+
+Search 2: `grep -rniIn -E "(mock|fake|pnpm dev)[^.]{0,80}(/4|fourth)|(/4|fourth)[^.]{0,80}(mock|pnpm dev)"`, outside `notes.md`, found 56 matches.
+- **Fixed:**
+  - BI-042 `tasks.md:270`: the outcome named a reset.
+  - BI-042 `design.md:334`: rollout step 2 said "wiped".
+  - BI-042 `proposal.md:79`: "wiped" is now "refused and replaced".
+  - BI-043 `design.md:345` and `tasks.md:334,352`, and both inventory-target specs (`143`/`173` and `98`/`128`): the remedy.
+- **Accurate, unchanged:** the rest, which state where the mock runs and which capabilities apply: BI-042 `design.md:107,209,249,267,312,329,333`, `proposal.md:74,163`, `tasks.md:29,40,42,176,183,189,221,256,266,273,282,284`, `specs/apply-execution/spec.md:7,10,20,72`, `specs/inventory-target-protection/spec.md:51,56,58,76`; BI-043 `.openspec.yaml:11`, `tasks.md:10,344`, `specs/apply-execution/spec.md:7,11`, `specs/inventory-target-protection/spec.md:12,14,34`; `docs/development.md:118,238`; `execution/ARCHITECTURE.md:104,123`; BI-033 `design.md:398` (fixed above).
+
+Search 3: `grep -rniIn -E "cut (it|them|.{0,20}) over|cuts? over"` found 3 matches. Fixed BI-049 `design.md:9` (R2-5): `/4` is on `main`, and BI-043 PR-H provisions `/5` fresh. BI-042 `proposal.md:79` and `176` already say there is no cutover; BI-029 `notes.md:31` is unrelated.
+
+Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL`, "names the reset" and "with the reset" in BI-042, BI-043 and BI-049, outside `notes.md`):
+- Remaining matches: BI-042 `tasks.md:345` (task 8's precondition, a deliberate wipe of the shared server with no `INTAKE_APP_STATE`) and BI-043 `design.md:345` and `tasks.md:335` (wiping a designation on the local stack). All three are correct.
+
+**Impact check:**
+- `setupRefusal` callers: `dev/setup.ts:246` now passes `process.env.INTAKE_APP_STATE`. `dev/dev-local-writer.integration.test.ts:308` passes `undefined` (local-writer refusals, which print no directory). `setup-refusal.test.ts`.
+- `ensureAgentWriter` callers: `dev/setup.ts:234` (passes `logTestRole`). `agent-writer.test.ts:70,89,92`, `agent-writer.credential-redaction.test.ts:24` and `agent-writer.integration.test.ts:17,20,31,42` rely on the no-op default.
+- `logTestRole` callers: `tests/support/manual.ts:238` and now `dev/setup.ts` (its three roles). It appends only when `INTAKE_TEST_DATABASE_LOG` is set, which the launcher never sets, so `pnpm dev` is unchanged.
+- Sibling role creators, searched with `grep -rln "CREATE ROLE" intake-server/src/dev` (`setup.ts`, `agent-writer.ts`, `readonly-setup.ts`) plus `local-writer.ts`, which builds the statement as `${verb} ROLE`:
+  - `setup.ts` and `agent-writer.ts`: now logged.
+  - `local-writer.ts` (`intake_local_*`): created only for the writable local target, which the process test does not run. Not logged.
+  - `readonly-setup.ts`: real and read-only targets, not run by this test. Not logged.
+
+**Adversarial pass:**
+- Leftover `initializing` or `retained/` after a partial delete: blocks `newState`. The remedy says to remove the whole directory.
+- A moved directory: the launcher recreates the path.
+- An explicit `INTAKE_APP_STATE`, or an admin URL: the same remedy applies; the refusal reads only `INTAKE_APP_STATE`.
+- A bystander role with `CONNECT`: it survives cleanup, checked by the regression above.
+- A role created but never granted: logged before `CREATE ROLE`, so cleanup still drops it.
+- A setup killed between logging and creation: `DROP ROLE IF EXISTS` and `DROP DATABASE IF EXISTS` tolerate it.
+
+### Review round 3 (task 6, `0259a15f`), 2026-12-22T01:07+11:00
+
+Codex reviewed `0259a15f`: six blocking findings and two non-blocking ones. Classes A, B and C each recurred for the third time:
+- **R3-1:** deleting the namespace directory can remove `INTAKE_DEV_STATE`'s server credentials when the two directories overlap.
+- **R3-2:** managed VM startup rewrites `running.json` before setup refuses.
+- **R3-3:** the earlier-state fixture didn't use the earlier credentials.
+- **R3-4:** cleanup treated an unreadable log as empty.
+- **R3-5:** BI-043 left "Designation creates one bound deployment" on `inventree-effects/1`.
+- **R3-6:** nested ternary.
+- **Non-blocking:** BI-043 `tasks.md:335` said "the reset above", and a test detail.
+
+**Decision (Mitch, 2026-12-22):** the loop wasn't converging, so the dedicated earlier-build refusal is dropped entirely. Retained mock state is neither migrated nor specially refused. Only a `/4` mock passes `parseDevState`, so an earlier one fails its normal validation with `invalid_dev_profile`, and the developer starts with a fresh `INTAKE_APP_STATE`.
+
+**Removed:**
+- `development_state_earlier_effects_build` and `EARLIER_MOCK_CAPABILITIES` (`dev/state.ts`).
+- The refusal's remedy: `setupRefusal` is back to its plain one-argument form from before task 6, and `setup-refusal.test.ts` keeps only the plain-form case.
+- The earlier-capability process tests, the two earlier-capability unit tests and `tests/support/directory-snapshot.ts`.
+- The "Retained mock namespaces from before plan 4" section of `docs/development.md`. One line in "Choosing what the app runs" replaces it, naming the shared-server reset only where it applies.
+- BI-042's "Retained mock namespace on an earlier build" scenario, and the same scenario and refusal text in BI-043's MODIFIED "Target development profiles".
+
+One unit test now shows that a `/3`-capability mock state fails with `invalid_dev_profile`. This closes R3-1, R3-3, R3-6 and non-blocking 2.
+
+**Kept and fixed:**
+- **R3-4:** the ownership-logged cleanup and its independent-role regression stay. `readLog` now treats only ENOENT, which means nothing has been allocated yet, as empty, and propagates any other read error. The log is removed only after cleanup succeeds. New test: an unreadable (mode 000) log makes cleanup fail with EACCES and keeps the log. It was RED against the round-2 cleanup and is GREEN now.
+- **R3-5:** BI-043 adds a MODIFIED "Designation creates one bound deployment" whose local designation creates `inventree-effects/2`, keeping the one-step activation and the `designation_exists` refusal.
+- **Non-blocking 1:** BI-043 `tasks.md:335` names the reset command.
+- **D8, the state table, task 6** (outcome, scope, acceptance, TDD, 6.2 and 6.3), the proposal, rollout step 2 and the task map now say an earlier mock fails normal validation. BI-043 (design 310 and 345, proposal 193, tasks 10, 334, 344, 8.1 and 8.2, and the spec requirement) now says plainly: a fresh namespace on `/5`; an older one fails normal validation. BI-049 C5 and BI-033 `design.md:398` follow.
+- `intake-server/src/execution/ARCHITECTURE.md:125` and `cutover.md:97` link to "Choosing what the app runs" instead of the removed section.
+- **R3-2 (VM start before setup):** not fixed. With no dedicated refusal, an earlier namespace failing setup after the VM children start is ordinary setup failure, and this change no longer claims the namespace's files stay unchanged.
+- `shard-durations.json` records the process test's new 23.5 s.
+
+**Searches for the removed code, error code, scenario and docs section** (repo-wide, excluding `node_modules`, `archive/`, `.git` and `notes.md` history):
+- `grep -rnI -E "development_state_earlier_effects_build|EARLIER_MOCK_CAPABILITIES|earlier-mock-namespace|directory-snapshot|directorySnapshot|Retained mock namespace on an earlier build|retained-mock-namespaces-from-before-plan-4|Retained mock namespaces from before plan 4|delete or move|earlier-build mock|refusing a mock namespace|refuse a \`/4\` mock|refuse an earlier build|earlier-mock refusal|refused unchanged|names the namespace directory"`. The first run found 27 matches, all fixed above. The final run left:
+  - three BI-042 lines that now say "fails validation": `tasks.md:42`, `proposal.md:163` and `design.md:312`;
+  - one unrelated test name: `settings.service.save-receipts.integration.test.ts:253`.
+- Phrase searches: "builds refused", "namespace is refused", "mock is refused", "refused, not migrated", "refusing an earlier", "earlier build is refused", "refuses a mock namespace", "refuses an earlier", "refuses one on an earlier".
+  - Fixed: BI-042 `.openspec.yaml:4` and BI-033 `design.md:398`.
+  - Not about the mock: `effects-cutover.functional.test.ts:625`, `execution/cutover.md:20`, `execution/ARCHITECTURE.md:105` and `cutover-policy.service.ts:79` (packaged cutover and plan-version refusals).
+- `setupRefusal(` callers: `dev/setup.ts` and `dev-local-writer.integration.test.ts:308`, both back to one argument.
+
+### Review round 4 (task 6, `e3548877`), 2026-12-22T01:23+11:00
+
+Codex found the code clean. Two plan findings and one non-blocking test finding are fixed in the next commit.
+
+- **BI-043 lacked the migration `/5` needs.** On this branch the database names the `/4` capabilities literally:
+  - `executor_deployment_capability_check` was last replaced in `0070_owned_fake_fourth_effects.sql`.
+  - `0069_designated_inventree.sql` has `executor_deployment_designated_build`.
+  - Three places in `0069` compare with `'inventree-effects/1'`: `deployment_designation_bound()`, the `WHEN` clause of the `executor_deployment_designated` constraint trigger, and the `designated` flag in `executor_deployment_origin_target()`.
+  - `0070` binds `owned-fake-effects/4` to its build in `executor_deployment_owned_fourth_build`.
+  - No later migration (`0071`–`0080`) names either capability. `target_profile_check` and `target_profile_bound()` name profiles only.
+
+  BI-043's design "Migrations" and task 5 (scope, RED and verification) now plan a forward migration that:
+  - widens the capability check for `owned-fake-effects/5` and `inventree-effects/2`;
+  - binds both to `bench-effects/5`;
+  - makes the three `0069` tests accept `inventree-effects/2`.
+
+  Its PostgreSQL regressions cover commits, build mismatches, the three designation refusals by their codes, and unchanged `/4` behaviour.
+- **BI-049 `proposal.md:10,32`** now say `/4` is delivered (BI-042 PR-D) and `/5` is planned. I grepped every active change's `proposal.md` and `tasks.md` for claims that `/4` is unmerged or planned:
+  - **Contradicted main, fixed:** BI-049 `proposal.md:10` and `32`.
+  - **Correct, unchanged:** BI-043 `tasks.md:33,211` (prerequisite "BI-042 PR-D merged", now met), BI-042 `tasks.md:222` (delivered task 5 text), and unrelated `PR-D`s in BI-040 `proposal.md:129` and `tasks.md:306,481` and `revalidate-stale-lots-in-session/tasks.md:180`.
+  - **Searches:**
+    - `grep -niE "/1.{1,3}/3[^0-9]|/1\`?–\`?/3|plans? \`?/4|/4\`? (is|are|stays?) (planned|unmerged|not (yet )?merged)|(un|not yet |hasn't |has not )merged|bench-effects-plan/4|effects-plan/4|not merged"`;
+    - `grep -niE "plans \`?/4|…|neither has merged|has(n't| not) merged its apply"`;
+    - `grep -niE "PR-D[^.]{0,40}(not|un)merged|PR-D, not yet|until PR-D|once PR-D|BI-042 PR-D merged"`.
+  - The other matches are `/1`–`/3` byte-stability and compatibility statements in BI-042, and other changes' own merge conditions (BI-066, BI-072).
+- **Non-blocking:** the unreadable-log test is skipped when running as root, as `tests/execution/designation.functional.test.ts:443` does.
+
+### Merge of `origin/main` (#1139, `894db3ed`), 2026-12-22T01:27+11:00
+
+I merged `main` rather than rebasing, so no force-push is needed. #1139 conflicted in `bi-011-remove-unused-legacy-code/README.md`.
+- **Conflict:** I kept this branch's line about BI-042 task 6, using main's corrected path `review/runner/runner-config.ts`.
+- **#1139's new section, "Every superseded contract, plan and protocol version":** I corrected its BI-042 statements and kept the rest of its text.
+  - PR-E provisions `pnpm dev`'s mock on `/4` in a fresh namespace. Retained targets are not moved; an earlier mock fails validation with `invalid_dev_profile`.
+  - Task 6 leaves the `/2`→`/3` cutover code as it is and keeps those scenarios passing.
+  - The read-only verification of earlier runs is "Verifying an earlier run after the switch" (a `/2` run on a `/3` target), not "Owned fake moves to the fourth version".
+  - `dev/effects-migration.ts` is noted as already deleted.
+- **BI-011 `.openspec.yaml:11`:** this also said PR-E "moves `pnpm dev` and retained targets to `/4`". Fixed.
+- **Sweep:** `grep -rniE "PR-E|task 6|effects-migration|retained targets"` over the active changes found 278 matches. I filtered them for BI-042, the mock or `pnpm dev`; that left 23 outside this change's `notes.md`.
+  - **Contradictions:** only the BI-011 ones above.
+  - **Correct, unchanged:** BI-042 `tasks.md:42,248,268,276`, `design.md:321` and `.openspec.yaml:10`; BI-043 `.openspec.yaml:10`, `tasks.md:36,47,50,341` and `proposal.md:193`; BI-049 `design.md:9` and `proposal.md:32`.
+  - **Dated history, unchanged:** BI-029, BI-043 and BI-049 `notes.md`.
+- **Pre-existing:** `openspec validate --strict bi-011-remove-unused-legacy-code` fails on `main` as well. It is a README-only backlog change with no spec deltas and no `skip_specs`.
+
+### Pre-review pass (PR-G, head `7f81ac5a`), 2026-12-22
+
+Made by the coordinator, on `7f81ac5a`, before the first review round.
+
+**What the change does:**
+- Records task 8's local qualification run and ticks 8.1–8.3 and 8.5.
+- Adds "Qualification on a real server" to `intake-server/src/execution/ARCHITECTURE.md`, with short notes in the root and intake-server `ARCHITECTURE.md`.
+- Adds `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
+
+**Tried:**
+- Every operation and outcome name the new section cites (14) exists in `intake-server/src` or `contracts/src` (`git grep -w`).
+- Each "qualified" bullet traces to an evidence file. All 5 digests matched: the Part 5 and Part 1 images, the datasheet, and stock photos 2 and 3. The crash read-backs show one stock item, 7.
+- Nothing exercised is listed as unqualified: the datasheet fill on an existing Part is qualified, a new Part's `part_attachment` is not.
+- 8.4 stays unticked until the evidence is on the PR.
+- The evidence was scanned for tokens and passwords; none were found. Only words like "reader token" appear. Three lines hold local paths, all to be stripped before upload: `8.3-crash-watch.log:2` (the Node path) and `reset-up.log:26–27` (the handoff directory).
+
+**Found:** no change needed. The seed failure is filed as #1149 (Low).
+
+### Round 1 (PR-G, reviewed head `87bda68c`), 2026-12-22T02:38+11:00
+
+Codex found two blocking findings and one non-blocking; all three are fixed in one commit.
+
+1. **Blocking:** the open item said task 8 ran the "run stays queued" scenario by hand. Both runs dispatched writes, and the changed-writer refusal is tested only with `manual-no-dispatch`. The item now says task 8 exercised successful designated dispatch and crash recovery, and keeps the changed-writer queued run outstanding.
+2. **Blocking:** both architecture documents said every unqualified case rests on the fake alone. Task 1's recordings cover some of the endpoint behaviour, and the changed-writer refusal has a designation test with an identity stub. Each item in "Qualification on a real server" now names what is recorded, checked against `tests/fixtures/inventree-1.5.0/` and `inventree-1.5.0-recordings.test.ts`; only the resend, settle, lost-reply, conflict and cancellation cases still say "fake alone". `intake-server/ARCHITECTURE.md` now says the rest is not yet qualified end to end and that recordings cover some of it.
+3. **Non-blocking:** the pre-review pass named one local path in the evidence; there are three. The entry now names all three. The evidence files were left for the coordinator to strip.
+
+**Impact check:** `git grep -iE` across `openspec/` and every `ARCHITECTURE.md` for "fake alone", "rests on the fake", "rests on the `/4` fake" and "stays queued". The matches that concern this change:
+- `intake-server/ARCHITECTURE.md:22` and `intake-server/src/execution/ARCHITECTURE.md:139`: fixed (finding 2).
+- BI-042 `notes.md:141`: fixed (finding 1).
+- BI-042 `design.md:293` and `specs/inventory-target-protection/spec.md:273`: required behaviour, still correct; unchanged.
+
+The remaining matches are about agent sessions and slots, in `intake-server/src/processing/ARCHITECTURE.md:80`, main specs, archived changes, BI-029, BI-072 and `revalidate-stale-lots-in-session`. They don't concern this change and are unchanged.
+
+### Round 2 (PR-G, reviewed head `8678d6ec`), 2026-12-22
+
+- Clean: Codex found nothing blocking or non-blocking. Both round 1 blocking findings are resolved, and the journals and digests support the claims.
+- The coordinator's pre-review pass matched each behaviour named as recorded to its fixture under `intake-server/tests/fixtures/inventree-1.5.0/`: `sequence_part_tag_writes`, `parameter_create` and `sequence_parameter_update`, the manufacturer and supplier Part lists, `manufacturer_create`, `barcode_link_taken`, `stock_read_deleted`, `part_read_deleted`, `attachment_read_deleted`, `attachment_over_upload_limit`, `user_me_*` and `sequence_invalid_token`.
+- Following the reviewer's note, recommendation (a) now says the photo is also held when its dependency's latest inspection is `unavailable`, as `dependencyReady` reads it. The recommendation itself is unchanged.
