@@ -269,9 +269,24 @@ The sequence test's invariants are the three rules; its generator adds a pending
 
 **Adversarial pass by ordering (2026-12-22 14:14 UTC).** Rule 1: `finish` then client close attempts a release (the bytes were handed over); close before `finish` attempts none even if the view was prepared; a VM or synthetic principal never reaches it. Rule 2: a release registered just after a request's hold check does not hold that request, and rule 3 then reads whatever is persisted; two releases, one resolving and one not, hold the request until the bound; a worker restart drops the hold and changes no persisted row. Rule 3: an earlier pending release that commits after the hold deadline but before validation grants authority; one that commits after validation does not; a released version outside the citing lot's scope stays refused. No ordering made two rules disagree.
 
+## Review round 8 (Codex, on `76260313`, recorded 2026-12-22 14:19 UTC)
+
+The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked against the code and the plans on `main`; none was rejected.
+
+| #  | Finding | Verified | Disposition |
+| -- | ------- | -------- | ----------- |
+| B1 | Dependencies contradict BI-079 and BI-031 on `main` | BI-079 `.openspec.yaml` ("PR-A can start now; BI-077 changes only code PR-C moves"), its design's web-source refusal line; BI-031 `tasks.md` task 9 prerequisites and bridge-wait bullet | "Effect on other changes" gives dependencies per PR; items those plans carry removed from it and from open items. One item left, quoted: BI-078's `proposal.md` lists `shared-vm-synthetic-failure` among the tests that pin behaviour today, which PR-C deletes |
+| B2 | Restart scenario no longer establishes durability | Main's requirement: "A recorded release SHALL survive a worker restart for that attempt" | Restored in the requirement; the scenario persists the first release before the restart and asserts it afterwards; the second's absence stays at validation time |
+| N1 | One `finish` can carry several views | `@modelcontextprotocol/server` accepts batched messages in one POST | Rule 1 covers every qualifying reply in the response; task 3.1 and a two-fetch batched regression |
+| N2 | Start can reuse a job | `job-queue.service.ts`, `lot-work.service.ts` | D7 says Start leaves the job unclaimed under a new queue generation, reusing an existing one |
+
+**Requirement comparison (2026-12-22 14:19 UTC).** Diffed the MODIFIED "Authoritative citations for fetched evidence" against main clause by clause. Main's paragraph 1 is unchanged. Main's paragraph 2 had three clauses: authority by a recorded release (replaced by the citation rule), survival across a restart (restored), and refetch for a view without one (restated as "MAY be fetched again to obtain one"). The scenarios keep main's names; each GIVEN now states lot scope and the release condition at validation time.
+
+**Adversarial pass (2026-12-22 14:19 UTC).** Tried rule 1 with a batched POST of two image fetches and one text call: two attempts on one `finish`; with the client closing before `finish`: none. Tried the restored durability against a restart between commit and acknowledgement: the release is persisted, so it survives and the citation follows rule 3. Tried BI-079 PR-A landing before PR-B: PR-B's D5b edit follows the moved helper, and its release helper sits in `server.ts`, which PR-A does not move.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Other changes' plans** (BI-011 PR-F, BI-034, BI-079, BI-031 task 9) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
+- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.
 - **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C removes the synthetic corpus entry without a new schema identifier (no-compatibility rule).

@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-077-move-agent-profiles-to-stage-inputs` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 (on `main` since PR #1143) and BI-031's optional task 9 (formerly BI-080) wait for this change; BI-078 is only its guest services and does not. See the [proposal](proposal.md#change-identity-and-linked-items).
+- Related changes: [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
 - Reuse decision: no package. Reuse the stage pipeline and `shared-vm-agent/4`'s texts with a fixed list of host edits (design D3).
 
@@ -68,8 +68,8 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 - Verification: the new integration files with `pnpm db:intake test:files`; `src/agents/tools/session-photo-views.integration.test.ts` and `handlers.service.evidence-citations.integration.test.ts` still pass.
 - Risks and decisions: what `finish` proves is that the bytes were handed to the kernel for the CLI's loopback connection, the same standard as the guest's acknowledgement after writing; recorded in `stages.md`.
 
-- [ ] 3.1 Confirm the transport writes one JSON response per call (`enableJsonResponse`) and where the handler's `view_seq` is visible to the server.
-- [ ] 3.2 RED: write the release cases, the VM and synthetic principal controls and the seeded sequence test; run and record failures and the seed.
+- [ ] 3.1 Confirm how the transport writes responses (`enableJsonResponse`; a batched POST of up to 100 messages returns one HTTP response) and where each handler's `view_seq` is visible to the server, so every qualifying reply in a response is collected for its `finish` (design D5 rule 1).
+- [ ] 3.2 RED: write the release cases (including a batched POST of two image fetches that must attempt two releases on one `finish`), the VM and synthetic principal controls and the seeded sequence test; run and record failures and the seed.
 - [ ] 3.3 GREEN: implement D5's rules: attempt the release on `finish` only, check the hold for the releases registered and unresolved at each request's check up to the shared bound, and log `view_release_failed` when a write reports failure.
 - [ ] 3.4 Impact check: list every writer of `photo_release` and every reader of `RELEASE_HOLD_MS` by search, and confirm the coordinator's behaviour is unchanged by the move.
 - [ ] 3.5 Update `intake-server/src/agents/stages.md` ("Release before citation") for the host route.

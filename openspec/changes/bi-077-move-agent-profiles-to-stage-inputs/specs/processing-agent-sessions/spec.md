@@ -100,9 +100,9 @@ The number of agent sessions actively running provider turns SHALL be limited by
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
 
-For `/7` sessions, when citation validation reads, a photo citation SHALL have delivery authority exactly when a release for a view of that version is persisted on the current attempt. The citing lot's own evidence scope and the existing validity checks SHALL still apply. Nothing else about the fetch, connection, request order, commit acknowledgement or worker restart SHALL decide it. A question's figures SHALL show only pages delivered to the session, a separate page-level check.
+For `/7` sessions, when citation validation reads, a photo citation SHALL have delivery authority exactly when a release for a view of that version is persisted on the current attempt. The citing lot's own evidence scope and the existing validity checks SHALL still apply. Nothing else about the fetch, connection, request order, commit acknowledgement or worker restart SHALL decide it. A recorded release SHALL survive a worker restart for that attempt; a version with no persisted release MAY be fetched again to obtain one. A question's figures SHALL show only pages delivered to the session, a separate page-level check.
 
-The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server when the HTTP response of an `ok` reply carrying the image and a `view_seq` emits `finish`; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply whose response does not finish, or that the guest does not acknowledge, SHALL record no release; a prepared view or a turn abort SHALL decide nothing by itself. Where the release is recorded after the reply, the server SHALL, when it checks the hold for a request, wait for the attempt's releases registered and unresolved at that check, for at most the same bound the VM route uses, before the request runs; when the client sent the request SHALL NOT matter.
+The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server when the HTTP response carrying an `ok` reply with the image and a `view_seq` emits `finish`, for every such reply in that response; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply whose response does not finish, or that the guest does not acknowledge, SHALL record no release; a prepared view or a turn abort SHALL decide nothing by itself. Where the release is recorded after the reply, the server SHALL, when it checks the hold for a request, wait for the attempt's releases registered and unresolved at that check, for at most the same bound the VM route uses, before the request runs; when the client sent the request SHALL NOT matter.
 
 #### Scenario: New evidence during a session
 
@@ -118,9 +118,9 @@ The component that hands a fetched image to the session SHALL record its release
 
 #### Scenario: Released view after a restart
 
-- **GIVEN** a `/7` session with two photo versions in the citing lot's own evidence scope
-- **WHEN** the worker restarts, the same attempt continues and cites both in otherwise valid citations, and when they are validated a release of the first is persisted on the attempt and none of the second
-- **THEN** the first citation is accepted and the second is refused.
+- **GIVEN** a `/7` session with two photo versions in the citing lot's own evidence scope, and a release of the first persisted on the attempt before the worker restarts
+- **WHEN** the worker restarts, the same attempt continues and cites both in otherwise valid citations, and no release of the second is persisted when they are validated
+- **THEN** the first version's release is still persisted and its citation is accepted, and the second citation is refused.
 
 #### Scenario: Host release follows the response
 
