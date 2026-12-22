@@ -1,6 +1,7 @@
 import { fakePool, type Route } from '@invimport/test-kit/fake-pool'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
+import { journalResponse } from '#/execution/journal-response.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { indexedSupportedOperations } from '#/execution/effects/effects-index.service.ts'
 
@@ -27,8 +28,8 @@ export interface Journalled {
   missing?: {
     request: unknown
     body: unknown
-    /** The kept reply was changed after its digest was taken. */
-    altered?: boolean
+    /** Digests that no longer fit what the journal kept, or none. */
+    corrupt?: { request_digest?: Buffer; response_digest?: Buffer | null }
   }[]
   conflicts?: { operationKey: string; reason: string }[]
 }
@@ -66,7 +67,7 @@ function inserted(text: string, values: readonly unknown[]): Row {
 /** The reads `supportedStates` and `provenDeleted` derive a run's state from. */
 function journalRoutes({ creates = [], missing = [], conflicts = [] }: Journalled): Route[] {
   const attempts = creates.map(({ intentId, operationKey, certainty, remotePks, reply }) => {
-    const bytes = reply && bytesOf(reply.body)
+    const kept = journalResponse(reply && bytesOf(reply.body))
     return {
       id: intentId,
       operation_key: operationKey,
@@ -74,18 +75,20 @@ function journalRoutes({ creates = [], missing = [], conflicts = [] }: Journalle
       remote_pks: remotePks,
       outcome: reply ? 'response' : 'transport_loss',
       status: reply?.status ?? null,
-      response_bytes: bytes,
-      response_digest: bytes && sha256(bytes),
+      response_bytes: kept.responseBytes,
+      response_digest: kept.responseDigest,
     }
   })
-  const replies = missing.map(({ request, body, altered }) => {
-    const [requestBytes, responseBytes] = [bytesOf(request), bytesOf(body)]
+  const replies = missing.map(({ request, body, corrupt }) => {
+    const requestBytes = bytesOf(request)
+    const kept = journalResponse(bytesOf(body))
     return {
       request_bytes: requestBytes,
       request_digest: sha256(requestBytes),
       status: 404,
-      response_bytes: responseBytes,
-      response_digest: altered ? sha256('altered') : sha256(responseBytes),
+      response_bytes: kept.responseBytes,
+      response_digest: kept.responseDigest,
+      ...corrupt,
     }
   })
   return [

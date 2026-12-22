@@ -196,11 +196,14 @@ export async function supportedStates(
 export async function provenDeleted(client: Pool | PoolClient, runId: string) {
   const replies = await selectMissingReplies(client, runId)
   for (const reply of replies) {
-    if (!reply.responseBytes || !reply.responseDigest) {
+    if (!reply.responseDigest) {
       throw new Error('supported_result_authority_missing')
     }
     verifyBytes(reply.requestBytes, reply.requestDigest)
-    verifyBytes(reply.responseBytes, reply.responseDigest)
+    // A download's 404 can be too large for the journal to keep its body (`journalResponse`).
+    if (reply.responseBytes) {
+      verifyBytes(reply.responseBytes, reply.responseDigest)
+    }
   }
   return deletedRecords(replies)
 }

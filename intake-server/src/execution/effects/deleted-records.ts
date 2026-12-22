@@ -8,7 +8,7 @@ export interface TargetRecord {
   pk: string
 }
 
-/** A journalled read answered 404: the request it kept and the reply. */
+/** A journalled read answered 404: the request it kept and the reply, whose body it may not have. */
 export interface MissingReply {
   requestBytes: Buffer
   status: number | null

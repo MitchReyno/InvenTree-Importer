@@ -920,4 +920,24 @@ Every CI test job passed, and the Coverage job failed the written-lines rule: un
 - **Result.** 98 of 120 lines (81.7%), and 33 of 33 in the new file. Each of eleven deliberate faults, one at a time in the covered code, failed a unit test.
 - **Still run only by database tests.** `effects-apply.service.ts`'s skip, the two attachment services' settle calls, the cutover, recovery selection, preparation's reuse of a Part or record, the run snapshot, and the Part image paths of `stage-effects-apply.service.ts`.
 
-**Found while testing, not changed:** `provenDeleted` refuses a 404 whose body wasn't kept. The journal keeps no body over 64 KiB, and a file download may answer with up to 20 MiB, so a proxy's large 404 page for a download would make every later state read of that run fail with `supported_result_authority_missing`. `deletedRecords` already treats a missing body as proving nothing.
+**Found while testing:** one large 404 page made a run unreadable. Fixed; see the next entry.
+
+### Fourth pre-review pass (#632 fix, head `990723f2`), 2026-12-23
+
+Made by the coordinator, who checked the rules moved to `state-rules.ts` against the originals, and every importer. The moves are unchanged.
+
+**One defect, found by the coverage work and not by a review round.** `provenDeleted` threw `supported_result_authority_missing` for a 404 whose body the journal hadn't kept. The journal keeps no body over 64 KiB, and a file download accepts up to 20 MiB, so one large 404 page for a download (a proxy's, say) made every later state read of that run fail for good.
+
+- **Fix.** Such a reply proves nothing. A reply with no digest is still refused, and every kept request and body is still checked against its digest.
+- **Tests, red first.** `effects-state.service.test.ts` covers an oversized 404 alone, one beside a real deleted-record 404 in either order, and each kind of corruption. `deleted-part-effects.integration.test.ts` has an attachment whose download answers a 70,000-byte 404: the run still reads, the effect stays unknown and verifiable, and a later good check confirms it.
+
+**Search for other readers that assume a kept body**, by `git grep` for `responseBytes`, `response_bytes`, `responseDigest`, `recordGone(` and `performSupportedRequest(` in `intake-server/src` and `migrations`, over every file this change touches:
+
+- `deletedRecords`: already skips a missing body.
+- `ownRecordGone` and `settleDeletedParent`: read the reply just received, not the kept one.
+- `supportedStates`' own check of a create's reply: unchanged by this fix, and still refuses a missing body. Only downloads of an attachment or a Part image raise the 64 KiB limit, and those are journalled as reads or verifications. A larger reply to a create is recorded as a lost one.
+- `conflictOwner`, `classifyScan` and `itemBarcodeHash`: older than this fix, and each already handles a missing body.
+- The run snapshot, the reuse of a Part or record, the cutover and recovery selection read bodies only through `supportedStates` and `provenDeleted`.
+- Migration `0081`: reads no body.
+
+The written-lines figure is now 100 of 121 (82.6%).

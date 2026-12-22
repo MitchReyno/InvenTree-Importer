@@ -108,7 +108,9 @@ Both are needed because an attachment or parameter can outlive its Part: 1.5.0 s
 An attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
 An effect with no retained PK can't be verified, so it stays for manual inspection.
 
-One deleted-record 404 for a Part or stock item, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`), and `supportedStates` marks two things, by the rules in `effects/state-rules.ts`:
+One deleted-record 404 for a Part or stock item, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`).
+A 404 whose body the journal didn't keep (over 64 KiB, as a file download can answer) proves nothing.
+By the rules in `effects/state-rules.ts`, `supportedStates` then marks two things:
 
 - **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it.
 - **`targetDeleted`**, on each effect never sent that would be written to it, whether the Part was created, reused or existing. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.

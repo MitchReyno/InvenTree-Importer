@@ -1,4 +1,5 @@
 import { assert, describe, expect, test } from 'vitest'
+import { sha256 } from '#/digest.ts'
 import { EXISTING_PART, REUSED_PART, everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { fakeJournal, RUN, type Journalled } from '#test/support/fake-supported-journal.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
@@ -71,10 +72,39 @@ describe('effects-state', () => {
     assert.ok(!deleted.has({ model: 'Part', pk: EXISTING_PART }))
   })
 
-  test('a kept reply that no longer matches its digest proves nothing and is refused', async () => {
-    const { pool } = fakeJournal({
-      missing: [{ request: { kind: 'get_part', pk: REUSED_PART }, body: PART_GONE, altered: true }],
-    })
-    await expect(provenDeleted(pool, RUN)).rejects.toThrow('retained_bytes_corrupt')
+  /** A download answered 404 with a page over 64 KiB, whose body the journal doesn't keep. */
+  const OVERSIZED = {
+    request: { kind: 'download_part_attachment', pk: '13001', partPk: REUSED_PART },
+    body: 'x'.repeat(70_000),
+  }
+  const REUSED_GONE = { request: { kind: 'get_part', pk: REUSED_PART }, body: PART_GONE }
+
+  test('a 404 too large to keep proves nothing, and the run still reads', async () => {
+    const stock = await derived(keys.reusedStock, { missing: [OVERSIZED] })
+    assert.deepEqual([stock.certainty, stock.targetDeleted], ['none', false])
+  })
+
+  test('a 404 too large to keep hides no other reply’s proof', async () => {
+    for (const missing of [
+      [OVERSIZED, REUSED_GONE],
+      [REUSED_GONE, OVERSIZED],
+    ]) {
+      assert.ok((await derived(keys.reusedStock, { missing })).targetDeleted)
+      assert.ok(!(await derived(keys.existingStock, { missing })).targetDeleted)
+    }
+  })
+
+  test('a retained request or reply that its digest doesn’t vouch for is refused', async () => {
+    const other = sha256('another')
+    for (const [reply, corrupt, error] of [
+      [REUSED_GONE, { response_digest: other }, 'retained_bytes_corrupt'],
+      [REUSED_GONE, { response_digest: null }, 'supported_result_authority_missing'],
+      [REUSED_GONE, { request_digest: other }, 'retained_bytes_corrupt'],
+      [OVERSIZED, { request_digest: other }, 'retained_bytes_corrupt'],
+      [OVERSIZED, { response_digest: null }, 'supported_result_authority_missing'],
+    ] as const) {
+      const { pool } = fakeJournal({ missing: [{ ...reply, corrupt }] })
+      await expect(provenDeleted(pool, RUN)).rejects.toThrow(error)
+    }
   })
 })

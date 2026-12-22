@@ -286,6 +286,35 @@ describe('deleted-part-effects', () => {
     )
   }
 
+  test(
+    'an attachment whose download answers a 404 too large to keep stays verifiable, then confirms',
+    { timeout: 120000 },
+    async () => {
+      const f = await partEffectsFixture(4)
+      try {
+        const { runId, key } = await unknownEffect(f, 4, 'part_attachment')
+        await f.fixture.fake.fault('attachment_large_404')
+        await verify(f, runId, key)
+        await f.fixture.fake.fault('none')
+        const { rows } = await f.fixture.db.pool.query(
+          `SELECT r.response_size FROM executor_supported_result r
+           JOIN executor_supported_intent i ON i.id=r.intent_id
+           WHERE i.run_id=$1 AND r.status=404 AND r.response_bytes IS NULL`,
+          [runId],
+        )
+        assert.deepEqual(rows, [{ response_size: '70000' }], 'the journal kept no body')
+        await assertStillUnknown(f, runId, key, 'a 404 page')
+
+        await verify(f, runId, key)
+
+        const state = await stateOf(f, runId, key)
+        assert.deepEqual([state.certainty, state.conflict], ['confirmed', null])
+      } finally {
+        await f.dispose()
+      }
+    },
+  )
+
   // A filled parameter row always goes with its Part: a `PATCH` creates no row.
   const ORPHANS = OWN_RECORDS.filter(({ kind }) => kind !== 'parameter_fill')
 

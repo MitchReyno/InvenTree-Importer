@@ -479,6 +479,8 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `attachment_drop`: the upload is stored and its reply lost;
  * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
  * - `attachment_redirect`: a download answers a redirect to another host;
+ * - `attachment_large_404`: a download answers 404 with a page over 64 KiB. Not recorded, and not
+ *   InvenTree's or its media proxy's answer: it stands for another proxy's own error page;
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
@@ -1064,6 +1066,10 @@ async function attachmentFile(
   }
   if (fault === 'attachment_redirect') {
     response.writeHead(302, { location: 'http://media.invalid/' }).end()
+    return
+  }
+  if (fault === 'attachment_large_404') {
+    response.writeHead(404, { 'content-type': 'text/html' }).end('x'.repeat(70_000))
     return
   }
   const bytes =
