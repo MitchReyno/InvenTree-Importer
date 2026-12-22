@@ -364,6 +364,19 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 - **What was added.** Unit tests for the group and evidence notes in the brief and in a lead's input, the location source fact, planned records and their logo, and the check for a new-location draft. That check moved from `runs.service.ts` to `model.ts`, beside the fact it reads; its behaviour is unchanged. Two files left the gap list.
 - **Pre-review check.** `runs.service.ts` is the check's only caller. Each new test was shown failing against a deliberate break in the code it covers. The lines still not run need a database.
 
+## PR-H review round 6 (Codex, at `59e2b8d1`)
+
+8 blocking and 1 non-blocking, all valid. The moved check was found unchanged.
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| B1–B4 | The notes fixtures had notes on absent evidence, no matching instruction, a note by another actor, and versions no edit could give | One fixture, `tests/support/noted-media.ts`, starts from the contracts' checked builders and is scoped by `scopeMediaInputs`; the brief's scope comes from `briefScope`. The draft and group location versions are reachable |
+| B5–B7 | The plan fixture had invalid IDs, drafts no lot used, media off, and drafts on a deployment that refuses them | The drafts are chosen in the batch's settings and materialised, and each plan is read back with `decodeEffectsPlan`. The `/1` case has no drafts |
+| B8 | The design said the draft check chooses each lot's location at apply | It decides only whether a read receipt is needed. The same claim in two code comments is corrected |
+| N1 | The corruption test ignored the status | It asserts the code and 409 |
+
+- **Shared cause.** B1 to B7 are one class: hand-built states no writer produces. The rule applied to every fixture this PR's tests add is to build it from a checked builder or the real producer, and to pass the result through its real reader.
+
 ## Open items
 
 - #1156: a selected Part attachment stops its lot, and lots claimed with it, from getting a session. It predates this change.

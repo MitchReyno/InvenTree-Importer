@@ -1,6 +1,5 @@
 import { assert, describe, test } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
-import type { MediaInputContextDto } from '@invimport/contracts/media'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -10,13 +9,13 @@ import {
   sessionLeadInputManifest,
   stageInputManifest,
 } from '#/processing/session-input.ts'
+import { NOTED_EVIDENCE_NOTE, NOTED_INSTRUCTION, notedMedia } from '#test/support/noted-media.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 
 describe('session lead input manifest', () => {
   const WEB_OFF = { public_pages: false, prefer_datasheets: false }
   const SYNTHETIC = { id: 'synthetic-session/1', web: WEB_OFF } as const
   const digest = (character: string) => character.repeat(64)
-  const fixedId = (character: string) => `${character.repeat(8)}-0000-4000-8000-000000000000`
 
   /** A brief with no entries, sealed as the attempt writer seals one. */
   function emptyBrief(stage: 'examine' | 'research', lotId: string | null, revision: string) {
@@ -32,13 +31,10 @@ describe('session lead input manifest', () => {
     return sealBrief(brief, pages, pages.length)
   }
 
-  function batchMedia(
-    batchId: string,
-    context: MediaInputContextDto = { groups: [], evidenceNotes: [] },
-  ) {
+  function batchMedia(batchId: string) {
     const manifest = canonicalMedia({
       version: 'media-inputs/3',
-      context,
+      context: { groups: [], evidenceNotes: [] },
       batchId,
       subjectIds: [],
       evidence: [],
@@ -77,33 +73,16 @@ describe('session lead input manifest', () => {
   })
 
   test('notes on groups and evidence join the capture notes, without the blank ones', () => {
-    const capture = manualInputFixture()
-    const note = (id: string, text: string) => ({
-      id,
-      version: '1',
-      text,
-      actor_id: capture.actor_id,
-      created_at: '2026-11-01T00:00:00Z',
-    })
-    const groupNote = '00000000-0000-4000-8000-000000000001'
-    const evidenceNote = '00000000-0000-4000-8000-000000000002'
-    const media = batchMedia(capture.id, {
-      groups: [
-        { id: fixedId('a'), label: 'Bag 1', note: note(groupNote, 'All from one reel.') },
-        { id: fixedId('b'), label: 'Bag 2', note: note(fixedId('c'), '  ') },
-        { id: fixedId('d'), label: 'Bag 3' },
-      ],
-      evidenceNotes: [{ evidenceId: fixedId('e'), note: note(evidenceNote, 'Blurred label.') }],
-    })
+    const { capture, descriptor } = notedMedia()
 
-    const manifest = sessionLeadInputManifest(capture, media, SYNTHETIC)
+    const manifest = sessionLeadInputManifest(capture, descriptor, SYNTHETIC)
 
     assert.deepEqual(
       manifest.notes.map(({ id, subject_id, text }) => [id, subject_id, text]),
       [
-        [capture.notes[0].id, capture.lots[0].id, 'Human counted 17.000001 units.'],
-        [groupNote, null, 'All from one reel.'],
-        [evidenceNote, null, 'Blurred label.'],
+        [capture.notes[0].id, null, 'Two bags from one order.'],
+        [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.text],
+        [NOTED_EVIDENCE_NOTE, null, 'Blurred label.'],
       ],
     )
   })

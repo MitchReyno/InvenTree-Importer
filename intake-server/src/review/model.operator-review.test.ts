@@ -1,4 +1,4 @@
-import { assert, test, describe } from 'vitest'
+import { assert, test, describe, expect } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -140,7 +140,7 @@ describe('operator-review-model', () => {
     for (const field of ['stageInputs', 'mediaDigest', 'supplierDraft', 'locationSource']) {
       assert.isNull(lot.facts[field], field)
     }
-    // Apply reads this key's presence to find the lots that take a draft location.
+    // The key's presence marks a lot that takes the draft location, so it is absent, not null.
     assert.notProperty(lot.facts, 'locationDraft')
 
     const part = document(lotA.part_subject_id)
@@ -175,7 +175,7 @@ describe('operator-review-model', () => {
 
     assert.isNull(sourceOf(lotA.id))
 
-    capture.group_locations = [{ group_id: group, version: '1', location: assigned }]
+    capture.group_locations = [{ group_id: group, version: '5', location: assigned }]
     assert.deepEqual(sourceOf(lotA.id), { scope: 'group', groupIds: [group] })
 
     partP.location = assigned
@@ -188,7 +188,7 @@ describe('operator-review-model', () => {
     const capture = snapshot()
     const [lotA, lotB] = capture.lots
     const provenance = {
-      version: '1',
+      version: capture.revision,
       actor_id: capture.actor_id,
       created_at: '2026-11-02T00:00:00.000Z',
     }
@@ -223,7 +223,9 @@ describe('operator-review-model', () => {
 
   test('a retained review without facts is refused rather than read as using no draft', () => {
     for (const review of ['null', '{}', '{"facts":null}', '{"facts":"text"}']) {
-      assert.throws(() => usesLocationDraft(Buffer.from(review)), /^retained_preparation_corrupt$/)
+      expect(() => usesLocationDraft(Buffer.from(review))).toThrow(
+        expect.objectContaining({ code: 'retained_preparation_corrupt', statusCode: 409 }),
+      )
     }
   })
 

@@ -477,7 +477,7 @@ export function materialize(
       lot,
       effectiveQuantity: quantity,
       effectiveLocation: location,
-      // Apply reads this key's presence to choose the lots that take a draft location.
+      // Its presence marks a lot that takes the draft, whose reused location needs no read receipt.
       ...(draftLocation ? { locationDraft: draftLocation.location } : {}),
       // A selected supplier draft is created for every lot's run, so its content binds review.
       supplierDraft: supplier,
