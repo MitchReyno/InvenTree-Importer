@@ -4,14 +4,13 @@ import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { SupportedCreateBody } from '#/execution/effects/effects-body.service.ts'
-import {
-  recordSupportedConflict,
-  type SupportedJournalContext,
-  type SupportedRecovery,
+import type {
+  SupportedJournalContext,
+  SupportedRecovery,
 } from '#/execution/effects/effects-journal.service.ts'
 import { performSupportedRequest } from '#/execution/effects/effects-request.service.ts'
 import type { EffectStep } from '#/execution/effects/effects-step.ts'
-import { effectStepKey, effectStepKind } from '#/execution/effects/effects-step.ts'
+import { effectStepKind } from '#/execution/effects/effects-step.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
 import {
   partAttachmentMetadata,
@@ -23,8 +22,9 @@ import { executorTransaction } from '#/execution/transaction.ts'
 import { lockRun } from '#/execution/authority.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { insertPartAttachmentAssessment } from '#/execution/effects/supported-assessments.repository.ts'
-import { recordGone, responseObject, responsePk } from '#/execution/response.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { settleDeletedParent } from '#/execution/effects/deleted-parent.service.ts'
 
 export interface PartAttachmentRequest {
   (
@@ -137,57 +137,6 @@ export async function recordPartAttachmentAssessment(
   })
 }
 
-/** The record a `/4` attachment belongs to, and how to read it. */
-export interface AttachmentParent {
-  specification: { kind: 'get_part' | 'get_stock'; step: 'attachment_parent'; pk: string }
-  read: () => Promise<Response>
-}
-
-/**
- * A `/4` attachment left unknown that its verification didn't find reads its record. A 404 that
- * says the record is gone means InvenTree deleted it, and its attachments with it, so the upload
- * settles as never attached; any other answer leaves it unknown for a later verification.
- */
-export async function settleMissingParent(
-  deps: ApplyDependencies,
-  context: SupportedJournalContext,
-  step: EffectStep,
-  recovery: SupportedRecovery | undefined,
-  parent: AttachmentParent,
-) {
-  const read = await performSupportedRequest(
-    deps,
-    context,
-    step,
-    'verify',
-    parent.specification,
-    parent.read,
-    recovery,
-  )
-  const model = parent.specification.kind === 'get_part' ? 'Part' : 'StockItem'
-  if (!read || !recordGone(read.status, read.bytes, model)) {
-    return
-  }
-  await recordSupportedConflict(
-    deps.pool,
-    context.runId,
-    effectStepKey(step),
-    read.intentId,
-    'attachment_parent_missing',
-  )
-}
-
-/** Whether a verification that found no match should read the attachment's record. */
-export function parentCheckDue(
-  plan: SupportedJournalContext['plan'],
-  state: SupportedState,
-  verification: { outcome: string } | null,
-) {
-  const unknownUnmatched =
-    state.certainty === 'unknown' && verification !== null && verification.outcome !== 'matches'
-  return plan.version === 'bench-effects-plan/4' && unknownUnmatched
-}
-
 type Transport = ReturnType<typeof inventoryTransport>
 
 /** File confirmation is required even after a successful metadata POST; it never retries the upload. */
@@ -234,16 +183,13 @@ export async function applyPartAttachmentEffect(
         verification,
       )
     }
-    if (parentCheckDue(context.plan, state, verification)) {
-      const parent: AttachmentParent = {
-        specification: { kind: 'get_part', step: 'attachment_parent', pk: partPk },
-        read: () => transport.read(context.plan, { kind: 'get_part', pk: partPk }),
-      }
-      await settleMissingParent(deps, context, step, recovery, parent)
-    }
+    await settleDeletedParent(deps, context, step, recovery, {
+      kind: 'get_part',
+      pk: partPk,
+      read: () => transport.read(context.plan, { kind: 'get_part', pk: partPk }),
+    })
   }
 
-  // TODO(#632): under `/3`, an unknown upload whose Part was deleted is offered this verify forever.
   if (recovery?.kind === 'verify_effect') {
     await verify()
     return 'continue'

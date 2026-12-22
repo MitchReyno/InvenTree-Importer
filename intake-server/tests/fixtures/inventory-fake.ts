@@ -8,6 +8,7 @@ import {
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
+  partReadFault,
   type FakeBehaviour,
 } from './inventree-1.5.0-fake.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
@@ -78,6 +79,9 @@ export async function inventoryFake(
         }
         return { row, fault, stock }
       })
+      if (partReadFault(request, response, fault)) {
+        return
+      }
       const answered =
         inventree && (await inventreeFakeRequest(pool, request, response, bytes, fault, row.id))
       if (answered) {

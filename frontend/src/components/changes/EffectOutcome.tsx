@@ -7,8 +7,8 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
- * intake barcode belonged to another item, a link was settled without the barcode, or a file's
- * record was deleted before its upload was confirmed.
+ * intake barcode belonged to another item, a link was settled without the barcode, or the record it
+ * was written to was deleted before the write was confirmed.
  */
 const CONFLICTS: Record<Conflict, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
@@ -27,6 +27,7 @@ const CONFLICTS: Record<Conflict, string> = {
   link_not_attributed: 'the stock item was kept without this line’s intake barcode',
   attachment_parent_missing: 'the record was deleted in InvenTree, with any copy of this file',
   link_item_missing: 'the stock item was deleted in InvenTree before it could be linked',
+  part_missing: 'the Part was deleted in InvenTree, with any change this run made to it',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
@@ -77,12 +78,15 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
   if (conflict === 'link_not_attributed') {
     return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
   }
-  // An upload may have reached InvenTree before the record went, so "nothing was changed" is not said.
+  // A write may have reached InvenTree before the record went, so "nothing was changed" is not said.
   if (conflict === 'link_item_missing') {
     return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.`
   }
   if (conflict === 'attachment_parent_missing') {
     return `Not attached: ${inspectionTarget(effect)} was deleted in InvenTree, with any copy of this file. It isn’t sent again.`
+  }
+  if (conflict === 'part_missing') {
+    return `Not written: ${inspectionTarget(effect)} was deleted in InvenTree, with any change this run made to it. It isn’t sent again.`
   }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }

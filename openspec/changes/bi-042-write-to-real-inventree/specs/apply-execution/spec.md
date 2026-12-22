@@ -285,9 +285,9 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 - **WHEN** the operator verifies the line again and the lot is still changed
 - **THEN** the photo is never sent, no resume is offered for it, and the run settles `settled_incomplete`.
 
-### Requirement: An attachment on a deleted record settles
+### Requirement: An effect on a deleted record settles
 
-Under `bench-effects-plan/4`, when a verification of a stock or Part attachment left unknown doesn't find it, apply SHALL read the record it belongs to. A 404 SHALL settle the attachment as `attachment_parent_missing`, sending nothing. Any other answer SHALL leave it unknown with its verification still offered.
+When a verification of an unknown attachment, datasheet fill, Part image or parameter fill doesn't find it, apply SHALL read the record it was written to. InvenTree's 404 for a deleted record of that model SHALL settle the effect, sending nothing: `attachment_parent_missing` for an attachment or datasheet, `part_missing` for a Part image or parameter. Any other answer SHALL leave it unknown with its verification still offered. This holds under every plan version.
 
 #### Scenario: Stock item deleted
 
@@ -295,8 +295,20 @@ Under `bench-effects-plan/4`, when a verification of a stock or Part attachment 
 - **WHEN** the operator verifies it
 - **THEN** the item read answers 404, the attachment settles as `attachment_parent_missing`, the run is no longer blocked, and nothing is uploaded again.
 
+#### Scenario: Part deleted
+
+- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK in a `/3` or `/4` run, whose Part someone deletes
+- **WHEN** the operator verifies it
+- **THEN** it settles as `part_missing` or `attachment_parent_missing`, nothing is sent again, and a later round of the same source is accepted.
+
+#### Scenario: Created Part already inspected as missing
+
+- **GIVEN** a Part image left unknown on a Part this run created, whose create a verification has since found missing
+- **WHEN** the operator verifies the image
+- **THEN** apply reads the Part the image was sent to, and the image settles as `part_missing`.
+
 #### Scenario: Record unreadable
 
-- **GIVEN** a stock attachment left unknown whose item read answers 503
+- **GIVEN** a stock attachment left unknown whose item read answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name the deleted item
 - **WHEN** the operator verifies it
 - **THEN** it stays unknown, and `verify_effect` is still offered.

@@ -219,6 +219,32 @@ test('a link whose item was deleted before it was sent says so', () => {
   ).toBeVisible()
 })
 
+test('a Part image or value whose Part was deleted says the Part is gone', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'parameter_fill',
+        label: 'Fill Tolerance on Part 144',
+        inputs: { part: '144' },
+        certainty: 'none',
+        remote_pks: ['5501'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'part_missing',
+        stock_item: undefined,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'Not written: Part 144 was deleted in InvenTree, with any change this run made to it. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
 test('an upload whose record was deleted says the file wasn’t attached', () => {
   render(
     <EffectOutcome

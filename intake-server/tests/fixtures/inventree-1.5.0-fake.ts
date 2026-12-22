@@ -182,13 +182,15 @@ export async function initializeInventreeFake(pool: Pool) {
        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
        item text NOT NULL,
        hash text NOT NULL
-     );
-     CREATE TABLE IF NOT EXISTS fake_deleted_part (pk text PRIMARY KEY);`,
+     );`,
   )
 }
 
-/** A detail read of a record that doesn't exist (`stock_read_deleted.json` and its siblings). */
-function notFound(response: ServerResponse, model: keyof typeof NOT_FOUND) {
+/**
+ * A detail request for a record that doesn't exist (`stock_read_deleted.json` and its siblings).
+ * A `PATCH` looks its record up as a read does (`RetrieveUpdateDestroyAPI`'s `get_object`).
+ */
+export function notFound(response: ServerResponse, model: keyof typeof NOT_FOUND) {
   reply(response, 404, NOT_FOUND[model])
 }
 
@@ -256,10 +258,37 @@ export async function deleteItem(pool: Pool, item: string) {
   })
 }
 
-/** Someone deletes a Part, with its attachments as `deleteItem` says; reads of it answer 404. */
+/**
+ * Someone deletes a Part (deactivated first, as `Part.delete` requires, part/models.py), so reads
+ * and updates of it answer 404. As 1.5.0's code does, its attachments go first (`deleteItem`) with
+ * its parameters (`InvenTreeParameterMixin.delete`, InvenTree/models.py), and its stock items and
+ * manufacturer and supplier Parts cascade (`on_delete=CASCADE`, stock/models.py and
+ * company/models.py). A cascade skips `StockItem.delete`, so those items' attachments remain.
+ */
 export async function deletePart(pool: Pool, part: string) {
   await transaction(pool, async (client) => {
     await deleteAttachments(client, 'part', part)
+    for (const table of ['fake_match_attachment', 'fake_match_parameter']) {
+      await client.query(
+        `DELETE FROM ${table} WHERE model_type IN ('part', 'part.part') AND model_id = $1`,
+        [part],
+      )
+    }
+    await client.query(
+      `DELETE FROM fake_supported
+       WHERE (family = 'parameter' AND body->>'model_id' = $1)
+          OR (family IN ('manufacturer', 'supplier') AND body->>'part' = $1)`,
+      [part],
+    )
+    for (const table of [
+      'fake_match_manufacturer_part',
+      'fake_match_supplier_part',
+      'fake_match_stock',
+      'fake_stock',
+    ]) {
+      await client.query(`DELETE FROM ${table} WHERE part = $1`, [part])
+    }
+    await client.query('DELETE FROM fake_match_part WHERE pk = $1', [part])
     await client.query('INSERT INTO fake_deleted_part (pk) VALUES ($1) ON CONFLICT DO NOTHING', [
       part,
     ])
@@ -394,7 +423,8 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `attachment_redirect`: a download answers a redirect to another host;
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
- * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404.
+ * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
+ *   (`partReadFault` answers the Part's, with the other `part_read_*` faults).
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -467,10 +497,9 @@ export async function inventreeFakeRequest(
   if (
     request.method === 'GET' &&
     fault === 'endpoint_not_found' &&
-    /^\/api\/(stock|part)\/[1-9][0-9]*\/$/.test(path)
+    /^\/api\/stock\/[1-9][0-9]*\/$/.test(path)
   ) {
-    // A server that doesn't know the route answers as `legacy_stock_attachment_route.json`.
-    reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
+    unknownRoute(request, response)
     return true
   }
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
@@ -496,8 +525,8 @@ export async function inventreeFakeRequest(
     return true
   }
   if (request.method === 'POST' && request.url === '/api/stock/attachment/') {
-    // `legacy_stock_attachment_route.json`: 1.5.0 has no stock attachment route of its own.
-    reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
+    // 1.5.0 has no stock attachment route of its own.
+    unknownRoute(request, response)
     return true
   }
   if (request.method === 'POST' && request.url === '/api/attachment/') {
@@ -520,7 +549,8 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'POST' && path === '/api/parameter/') {
     // `parameter_create.json` sent `model_type` "part"; nothing else is recorded. The effects
-    // fake stores the create and replies with the dotted label the server reads back.
+    // fake stores the create and replies with the dotted label the server reads back, for a
+    // deleted Part too: `ParameterSerializer.save` (common/serializers.py) looks up no Part.
     if (objectBody(bytes)?.model_type !== 'part') {
       unmodelled(response, 'parameter_model_type')
       return true
@@ -533,7 +563,56 @@ export async function inventreeFakeRequest(
   return false
 }
 
-async function partDeleted(pool: Pool, pk: string) {
+/**
+ * Faults that replace every Part detail read's answer, in either behaviour, with one that says
+ * nothing about whether the Part exists:
+ * - `part_read_unauthorized`: the recorded 401 for an unknown token (`sequence_invalid_token.json`);
+ * - `part_read_forbidden`: DRF's 403 (`PermissionDenied`, rest_framework/exceptions.py; unrecorded);
+ * - `part_read_unavailable`: 503;
+ * - `part_read_lost`: the connection drops, as a timed-out read ends for the executor;
+ * - `part_read_proxy_missing`: the proxy's own empty 404 (`sequence_deleted_attachment_file.json`);
+ * - `part_read_other_model`: a 404 naming another model (`attachment_read_deleted.json`);
+ * - `endpoint_not_found`: the unknown-route 404 (`legacy_stock_attachment_route.json`).
+ */
+export function partReadFault(request: IncomingMessage, response: ServerResponse, fault: string) {
+  const path = new URL(request.url ?? '/', 'http://inventree-fake.invalid').pathname
+  if (request.method !== 'GET' || !/^\/api\/part\/[1-9][0-9]*\/$/.test(path)) {
+    return false
+  }
+  switch (fault) {
+    case 'part_read_unauthorized':
+      reply(response, 401, INVALID_TOKEN)
+      return true
+    case 'part_read_forbidden':
+      reply(response, 403, { detail: 'You do not have permission to perform this action.' })
+      return true
+    case 'part_read_unavailable':
+      reply(response, 503, {})
+      return true
+    case 'part_read_lost':
+      response.destroy()
+      return true
+    case 'part_read_proxy_missing':
+      mediaReply(response, MEDIA_MISSING)
+      return true
+    case 'part_read_other_model':
+      notFound(response, 'Attachment')
+      return true
+    case 'endpoint_not_found':
+      unknownRoute(request, response)
+      return true
+    default:
+      return false
+  }
+}
+
+/** A server that doesn't know the route answers as `legacy_stock_attachment_route.json`. */
+function unknownRoute(request: IncomingMessage, response: ServerResponse) {
+  reply(response, 404, { ...LEGACY_ROUTE, url: `http://${request.headers.host}${request.url}` })
+}
+
+/** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
+export async function partDeleted(pool: Pool, pk: string) {
   return (await pool.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
 }
 
@@ -549,7 +628,8 @@ function ownedRead(path: string) {
 /**
  * `stock_create_*.json`: 201 with a one-element list, the quantity as a number, `barcode_hash`
  * empty however a `barcode` was sent, and `tags` echoed but not stored
- * (`sequence_stock_tag_writes.json`), with or without `?tags=true`.
+ * (`sequence_stock_tag_writes.json`), with or without `?tags=true`. A deleted Part is refused with
+ * 400 (`StockList.create`, stock/api.py; not recorded).
  */
 async function stockCreate(
   pool: Pool,
@@ -579,6 +659,10 @@ async function stockCreate(
   const tagsValid = Array.isArray(tags) && tags.every((tag) => typeof tag === 'string')
   if (!part || !quantity || (locationSent && !location) || !tagsValid) {
     unmodelled(response, 'stock_create_values')
+    return
+  }
+  if (await partDeleted(pool, part)) {
+    reply(response, 400, { part: 'Valid part must be supplied' })
     return
   }
   const row = await insertStock(pool, requestId, part, location, quantity)
@@ -834,7 +918,9 @@ function attachmentMetadata(row: AttachmentRow): Json {
 /**
  * `stock_attachment_upload.json`: 201 for `stockitem`. `dotted_model_type_attachment.json`: a
  * dotted name is refused with DRF's choice message. `attachment_over_upload_limit.json`: a file
- * over 10 MiB is refused. A request with both faults is not recorded.
+ * over 10 MiB is refused. A request with both faults is not recorded. An upload naming a deleted
+ * Part is stored: neither `AttachmentSerializer.save` (common/serializers.py) nor
+ * `Attachment.save` (common/models.py) looks the record up.
  */
 async function attachmentUpload(
   pool: Pool,

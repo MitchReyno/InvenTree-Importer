@@ -93,6 +93,14 @@ A `/3` stock line may carry up to eight stock attachments, each a distinct versi
 The transport sends the new kinds only through `sendPartImage`, `sendDatasheet` and `sendParameterFill`, each refused before any request unless the capability admits it: `owned-fake-effects/3` on an owned loopback target, or a `/4` capability (`CAPABILITY_GATES`); location and company creates accept `/2` or later.
 A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deployment at reservation and by an earlier runner before transport.
 
+## Effects on a deleted record
+
+Someone can delete the Part or stock item an unknown effect was written to, and then no verification can find the effect.
+So when a verification of a stock or Part attachment, datasheet fill, Part image or parameter fill left unknown finds no match, apply reads the record it was written to, under every plan version (`settleDeletedParent` in `effects/deleted-parent.service.ts`).
+Only the recorded deleted-record 404 for that model (`recordGone`) settles the effect, since InvenTree deletes a record's attachments and parameters with it: an attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
+It is never sent again, and the run stops blocking later rounds of its source. Any other answer leaves the effect unknown for another verification.
+An effect with no retained PK can't be verified, so it stays for manual inspection.
+
 ## Effects plan 4: barcode attribution, real replies and stock attachments
 
 `bench-effects-plan/4` (build `bench-effects/4`) has two capabilities on that one build: `owned-fake-effects/4` for an owned target and `inventree-effects/1` for a designated one.
@@ -138,7 +146,7 @@ Apply's gates, `linkRecovery` and that flag share one rule, `effects-state.servi
 A stock attachment is uploaded only once its line's link is confirmed: one multipart `POST /api/attachment/` with `model_type` `stockitem` and the item's PK (`attachments/stock-attachment-apply.service.ts`, `transport.sendStockAttachment`).
 It is confirmed as a Part attachment is, by its retained PK, metadata naming the item and downloaded bytes matching the approved digest.
 An upload whose reply is lost before its PK is retained stays unknown, is shown for manual inspection naming the stock item (`stock_item` in the result), and is never uploaded again.
-A `/4` stock or Part attachment left unknown that a verification doesn't find has its record read (`settleMissingParent` in `attachments/part-attachment-apply.service.ts`): a 404 records `attachment_parent_missing`, which settles it as never attached, since InvenTree deletes a record's attachments with it; any other answer leaves it unknown for another verification.
+Left unknown on a stock item that was deleted, it settles as [a deleted record's effects](#effects-on-a-deleted-record) do.
 Preparation blocks any `/4` upload over 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses it.
 
 `/4` parameter creates and fills send `model_type` `part`, as 1.5.0 was recorded accepting; replies and reads keep the dotted `part.part`, which the `/4` decoder treats as the same model. The same decoder serves a create's confirmation and its `verify_effect`.

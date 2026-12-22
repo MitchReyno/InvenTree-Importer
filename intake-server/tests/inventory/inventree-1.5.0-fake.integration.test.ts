@@ -443,6 +443,23 @@ describe('inventree-1.5.0-fake', () => {
     }
   })
 
+  test('a deleted Part takes what belongs to it, and refuses updates and new stock', async () => {
+    await fake.seedMatch({
+      parts: [{ pk: 171, name: 'DOOMED-171', image: null }],
+      parameters: [{ pk: 5171, model_type: 'part', model_id: 171, template: 202, data: '' }],
+    })
+    const created = await send('POST', '/api/stock/', { ...ITEM_BODY, part: '171' })
+    const item = (created.body as unknown as Json[])[0]!.pk
+    await fake.deletePart('171')
+    const gone = recordedCase('part_read_deleted').response
+    assert.deepEqual(await send('GET', '/api/part/171/'), gone)
+    assert.deepEqual(await send('PATCH', '/api/part/171/', { image: 'x' }), gone)
+    assert.strictEqual((await send('GET', '/api/parameter/5171/')).status, 404)
+    assert.strictEqual((await send('GET', `/api/stock/${String(item)}/`)).status, 404)
+    const refused = await send('POST', '/api/stock/', { ...ITEM_BODY, part: '171' })
+    assert.strictEqual(refused.status, 400)
+  })
+
   /** A download as the media proxy answers it: status, the headers recorded, and the bytes. */
   async function download(path: string, token?: string) {
     const response = await fetch(`${fake.origin}${path}`, {
