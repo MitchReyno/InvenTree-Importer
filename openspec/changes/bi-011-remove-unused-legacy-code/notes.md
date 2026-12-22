@@ -297,12 +297,13 @@ Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm type
 | `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
 | Other readers of whole documents: preparation publication and currency (`prepare-selection.service.ts`, `manual.service.ts`), locked media command replay (`locked-inputs.service.ts`), retained preparation media (`media-preparation.service.ts`), `provenance.ts` | Keep: they compare or decode the one version |
 | Frontend, tooling, e2e, grants | No hit |
-| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 512 KiB by migration `0081` (review rounds 1 and 2) |
+| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0081` (review rounds 1 to 3) |
 
 - **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
 - **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
 - **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
-- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0081` raises that limit to 512 KiB, and apply reads the row with the same limit (`MAX_REVIEW_BYTES`). It refuses no row.
+- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0081` raises that limit to 256 KiB, the JSON reader's own limit (`MAX_REVIEW_BYTES`). It refuses no row.
+- **Fills are held by digest, not planned in D2.** `stageInputs` holds `fillsSha256` in place of the fill values. A lot keeps the fills confirmed for every Part it was matched to, so their number has no limit. Nothing reads them back from a review, and `capture_fill_confirmation` is append-only, so the values stay on record.
 - **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
 - **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
 
@@ -312,7 +313,7 @@ Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm type
 
 | # | Finding | Verdict | Fix |
 | - | ------- | ------- | --- |
-| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0081` and a boundary test on the real table (limit revised in round 2) |
+| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0081` and a boundary test on the real table (sizing settled in round 3) |
 | B2 | Capture README still says legacy fact bytes are unchanged | Valid | States the null source |
 | B3 | Task 8.4 ticked before review and CI | Valid | Unticked until both are done |
 | N1 | Derivation omits several whole-document readers | Valid | Row added |
@@ -327,10 +328,24 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 
 | # | Finding | Verdict | Fix |
 | - | ------- | ------- | --- |
-| B1 | 24 confirmed fills on a full batch still exceed 256 KiB, in the row and at apply | Valid; same class as round 1 B1, because the limit was picked rather than derived | `MAX_REVIEW_BYTES` (512 KiB) for the row and the reader, and a test that materialises the worst case: full snapshot, 104 fills of 256 four-byte characters, 9 images, 99 predecessors (365,312 bytes) |
+| B1 | 24 confirmed fills on a full batch still exceed 256 KiB, in the row and at apply | Valid; same class as round 1 B1, because the limit was picked rather than derived | Raised to 512 KiB for the row and the reader, with a capacity test (replaced in round 3) |
 | N1 | Notes omit the pre-review check of the round 1 fixes | Valid | Recorded above |
 
-- **Pre-review check of the round 2 fixes.** Siblings, every other document that grew: the selection gains a fixed 42 bytes, whatever its size; the media manifest gains a fixed 45 and an oversized one is refused as `media_input_capacity`. Readers of review rows: only `usesLocationDraft` parses them; the rest compare bytes. Setting the limit back to 256 KiB fails the capacity test. Not covered: fills kept from several earlier Match decisions on other Parts, which need more than one Part's full parameter list to matter.
+- **Pre-review check of the round 2 fixes.** Siblings, every other document that grew: a selection without record drafts gains 42 bytes and one with them gains none; a media manifest without context gains 43 bytes and one with it gains none, and an oversized manifest is refused as `media_input_capacity`. Readers of review rows: only `usesLocationDraft` parses them; the rest compare bytes.
+
+## PR-H review round 3 (Codex, at `a169715d`)
+
+3 blocking and 1 non-blocking, all valid. Third round running with a review over its limit, so the design changed instead of the number.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | Fills confirmed for several Parts in turn still exceed 512 KiB | Valid: their number has no limit | Fills held by digest; limit back to 256 KiB |
+| B2 | Notes give fixed size increases that only some documents have | Valid | Corrected in the round 2 check above |
+| B3 | No test covers the raised limit in the production reader | Valid | No longer applies: the reader keeps its default limit, which the capacity test uses |
+| N1 | Capacity fixture uses counts the system cannot reach | Valid | 10 predecessors, 9 images, 100 fills a Part, and the longest dismissal reason |
+
+- **Rule for the class.** Anything a review takes from outside the snapshot has a small fixed bound. Today that is up to 9 images, one fills digest, up to 10 predecessor IDs and one dismissal reason per warning. The largest lot review measures 253,392 bytes.
+- **Pre-review check of the round 3 fixes.** Readers: a search for `dependency_bytes`, `dependencyBytes`, `fills` and `stageInputs` found only byte or digest comparisons, `usesLocationDraft`, and one test that reads `images`. Holding the fills in full fails the capacity test; dropping them fails the test that each fill change alters the review.
 
 ## Open items
 

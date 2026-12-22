@@ -21,11 +21,11 @@ import {
 } from '#/capture/review-context.service.ts'
 
 /**
- * The most bytes one subject's review holds, as `manual_review` checks. A lot's facts repeat most
- * of its snapshot (at most 240 KiB) and add up to about 140 KiB held outside it: a fill for each
- * of a Part's 100 or so parameters, images, a dismissal and predecessors.
+ * The most bytes one subject's review holds: the `manual_review` check, and what `strictJson`
+ * reads by default. A lot's facts repeat parts of its snapshot (at most 240 KiB); anything added
+ * from outside it must have a small fixed bound.
  */
-export const MAX_REVIEW_BYTES = 512 * 1024
+export const MAX_REVIEW_BYTES = 256 * 1024
 
 export interface SubjectDependency {
   subjectId: string
@@ -265,6 +265,18 @@ function locationSourceFact(resolution: LotLocationResolution) {
   return null
 }
 
+/** Fills are held by digest: a lot keeps those confirmed for every Part it was matched to. */
+function stageInputFacts(inputs: LotStageInputs | undefined) {
+  if (!inputs) {
+    return null
+  }
+  const { images, fills } = inputs
+  return {
+    images,
+    fillsSha256: fills.length ? sha256(Buffer.from(canonical(fills))).toString('hex') : null,
+  }
+}
+
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
   snapshot: CaptureSnapshotDto,
@@ -455,7 +467,7 @@ export function materialize(
     const lotFacts = {
       version: 'manual-lot-review/3',
       captureContext: captureContextRecords(snapshot, lotId),
-      stageInputs: stageInputs.get(lotId) ?? null,
+      stageInputs: stageInputFacts(stageInputs.get(lotId)),
       mediaDigest: mediaDigests.get(lotId) ?? null,
       batchId: snapshot.id,
       title: snapshot.title,

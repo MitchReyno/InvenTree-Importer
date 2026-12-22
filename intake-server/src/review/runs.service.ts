@@ -38,7 +38,6 @@ import { evidencePreview } from './media/media-preview.ts'
 import { snapshot } from '#/execution/authority.service.ts'
 import { supportedEffectResultState } from './supported-effect-result.ts'
 import type { ManualConfig } from './authority.service.ts'
-import { MAX_REVIEW_BYTES } from './model.ts'
 import type { ReviewBinding } from './authority.service.ts'
 
 function isReviewBinding(value: unknown): value is ReviewBinding {
@@ -59,7 +58,7 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
 
 /** Only a lot that takes a new-location draft has the key in its review facts. */
 function usesLocationDraft(bytes: Buffer) {
-  const review: unknown = strictJson(bytes.toString('utf8'), MAX_REVIEW_BYTES)
+  const review: unknown = strictJson(bytes.toString('utf8'))
   if (!review || typeof review !== 'object' || !('facts' in review)) {
     fail('retained_preparation_corrupt', 409)
   }
