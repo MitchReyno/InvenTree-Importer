@@ -315,6 +315,16 @@ Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRe
 
 - **Pre-review check of the round 1 fixes.** Searched every guide and main spec for "quarter turn", "original recipe", "legacy recipe" and "crop recipe". The other hits describe views, lit crops, parity fixtures, or behaviour a rotated region still gives.
 
+## PR-M review round 2 (Codex, at `ec4d22b7`)
+
+1 blocking, valid. Round 1's findings are resolved.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | `capture-media` "Media full-resolution crop source" still says an odd quarter turn swaps a documentary crop's sides | Valid: round 1's check saw this line and wrongly passed it. A rotated region states its output size | Delta added, with the proposal, design and task entries |
+
+- **Pre-review check of the round 2 fixes.** Compared the delta with the main requirement: only that clause differs. No other active change modifies the requirement. Its other scenario and "Crop then rotate" hold for rotated regions and lit crops. The impact report for `ec4d22b7` was run after that commit rather than before it; it named the flow register's readers, and their tests pass.
+
 ## Open items
 
 - None.
