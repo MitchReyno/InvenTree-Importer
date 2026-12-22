@@ -10,6 +10,12 @@ Planning only; no PR has been delivered yet.
   - `sessionTools` keeps each tool's orchestration, including the read tools.
   - PR-A no longer waits for BI-077, which changes only the publication checks PR-C moves.
   - Size stays L.
+- **2026-12-23T01:30+11:00, review round 2 (partial), superseded by the next entry:** Gave `SessionToolOutput`, `DeliveredMedia`, `DeliveredPages` and `DeliveredPage` a home in layer 0. Listed every external importer of each moved export, by PR; no re-export is kept. References to BI-080 now point to BI-031's optional task 9.
+- **2026-12-23T02:30+11:00, review round 2:** Changed the plan's form. Two rounds found the same class: line-by-line inventories of what a moved body needs miss entries. The design now keeps only decisions (owners, dependency direction, state ownership, invariants, known traps). Each PR's first task derives the inventories with tools and states when the PR stops.
+  - The layer table now gives responsibilities and a placement rule. The importer list was replaced by a derivation step and a no-re-export invariant.
+  - Added invariants for uncertain commits and preview outcomes (N6).
+  - Corrected the `/7` comparisons in PR-A's code to six (N4).
+  - Recorded that BI-011 PR-F removes `requirePreviewRelay` and PR-G removes `TODO(#386)`, both before PR-B (N9).
 
 ## Unexpected challenges
 
@@ -34,6 +40,11 @@ None.
   - The script found constants and helpers the table had not placed. `subjectIdPattern` went to the envelope; the image limits to layer 0; the preview, question and image tool constants to their users; and `carriesIdentity`, `reliesOnOwnSet`, `relianceRefusal`, `valuePages` and the recipe and text checks to publication.
   - Checked that `SessionToolContext`'s three worker-wide fields keep one owner and stay arguments.
   - Corrected `withLeadSession`'s span to 1029–1103.
+- **2026-12-23T01:30+11:00, after round 2's partial findings:** Scripted every `import {…} from '…handlers.service'` in `src` and `tests`. There are nine imported names. `sessionTools`, with 19 importers including one dynamic import, stays; the other eight are listed with the PR that moves them.
+- **2026-12-23T02:30+11:00, adversarial pass against the invariants:**
+  - The budget release on a known refusal and the reservation kept on an uncertain commit both live in image delivery (layer 3), so the uncertain-commit invariant does not cross a module.
+  - Preview cancellation stays inside the question module.
+  - No re-export: test support modules import types too, so the derivation must include `tests/`. It does.
 
 ## Review rounds
 
@@ -44,4 +55,11 @@ None.
   - **Finding 12 (non-blocking):** moot. No SQL moves, so `table-ownership.json` is unchanged.
   - **Finding 13 (non-blocking, valid):** the read tools, `withBriefRead` versus `withLeadSession`, and the `imageToolsRunning` counter. All are now named in the design.
   - **Finding 15 (non-blocking, valid):** BI-077's role, the `evidenceImageMode` import shared with BI-080, and the `testedBy` entries. Fixed.
+  - Rejected: none.
+- **Round 2 (partial), Codex, on `06dc1937`:** the shared types had no home (valid). Fixed in the layer table and design E. The full round is still running.
+- **Round 2, Codex, on `06dc1937`:** this change's findings, all non-blocking and all valid:
+  - N4: six `/7` comparisons;
+  - N5: type homes and test ownership, now derived;
+  - N6: uncertain commits and preview outcomes, now invariants;
+  - N9: BI-011 sequencing.
   - Rejected: none.

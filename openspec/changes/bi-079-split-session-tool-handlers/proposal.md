@@ -16,7 +16,7 @@ The outcome is a set of layered modules under `agents/tools/` holding the helper
   - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077) adds a web-source refusal for host sessions to the publication checks, which only PR-C moves. It adds its release helper in `tools/server.ts` and keeps `requirePreviewRelay`. [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) PR-G removes the `/6` input and its branches (23 comparisons with `'bench-intake-input/7'` today, 4 of them in the code PR-A moves).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) PR-B (`publish` and the ask dedupe), [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (a `flag` tool, publication reliance per value) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) (`close_question`, keeping an earlier output, `publish`'s refusal and `requireDeliveredSources`) all change this file.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) task 7 changes what write tools report about uncertain outcomes.
-  - Siblings: [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/), [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/), [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/).
+  - Siblings: [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/), [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/).
 
 ## Current behavior and evidence
 
@@ -84,4 +84,4 @@ None. `skip_specs: true`: a behaviour-preserving refactor.
 
 - **Decided (Mitch, 2026-12-22): keep the planned order.** PR-B and PR-C land after BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` have made their edits to this file (design, "Ordering"); PR-A, which they do not touch, can start now.
 - **Decided (Mitch, 2026-12-22):** priority Medium.
-- **Assumption:** BI-011 PR-G lands before PR-B. PR-A moves its four `/6` comparisons unchanged, and PR-G removes them from the new modules.
+- **Assumption:** BI-011 PR-G lands before PR-B. PR-A moves the `/7` comparisons in its code unchanged (six at `765e9c8a`), and PR-G removes them from the new modules.

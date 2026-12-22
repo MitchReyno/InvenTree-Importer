@@ -1170,6 +1170,12 @@ No blocking finding under the agreed bar. No path found lets a run reach the per
 
 Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm format:check`, `openspec validate bi-031-explicit-agent-turn-state --strict` and `bash -n` on `smoke.sh`. The two TODO comments are the only change to code.
 
+## Folded in from BI-080
+
+- **2026-12-23, planning:** Mitch cancelled `bi-080-split-session-turn-and-worker-start` and folded what remained into this change as optional task 9 (PR-G). No delivered or in-progress task changed.
+- Task 7 still names a retired-profile claim branch that the current runner no longer has. PR-E re-traces it; task 9 must not restore that branch.
+- Carried over from PR #1143's review round 2 as task 9's known traps: the shared runner helpers, the wait's early `'queued'` return, the fence's `SupervisorLockLostError` and `devConfig`'s earlier refusals.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after #419). If another branch takes them first, this one moves to the next free IDs when it merges:

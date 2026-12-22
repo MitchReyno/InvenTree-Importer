@@ -9,17 +9,13 @@ x-planning:
   type: Maintenance
   # Decided Medium (Mitch, 2026-12-22).
   priority: Medium
-  # Two small verbatim extractions with unit tests, two PRs; the wider split was dropped in review round 1.
+  # Folded into BI-031 (Mitch, 2026-12-23); the remaining tidy-up is optional there.
   size: S
-  decision: Proposed
-  prerequisites:
-    - bi-077-move-agent-profiles-to-stage-inputs
-  conditions: The claim PR waits for BI-077's bridge PR, and the config PR for
-    its cutover PR. The rest of `runSessionTurn` is left to
-    `bi-031-explicit-agent-turn-state`. BI-011 PR-G, BI-072 and BI-079's PR-A
-    touch the same code; whichever lands second rebases. BI-054
-    (`bi-054-read-config-at-the-edges`) is separate, because `main` is an
-    entry point and may read the environment.
+  decision: Cancelled
+  replacement: bi-031-explicit-agent-turn-state
+  prerequisites: []
+  conditions: Superseded by `bi-031-explicit-agent-turn-state`, whose task 9
+    keeps the optional claim and worker-configuration tidy-up.
   intent: Move the session turn's claim and bounded slot wait into a named
     step, and the session worker's first configuration block into a pure
     `readSessionWorkerConfig(env)`, without changing behaviour.

@@ -15,67 +15,78 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Task | Type             | Outcome                                                                                   | Prerequisites                                               |
 | ---- | ---------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| 1    | Refactor         | Peer bookkeeping and the status, catalogue and command services are their own modules with unit tests | None (BI-011 PR-A merged as #1144) |
-| 2    | Refactor         | Greeting classification and turn lanes are their own modules with unit tests              | Task 1; BI-011 PR-C and PR-F and BI-077's bridge PR merged                         |
-| 3    | Refactor         | One-turn running is its own module; `startSessionBridge` only composes                    | Task 2; BI-077's bridge PR merged                                        |
+| 1    | Refactor         | Limits, peer bookkeeping and the status, catalogue and command services are their own modules with unit tests | None (BI-011 PR-A merged as #1144) |
+| 2    | Refactor         | Greeting dispatch and turn lanes are their own modules with unit tests (pending Mitch's decision on the smaller option) | Task 1; BI-011 PR-C and PR-F and BI-077's bridge retirement PR merged                         |
+| 3    | Refactor         | One-turn running is its own module (pending the same decision)                            | Task 2; BI-077's bridge retirement PR and BI-011 PR-F merged                       |
 | 4    | Sync and archive | Change archived                                                                           | Every other PR merged                                       |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                 | Task/checklist coverage     | Why this boundary is sensible                                                 | Prerequisites and merge order       | Base, branch and subject                                                                                                                                              | Verification and merge gates                                                                                                                                 |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PR-A   | `bridge/peers.ts` and the three service units, with the TLS handler calling them                                         | Task 1                      | Code no pending change touches; can start now                                 | None                                | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-services`; subject `refactor(bi-078-split-session-bridge-by-service): give each guest service its own unit` | Fast suite, typecheck, readability lint, format check, `pnpm test:obligations`; the policy, status, catalogue and credential command functional files locally; review; green CI |
-| PR-B   | `bridge/greeting.ts` and `bridge/turn-lanes.ts`                                                                          | Task 2                      | Turn admission and lanes, once BI-011 has removed the plain lane and moved the lane constant | PR-A merged; BI-011 PR-C and PR-F and BI-077's bridge PR merged | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-lanes`; subject `refactor(bi-078-split-session-bridge-by-service): move greeting classification and turn lanes out of the closure` | As PR-A, plus the lane, lane-sequence, deadlines, turn-capacity, stale-slots and cancellation functional files locally |
-| PR-C   | `bridge/turn-run.ts`, the slim composition, docs                                                                          | Task 3                      | One turn's code, after BI-077's bridge PR changes the synthetic tool path                        | PR-B merged; BI-077's bridge PR merged          | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-turns`; subject `refactor(bi-078-split-session-bridge-by-service): run one turn in its own unit` | As PR-A, plus the turn-end, raw-output, deliveries, tool-images and synthetic-failure functional files locally; docs check |
+| PR-A   | `bridge/limits.ts`, `bridge/peers.ts` and the three service units, with the TLS handler calling them                                         | Task 1                      | Code no pending change touches; can start now                                 | None                                | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-services`; subject `refactor(bi-078-split-session-bridge-by-service): give each guest service its own unit` | Fast suite, typecheck, readability lint, format check, `pnpm test:obligations`; the policy, status, catalogue and credential command functional files locally; review; green CI |
+| PR-B   | Greeting dispatch, `bridge/lane-routing.ts` and `bridge/turn-lanes.ts`                                                                          | Task 2                      | Turn admission and lanes, once BI-011 has removed the plain lane and moved the lane constant | PR-A merged; BI-011 PR-C and PR-F and BI-077's bridge retirement PR merged | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-lanes`; subject `refactor(bi-078-split-session-bridge-by-service): move greeting classification and turn lanes out of the closure` | As PR-A, plus the lane, lane-sequence, deadlines, turn-capacity, stale-slots and cancellation functional files locally |
+| PR-C   | `bridge/turn-run.ts`, the slim composition, docs                                                                          | Task 3                      | One turn's code, after BI-077's bridge retirement PR changes the synthetic tool path                        | PR-B merged; BI-077's bridge retirement PR merged          | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-turns`; subject `refactor(bi-078-split-session-bridge-by-service): run one turn in its own unit` | As PR-A, plus the turn-end, raw-output, deliveries, tool-images and synthetic-failure functional files locally; docs check |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 4                      | Closes the change once all delivered work has merged                         | Every other bundle merged           | Base `main`; branch `docs/bi-078-split-session-bridge-by-service-archive`; subject `docs(bi-078-split-session-bridge-by-service): sync specs and archive`                        | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                 |
 
-## 1. Peer bookkeeping and one unit per guest service
+## 1. Limits, peer bookkeeping and the three guest services
 
 - PR delivery: PR-A.
 
-- Outcome: `bridge/peers.ts` owns `connected`, `MAX_PEERS`, the close cleanup and `vmReachable()`. `bridge/status-service.ts`, `bridge/catalog-service.ts` and `bridge/command-service.ts` each own their peers, allowance, borrowed count, outdated mark and answers. `startSessionBridge` returns their `providerStatus`, `modelCatalog` and `credentialCommand`.
+- Outcome: `bridge/limits.ts` holds every allowance and `MAX_PEERS`. `bridge/peers.ts` owns `connected`, the close cleanup and `vmReachable()`. Each service module owns its peers, allowance, borrowed count, outdated mark and answers. `serviceProvider` is in `bridge/greeting.ts`. `startSessionBridge` returns the services' `providerStatus`, `modelCatalog` and `credentialCommand`.
 
-- Scope and approach: as the design's module table and "Shared state crosses units only through named methods". Each service keeps its own admission rule. The TLS handler keeps its inline checks and `refuseOutdatedPeer`, which now calls the service's `markOutdated`. Move the pure `serviceProvider` into `bridge/greeting.ts` first (design C). Split `intake-server/clock-rule.json`'s `coordinator.ts` socket-timeout entry as the design's E says. Pass the coordinator's `closing.signal` and `catalogTiming` to the services. The turn sets still in the closure (`turnSockets`, `admittedTurns`, `idle`) register their cleanup with `BridgePeers` from `coordinator.ts` until PR-B moves them, so the close order stays today's. `TODO(#476)`, `TODO(#1002)` and `TODO(#999)` move with their code.
+- Scope and approach:
+  - Follow the design's module table and invariants. The TLS handler keeps its inline checks and `refuseOutdatedPeer`, which calls the service's `markOutdated`.
+  - Both the status and command services receive the shared observation factory.
+  - The turn sets still in the closure register their cleanup from `coordinator.ts` until PR-B, inside the same single close listener.
+  - Split the `clock-rule.json` entry as the timer audit requires.
+  - Open TODOs move with their code.
 
-- Prerequisites: none; BI-011 PR-A has merged (#1144).
+- Prerequisites: none.
 
-- Acceptance: the service functional files pass unchanged; each service's unit test covers its allowance, the absent answers exactly as the design's failure-contract table gives them per service (the catalogue answers `unavailable`, not `service_unavailable`, and tests the VM with `connected.size`), the outdated mark set and cleared, and a peer closed mid-read; `peers.test.ts` covers close cleanup order.
+- Acceptance: the service functional suites pass unchanged. Each service's unit test covers its allowance, its absent answers as the design's table gives them, the outdated mark set and cleared, a peer closed mid-read, and, for status and commands, the observation factory called. `BridgePeers`'s test covers the single cleanup.
 
-- TDD approach: characterization. Unit tests on loopback TCP with fake guests speaking `Frames`, written against the moved code's interface and passing on the first commit of the move. Show one discriminates by changing one allowance, restoring from a backup.
+- TDD approach: characterization. Unit tests on loopback TCP with fake guests, passing on the first commit of the move; show one discriminates by changing one allowance, then restore it from a backup.
 
-- Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`; `pnpm db:intake test:files` on `src/agents/shared-vm/shared-vm-policy.functional.test.ts`, `shared-vm-provider-status`, `shared-vm-claude-catalog`, `model-catalog`, `shared-vm-credential-command` and `credential-process` functional files and `src/agents/provider-status.service.functional.test.ts`.
+- Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`, the clock audit, and the functional files task 1.1 lists, through `pnpm db:intake test:files`.
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 1.1 Re-measure the closure's service code against the design's table.
+- [ ] 1.1 Derive the moved bodies' free variables, reassigned bindings, throws, listeners, timer calls, imports and importers, and the obligations and functional tests that reach them, with the tools in the design's "Derived, not planned". Record them in `notes.md`, compare them with the design's invariants and dependency direction, and record any departure. Stop and return to design on any of the stop conditions there.
 
-- [ ] 1.2 Move peer bookkeeping and write `peers.test.ts`.
+- [ ] 1.2 Move the limits and peer bookkeeping, with `peers.test.ts`.
 
-- [ ] 1.3 Move the status, catalogue and command services, each with its unit test.
+- [ ] 1.3 Move `serviceProvider` and the three services, each with its unit test.
 
-- [ ] 1.4 Check with `git diff --color-moved` that moved bodies are unchanged and every TODO kept its ID; run every check in the verification list and put the results on the PR.
+- [ ] 1.4 Check with `git diff --color-moved` that moved bodies are unchanged except where the design exempts them; run every check in the verification list and put the results on the PR.
 
-## 2. Greeting classification and turn lanes
+## 2. Greeting dispatch and turn lanes
 
-- PR delivery: PR-B.
+- PR delivery: PR-B. Subject to Mitch's decision on the smaller option (design, Alternatives).
 
-- Outcome: `bridge/greeting.ts` classifies a first frame as today's code does; `bridge/turn-lanes.ts` owns the front server, offers, launches, the idle pool, lanes, the startup gate, probes, reap proofs, the outdated-lane report and the VM memory report.
+- Outcome: `classifyGreeting` decides only the service-or-turn branch. `TurnLanes.admitTurn` runs the turn steps in today's order with the waiter snapshotted before the greeting is read. `bridge/turn-lanes.ts` owns the turn state the design lists. Shared pure route helpers move to `bridge/lane-routing.ts`.
 
-- Scope and approach: as the design's module table; `noteOutdatedLane` moves unchanged; `TODO(#806)` and `TODO(#1000)` move with their code.
+- Scope and approach:
+  - Follow the design's invariants: greeting order and reservation, and reassigned bindings. `vmMemory` and `loggedCapacity` are written directly by `TurnLanes`.
+  - `noteOutdatedLane` moves unchanged.
+  - Register no obligation a new file does not owe.
 
-- Prerequisites: task 1; BI-011 PR-C (lane family rule) and PR-F (plain provider route) and BI-077's bridge PR merged.
+- Prerequisites: task 1; BI-011 PR-C and PR-F and BI-077's bridge retirement PR merged.
 
-- Acceptance: every refusal code and admission outcome unchanged; `greeting.test.ts` and `turn-lanes.test.ts` cover a turn connection admitted only from its own offer, an outdated lane offer reported, a waiter that leaves, an offer limit, and `turnCapacity()` following the latest admitted greeting.
+- Acceptance:
+  - Every refusal, its precedence and the reservation a refused greeting holds are unchanged.
+  - The capacity sequence 1, 3, 1 from `coordinator.turn-capacity` still holds.
+  - The design's PR-B unit tests pass.
 
-- TDD approach: characterization. Write `greeting.test.ts` first as a table of greetings with hand-written expected outcomes, each refusal beside an accepted control; it passes before and after the move. Turn-lane tests over loopback TCP with a fake relay offer and fake guest.
+- TDD approach: characterization. Write the dispatch and refusal tables from the derivation of today's handler, then move.
 
-- Verification: as task 1, plus `shared-vm-lanes`, `shared-vm-lane-sequence`, `coordinator.deadlines`, `coordinator.turn-capacity`, `concurrent-relay-turns`, `shared-vm-terminal`, `stale-slots` and `tests/agents/shared-vm-cancellation` functional files.
+- Verification: as task 1, with the lane and turn-capacity functional files task 2.1 lists.
 
-- Risks and decisions: if BI-034 PR-C1 or PR-C2 is in progress, let it merge first. Move the shared route helpers into `bridge/routes.ts` before their consumers (design C), and add a `testedBy` entry for `turn-lanes.ts`.
+- Risks and decisions: if BI-034 PR-C1 or PR-C2 is in progress, let it merge first.
 
-- [ ] 2.1 Confirm BI-011 PR-C and PR-F have merged and re-measure the greeting dispatch and lane code.
+- [ ] 2.1 Confirm the prerequisites have merged. Derive the moved bodies' free variables, reassigned bindings, throws, listeners, timer calls, imports and importers, and the obligations and functional tests that reach them, with the tools in the design's "Derived, not planned". Record them in `notes.md`, compare them with the design's invariants and dependency direction, and record any departure. Stop and return to design on any of the stop conditions there.
 
-- [ ] 2.2 Write `greeting.test.ts` on today's code; move the classification.
+- [ ] 2.2 Write the dispatch and refusal tables; move the dispatch.
 
 - [ ] 2.3 Move the turn lanes and write `turn-lanes.test.ts`.
 
@@ -83,25 +94,27 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 3. One turn
 
-- PR delivery: PR-C.
+- PR delivery: PR-C. Subject to Mitch's decision on the smaller option.
 
-- Outcome: `bridge/turn-run.ts` runs one turn and backs the `driver`; `coordinator.ts` keeps pairing, the TLS server, composition and the returned object.
+- Outcome: `bridge/turn-run.ts` runs one turn and backs the `driver`. `coordinator.ts` keeps pairing, the TLS server, composition and the returned object.
 
-- Scope and approach: verbatim move of `runTurn` and the driver; `TODO(#441)` moves with its code. Update `intake-server/src/agents/ARCHITECTURE.md` (it names `confirmReaped` in `shared-vm/coordinator.ts`), `worker.md` and `credentials.md` where they describe the coordinator, and `docs/tech-debt.md`'s "Most-changed large files" entry.
+- Scope and approach:
+  - Make a verbatim move of `runTurn` and the driver.
+  - Update `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they describe the coordinator, and `docs/tech-debt.md`'s entry.
 
-- Prerequisites: task 2; BI-077's bridge PR merged.
+- Prerequisites: task 2; BI-077's bridge retirement PR and BI-011 PR-F merged; BI-034 PR-C2 and BI-032 task 6 merged or not started.
 
-- Acceptance: every functional file in the design's "One turn" row passes unchanged.
+- Acceptance: every functional file task 3.1 lists passes unchanged, including both `shared-vm-raw-output` files.
 
-- TDD approach: characterization; the functional files are the evidence, and any written composition code gets a unit test.
+- TDD approach: characterization; the functional files are the evidence, and written composition code gets a unit test.
 
-- Verification: as task 1, plus `shared-vm-turn-end`, `shared-vm-raw-output`, `shared-vm-deliveries`, `shared-vm-tool-images`, `shared-vm-synthetic-failure`, `stage-profile-vm` and `tests/agents/shared-vm-tools` functional files; `pnpm docs:check`. Add the `testedBy` entry for `turn-run.ts` (design, verification).
+- Verification: as task 1, plus `pnpm docs:check`.
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 3.1 Confirm BI-077's bridge PR has merged, and BI-032 task 6 if it is in progress; move `runTurn` and the driver into `turn-run.ts`.
+- [ ] 3.1 Confirm the prerequisites. Derive the moved bodies' free variables, reassigned bindings, throws, listeners, timer calls, imports and importers, and the obligations and functional tests that reach them, with the tools in the design's "Derived, not planned". Record them in `notes.md`, compare them with the design's invariants and dependency direction, and record any departure. Stop and return to design on any of the stop conditions there.
 
-- [ ] 3.2 Update the docs named in the scope and run `pnpm docs:check`.
+- [ ] 3.2 Move `runTurn` and the driver; update the docs named in the scope.
 
 - [ ] 3.3 Run every check in the verification list and put the results on the PR.
 

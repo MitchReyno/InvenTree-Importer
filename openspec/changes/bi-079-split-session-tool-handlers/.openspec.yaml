@@ -18,8 +18,8 @@ x-planning:
     the `/6` branches, and for `bi-071-decide-fields-from-confidence` PR-B and
     `revalidate-stale-lots-in-session` PR-C. PR-C waits for
     `bi-072-notify-sessions-of-overrides` PR-E and
-    `revalidate-stale-lots-in-session` PR-D. BI-034 task 7 and BI-080's worker
-    PR touch the same code; whichever lands second rebases.
+    `revalidate-stale-lots-in-session` PR-D. BI-034 task 7 and BI-031's optional task 9
+    (from the cancelled BI-080) touch the same code; whichever lands second rebases.
   intent: Split the session tool handlers (`agents/tools/handlers.service.ts`,
     3,532 lines) into layered modules for evidence scope, the session
     envelope, messages, image delivery, image tools, questions and

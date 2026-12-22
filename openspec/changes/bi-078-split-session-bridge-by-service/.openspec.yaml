@@ -16,8 +16,8 @@ x-planning:
   conditions: PR-A (peers and services) can start now; BI-011 PR-A has
     merged (#1144). PR-B (greeting and turn lanes) waits for
     `bi-011-remove-unused-legacy-code` PR-C (lane family rule) and PR-F (plain
-    provider route) and for BI-077's bridge PR. PR-C (one turn) waits for
-    BI-077's bridge PR. BI-034 PR-C1 and PR-C2 (greeting parsing and admission)
+    provider route) and for BI-077's bridge retirement PR. PR-C (one turn) waits for
+    BI-077's bridge retirement PR. BI-034 PR-C1 and PR-C2 (greeting parsing and admission)
     and BI-032 task 6 (`readProbeAnswer`) touch the same code; whichever lands
     second rebases.
   intent: Split the shared-VM session bridge closure (`startSessionBridge`,

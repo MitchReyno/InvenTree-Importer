@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-079-split-session-tool-handlers` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-011-remove-unused-legacy-code` PR-G (before PR-B), `bi-080-split-session-turn-and-worker-start` (shares the `evidenceImageMode` import), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
+- Related changes: `bi-053-module-public-surfaces` (owns the import cycle), `bi-011-remove-unused-legacy-code` PR-G (before PR-B), `bi-031-explicit-agent-turn-state` (its optional task 9 shares the `evidenceImageMode` import), `bi-071-decide-fields-from-confidence`, `bi-072-notify-sessions-of-overrides`, `revalidate-stale-lots-in-session` and `bi-034-catch-version-skew-early` (ordering in the design).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: move existing helpers into layered modules beside the registry; no new dependency. The Processing move was dropped (design).
 
@@ -33,33 +33,28 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-A.
 
-- Outcome: `session-tool-context.ts`, `evidence-scope.service.ts`, `session-envelope.service.ts`, `session-messages.service.ts`, `image-delivery.service.ts` and `image-stage-tools.service.ts` hold what the design's layer table gives them. `sessionTools` and `session-worker-main.ts` import from them.
+- Outcome: layers 0 to 3 and `image-stage-tools.service.ts` exist as the design describes. `sessionTools`, `tools/server.ts`, `session-worker-main.ts` and the external importers import from them, with no re-export left in `handlers.service.ts`.
 
 - Scope and approach:
-  - Make verbatim moves, lowest layer first (design C). No moved module imports `handlers.service.ts`.
-  - The four `/6` comparisons in this code move unchanged.
-  - `imageToolsRunning` and its `finally` release move with `runImageTool`.
-  - Add `testedBy` entries for the moved modules that run SQL (design E).
+  - Make verbatim moves, lowest layer first. No moved module imports `handlers.service.ts` or a sibling in its layer.
+  - The `/7` comparisons in this code (six at `765e9c8a`) move unchanged; the derivation lists them for BI-011 PR-G.
+  - Register `testedBy` only for obligations the new files owe.
 
 - Prerequisites: none.
 
-- Acceptance:
-  - Every test in the design's evidence, envelope, messages, image delivery and image tool rows passes unchanged.
-  - `pnpm test:obligations` passes with the new `testedBy` entries.
+- Acceptance: the suites the derivation lists pass unchanged, including those the design names for the invariants; `pnpm test:obligations` passes.
 
-- TDD approach: characterization. Write unit tests for the moved pure parts (image mode, budget arithmetic, the three plans) against today's functions first; they pass before and after the move. Show one discriminates by changing one budget boundary, then restore it from a backup.
+- TDD approach: characterization. Write unit tests for the moved pure logic against today's functions first; they pass before and after the move. Show one discriminates by changing one budget boundary, then restore it from a backup.
 
-- Verification:
-  - `pnpm test:intake:unit`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format:check` and `pnpm test:obligations`.
-  - `pnpm db:intake test:files` on `src/agents/tools/handlers.service.evidence-bounds.integration.test.ts`, `src/agents/tools/session-photo-views.integration.test.ts`, `src/agents/tools/server.refusal.integration.test.ts`, `src/agents/tools/image-tools.service.functional.test.ts` and `tests/agents/image-tools.dispatcher.functional.test.ts`.
+- Verification: `pnpm test:intake:unit`, `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`, and the derived files through `pnpm db:intake test:files`.
 
-- Risks and decisions: BI-080's worker PR touches the `evidenceImageMode` import; whichever lands second rebases.
+- Risks and decisions: BI-031's optional task 9 touches the `evidenceImageMode` import; whichever lands second rebases.
 
-- [ ] 1.1 Re-trace the design's call graph and layer table against the current file; record any change in `notes.md`.
+- [ ] 1.1 Derive, with the tools in the design's "Derived, not planned", every declaration this PR moves with its callers, callees and placement, the import graph after a trial move, the external importers, the obligations, the `/7` comparisons and the suites that reach the moved code. Record them in `notes.md`, compare them with the design's invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 1.2 Write the unit tests for the pure parts on today's code.
+- [ ] 1.2 Write the unit tests for the pure logic on today's code.
 
-- [ ] 1.3 Move layers 0 to 4 for images in order, update imports, add the `testedBy` entries, and run the tests above.
+- [ ] 1.3 Move the layers in order, update every importer, and run the tests.
 
 - [ ] 1.4 Check the move with `git diff --color-moved`; run every check in the verification list and put the results on the PR.
 
@@ -67,23 +62,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- Outcome: `question-tools.service.ts` holds `ask`'s helpers. `close_question` helpers move with them if they live in this file by then.
+- Outcome: `question-tools.service.ts` holds `ask`'s helpers and previews, and `close_question`'s if they live in this file by then.
 
-- Scope and approach: verbatim move after the prerequisite features land; re-trace their new helpers into the layer table first.
+- Scope and approach: verbatim move after the prerequisite features land.
 
 - Prerequisites: task 1; BI-011 PR-G, BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C merged.
 
-- Acceptance: the questions row's tests pass unchanged.
+- Acceptance: the derived suites pass unchanged, including `tests/agents/question-figures.integration.test.ts`.
 
-- TDD approach: characterization unit tests for `askOf` and `withConflictShown`, written first.
+- TDD approach: characterization unit tests for the pure question logic, written first.
 
-- Verification: as task 1, with `src/agents/tools/handlers.service.asks.integration.test.ts` and `tests/agents/question-figures.integration.test.ts`.
+- Verification: as task 1.
 
-- Risks and decisions: Mitch decided to keep this order (proposal, open decisions); if a prerequisite is delayed, ask before reordering.
+- Risks and decisions: Mitch decided to keep this order; if a prerequisite is delayed, ask before reordering.
 
-- [ ] 2.1 Confirm the prerequisites have merged; re-trace `ask`'s helpers.
+- [ ] 2.1 Confirm the prerequisites have merged. Derive, with the tools in the design's "Derived, not planned", every declaration this PR moves with its callers, callees and placement, the import graph after a trial move, the external importers, the obligations, the `/7` comparisons and the suites that reach the moved code. Record them in `notes.md`, compare them with the design's invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 2.2 Write the unit tests, move the code and run the questions row's tests.
+- [ ] 2.2 Write the unit tests, move the code and run the derived suites.
 
 - [ ] 2.3 Run every check in the verification list and put the results on the PR.
 
@@ -97,17 +92,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: task 2; BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D merged.
 
-- Acceptance:
-  - The publication row's tests pass unchanged, including the issue-list assertions in `tests/processing/examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts`.
-  - The new unit tests assert each refusal's full issue list.
+- Acceptance: the derived suites pass unchanged, including the issue-list assertions the design names. The new unit tests assert each refusal's full issue list.
 
-- TDD approach: characterization unit tests for the pure checks and helpers, written first against today's functions.
+- TDD approach: characterization unit tests for the pure checks, written first against today's functions.
 
-- Verification: as task 1, plus the publication row's integration files and `pnpm docs:check`.
+- Verification: as task 1, plus `pnpm docs:check`.
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 3.1 Confirm the prerequisites have merged; re-trace the publication helpers.
+- [ ] 3.1 Confirm the prerequisites have merged. Derive, with the tools in the design's "Derived, not planned", every declaration this PR moves with its callers, callees and placement, the import graph after a trial move, the external importers, the obligations, the `/7` comparisons and the suites that reach the moved code. Record them in `notes.md`, compare them with the design's invariants, and record any departure. Stop and return to design on any stop condition there.
 
 - [ ] 3.2 Write the unit tests; move the publication helpers.
 

@@ -6,6 +6,17 @@ Planning only; no PR has been delivered yet.
 
 - **2026-12-22T23:39+11:00, planning:** Reordered the PRs after Mitch's decisions on BI-011. PR-A is now peers and the three services, which no pending change touches. PR-B (greeting and turn lanes) waits for BI-011 PR-C and PR-F; PR-C (one turn) waits for BI-077. `noteOutdatedLane` and `refuseOutdatedPeer` now move instead of being expected deleted. Updated the proposal, design, tasks, README and `.openspec.yaml`.
 - **2026-12-23T00:30+11:00, review round 1:** Added the design's "Moved-code contracts" (inputs and shared state, failure contract, dependency direction, order, registries) for every unit. Corrected the absent-service answers per service, the timers claim, BI-077's role (its bridge PR before PR-B and PR-C), BI-034 (PR-C1 and PR-C2) and BI-032 task 6 (`readProbeAnswer`, inside PR-C's `runTurn`). Added `testedBy` entries for `turn-run.ts` and `turn-lanes.ts`. Size stays L.
+- **2026-12-23T01:30+11:00, review round 2 (partial) and Mitch's decisions, superseded by the next entry:** BI-077 now retires the synthetic bridge, so PR-B and PR-C wait for its bridge retirement PR. That PR removes the synthetic path in `runTurn`, the guest's synthetic turn and the `none none plain` relay lane. `classifyGreeting` now only picks the path. The turn checks move unchanged into `TurnLanes.admitTurn`, keeping today's refusal order (design D). The inputs table gains `statusTiming`, `turnTiming`, `options.selectVersion`, `options.beginObservation` for commands, `options.protectedHosts` and `protocol`.
+- **2026-12-23T02:30+11:00, review round 2:** Changed the plan's form. Two rounds found the same class: line-by-line inventories of what a moved body needs miss entries. The design now keeps only decisions (owners, dependency direction, state ownership, invariants, known traps). Each PR's first task derives the inventories with tools and states when the PR stops. Changes:
+  - limits are their own module from PR-A (B1);
+  - greeting dispatch is separated from turn admission, with the waiter snapshot kept (B2);
+  - the owner writes the reassigned memory bindings directly (B3);
+  - both services receive the observation factory (B4);
+  - unowed `testedBy` registrations are removed, and the helper is now `lane-routing.ts` (B5);
+  - the close-cleanup invariant is restated (N1);
+  - both `shared-vm-raw-output` files and the extra core flows are named (N3);
+  - sequencing reconciled (N9).
+  - Recorded a smaller option, PR-A only, as recommended and open for Mitch.
 
 ## Unexpected challenges
 
@@ -31,6 +42,16 @@ None.
   - Found `serviceProvider`, a pure helper used by all three services and by `refuseOutdatedPeer`. Left in the coordinator, it would make PR-A's services import upward. It now moves first into `bridge/greeting.ts` (design C, task 1).
   - Found `options.commandAvailable`, called at the end of command admission. Added it to the command row of design A.
   - Checked that `refuseOutdatedPeer` writes each service's outdated mark only through `markOutdated`, and that the catalogue answer reads `connected.size`, not `vmReachable()`.
+- **2026-12-23T01:30+11:00, after round 2's partial findings:**
+  - Re-traced every refusal in the handler and `boundLane` in order, with the state each leaves (design D).
+  - Found `runner_lane_outdated`, which `boundLane` throws and the refusal lists had left out. Added.
+  - Found that the command service also calls `options.beginObservation` (687). Added to its row.
+  - Checked that a wrong-protocol turn greeting at full capacity is refused for capacity, and added that case to the planned tests.
+- **2026-12-23T02:30+11:00, adversarial pass against the invariants:**
+  - Greeting order: the peer key, not only the waiter, is read before the await and used at admission. Added to the invariant.
+  - Close cleanup: the deletions are synchronous on disjoint sets, so their order commutes. The single registration is the invariant.
+  - Limits: `MAX_TURN_PEERS` depends on `MAX_SESSION_SLOTS`, and `slots.service.ts` imports nothing from `shared-vm`, so `limits.ts` forms no cycle.
+  - Smaller option: PR-A alone touches neither the reservation nor the reassigned bindings.
 
 ## Review rounds
 
@@ -38,4 +59,12 @@ None.
   - **Finding 1 (blocking, valid):** the absent-service answers differ per service. Fixed in design B, with a table per service.
   - **Finding 11 (non-blocking, valid):** the five native socket timeouts and their `clock-rule.json` entry. Fixed in design E and tasks 1.3 and 2.3.
   - **Finding 15 (non-blocking, valid):** BI-077, BI-034 and BI-032 overlaps and the `testedBy` entries. Fixed.
+  - Rejected: none.
+- **Round 2 (partial), Codex, on `06dc1937`:** relayed by the coordinator.
+  - **Turn admission order (valid).** The handler checks `turnSockets.size` and reserves the turn place before the capability and protocol checks (`coordinator.ts:362–415`), so a pure classifier must not run those first. Fixed in design D, B and task 2.
+  - **Missing inputs (valid).** Fixed in design A.
+  - The full round is still running.
+- **Round 2, Codex, on `06dc1937`:** this change's findings: B1, B2, B3, B4 and B5 (blocking), and N1, N2, N3 and N9 (non-blocking). All verified against the code and all valid.
+  - B5 was checked against `obligations.cjs`'s duplicate and unowed rules and `triggers.cjs`'s `routes.ts` rule.
+  - N2's remaining inputs are now derived by PR task, not listed.
   - Rejected: none.

@@ -12,6 +12,10 @@ Planning only; no PR has been delivered yet.
   - The update-required rule now has two forms: render-time comparisons and live reads.
   - The unit-test gap entries stay.
   - Size L to M.
+- **2026-12-23T02:30+11:00, review round 2:** Changed the plan's form. Two rounds found the same class: line-by-line inventories of what a moved body needs miss entries. The design now keeps only decisions (owners, dependency direction, state ownership, invariants, known traps). Each PR's first task derives the inventories with tools and states when the PR stops.
+  - Replaced the latch regression with one matching today's behaviour (B8).
+  - Named the hook's imports and the `HistoryChanged` propagation as invariants (B9).
+  - Dependency lists follow `updateRequired`; `SAVED_VALUES_RETRY_MS` moves with its hook; the `blocked()` case comes before `updateRequired()`'s (N8).
 
 ## Unexpected challenges
 
@@ -37,6 +41,9 @@ None.
   - Neither run holds a hook from outside its responsibility. App's only later Effect (546) stays after both.
   - Found that three `update_required` sites read `writeGate.blocked()` live while four compare the render snapshot. Replacing one with the other would change timing, so the design keeps two forms.
   - Checked that `freshUnavailable` reads values declared after it (`waitReason`, `runnerDisabled`). As an argument-taking function it is called where it is today, after they exist.
+- **2026-12-23T02:30+11:00, adversarial pass against the invariants:**
+  - `hasInvalidConfiguredHistory` and the bootstrap types are used only inside the run and by App's `useState` types, so moving them to `lifecycle/` creates no import from App.
+  - Hook order: both runs are contiguous at `765e9c8a`, and the derivation rechecks this at each PR's base.
 
 ## Review rounds
 
@@ -45,4 +52,8 @@ None.
   - **Finding 10 (blocking, valid):** `prepared` had no owner, and the two refetches differ. Fixed: `useBootstrapLifecycle` owns `prepared`, and both refetch calls are kept.
   - **Finding 14 (non-blocking, valid):** JSX helpers, and the Batch coverage wording. Fixed.
   - **Finding 15 (non-blocking, valid):** coordination with BI-011 PR-E. Fixed.
+  - Rejected: none.
+- **Round 2, Codex, on `06dc1937`:** this change's findings:
+  - B8 and B9 (blocking): both valid, verified at `write-gate.ts:225–237`, `App.tsx:284–289` and `App.tsx:377–415`.
+  - N8 (non-blocking): valid.
   - Rejected: none.

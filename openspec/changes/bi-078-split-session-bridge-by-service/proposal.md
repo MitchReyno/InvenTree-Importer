@@ -14,11 +14,11 @@ Behaviour does not change: the same frames, limits, deadlines, refusal codes, lo
 
 - Canonical change name: `bi-078-split-session-bridge-by-service`, used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
-  - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077): its bridge PR edits two route checks and adds a release hold in the coordinator's synthetic path.
+  - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077): its bridge retirement PR removes the coordinator's synthetic path, the guest's synthetic turn and the general `none none plain` relay lane.
   - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011): its PR-A (merged as #1144) put the outdated-protocol rule and the `GuestService` type in `shared-vm/guest-services.ts`, leaving `refuseOutdatedPeer` in the closure. Its PR-C moves the `bench-lane/1` constant into that family rule (`noteOutdatedLane` and the `runner_lane_outdated` report stay, because a spec requires the report). Its PR-F, after BI-077 PR-D, removes the plain provider route (the `…:plain` lane) from the coordinator, guest and relay.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) (BI-034) PR-C1 and PR-C2 change turn-greeting parsing and admission; [`bi-032-name-agent-failure-causes`](../bi-032-name-agent-failure-causes/) (BI-032) task 6 changes `readProbeAnswer` decoding, which `runTurn` calls.
   - [`bi-036-prepared-vm-guests`](../bi-036-prepared-vm-guests/) (BI-036) would keep an idle guest per route in the coordinator; it builds more easily on the turn-lane unit this change creates.
-  - The sibling refactors planned with this one: [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/), [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/) and [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/).
+  - The sibling refactors planned with this one: [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/) and [`bi-081-split-processing-workspace-batch-and-app`](../bi-081-split-processing-workspace-batch-and-app/). A third, `bi-080-split-session-turn-and-worker-start`, was cancelled and folded into [`bi-031-explicit-agent-turn-state`](../bi-031-explicit-agent-turn-state/) as an optional task.
 
 ## Current behavior and evidence
 
@@ -28,7 +28,7 @@ Behaviour does not change: the same frames, limits, deadlines, refusal codes, lo
 - **Open TODOs that must travel with their code:** `TODO(#476)` (line 576), `TODO(#1002)` (624), `TODO(#999)` (712, 947, 990), `TODO(#806)` (1253), `TODO(#1000)` (1292), `TODO(#441)` (1725).
 - **Tests that pin the behaviour today** are functional, because they start guest processes: `coordinator.deadlines`, `coordinator.turn-capacity`, `shared-vm-provider-status`, `model-catalog`, `shared-vm-credential-command`, `shared-vm-lanes`, `shared-vm-lane-sequence`, `shared-vm-turn-end`, `shared-vm-raw-output`, `shared-vm-policy`, `shared-vm-deliveries`, `shared-vm-tool-images` and `shared-vm-synthetic-failure` beside the coordinator, plus `concurrent-relay-turns`, `shared-vm-terminal`, `stale-slots` and `stage-profile-vm` under `src/agents/`, and `tests/agents/shared-vm-cancellation` and `shared-vm-tools`.
   `coordinator.ts` is on the unit-test gap list (`tooling/test-obligations/gaps.txt`).
-- **Code other changes will change.** The plain lane route (BI-011 PR-F) runs through turn admission, lanes and `runTurn`; the lane-offer version check that feeds `noteOutdatedLane` changes in BI-011 PR-C; the synthetic path's route checks and release hold change in BI-077's bridge PR. The service units are untouched by all three.
+- **Code other changes will change.** The plain lane route (BI-011 PR-F) runs through turn admission, lanes and `runTurn`; the lane-offer version check that feeds `noteOutdatedLane` changes in BI-011 PR-C; BI-077's bridge retirement PR removes the synthetic path in `runTurn` and the `none none plain` relay lane. The service units are untouched by all three.
 
 ## Scope and non-goals
 
@@ -73,9 +73,10 @@ None. `skip_specs: true`: the change is a behaviour-preserving refactor, which t
 - **Code:** `intake-server/src/agents/shared-vm/coordinator.ts` and new files under `intake-server/src/agents/shared-vm/bridge/`. Importers of `coordinator.ts` keep their imports.
 - **Docs:** `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they name moved functions; `docs/tech-debt.md`.
 - **State:** none persisted. In-memory state moves between modules; the design lists each item's new owner.
-- **Ordering:** PR-A (peers and services) can start now. PR-B (greeting and turn lanes) waits for BI-011 PR-C and PR-F and for BI-077's bridge PR; PR-C (one turn) waits for BI-077's bridge PR. Coordinates with BI-034 PR-C1 and PR-C2 and BI-032 task 6 (see the design).
+- **Ordering:** PR-A (peers and services) can start now. PR-B (greeting and turn lanes) waits for BI-011 PR-C and PR-F and for BI-077's bridge retirement PR; PR-C (one turn) waits for BI-077's bridge retirement PR. Coordinates with BI-034 PR-C1 and PR-C2 and BI-032 task 6 (see the design).
 
 ## Open decisions and assumptions
 
-- **Decided (Mitch, 2026-12-22):** priority Medium. The prerequisites are BI-077's bridge PR and BI-011 PR-A (merged), PR-C and PR-F; `noteOutdatedLane` stays and moves.
+- **Open for Mitch:** take the smaller option, PR-A only (limits, peers and the three guest services), and reconsider turn lanes and turn running once BI-034 PR-C2 and BI-077's bridge retirement PR have landed. Recommended (design, Alternatives); not decided.
+- **Decided (Mitch, 2026-12-22):** priority Medium. The prerequisites are BI-077's bridge retirement PR and BI-011 PR-A (merged), PR-C and PR-F; `noteOutdatedLane` stays and moves.
 - **Assumption:** BI-011 PR-F removes the plain route from turn admission and `runTurn` before PR-B; if it is delayed, PR-B and PR-C wait rather than move the route.

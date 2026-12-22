@@ -32,61 +32,48 @@ The split moves the helper functions it calls. Moving each tool's body into a na
 
 ### Target modules, lowest layer first
 
-All files live in `agents/tools/`. Each module imports only modules above it in this table.
+All files live in `agents/tools/`. Each module imports only modules in lower layers. The table gives each module's responsibility, with anchor functions for orientation; it is not a full list.
 
 | Layer | Module | Owns |
 | --- | --- | --- |
-| 0 | `session-tool-context.ts` | `SessionToolContext` (type) and the constants several modules share: `SESSION_IMAGE_BUDGET_BYTES`, `AGENT_IMAGE_LONG_EDGE`, `AGENT_IMAGE_MAX_BYTES`, `LEAD_PREVIEW_LONG_EDGE`, `JPEG_QUALITIES` and `SCALE_DECIMALS` |
-| 1 | `evidence-scope.service.ts` | What a session may see and whether it is still there: `deliverableVersions`, `refuseRemovedVersions`, `refuseRemovedSources`, `requireLiveMediaLot`, `deliveredPages`, `deliveredSourcePredicate` |
-| 2 | `session-envelope.service.ts` | The transaction wrappers and results: `validated`, `ok`, `principalPending`, `groupLotCurrent`, `requireRunningSession`, `refusalOutput`, `batchStream`, `shareBatchStream`, `withSession`, `withMediaSession`, `lotForEvidence`, `withBriefRead`, `hasBrief`, `withLeadSession`, `queueSuccessors`, `publicationLot`, `subjectIdPattern` |
-| 2 | `session-messages.service.ts` | Retained session messages: `sealSessionEnvelope`, `retainSessionMessage`, `requireRoom`, `requireReplaceable` and `MAX_SESSION_ENVELOPE_BYTES` |
-| 3 | `image-delivery.service.ts` | Handing images to the session: `evidenceImageMode`, `boundedImage`, the per-run budget (`imageBudgetApplies`, `reserveImageBudget`, `releaseImageBudget`), `recordMediaDelivery`, `fetchEvidenceImage`, `finishEvidenceFetch` and `finishImageTool` |
-| 4 | `image-stage-tools.service.ts` | `inspect_region`, `match_logo` and `preview_images`: `IMAGE_TOOLS_AT_ONCE`, `IMAGE_TOOL_STAGES`, `DEFAULT_GRID_PREVIEW_WIDTH`, `DEFAULT_LOGO_CANDIDATES`, `requireImageToolStage`, `runImageTool`, `readPages`, `renderAndDeliver` and the three plans |
-| 4 | `question-tools.service.ts` | `ask`: `askOf`, `withConflictShown`, `requireNamedEvidence`, `replaceQuestion`, `requireFigures`, `requirePreviewRelay`, previews (`queuePreviews`, `storeQuestionFigures`, `settledPreviews`, `previewState`, `previewOutput`), `beforeDeadline`, `LATE`, `QUESTION_REASON_MAX_CHARACTERS` and the `FIGURE_PREVIEW_*` constants |
-| 4 | `publication.service.ts` | Every proposal check and write helper: `publishedProposal`, `imagesProposal`, `recordPublishedUnder`, `currentMatch`, `refuseHeldLot`, `requireLotScope`, `refuseUncitedRecipeSources`, `refuseRepeatedRecipes`, `refuseUnstorableText`, `storeProposalImages`, `refuseRelyingOnRetired`, `proposalStale`, `leadEstimate`, `refuseStageEstimate`, `refuseUnacceptedWebPages`, `requireDeliveredSources`, `requireCurrentReliance`, `carriesIdentity`, `reliesOnOwnSet`, `relianceRefusal`, `requireOwnObservationSet`, `refuseExamineReliance`, `refuseUnreliedReferences`, `valuePages`, `refuseUnlistedValuePages`, `markedObservations` and `requireOwnMarkings` |
+| 0 | `session-tool-context.ts` | Types and constants shared across modules: `SessionToolContext`, `SessionToolOutput`, the delivered-media types and the image limits |
+| 1 | `evidence-scope.service.ts` | What a session may see and whether it is still there (`deliverableVersions`, `refuseRemovedVersions`, `requireLiveMediaLot`, `deliveredPages`) |
+| 2 | `session-envelope.service.ts` | Transaction wrappers and results (`withSession`, `withMediaSession`, `withBriefRead`, `withLeadSession`, `refusalOutput`) |
+| 2 | `session-messages.service.ts` | Retained session messages (`sealSessionEnvelope`, `retainSessionMessage`, `requireRoom`, `requireReplaceable`) |
+| 3 | `image-delivery.service.ts` | Handing images to the session and the per-run budget (`evidenceImageMode`, `fetchEvidenceImage`, `finishEvidenceFetch`, `finishImageTool`) |
+| 4 | `image-stage-tools.service.ts` | `inspect_region`, `match_logo` and `preview_images` (`runImageTool` and the plans) |
+| 4 | `question-tools.service.ts` | `ask`, question replacement and previews |
+| 4 | `publication.service.ts` | Every proposal check and write helper |
 | 5 | `handlers.service.ts` | `sessionTools`: the registry and each tool's orchestration |
 
-`requireLiveMediaLot` and `deliveredPages`/`deliveredSourcePredicate` sit in layer 1 because the envelope, image delivery, questions and publication all use them. `sealSessionEnvelope`, `requireRoom` and `retainSessionMessage` sit in layer 2 because both `ask` and `propose` use them.
+**Placement rule.** Each declaration goes to the module whose responsibility it serves. A declaration used by more than one module goes to the lowest layer below all of its users; types and constants usually land in layer 0. No module imports a sibling in its own layer, and none imports `handlers.service.ts`. Each PR's first task derives the placement of every declaration it moves from the code (below).
 
-### Moved-code contracts
+### Invariants the split must keep
 
-These were traced from the code at `765e9c8a`. Each PR re-traces its rows first.
+- **Each tool's orchestration stays in `sessionTools`,** including the read tools, so one place shows each tool's checks, locks and writes in order.
+- **Refusals keep throwing.** Every check throws `ToolRefusal` (through `refuse`, `relianceRefusal` or `new ToolRefusal(code, message, issues)`) inside the same transaction at the same point. The wrappers keep catching it and returning `refusalOutput` with the issue list and the rollback. Image tools' returned refusals (for example `capacity_reached`) stay returned.
+- **Uncertain commits stay uncertain.** Evidence fetch and image tools tell a known rollback from a lost commit acknowledgement. A known refusal releases the inline budget; an uncertain result withholds the image and keeps the budget reserved. Pinned by `session-photo-views.integration.test.ts` (commit-outcome cases) and the `processing-agent-sessions` spec's "Commit outcome unknown".
+- **Preview outcomes stay distinct.** An expired or late preview, removed evidence and a failed render give different answers. The deadline path also cancels an outstanding statement and discards its connection. Pinned by `tests/agents/question-figures.integration.test.ts`.
+- **Two transaction shapes stay separate.** `withBriefRead` reads under repeatable read without row locks and keeps its result after commit. `withLeadSession` takes its row locks in its own order. They move, not merge.
+- **Worker-wide state stays in `context`.** `deliveredMedia`, `imageBudget` and the `imageToolsRunning` counter, released in `runImageTool`'s `finally`, are reached only through the `context` argument. No module keeps a copy.
+- **No re-exports.** External importers change their import path in the PR that moves a name.
+- **No SQL moves.** Repositories and `table-ownership.json` are unchanged. Transaction control moves with the wrappers, including the repeatable-read statement.
 
-**A. Inputs and shared state.**
-- **Worker-wide context.** `SessionToolContext` is created once per worker and passed to `sessionTools`. It holds `deliveredMedia`, `imageBudget` and `imageToolsRunning`.
-  - `deliveredMedia` is written by `recordMediaDelivery` and read by `deliveredPages`.
-  - `imageBudget` is reserved and released only by the budget functions.
-  - `imageToolsRunning` is the worker-wide concurrency counter. `runImageTool` increments it and releases it in its `finally` (`:2709–2719`).
-  - Each moved function keeps receiving `context` as its argument. No module keeps a copy of any of it.
-- **Per-call values.** Values local to a tool call are passed as arguments, as today: the principal, the client, the transaction's `refused` callback and the stream.
-- **Module constants** move with their one user, or to layer 0 when several modules use them.
+### Derived, not planned
 
-**B. Failure contract.**
-- Every check keeps throwing `ToolRefusal` (through `refuse`, `relianceRefusal` or `new ToolRefusal(code, message, issues)`) inside the same transaction, at the same point.
-- `withSession`, `withMediaSession`, `withLeadSession` and `withBriefRead` keep catching it and returning `refusalOutput`, with the issue list and the rollback. `withBriefRead` reads under repeatable read without row locks and retains its result after commit. `withLeadSession` takes its locks in the order at `:1029–1103`. The two are moved, not merged.
-- Image tools' `refused(...)` results (for example `capacity_reached`) stay as returned outputs, as today.
+The design does not list each module's functions, types, constants, importers or tests: two review rounds showed such lists miss entries. Each PR's first task derives them from the code at its base, with tools, and records them in `notes.md` before any code moves:
 
-**C. Dependency direction.** The layers above have no upward call. Each PR moves a whole layer, or more, before anything that depends on it, so no PR leaves a moved module importing from `handlers.service.ts`:
+- every top-level declaration the PR moves, with its callers and callees, by a script over the declaration bodies (comments excluded), placed by the rule above;
+- the runtime import graph after a trial move, and `pnpm typecheck:intake`, to show no upward, sibling or cyclic import;
+- external importers of each moved export (`import … from '…handlers.service'` in `src` and `tests`), including dynamic imports;
+- test obligations from `pnpm test:obligations`. Register `testedBy` only for an obligation a new file owes; a module that runs queries owes integration coverage.
+- the `/7` comparisons each PR moves, so BI-011 PR-G can find them. At `765e9c8a` PR-A's code holds six (lines 430, 984, 1537, 2060, 2571 and 2596).
 
-| After | Moved | Still in `handlers.service.ts` |
-| --- | --- | --- |
-| PR-A | Layers 0 to 4 for images: context, evidence scope, envelope, messages, image delivery, image stage tools | Questions, publication, registry |
-| PR-B | Questions | Publication, registry |
-| PR-C | Publication | Registry |
-
-Messages move in PR-A because both later layers use them. The call graph was checked by script over every top-level declaration's body, comments excluded: no module calls one in a higher layer or a sibling in its own layer 4; the layer 4 modules share only layer 0 constants. Comment mentions of other names (for example `IMAGE_TOOLS_AT_ONCE` in the context interface's comment) are not calls.
-
-**D. Order.** Function bodies move verbatim, so the call order inside each transaction does not change. The registry is untouched, so the order between checks does not change either.
-
-**E. Registries.**
-- `table-ownership.json` names `evidence-reads.repository.ts` and the other repositories, not this file. No SQL moves, so no entry changes.
-- `gaps.txt` lists `handlers.service.ts` as a unit-test gap. The entry stays while the registry has no unit test; the new modules ship their own.
-- New modules that run SQL owe integration coverage. Each gets a `testedBy` entry in `tooling/test-obligations/register.json` naming the existing suite that reaches it (rows below). `pnpm test:obligations` checks each entry.
-- `session-worker-main.ts` imports `evidenceImageMode` from its new module (PR-A). BI-080's worker PR touches the same import; whichever lands second rebases.
+A PR stops and returns to design when the derivation finds a declaration with no layer that keeps the import direction, a cycle, a check that would change where it throws, or a change to an invariant above.
 
 ### Move code verbatim
 
-As in [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/design.md#move-code-verbatim-pass-state-explicitly), bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved.
+As in [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/design.md#alternatives-considered), bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved.
 
 ### Rejected alternatives
 
@@ -99,28 +86,20 @@ No persisted state is added or changed, so no field lifecycle table is needed. A
 
 ## Verification strategy
 
-Existing tests pin each module and run unchanged:
+The suites that reach each moved file run unchanged; each PR's derivation lists them from the obligations register and the import graph. These suites pin the invariants and must be among them:
 
-| Module | Tests (also the `testedBy` suite for SQL-running modules) |
-| --- | --- |
-| Evidence scope, envelope | `handlers.service.evidence-bounds`, `tools/server.refusal`, `tools/activity.service` integration tests |
-| Messages and questions | `handlers.service.asks.integration.test.ts`, `tests/agents/question-figures.integration.test.ts` |
-| Image delivery | `handlers.service.evidence-bounds`, `session-photo-views`, `media/session-photo-view-crops` integration tests; `shared-vm/shared-vm-tool-images.functional.test.ts` |
-| Image stage tools | `image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts` |
-| Publication | `handlers.service.evidence-citations` integration test; `tests/processing/examine-facts`, `stage-outputs-stale-identities`, `identify`, `stage-outputs-publication`, `tests/media/media-removal-processing`, `tests/records/records-proposed` integration tests; `review/match/match-gate.service.identity-work.integration.test.ts`; `synthetic-lead.sequence.test.ts` |
+- `session-photo-views.integration.test.ts`, for uncertain commits and the budget;
+- `tests/agents/question-figures.integration.test.ts`, for preview outcomes;
+- `tests/processing/examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts`, for refusal issue lists;
+- `image-tools.service.functional.test.ts`, for the image tool counter.
 
-New unit tests go beside each module and cover its pure parts, with expected values written out by hand:
-
-- `evidenceImageMode` and the budget arithmetic;
-- the three image tool plans;
-- `askOf` and `withConflictShown`;
-- the argument checks in publication, and the pure reliance helpers (`carriesIdentity`, `reliesOnOwnSet`, `valuePages`), each refusal next to an accepted control and asserting the full issue list.
+Each new module with pure logic gets colocated unit tests, with expected values written out by hand and each refusal beside an accepted control asserting its full issue list. The derivation names which modules have pure logic and what each test covers. A module that only wraps transactions is covered by the suites above.
 
 Locally each PR runs:
 
 - the fast suite and typecheck;
 - `pnpm lint:readability`, `pnpm format:check` and `pnpm test:obligations`;
-- the integration and functional files in its rows, through `pnpm db:intake test:files`.
+- the integration and functional files its derivation lists, through `pnpm db:intake test:files`.
 
 Full tiers run in CI.
 
@@ -139,7 +118,7 @@ No migration, data change or runner image refresh. Rollback is reverting the PR.
 
 - **Ordering.**
   - BI-077's host profile PR adds a web-source refusal for host sessions to the publication checks here, which only PR-C moves; PR-C re-traces them and moves the rule with them. BI-077 keeps `requirePreviewRelay` and adds its release helper in `tools/server.ts`. PR-A therefore waits for nothing.
-  - BI-011 PR-G removes the `/6` branches. PR-A moves its four `/6` comparisons unchanged, and PR-B and PR-C start after PR-G.
+  - BI-011 PR-F removes `requirePreviewRelay`, and PR-G removes the `/6` branches and `TODO(#386)`. PR-A moves the `/7` comparisons in its code unchanged; PR-B and PR-C start after PR-G, which follows PR-F. BI-011's plan names BI-079 as rebasing on PR-G, which matches.
   - BI-071 PR-B changes `publish` and the ask dedupe. BI-072 adds a `flag` tool and per-value reliance. `revalidate-stale-lots-in-session` adds `close_question` and changes `publish`'s refusal and `requireDeliveredSources`.
   - Because of those three, PR-B waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C, and PR-C waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D. A new helper those changes add goes into its layer's module when the matching PR re-traces.
   - BI-034 task 7 changes the write tools' outcome reports; whichever lands second rebases.

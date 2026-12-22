@@ -35,7 +35,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `processing/workspace-rules.ts` holds the functions the design's ProcessingWorkspace table names; the component calls them where it called the inner functions. No hook moves.
 
-- Scope and approach: move module-level functions unchanged; turn each inner decision into a function taking the values it reads (design A). JSX-returning helpers, `sessionRecovery` and DOM helpers stay.
+- Scope and approach: move module-level functions unchanged; turn each inner decision into a function taking the values it reads, as the derivation lists them. JSX-returning helpers, `sessionRecovery` and DOM helpers stay.
 
 - Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
 
@@ -45,9 +45,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm typecheck`, `pnpm lint:frontend`, `pnpm test:frontend`, `pnpm build`, `pnpm test:obligations`, `pnpm --filter @invimport/frontend check:request-targets`, the screenshot diff.
 
-- Risks and decisions: re-trace the design's A and D first; if BI-028 or BI-011 PR-E changed a function's inputs, record it in `notes.md`.
+- Risks and decisions: if BI-028 or BI-011 PR-E changed a function's inputs, the derivation records it.
 
-- [ ] 1.1 Confirm the prerequisites have merged; re-trace the functions and their inputs.
+- [ ] 1.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
 - [ ] 1.2 Write `workspace-rules.test.ts`; move the functions.
 
@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 2.1 Confirm the prerequisites have merged; re-trace the memo run and the moved functions.
+- [ ] 2.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
 - [ ] 2.2 Write the tests; move the code.
 
@@ -83,24 +83,24 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: `useBootstrapLifecycle` replaces the run at 155–428 and `useFeatureClients` the run at 429–536, each called there. `writeGate.updateRequired()` exposes the existing rule; the render-time and live-read sites use the design's two forms.
 
-- Scope and approach: verbatim moves with the inputs in design A as arguments; `prepared` stays inside the hook; both refetches keep their options. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code, and `docs/tech-debt.md`.
+- Scope and approach: verbatim moves with the derived inputs as arguments, keeping the design's invariants: `prepared` inside the hook, both refetch options, `HistoryChanged` propagation, and the hook's imports from `processing/` and `lifecycle/`. Update `frontend/src/lifecycle/README.md` and `frontend/ARCHITECTURE.md` where they name moved code, and `docs/tech-debt.md`.
 
 - Prerequisites: BI-028 PR-B3 to PR-B5 and PR-C merged.
 
 - Acceptance:
   - The nine `App.*.feature` suites and `write-gate.dom.test.ts` pass unchanged.
-  - The new hook tests and the restore-handoff regression pass.
+  - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change.
 
-- TDD approach: write the `write-gate.dom.test.ts` case and the restore-handoff regression on today's code first; they pass before and after the move.
+- TDD approach: on today's code first, write the `blocked()` characterization case and the latch regression; both pass before and after the move. Then add `updateRequired()` with its agreement case.
 
 - Verification: as task 1, plus `pnpm docs:check`.
 
 - Risks and decisions: re-trace the run's inputs and outputs first; if anything now sits inside the run that is not part of the lifecycle, split the hook there or stop and record why.
 
-- [ ] 3.1 Confirm the prerequisites have merged; re-trace both runs.
+- [ ] 3.1 Confirm the prerequisites have merged. Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 3.2 Write the regression and write-gate case; add `updateRequired()`.
+- [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add `updateRequired()` with its agreement case.
 
 - [ ] 3.3 Move both runs into their hooks with their tests.
 

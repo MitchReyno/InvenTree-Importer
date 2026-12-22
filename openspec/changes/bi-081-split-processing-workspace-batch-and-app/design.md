@@ -17,84 +17,42 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
 
 ## Decisions and alternatives
 
-### ProcessingWorkspace
+### What moves, by file
 
-| New unit | Owns | From |
+| File | Moves out | Stays, and why |
 | --- | --- | --- |
-| `processing/workspace-rules.ts` | Module-level plain functions `isAgentStage`, `lotStage`, `onStep`, `unreadAfterFailureMessage` and `commandFailureMessage`. The inner decisions `freshUnavailable`, `lastingRefusal` and `nextFocusAfter` also move here, each taking the values it reads as arguments | Lines 105–120, 1657–1712; 605–620, 699–711, 733–748 |
-| `ProcessingWorkspace.tsx` | Everything else, including every hook | What remains |
+| `ProcessingWorkspace.tsx` | Plain decisions to `processing/workspace-rules.ts`: the module-level helpers, and inner decisions such as `freshUnavailable`, `lastingRefusal` and `nextFocusAfter`, each taking the values it reads as arguments | Every hook. JSX-returning helpers, callbacks that call commands (`sessionRecovery`), and DOM or `location` helpers stay in the TSX file |
+| `Batch.tsx` | `useBatchStores`, the contiguous run of four store memos called where it was; `useSavedValuesRetry` with `SAVED_VALUES_RETRY_MS` to its own file; `manualStage` and `stageRoute` into `batchState.tsx` | The saved-values state and its Effects, and the redirect Effect |
+| `App.tsx` | `useBootstrapLifecycle` (`lifecycle/`), the contiguous run from `bootstrapSeq` to the derived bootstrap IDs; `useFeatureClients` (`components/query/`), the contiguous memo run from `scope` to `apiClients`. Each is called where its run was | The navigation guard, the write gate and its external-store reads, `refetchBootstrapRef`, route chunks, providers and the shell |
 
-Several helpers stay in the component:
+**Dropped**, because their state and Effects are interleaved with other hooks: `useSessionDrawer`, `useAnswerFocus`, `useSavedBatch`, a redirect hook, and the queue and drawer components.
 
-- `answeredGroup`, `questionOutcome` and `closedQuestions` (653–698) return JSX, and their decisions are one-line lookups, so they stay.
-- `sessionRecovery` builds a callback that calls `restart`, so it stays.
-- `clearSessionLink` and `focusTarget` touch `location` and the DOM, so they stay in the TSX file.
+### The update-required rule in one place
 
-**Dropped.**
+- **Render-time comparisons** of the snapshot `writesBlocked` become one derived `updateRequired` value inside `useBootstrapLifecycle`. Every hook dependency list that named `writesBlocked` for these comparisons names `updateRequired` instead, so the Effects and callbacks rerun on the same snapshot changes.
+- **Live reads** of `writeGate.blocked()` become `writeGate.updateRequired()`, which exposes the gate's existing `isUpdateRequired`.
+- **Latch calls** stay where the refusal is detected.
 
-- **`useSessionDrawer`.** The drawer's state is at 216–245 but its later state and Effect are at 901–998, after the scroll, answer-focus and chat-draft hooks (794–897).
-- **`useAnswerFocus`.** The focus Effect (849) is one Effect beside a ref. A hook for it adds a file and a test without separating any state, and `nextFocusAfter` already moves as a plain function.
-- **Queue and drawer components.** Not planned; any later split is its own change.
+### Invariants the split must keep
 
-### Batch
+- **Hook order.** A hook moves only as a contiguous run, called where the run was, so React sees the same hook list and every Effect keeps its order.
+- **`prepared` has one owner,** `useBootstrapLifecycle`. It is written by the bootstrap query, cleared only when the history boundary ends, and its generation is checked by the handoff, all inside the hook.
+- **Two refetches stay distinct.** `readRestored` uses the query's ordinary `refetch()`; `refreshBootstrap` and the ref the write gate calls pass `cancelRefetch: false`.
+- **`HistoryChanged` still propagates.** `readHealth` throws `HistoryChanged` for a superseded read, and `IntakeConnection` handles it apart from other failures (`IntakeConnection.test.tsx`). The hook returns `readHealth` unchanged.
+- **Dependencies are explicit.** The hook imports what the run uses today: the pending-message and pending-send functions from `processing/`, and `hasInvalidConfiguredHistory` and the bootstrap types, moved to `lifecycle/` beside it. App passes its stable `refetchBootstrapRef`. The hook's dependency lists keep `exhaustive-deps` satisfied without changing when anything reruns.
+- **Latch during a boundary.** An `update_required` latch while a restored read is prepared and dirty input holds the boundary does not clear `prepared`. It makes the handoff unavailable and stops automatic adoption, and the gate stays latched.
 
-| New unit | Owns | From |
-| --- | --- | --- |
-| `batches/useBatchStores.ts` | The four per-batch stores keyed by batch ID (`sharperRequests`, `drawerRestore`, `answerOutcomes`, `savedStatus`), returned as one object | The contiguous `useMemo` run at 143–149, called there |
-| `batches/useSavedValuesRetry.ts` | The existing module-level hook, moved unchanged; its call at 589 does not move | Lines 859–886 |
-| `batchState.tsx` (existing) | `manualStage` and `stageRoute`, moved unchanged | Lines 82–110 |
+### Derived, not planned
 
-**Dropped.**
+The design does not list each run's inputs, outputs, imports or line numbers: review showed such lists miss entries. Each PR's first task derives them from the code at its base and records them in `notes.md` before moving code:
 
-- **`useSavedBatch`.** The accepted and current snapshots and their counters (202–214) are separated from their adoption and retry Effects (275–302, 589) by the snapshot writer and the dirty-state refs.
-- **The redirect hook.** The redirect Effect stays where it is. BI-011 PR-E touches the routing around it.
+- the run's boundaries, checked to hold no hook from outside its responsibility;
+- its free variables and the values used after it, by a trial move and `pnpm typecheck`;
+- its imports, checked to need no import from `App.tsx` or a component;
+- hook dependency lists, by `pnpm lint:frontend` (`exhaustive-deps`);
+- the tests that reach it, and its obligations, from `pnpm test:obligations`.
 
-### App
-
-| New unit | Owns | From |
-| --- | --- | --- |
-| `lifecycle/useBootstrapLifecycle.ts` | The contiguous run at 155–428. It owns `bootstrapSeq`, `prepared` and its setter, the bootstrap query, the layout Effect that sets `refetchBootstrapRef.current`, `adopted`, the two Effects, `readRestored`, `restored`, `adoptRestored`, `loadRestored`, `boundaryHandoff`, its Effect, `readHealth`, `refreshBootstrap`, and the derived `bootstrapUnavailable`, `bootstrap` and IDs. `TODO(#455)` moves with it | Called at 155 |
-| `components/query/useFeatureClients.ts` | The contiguous `useMemo` run at 429–536: `scope`, `scopedFetch`, every feature client and `apiClients` | Called at 429 |
-| `App.tsx` | The navigation guard, the write gate and its external-store reads, route chunks, providers and the shell render | What remains |
-
-**The update-required rule in one place.**
-
-- **Render-time comparisons.** Four sites (159, 276, 343 and 352) compare the render's snapshot `writesBlocked`. They become one `const updateRequired = writesBlocked === 'update_required'` at the top of `useBootstrapLifecycle`.
-- **Live reads.** Three sites (262, 397 and 419) read `writeGate.blocked()` at call time. They become `writeGate.updateRequired()`, which exposes the gate's existing `isUpdateRequired` (`write-gate.ts:139`). That is the same value `blocked()` reports for this reason.
-- **Latch calls.** The four latch calls stay where the refusal is detected.
-
-### Moved-code contracts
-
-These were traced from the code at `765e9c8a`; each PR re-traces them first.
-
-**A. Inputs and shared state.**
-
-- **`useBootstrapLifecycle`.**
-  - It reads `writeGate`, `writesBlocked`, `history`, `historyBoundary`, `historyGeneration`, `pendingSendActive`, `unsavedDraftActive`, `hasUnsavedInput`, `onDirtyChange` and `refetchBootstrapRef`. App passes them as arguments; each is declared before line 155 and stays in App.
-  - `refetchBootstrapRef` stays in App because `writeGate`'s constructor (145) uses it. The hook writes `.current` in its layout Effect, as today.
-  - `prepared` has one owner, the hook. It is written by the query's success and failure paths, cleared by the handoff Effect and read for its generation, all inside the hook.
-  - The hook returns `actorId`, `targetId`, `targetContextId`, `bootstrap`, `bootstrapUnavailable`, `boundaryHandoff`, `readHealth` and `refreshBootstrap`, which App uses after 428.
-- **`useFeatureClients`.** It reads `writeGate`, `history`, `historyEpoch`, `bootstrap`, `actorId`, `targetId` and `targetContextId`. It returns `scope`, `client`, `agents`, `manual`, `header` and `apiClients`, which App uses later. Memo dependencies are unchanged, so identities change exactly when they do today.
-- **`useBatchStores(id)`.** It reads only `id`.
-- **Plain functions.** Each takes as arguments the values its body reads today; none calls a setter. For example, `freshUnavailable` reads `client.replaceSession`, `batch.archived`, `offline`, `runnerDisabled` and `waitReason`.
-
-**B. Failure contract.** No moved code throws to a caller that acts on it. The bootstrap query keeps its error handling, latch calls and retry policy inside the hook. The two refetches keep their semantics: `readRestored` calls the query's ordinary `refetch()`, and `refreshBootstrap` passes `cancelRefetch: false`.
-
-**C. Dependency direction.**
-
-- `App.tsx` imports both hooks, and `useBootstrapLifecycle` imports `lifecycle/` modules only.
-- `useFeatureClients` imports the feature client factories. Neither hook imports App.
-- `workspace-rules.ts` and `batchState.tsx` import types and existing helpers (`startFreshReason`), never their components.
-
-**D. Order.**
-
-- Each hook is called at the line where its run started, and the run holds no other hook. React therefore sees the same hook list in the same order, and Effects keep their order relative to App's later Effect (546).
-- Plain functions are called where the inner function was called.
-
-**E. Registries.**
-
-- `gaps.txt` keeps the `App.tsx` and `Batch.tsx` unit-test entries; the new files ship their own tests.
-- No intake registry applies.
+A PR stops and returns to design when a run is not contiguous, a moved hook would need an import from `App.tsx` or a component, a dependency list would have to change what reruns, or an invariant above would change.
 
 ### Alternatives
 
@@ -104,7 +62,7 @@ These were traced from the code at `765e9c8a`; each PR re-traces them first.
 
 ## State, authority and failure behavior
 
-No server, contract or persisted state changes, so no persisted-field lifecycle table applies. Browser state keeps one owner each (A above).
+No server, contract or persisted state changes, so no persisted-field lifecycle table applies. Browser state keeps one owner each (invariants above).
 Authority rules are unchanged:
 
 - commands still check `commandsReady` or `settledAfterHint` immediately before dispatch;
@@ -113,27 +71,17 @@ Authority rules are unchanged:
 
 ## Verification strategy
 
-Existing tests pin behaviour and run unchanged:
-
-- ProcessingWorkspace: the six `ProcessingWorkspace.*.test.tsx` suites, `ProcessingShell.feature.test.tsx`.
-- Batch: `BatchHeader`, `BatchReload`, `BatchRestore`, `BatchRevision` and `batchState` tests, `App.capture-review.feature.test.tsx`.
-- App: the nine `App.*.feature.test.tsx` suites (the bootstrap, restore-boundary and restore-handoff suites cover `prepared`, the refetches and the handoff) and `write-gate.dom.test.ts`.
+The component, feature and lifecycle suites that reach each file run unchanged; each PR's derivation lists them. The bootstrap, restore-boundary and restore-handoff feature suites, `IntakeConnection.test.tsx` and `write-gate.dom.test.ts` must be among PR-C's.
 
 New tests, colocated:
 
-- **`processing/workspace-rules.test.ts`** (unit): each decision with hand-written inputs and expected outputs, the unavailable and refused cases beside their valid controls.
+- **`processing/workspace-rules.test.ts`** (unit): each decision with hand-written inputs and outputs, the unavailable and refused cases beside their valid controls.
 - **Hook tests** (unit-dom, `renderHook`):
-  - `useBatchStores.dom.test.ts`: the same stores for the same ID, new ones for a new ID.
-  - `useSavedValuesRetry.dom.test.ts`: its retry timing with fake timers.
-  - `useFeatureClients.dom.test.ts`: client identity across rerenders.
-  - `useBootstrapLifecycle.dom.test.ts`: the `prepared` generation check, and that a refresh does not cancel a running read while a restored read does, with `fakeIntake`.
-- **`batchState.test.tsx` cases** for `manualStage` and `stageRoute`.
-- **A `write-gate.dom.test.ts` case** for `updateRequired()`, next to `blocked()` at a boundary.
-
-Regressions finding 9 asks for:
-
-- **App.** The hook moves that remain are in App. `App.restore-handoff.feature.test.tsx` gains a case where an `update_required` latch arrives while a restored read is prepared. It checks that the handoff still clears `prepared` and that the gate stays latched.
-- **Drawer and Batch.** The drawer and saved-values hooks were dropped, so their regressions are not needed.
+  - each moved hook's behaviour;
+  - for `useBootstrapLifecycle`, the `prepared` generation check, the two refetch options and `HistoryChanged` reaching the caller.
+- **`batchState.test.tsx` cases** for the moved route decisions.
+- **`write-gate.dom.test.ts`.** First a case characterizing `blocked()` for `update_required`, with and without a boundary. Then, with the new method, a case showing `updateRequired()` agrees with it.
+- **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A separate case checks that `prepared` clears when the boundary ends.
 
 Each PR runs:
 

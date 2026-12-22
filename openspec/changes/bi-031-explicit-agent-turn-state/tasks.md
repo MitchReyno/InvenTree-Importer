@@ -26,8 +26,9 @@ Within a PR that holds both a characterization task and its refactor, the charac
 | 6. Characterize every settlement path                  | Test only        | BI-029 PR-B merged         | Design, "Settlement today"                           |
 | 7. One retention decision for settled turns            | Refactor         | Task 6                     | Design, "Settlement: BI-029's path list…"            |
 | 8. Real-VM smoke scenarios and memory sampler          | Test and tooling | None                       | Design, "Smoke scenarios on the real VM"             |
+| 9. Optional tidy-up: the claim and the worker's configuration | Refactor (optional) | PR-E merged; BI-077's bridge retirement and cutover PRs merged | Task 9 below |
 
-Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
+Tasks 1, 3 and 8 can start at once. Task 9 is optional and comes from the cancelled `bi-080-split-session-turn-and-worker-start`; it does not gate any other task. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 ## PR delivery map
 
@@ -39,6 +40,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 | PR-D   | A message the exiting CLI refuses no longer discards the turn's output, on host and guest; the spec delta stays in the change until sync                      | Task 5                  | The only behaviour change, reviewed against its spec scenarios                                                                          | PR-C merged (internal order)                                                          | `main` ← `fix/bi-031-explicit-agent-turn-state-refused-write`; `fix(bi-031-explicit-agent-turn-state): keep a turn's output when the CLI refuses a message`        | RED then GREEN transition, adapter and runner tests; PG test for the requeue; Linux `--init` runs; all tiers; rebuilt runner image and a guest-side refused-write check; review; green CI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | PR-E   | Every settlement path classified once, and one table deciding what each retains                                                                               | Tasks 6 and 7           | One decision and the tests that pin each path; reviewed with BI-029's storage in place                                                  | BI-029 PR-B merged. Independent of PR-B to PR-D                                       | `main` ← `refactor/bi-031-explicit-agent-turn-state-settlement`; `refactor(bi-031-explicit-agent-turn-state): decide what a settled turn retains in one place`     | PG and process tiers with every path test passing on the characterization commit and after; `classifyTurnEnd` stays pure, reading no sink and awaiting no capture; only `retainTurn` reads raw output, from the `RawOutputSink` after the runner's bounded post-classification wait, never from the error; BI-029's sink tests and its outcome-latch regressions pass unchanged: worker shutdown during a stalled finalization of a failed host turn settles `failed`, not `interrupted`, with no record (its task 2.2.15); a finalizer past its 500 ms budget leaves the outcome unchanged (2.2.11); and, once BI-029 PR-C has merged, a worker shutdown during each post-terminal trailer wait keeps the original `failed` result, and a valid trailer arriving after the result reached the runner and after `turnControl.abort()` is still stored (its task 4); fast suite, typecheck, lint, format; review; green CI |
 | PR-F   | Capacity, admission and two cancellation modes on a real VM, each on its own runner image, a deadline and watchdog for the smoke script, and a memory sampler | Task 8                  | Tooling, fixtures and runner targets only, no production code; its evidence needs a VM, so it is reviewed apart from the code refactors | None                                                                                  | `main` ← `test/bi-031-explicit-agent-turn-state-vm-smoke`; `test(bi-031-explicit-agent-turn-state): run relay capacity, admission and cancellation on the real VM` | Each mode's run on a dedicated qualification VM on the PR; skipped-not-passed dry runs; `pnpm test:dev` and `lint:tooling`; the intake-server fast suite, typecheck and format check for the fixtures and process tests; review; green CI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| PR-G   | Optional: the claim as a named step and `readSessionWorkerConfig(env)` (task 9) | Task 9 | Two small behaviour-preserving moves, kept apart from the settlement refactor | PR-E merged; BI-077's bridge retirement PR (claim) and cutover PR (configuration) merged | `main` ← `refactor/bi-031-explicit-agent-turn-state-claim`; `refactor(bi-031-explicit-agent-turn-state): claim a session turn in its own step` | Fast suite, typecheck, readability lint, format check, `pnpm test:obligations`; the claim's integration files and `tests/agents/session-worker.functional.test.ts` locally; review; green CI |
 
 ## 1. Characterize the synthetic lead
 
@@ -283,6 +285,39 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 
 - [x] 8.6 Put each mode's output, the VM size and image IDs on the PR, and state what isn't covered.
 
+## 9. Optional tidy-up: the claim and the worker's configuration
+
+- PR delivery: PR-G (optional). It comes from the cancelled [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/). If Mitch decides not to do it, record that in `notes.md` and check each box below with the reason, so the change can archive.
+
+- Outcome:
+  - `agents/session/turn/turn-claim.service.ts` holds the claim transaction and the bounded slot wait from `runSessionTurn`.
+  - `agents/session/worker-config.ts` holds `readSessionWorkerConfig(env)` over `session-worker-main.ts`'s first block, before the first pool opens. Later environment reads stay in `main`.
+
+- Scope and approach: verbatim moves. First derive each moved body's free variables, throws, imports and importers with `pnpm typecheck:intake` and the import graph, and record them in `notes.md`. Stop and return to the design on an upward import or a cycle.
+
+- Known traps, from PR #1143's review rounds:
+  - **Shared helpers.** The claim calls about nine private runner helpers that other runner code also calls, such as `setSessionState`, `publish`, `turnPending` and `openingManifest`. Move them to a lower-level module first, or reuse the home PR-E gives them, so neither file imports the other.
+  - **The wait's early return.** A worker shutdown or the slot-wait limit returns `'queued'` from `runSessionTurn` itself. The extracted wait must return a result union that includes it, and the caller must return `'queued'` at once. Test both cases through `runSessionTurn` as well as the wait.
+  - **Failures.** The claim's first call, the supervisor fence, can throw `SupervisorLockLostError`; it and the claim's other throws must reach the caller unchanged. `devConfig(env)` refuses a bad origin, credential reference or secrets directory before `processingConfig` runs; keep that order when several settings are invalid.
+  - **Testing.** Give the wait an injection point for a fake claim. Keep unit files out of `pnpm db:intake test:files`, which takes integration and functional files only.
+  - **Out of scope.** Drive, classification, teardown and `main`'s later phases stay inline. Their state and listener lifetimes are shared.
+
+- Prerequisites: PR-E merged. BI-077's bridge retirement PR, which removes the synthetic path and the claim's synthetic route check, and its cutover PR, which changes `main`'s host-key predicate, merged.
+
+- Acceptance: the integration and functional suites the derivation lists pass unchanged, including `tests/agents/session-worker.functional.test.ts`; the new unit tests cover the wait's outcomes and each configuration refusal beside a valid control.
+
+- TDD approach: characterization; write the unit tests against the extracted functions first, with hand-written expected values.
+
+- Verification: as PR-G's gate.
+
+- Risks and decisions: `bi-079-split-session-tool-handlers` PR-A moves `evidenceImageMode`, which `main` imports; whichever lands second rebases.
+
+- [ ] 9.1 Decide with Mitch whether to do this task; if not, record why in `notes.md` and check 9.1 to 9.3 with that reason.
+
+- [ ] 9.2 Derive and record the moved bodies' dependencies; move the shared helpers, then the claim and wait, then the configuration block, with their tests.
+
+- [ ] 9.3 Run every check in PR-G's gate and put the results on the PR.
+
 ## Delivery evidence and lifecycle follow-up
 
 For each PR, before publication: update `notes.md` with departures and surprises, obtain an independent read-only review of the exact head and fix findings until clear, and attach evidence to the PR description (collapsed when three or more items). After publication: wait for green CI, then merge.
@@ -298,9 +333,10 @@ For each PR, before publication: update `notes.md` with departures and surprises
 - [ ] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged.
 
 - [x] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged. Merged in [#381](https://github.com/MitchReyno/InvenTree-Importer/pull/381) (`87ba2111`) after three review rounds without a clean one; its post-merge review is in [notes](notes.md#pr-f-post-merge-review).
-  Two steps after the six PRs, owned outside them:
+- [ ] PR-G (optional, task 9) reviewed independently at its exact head, CI green, merged; or, if Mitch decides against it, checked with the reason recorded in `notes.md`.
+  Two steps after the six PRs (and optional PR-G, or its recorded decision against), owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all six merges are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `.openspec.yaml` to Done.
+- [ ] Status closeout, a docs-only change raised once all six merges, and PR-G's merge or the decision against it, are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `.openspec.yaml` to Done.
 
 - [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and repair active links to the archive.
 
