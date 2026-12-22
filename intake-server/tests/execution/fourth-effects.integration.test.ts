@@ -1003,6 +1003,23 @@ describe('fourth-effects', () => {
     }
   })
 
+  test('a stock photo left by its deleted item confirms when it reads back as sent', async () => {
+    const f = await fourthEffectsFixture()
+    try {
+      const { runId, key } = await unknownStockAttachment(f)
+      // Deleting the Part takes its stock item, but not that item's attachments.
+      await f.fixture.fake.deletePart('144')
+      assert.strictEqual((await f.fixture.fake.items()).length, 0)
+      const verify = await f.recover(runId, key, 'verify_effect')
+      await f.apply(runId, { recoveryIds: [verify] })
+      const state = await stateOf(f, runId, key)
+      assert.deepEqual([state.certainty, state.conflict], ['confirmed', null])
+      assert.strictEqual((await f.requests('POST', '/api/attachment/')).length, 1)
+    } finally {
+      await f.dispose()
+    }
+  })
+
   test('a stock photo left by its deleted item stays unknown until it is deleted too', async () => {
     const f = await fourthEffectsFixture()
     try {

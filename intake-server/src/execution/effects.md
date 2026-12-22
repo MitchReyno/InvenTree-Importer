@@ -95,13 +95,17 @@ A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deploymen
 
 ## Effects on a deleted record
 
-Someone can delete the Part or stock item an unknown effect was written to, and then no verification can match the effect.
-So an unknown effect settles once InvenTree says both it and that record are deleted (`settleDeletedParent` in `effects/deleted-parent.service.ts`). This covers Part attachments under `/1`–`/4`, datasheet fills, parameter fills and Part images under `/3` and `/4`, and stock attachments under `/4`.
+Someone can delete the Part or stock item an unknown effect was written to. A verification then has three outcomes, and sends nothing in any of them:
+
+- **Confirmed**, when the effect's own record still exists and reads back as sent.
+- **Settled as a conflict**, when InvenTree says both the effect's record and the Part or stock item are deleted (`settleDeletedParent` in `effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
+- **Still unknown**, on any other answer to either read, with another verification offered.
+
+The conflict covers Part attachments under `/1`–`/4`, datasheet fills, parameter fills and Part images under `/3` and `/4`, and stock attachments under `/4`.
 A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
-The proof of each is InvenTree's deleted-record 404 for that model (`recordGone`): first in the check's own read of the attachment or parameter by its known PK, then in a read of the Part or stock item.
+The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`): first in the check's own read of the attachment or parameter by its known PK, then in a read of the Part or stock item.
 Both are needed because an attachment or parameter can outlive its Part: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part, so the Part's 404 is enough.
 An attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
-It is never sent again, and the run stops blocking later rounds of its source. Any other answer to either read, including a record that still exists, leaves the effect unknown for another verification.
 An effect with no retained PK can't be verified, so it stays for manual inspection.
 
 One deleted-record 404 for a Part or stock item, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`), and `supportedStates` marks two things:

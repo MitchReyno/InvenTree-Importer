@@ -287,7 +287,7 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 
 ### Requirement: An effect on a deleted record settles
 
-An unknown Part attachment (`/1`–`/4`), datasheet, parameter fill or Part image (`/3`, `/4`) or stock attachment (`/4`) SHALL settle, sending nothing, only when InvenTree's deleted-record 404 answers both the check's read of it and a read of the Part or stock item it was written to. For a Part image, the Part's 404 is enough. It settles as `attachment_parent_missing` (attachment, datasheet) or `part_missing` (parameter, image). Any other answer SHALL leave it unknown and verifiable.
+When an unknown effect's Part or stock item was deleted, a verification SHALL confirm the effect if its own record reads back as sent. InvenTree's deleted-record 404 for both SHALL settle a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill or Part image (`/3`, `/4`; an image needs only the Part's 404) as `part_missing`. Any other answer SHALL leave it unknown and verifiable. No outcome SHALL send anything.
 
 #### Scenario: Stock item deleted
 
@@ -307,7 +307,13 @@ An unknown Part attachment (`/1`–`/4`), datasheet, parameter fill or Part imag
 - **WHEN** the operator verifies it and the read of its own record answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name that deleted record
 - **THEN** it stays unknown with `verify_effect` offered, and settles on a later verification whose reads both answer their deleted-record 404.
 
-#### Scenario: Own record outlives its Part
+#### Scenario: Own record reads back as sent
+
+- **GIVEN** an attachment, datasheet or new parameter left unknown with its PK, which InvenTree stored after its Part was deleted, or a stock attachment that outlived its deleted item
+- **WHEN** the operator verifies it and its own record reads back as sent
+- **THEN** it is confirmed, no conflict is recorded, and nothing is sent again.
+
+#### Scenario: Own record changed after its Part was deleted
 
 - **GIVEN** an attachment, datasheet or parameter left unknown with its PK, which InvenTree stored after its Part was deleted and has since been changed
 - **WHEN** the operator verifies it

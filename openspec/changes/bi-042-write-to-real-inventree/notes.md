@@ -887,3 +887,18 @@ Made by the coordinator, who read the whole diff `dec06e53..b68e1725`.
 - A later lot moved to another Part still prepares.
 
 **Found:** no code defect. The window the implementer reported is filed as #1160 (Medium).
+
+### Round 3 (#632 fix, reviewed head `4c76b4e2`), 2026-12-23T04:15+11:00
+
+Codex raised no code findings and one blocking docs finding.
+
+1. **The docs left out the confirming outcome.** `effects.md`, D6 and the `apply-execution` spec said that no verification can match an effect once its Part or stock item is deleted, or that any other answer leaves it unknown. A record that InvenTree stored after the deletion, or that outlived its stock item, is confirmed when it reads back as sent, as Risks already said. All three places now give the same three outcomes: confirmed, settled as the conflict on both deleted-record 404s, or still unknown and verifiable. The comment on `settleDeletedParent` says so too.
+   - The spec gained the scenario "Own record reads back as sent". No test verified such a record cleanly: the existing one changes it first, and the sequence test accepts either ending. `deleted-part-effects.integration.test.ts` now has one test for each kind that can outlive its Part ("… stored after its Part was deleted confirms when it reads back as sent"), under `/3` and `/4`, and `fourth-effects.integration.test.ts` has one for a stock photo left by its deleted item. All passed on the unchanged code.
+
+**Search for the same claim**, by `git grep` for "no verification can", "can't match" or "succeed", "never succeed", "any other answer", "deleted-record 404", "outlive", "was deleted", `attachment_parent_missing` and `part_missing`, over the intake-server source, tests and docs, contracts, frontend, `docs/`, the TESTING guides and this change:
+
+- Fixed: the three places above and the `settleDeletedParent` comment.
+- Already right: Risks ("A record that outlives its deleted Part or stock item"), the state table's conflict row (it needs both 404s) and its "Record deleted, target deleted" row, `effects-state.service.ts`, `execution/ARCHITECTURE.md`, `schema.ts` and the Added view's conflict text, which is shown only after both 404s.
+- Different cases: #1153's Risks entries and D4's link recovery, where the effect's own record is gone.
+- Left as history: earlier rounds in these notes and task 8's mention of #632 in `tasks.md`.
+- The TESTING guides and the fixtures README don't make the claim.

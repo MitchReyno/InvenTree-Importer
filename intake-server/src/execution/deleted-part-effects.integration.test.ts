@@ -288,38 +288,72 @@ describe('deleted-part-effects', () => {
 
   // A filled parameter row always goes with its Part: a `PATCH` creates no row.
   const ORPHANS = OWN_RECORDS.filter(({ kind }) => kind !== 'parameter_fill')
-  for (const { version, kind, model } of ORPHANS) {
+  /** An unknown effect whose write InvenTree stored after its Part was deleted, with its PK. */
+  async function storedAfterDeletion(
+    f: PartEffects,
+    { version, kind, model }: (typeof ORPHANS)[number],
+  ) {
+    const { plan, key, uncertain } = await partEffect(f, version, kind)
+    const { runId } = await f.reserve(plan)
+    await f.fixture.fake.fault(uncertain)
+    let deleted = false
+    await f.apply(runId, {
+      checkpoint: async (phase, request) => {
+        if (phase === 'intent_committed' && request === 'create' && !deleted) {
+          deleted = true
+          await f.fixture.fake.deletePart(PART)
+        }
+      },
+    })
+    await f.fixture.fake.fault('none')
+    assert.ok(deleted)
+    const [pk] = (await stateOf(f, runId, key)).remotePks
+    assert.ok(await f.fixture.fake.ownRecordExists(model, pk), 'the row is on no Part')
+    await assertStillUnknown(f, runId, key, 'the Part is gone, the row is not')
+    return { runId, key, pk }
+  }
+
+  for (const orphan of ORPHANS) {
+    test(
+      `a /${orphan.version} ${orphan.kind} stored after its Part was deleted confirms when it reads back as sent`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(orphan.version)
+        try {
+          const { runId, key } = await storedAfterDeletion(f, orphan)
+          const sent = (await writes(f)).length
+
+          const result = await verify(f, runId, key)
+
+          assert.notStrictEqual(result.state, 'recovery_required')
+          const state = await stateOf(f, runId, key)
+          assert.deepEqual([state.certainty, state.conflict], ['confirmed', null])
+          assert.strictEqual((await writes(f)).length, sent, 'nothing is sent again')
+          await laterRun(f)
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  for (const orphan of ORPHANS) {
+    const { version, kind, model } = orphan
     test(
       `a /${version} ${kind} stored after its Part was deleted never settles as gone`,
       { timeout: 120000 },
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const effect = await partEffect(f, version, kind)
-          const { runId } = await f.reserve(effect.plan)
-          await f.fixture.fake.fault(effect.uncertain)
-          let deleted = false
-          await f.apply(runId, {
-            checkpoint: async (phase, request) => {
-              if (phase === 'intent_committed' && request === 'create' && !deleted) {
-                deleted = true
-                await f.fixture.fake.deletePart(PART)
-              }
-            },
-          })
-          await f.fixture.fake.fault('none')
-          assert.ok(deleted)
-          const [pk] = (await stateOf(f, runId, effect.key)).remotePks
-          assert.ok(await f.fixture.fake.ownRecordExists(model, pk), 'the row is on no Part')
-          await assertStillUnknown(f, runId, effect.key, 'the Part is gone, the row is not')
+          const { runId, key, pk } = await storedAfterDeletion(f, orphan)
 
           await f.fixture.fake.changeOwnRecord(model, pk)
-          await verify(f, runId, effect.key)
-          await assertStillUnknown(f, runId, effect.key, 'a changed row still exists')
+          await verify(f, runId, key)
+          await assertStillUnknown(f, runId, key, 'a changed row still exists')
 
           await f.fixture.fake.deleteOwnRecord(model, pk)
-          assert.strictEqual((await verify(f, runId, effect.key)).state, 'settled_incomplete')
-          assert.strictEqual((await stateOf(f, runId, effect.key)).conflict, REASONS[kind])
+          assert.strictEqual((await verify(f, runId, key)).state, 'settled_incomplete')
+          assert.strictEqual((await stateOf(f, runId, key)).conflict, REASONS[kind])
         } finally {
           await f.dispose()
         }

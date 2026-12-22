@@ -45,7 +45,8 @@ function ownRecordGone(state: SupportedState, own: OwnRecordRead | null) {
 /**
  * An effect left unknown settles as a conflict, never sent again, once InvenTree has said that both
  * it and the record it was written to are deleted. `own` is this check's read of the effect's own
- * record. Any other answer to either read leaves the effect unknown for a later verification.
+ * record: one that read back as sent has already confirmed the effect, so nothing settles here. Any
+ * other answer to either read leaves the effect unknown for a later verification.
  */
 export async function settleDeletedParent(
   deps: ApplyDependencies,
