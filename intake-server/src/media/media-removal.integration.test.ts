@@ -222,17 +222,20 @@ describe('media-removal', () => {
 
       // Every other edit of the removed item is refused, and nothing changes.
       const recipe = {
-        version: 'documentary-crop/1' as const,
+        version: 'documentary-rotated-region/1' as const,
         source_version_id: label.version,
         source_digest: createHash('sha256').update(label.original).digest('hex'),
         page: 1,
         source_width: 32,
         source_height: 24,
-        x: 0,
-        y: 0,
-        width: 8,
-        height: 8,
-        quarter_turns: 0,
+        center_x_micro: '4000000',
+        center_y_micro: '4000000',
+        width_micro: '8000000',
+        height_micro: '8000000',
+        rotation_millidegrees: 0,
+        output_width: 8,
+        output_height: 8,
+        aspect_ratio: null,
       }
       const refusedEdits = [
         { kind: 'move' as const, evidence_id: label.evidence, group_id: null },

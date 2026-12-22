@@ -215,9 +215,9 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - RED: `MediaRecipe` and `MediaDerivedRecipe` reject `documentary-crop/1`, and the decoder protocol rejects it as input; both accept it today. Tests that need a quarter-turn crop move to a rotated region with the same content, size and orientation.
 - Starting points for the derivation: trial removal of `LegacyMediaRecipe` with every package's typecheck; every schema that embeds `MediaRecipe` or `MediaDerivedRecipe`; the `derive` command, media projection and worker, the decoder runner and protocol.
 
-- [ ] 13.1 Derive, including every enclosing schema and the decoder's input validation.
-- [ ] 13.2 RED tests.
-- [ ] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
+- [x] 13.1 Derive, including every enclosing schema and the decoder's input validation.
+- [x] 13.2 RED tests.
+- [x] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
 - [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection

@@ -280,6 +280,28 @@ Checks for the new rule: PR-Z's prerequisites name every holder known today; non
 
 - **2026-12-23T01:21+11:00, after review round 7.** Tried: a holder that syncs but has a pending conditional archive edit (PR-Z waits for archive); a holder that never archives (row stays open and blocks PR-Z, except BI-043); a cycle with a holder waiting for BI-011 (none found); a grouped row with mixed outcomes (per requirement); a code PR finding a new hit (recorded as a row, not resolved). Nothing new found.
 
+## PR-M derivation (task 13.1)
+
+Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRecipe`, `requireMediaRecipeBounds`, `assertMediaRecipe` and `quarter_turns` in every package, `docs` and the main specs.
+
+| Site | Outcome |
+| ---- | ------- |
+| `contracts/src/media.ts` | `LegacyMediaRecipe` removed. `MediaRecipe` is the rotated region; `MediaDerivedRecipe` adds the lit crop |
+| Schemas that hold a recipe: `MediaVersion`, `MediaSnapshot`, `MediaReceipt`, `MediaEdit`, `MediaInputVersion`, the decoder input header | Narrow with it |
+| `requireMediaRecipeBounds` (edit service, crop dialog model) | Rotated check only |
+| `media-decoder/src/decode.ts` | Extract-and-turn path removed. `decodeRotatedRegion` checks the bounds itself, so the second check goes |
+| Decoder protocol (`checkedInput`, header) | Refuses the old version through the narrowed schema |
+| `projection.ts`, `worker.service.ts` | Keep: they validate retained recipes against the schema |
+| Frontend | Keep: it only makes rotated regions |
+| `quarter_turns` on views and lit crops | Keep: `bench-intake-view/1` and `/2` own it |
+| `contracts/src/evidence-observations.ts` comment | Reworded: it described its pixels by the old recipe's name |
+
+- **Write level moves, 3 to 4.** Resolving every reference in `openapi.json` before and after gives three changed operations: `POST …/media/commands` (request and 200), `POST …/media/originals` (200) and `GET …/media` (200). `ErrorDto` is unchanged. This matches D9. BI-034's ledger has not landed, so there is no entry to add.
+- **Wipe.** Batches: a derived version or queued derivation holding the old recipe makes its batch's media read fail.
+- **RED.** The old recipe was accepted by both unions, the edit, the decoder header and `checkedInput`.
+- **Moved tests.** Six crops became rotated regions with the same window, size and content; a clockwise quarter turn is `270000`. The decoder test's source is now four colours, so it checks orientation. Setting `90000` fails it.
+- **Pre-review pass.** Tried the old recipe at each boundary, a region outside its source, a recipe for other bytes, and a wrong turn. Checked that every reader of the level uses the constant, and that the removed bounds check in `decode` still runs in `decodeRotatedRegion`. Nothing further found.
+
 ## Open items
 
 - None.
