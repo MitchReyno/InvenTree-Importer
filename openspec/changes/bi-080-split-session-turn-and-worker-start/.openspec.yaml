@@ -1,0 +1,21 @@
+schema: bench-intake
+created: 2026-12-22
+skip_specs: true
+x-planning:
+  id: BI-080
+  allocation:
+    request: 42952188-25ee-4388-9cab-190656fb12d2
+    runId: "50809236527"
+  type: Maintenance
+  # Decided Medium (Mitch, 2026-12-22).
+  priority: Medium
+  # Folded into BI-031 (Mitch, 2026-12-23); the remaining tidy-up is optional there.
+  size: S
+  decision: Cancelled
+  replacement: bi-031-explicit-agent-turn-state
+  prerequisites: []
+  conditions: Superseded by `bi-031-explicit-agent-turn-state`, whose task 9
+    keeps the optional claim and worker-configuration tidy-up.
+  intent: Move the session turn's claim and bounded slot wait into a named
+    step, and the session worker's first configuration block into a pure
+    `readSessionWorkerConfig(env)`, without changing behaviour.
