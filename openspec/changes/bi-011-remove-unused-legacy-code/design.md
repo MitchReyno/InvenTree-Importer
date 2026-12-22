@@ -19,7 +19,7 @@ This design keeps decisions, invariants, the meaning of each persisted field, pr
 
 ### D1. One PR per family, ordered by what it waits for
 
-Each PR removes one family and is landable alone: it compiles, passes its tiers and leaves the specs true of the code, except for the effects lag Mitch accepted (D8, Q5). The proposal's table gives the order; the PR delivery map in [tasks](tasks.md) gives branches and gates. PR-A is the delivered guest-protocol rule (#1144).
+Each PR removes one family and is landable alone: it compiles, passes its tiers and leaves the specs it owns true of the code. Requirements another active change holds can lag the code until PR-Z resolves them ("Deferred spec deltas"), and BI-043's effects lag (D8, Q5) may outlast PR-Z. The proposal's table gives the order; the PR delivery map in [tasks](tasks.md) gives branches and gates. PR-A is the delivered guest-protocol rule (#1144).
 
 Rejected: one sweep PR after every prerequisite (waits for five changes, conflicts with every refactor), and grouping by package (a contract version and its server branches must go together or neither compiles).
 
@@ -56,7 +56,7 @@ Each spec hit is one of:
 
 - **Delta here.** No other active change's delta holds the requirement. This change holds the MODIFIED or REMOVED block, and PR-Z syncs it.
 - **Written by a waiting PR.** No holder, or a holder the PR already waits for, but the text depends on what the PR's first task finds.
-- **Deferred.** Another active change holds the requirement. The code removal may still land when the requirement then describes a state no configuration reaches. The owning task follows the rule in "Deferred spec deltas"; an open row blocks PR-Z, except BI-043's effects lag (Q5).
+- **Deferred.** Another active change holds the requirement. The code removal may still land when the requirement then describes a state no configuration reaches. Only PR-Z resolves it, once every holder is archived ("Deferred spec deltas"); until then main's spec can lag the code.
 - **Unaffected,** with the reason.
 
 Retired scenarios keep their headings and state the behaviour after the removal, because the validator refuses a MODIFIED block that drops a scenario (as in BI-069).
@@ -233,22 +233,23 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 
 ### Deferred spec deltas
 
-The table names what to check, not the wording: the holders' text can still change. One rule covers every row.
+The table names what to check, not the wording: the holders' text can still change. Only PR-Z resolves these rows, so no code PR races a holder's sync or archive.
 
-- **Holders are derived.** The owning task searches every active change's spec deltas (and plan branches it knows of) for a block on the row's requirement. The row waits for every holder found, not only those the table names; the table lists the holders known on 2026-12-23.
-- **Four outcomes.** When every holder has synced or been archived, the owning task (or PR-Z, if the last holder syncs later) re-reads the requirement in main, normative text and every scenario, and records exactly one outcome in `notes.md`:
+- **Code PRs write no delta for these rows.** A code PR whose spec search finds a new hit in another active change's delta records it in `notes.md` as a new row.
+- **PR-Z starts a row only when every holder is archived,** not just synced, so a holder's conditional archive edits (such as BI-077's tasks 6.3 and 6.4) have already run. Holders are derived, not taken from the table: PR-Z searches every active change's spec deltas and plans for a block on, or an archive task editing, the requirement. The table lists the holders known on 2026-12-23.
+- **Four outcomes, per requirement.** PR-Z reads the requirement in main as it stands, normative text and every scenario, and records exactly one outcome for each requirement (a grouped row gets one line per requirement):
   - **Already resolved:** nothing in it describes a removed family. Record the check; write no delta.
   - **MODIFIED:** some behaviour survives. Remove only what describes the removed version, profile or route, restate every behaviour that survives on a kept route, and keep retired scenario headings with the surviving behaviour (D3).
   - **REMOVED,** with Reason and Migration: the whole requirement describes only the removed family.
   - **Not a requirement** (a Purpose, for example): edited by the change that owns it, named in the row.
-- **Whole delta.** The owning task also searches each holder's whole delta by version, profile, route and schema, not only the named requirement, and adds any new hit as a row.
-- **Stop conditions.** A clause left describing a removed family, or a kept route left without its rule, returns the task to design.
-- **Open rows.** A row whose holders have not all synced stays open. Task 15.2 tracks the rows in `notes.md`; an open row blocks PR-Z, except BI-043's accepted effects lag (Q5), because the overlap check does not detect an omitted delta.
+- **Whole delta.** PR-Z also searches each holder's archived requirements by version, profile, route and schema, not only the named one, and adds any new hit as a row.
+- **Stop conditions.** A clause left describing a removed family, or a kept route left without its rule, returns PR-Z to design.
+- **Accepted limit.** Until PR-Z, main's specs can describe removed versions or routes for these rows while the code no longer has them. The overlap check compares deltas, not code, so it does not flag this. BI-043's effects lag (Q5) may stay open past PR-Z; every other row blocks PR-Z until resolved.
 
 The traps found in these rows are under "Known traps", "Spec traps".
 
-| Requirement | Holders known on 2026-12-23 | Removed family | PR |
-| ----------- | --------------------------- | -------------- | -- |
+| Requirement | Holders known on 2026-12-23 | Removed family | Removed by |
+| ----------- | --------------------------- | -------------- | ---------- |
 | `processing-stage-pipeline` "Examine stage and parallel successors" | BI-077 | `/6` input | PR-G |
 | `processing-agent-sessions` "Session tool boundary", "Waiting does not hold capacity", "Instructions describe the VM web tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
 | `shared-vm-execution` "Scoped guest execution and tool access", "Host sessions keep no built-in tools" | BI-077 | `native-agent/2`, `shared-vm-agent/1` | PR-G |
@@ -277,7 +278,7 @@ The traps found in these rows are under "Known traps", "Spec traps".
 ### Unaffected hits
 
 - `live-updates` "Live authorized channel" (BI-028's delta), "Protocol mismatch": the refusal stays.
-- `shared-vm-execution` "Relays carry concurrent turns", "Relays start guests only on demand", "Read-only provider sign-in status", "Model lists read without a provider turn" (BI-040, BI-034): their older-image cases are relay admission, greeting, status and catalogue protocol refusals, which stay after PR-D. PR-D's older-store change is the "Status reads never change the guest" delta. PR-D's derivation rechecks them.
+- `shared-vm-execution` "Relays carry concurrent turns", "Relays start guests only on demand", "Read-only provider sign-in status", "Model lists read without a provider turn" (BI-040, BI-034): their older-image cases are relay admission, greeting, status and catalogue protocol cases, which stay after PR-D. PR-D's older-store change is the "Status reads never change the guest" delta. BI-034 and BI-040 conflict on the older relay: BI-034's "Relays start guests only on demand" admits a connection that starts with TLS, while BI-040 refuses that relay's ready guest. The implemented refusal (`runner_lane_unbound` in `agents/shared-vm/coordinator.ts`) stays; BI-040's task 12.2 reconciles the two deltas, and PR-D does not.
 - `capture-media` "Media immutable derived crops": its "Rotated region" scenario names `documentary-rotated-region/1`, which stays (Q7); `documentary-crop/1` is named nowhere.
 - `processing-agent-sessions` "Questions carry pictures": question figures keep `bench-intake-view/1`.
 - `processing-agent-sessions` "VM web tool sessions run under the stage profile": its refusal of retired profiles stays, through the configuration check.

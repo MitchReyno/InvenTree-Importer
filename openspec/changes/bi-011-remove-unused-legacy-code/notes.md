@@ -32,6 +32,8 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 
 - **2026-12-23T01:13+11:00, review round 6:** the deferred-delta rule now has four outcomes (already resolved, MODIFIED, REMOVED, not a requirement), and holders are derived by search rather than trusted from the table. Merged `origin/main` (#1143 as `b36dfb30`) without rebasing.
 
+- **2026-12-23T01:20+11:00, review round 7, form change:** only PR-Z resolves "Deferred spec deltas" rows, and only once every holder is archived. Rounds 5 to 7 each found a sync-order case between holders; removing code PRs from the resolution removes the ordering question. Accepted limit: main's specs can lag the code for these rows until PR-Z. Outcomes are recorded per requirement.
+
 ## Unexpected challenges
 
 - **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
@@ -194,6 +196,22 @@ Holder search, 2026-12-23T01:10+11:00: every `### Requirement:` block in `opensp
 - **Siblings.** Every task's spec obligations now point at the table by PR; D3's "Deferred" bullet points at the rule. The PR-D older-image checks moved to "Unaffected hits", and task 4 points there.
 - **What moved.** #1143 merged; proposal and design say so.
 
+## Review round 7 (Codex, at `3cd77942`, 2026-12-23T01:16+11:00)
+
+2 blocking and 1 non-blocking finding, all verified; none rejected.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| B1 | BI-034 admits the older relay the plan calls refused | Valid (BI-034 "Relays start guests only on demand"; `runner_lane_unbound` in `coordinator.ts`; BI-040 task 12.2 reconciles) | "Unaffected hits" names the conflict, keeps the implemented refusal and names BI-040 task 12.2 |
+| B2 | Holder discovery misses BI-077's conditional archive edits (tasks 6.3, 6.4) | Valid | Only PR-Z resolves rows, after every holder is archived; holder search includes archive tasks |
+| N1 | One outcome per row cannot hold mixed outcomes | Valid | Outcomes per requirement |
+
+Checks for the new rule: PR-Z's prerequisites name every holder known today; none of them waits for BI-011's PR-Z (searched each holder's plan for BI-011: BI-077 says BI-011 follows it, BI-034, BI-040 and BI-042 mention BI-011 only as owner of removals); the overlap check compares deltas, not code, so the lag does not fail it.
+
+### Pre-review impact check for round 8
+
+- **Siblings.** Every task's spec obligations now say code PRs record new hits as rows; no task resolves a row. D1 and D3 state the lag. Task 12.3 no longer writes the effects deltas.
+
 ## Adversarial pass on the plan
 
 - **2026-12-22T23:44+11:00, before the first external review.** What was tried:
@@ -246,6 +264,8 @@ Holder search, 2026-12-23T01:10+11:00: every `### Requirement:` block in `opensp
   - REMOVED: BI-034's "A `/6` proposal with a superseded source is stored stale".
   - MODIFIED: "Examine stage and parallel successors" (BI-077 keeps a `/6` paragraph), "Processing job and attempt identity", "Selective rework" (if its `/6` scenario survives), "Agent values fill records" ("Retained earlier proposal"), "Doubtful values block approval", "Agent-attributed lot writes", "Provider default sealed at queue time", "Credential changes held" (unless BI-077's rename suffices: then already resolved), both BI-029 raw-output requirements, "Outcome reports", the connection wait, BI-034's manifest revision requirement, "API keys kept in the guest", the effects rows, "Every surface renders the session's continuation", "Model list read again by hand", BI-028's lane scenario.
   - No row fits none of the four. Found nothing new beyond round 6's findings.
+
+- **2026-12-23T01:21+11:00, after review round 7.** Tried: a holder that syncs but has a pending conditional archive edit (PR-Z waits for archive); a holder that never archives (row stays open and blocks PR-Z, except BI-043); a cycle with a holder waiting for BI-011 (none found); a grouped row with mixed outcomes (per requirement); a code PR finding a new hit (recorded as a row, not resolved). Nothing new found.
 
 ## Open items
 
