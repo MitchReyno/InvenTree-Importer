@@ -106,6 +106,9 @@ const NOT_FOUND = {
   StockItem: recorded('stock_read_deleted'),
   Part: recorded('part_read_deleted'),
   Attachment: recorded('attachment_read_deleted'),
+  // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
+  // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
+  Parameter: { detail: 'No Parameter matches the given query.' },
 }
 
 interface Route {
@@ -263,10 +266,16 @@ export async function deleteItem(pool: Pool, item: string) {
  * and updates of it answer 404. As 1.5.0's code does, its attachments go first (`deleteItem`) with
  * its parameters (`InvenTreeParameterMixin.delete`, InvenTree/models.py), and its stock items and
  * manufacturer and supplier Parts cascade (`on_delete=CASCADE`, stock/models.py and
- * company/models.py). A cascade skips `StockItem.delete`, so those items' attachments remain.
+ * company/models.py). A cascade skips `StockItem.delete`, so those items' attachments remain, as
+ * rows on no record. So does an attachment or parameter whose create arrives after this, since
+ * neither serializer's `save` looks its Part up (common/serializers.py). Both are read from the
+ * source, not recorded. A Part already deleted can't be deleted again, so those rows stay.
  */
 export async function deletePart(pool: Pool, part: string) {
   await transaction(pool, async (client) => {
+    if (await partDeleted(client, part)) {
+      return
+    }
     await deleteAttachments(client, 'part', part)
     for (const table of ['fake_match_attachment', 'fake_match_parameter']) {
       await client.query(
@@ -306,6 +315,43 @@ async function deleteAttachments(
       modelId,
     ])
   }
+}
+
+/** Someone deletes one attachment or parameter in InvenTree, leaving its record. */
+export async function deleteOwnRecord(pool: Pool, model: 'attachment' | 'parameter', pk: string) {
+  if (model === 'attachment') {
+    await pool.query('DELETE FROM fake_part_attachment WHERE pk = $1', [pk])
+    return
+  }
+  await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [pk])
+  await pool.query("DELETE FROM fake_supported WHERE pk = $1 AND family = 'parameter'", [pk])
+}
+
+/** Someone edits an attachment's comment or a parameter's value, on a deleted record too. */
+export async function changeOwnRecord(pool: Pool, model: 'attachment' | 'parameter', pk: string) {
+  if (model === 'attachment') {
+    await pool.query("UPDATE fake_part_attachment SET comment = 'edited' WHERE pk = $1", [pk])
+    return
+  }
+  await pool.query("UPDATE fake_match_parameter SET data = 'edited' WHERE pk = $1", [pk])
+  await pool.query(
+    `UPDATE fake_supported SET body = body || '{"data":"edited"}'
+     WHERE pk = $1 AND family = 'parameter'`,
+    [pk],
+  )
+}
+
+/** Whether InvenTree still holds an attachment or parameter, on a record or on none. */
+export async function ownRecordExists(pool: Pool, model: 'attachment' | 'parameter', pk: string) {
+  const found =
+    model === 'attachment'
+      ? await pool.query('SELECT 1 FROM fake_part_attachment WHERE pk = $1', [pk])
+      : await pool.query(
+          `SELECT 1 FROM fake_match_parameter WHERE pk = $1
+           UNION ALL SELECT 1 FROM fake_supported WHERE pk = $1 AND family = 'parameter'`,
+          [pk],
+        )
+  return (found.rowCount ?? 0) > 0
 }
 
 /** Another writer links its own barcode to an item, as a person scanning a label would. */
@@ -424,7 +470,7 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
- *   (`partReadFault` answers the Part's, with the other `part_read_*` faults).
+ *   (`detailReadFault` answers the Part's, with the `part_read_*` faults).
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -563,47 +609,42 @@ export async function inventreeFakeRequest(
   return false
 }
 
+/** What a detail read can answer that says nothing about whether its record exists. */
+const UNPROVING_READS: Record<string, (request: IncomingMessage, response: ServerResponse) => void> =
+  {
+    /** `sequence_invalid_token.json`: the 401 for an unknown token. */
+    unauthorized: (_request, response) => reply(response, 401, INVALID_TOKEN),
+    /** DRF's 403 (`PermissionDenied`, rest_framework/exceptions.py; not recorded). */
+    forbidden: (_request, response) =>
+      reply(response, 403, { detail: 'You do not have permission to perform this action.' }),
+    unavailable: (_request, response) => reply(response, 503, {}),
+    /** The connection drops, as a timed-out read ends for the executor. */
+    lost: (_request, response) => void response.destroy(),
+    /** `sequence_deleted_attachment_file.json`: the media proxy's own empty 404. */
+    proxy_missing: (_request, response) => mediaReply(response, MEDIA_MISSING),
+    /** `stock_read_deleted.json`: a 404 naming a model neither read asks for. */
+    other_model: (_request, response) => notFound(response, 'StockItem'),
+    /** `legacy_stock_attachment_route.json`: the unknown-route 404. */
+    unknown_route: unknownRoute,
+  }
+
 /**
- * Faults that replace every Part detail read's answer, in either behaviour, with one that says
- * nothing about whether the Part exists:
- * - `part_read_unauthorized`: the recorded 401 for an unknown token (`sequence_invalid_token.json`);
- * - `part_read_forbidden`: DRF's 403 (`PermissionDenied`, rest_framework/exceptions.py; unrecorded);
- * - `part_read_unavailable`: 503;
- * - `part_read_lost`: the connection drops, as a timed-out read ends for the executor;
- * - `part_read_proxy_missing`: the proxy's own empty 404 (`sequence_deleted_attachment_file.json`);
- * - `part_read_other_model`: a 404 naming another model (`attachment_read_deleted.json`);
- * - `endpoint_not_found`: the unknown-route 404 (`legacy_stock_attachment_route.json`).
+ * Faults, in either behaviour, that replace a detail read's answer with one of `UNPROVING_READS`:
+ * `part_read_<answer>` a Part's, `own_read_<answer>` an attachment's or parameter's.
+ * `endpoint_not_found` also answers a Part read with the unknown-route 404.
  */
-export function partReadFault(request: IncomingMessage, response: ServerResponse, fault: string) {
+export function detailReadFault(request: IncomingMessage, response: ServerResponse, fault: string) {
   const path = new URL(request.url ?? '/', 'http://inventree-fake.invalid').pathname
-  if (request.method !== 'GET' || !/^\/api\/part\/[1-9][0-9]*\/$/.test(path)) {
+  const model = /^\/api\/(part|attachment|parameter)\/[1-9][0-9]*\/$/.exec(path)?.[1]
+  if (request.method !== 'GET' || !model) {
     return false
   }
-  switch (fault) {
-    case 'part_read_unauthorized':
-      reply(response, 401, INVALID_TOKEN)
-      return true
-    case 'part_read_forbidden':
-      reply(response, 403, { detail: 'You do not have permission to perform this action.' })
-      return true
-    case 'part_read_unavailable':
-      reply(response, 503, {})
-      return true
-    case 'part_read_lost':
-      response.destroy()
-      return true
-    case 'part_read_proxy_missing':
-      mediaReply(response, MEDIA_MISSING)
-      return true
-    case 'part_read_other_model':
-      notFound(response, 'Attachment')
-      return true
-    case 'endpoint_not_found':
-      unknownRoute(request, response)
-      return true
-    default:
-      return false
-  }
+  const prefix = model === 'part' ? 'part_read_' : 'own_read_'
+  const unknown = model === 'part' && fault === 'endpoint_not_found'
+  const name = unknown ? 'unknown_route' : fault.startsWith(prefix) && fault.slice(prefix.length)
+  const answer = name ? UNPROVING_READS[name] : undefined
+  answer?.(request, response)
+  return answer !== undefined
 }
 
 /** A server that doesn't know the route answers as `legacy_stock_attachment_route.json`. */
@@ -612,7 +653,7 @@ function unknownRoute(request: IncomingMessage, response: ServerResponse) {
 }
 
 /** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
-export async function partDeleted(pool: Pool, pk: string) {
+export async function partDeleted(pool: { query: Pool['query'] }, pk: string) {
   return (await pool.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
 }
 

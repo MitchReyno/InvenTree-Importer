@@ -81,7 +81,7 @@ export async function applyStockAttachmentEffect(
         verification,
       )
     }
-    await settleDeletedParent(deps, context, step, recovery, {
+    await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
       kind: 'get_stock',
       pk: stockPk,
       read: () => transport.readSupported(context.plan, 'create_stock', stockPk),

@@ -182,7 +182,10 @@ export async function effectsFakeRequest(
       response.end(JSON.stringify([{ pk: row.pk }, { pk: '7777' }, { pk: 'invalid' }]))
       return true
     }
-    if (fault === 'part_malformed' && family === 'part') {
+    if (
+      (fault === 'part_malformed' && family === 'part') ||
+      (fault === 'parameter_malformed' && family === 'parameter')
+    ) {
       response.end(JSON.stringify({ pk: row.pk }))
       return true
     }
@@ -218,6 +221,10 @@ export async function effectsFakeRequest(
         family,
       ])
     ).rows[0]
+    if (!row && family === 'parameter') {
+      notFound(response, 'Parameter')
+      return true
+    }
     response.statusCode = row ? 200 : 404
     response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
     return true
@@ -315,7 +322,11 @@ async function updateFakeRequest(
     const row = created?.rows[0]
       ? { pk: created.rows[0].pk, ...created.rows[0].body }
       : await seededParameter(pool, parameter[1])
-    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ? onAnotherPart(row, fault) : {}))
+    if (!row) {
+      notFound(response, 'Parameter')
+      return true
+    }
+    response.writeHead(200).end(JSON.stringify(onAnotherPart(row, fault)))
     return true
   }
   return false

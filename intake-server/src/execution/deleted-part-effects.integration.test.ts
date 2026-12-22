@@ -13,6 +13,8 @@ import {
   PART_EFFECT_KINDS,
   partEffect,
   partEffectsFixture,
+  ownModel,
+  UNPROVING_OWN_READS,
   UNPROVING_PART_READS,
   type PartEffectKind,
   type PartEffects,
@@ -29,6 +31,7 @@ describe('deleted-part-effects', () => {
     datasheet_fill: 'attachment_parent_missing',
     part_image: 'part_missing',
     parameter_fill: 'part_missing',
+    parameter_create: 'part_missing',
   }
   const EACH_EFFECT = VERSIONS.flatMap((version) =>
     PART_EFFECT_KINDS.map((kind) => ({ version, kind })),
@@ -147,6 +150,107 @@ describe('deleted-part-effects', () => {
           assert.strictEqual(settled.state, 'settled_incomplete', 'the recorded 404 settles it')
           assert.strictEqual((await stateOf(f, runId, key)).conflict, REASONS[kind])
           assert.strictEqual((await writes(f)).length, sent, 'nothing is sent again')
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  /** The effects that make or fill a record of their own, which can outlive the Part. */
+  const OWN_RECORDS = EACH_EFFECT.flatMap(({ version, kind }) => {
+    const model = ownModel(kind)
+    return model ? [{ version, kind, model } as const] : []
+  })
+
+  /** The run still needs its check, and its source still refuses a later round. */
+  async function assertStillUnknown(f: PartEffects, runId: string, key: string, why: string) {
+    const state = await stateOf(f, runId, key)
+    assert.deepEqual([state.certainty, state.conflict], ['unknown', null], why)
+    assert.deepEqual(await offer(f, runId, key), { recovery_action: 'verify_effect' }, why)
+    await expect(laterRun(f), why).rejects.toThrow(/source_history_unsettled|source_reserved/)
+  }
+
+  for (const { version, kind } of OWN_RECORDS) {
+    test(
+      `an unknown /${version} ${kind} whose own read proves nothing stays unknown, its Part deleted`,
+      { timeout: 180000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const { runId, key } = await unknownEffect(f, version, kind)
+          await f.fixture.fake.deletePart(PART)
+          for (const answer of UNPROVING_OWN_READS) {
+            await f.fixture.fake.fault(answer)
+            await verify(f, runId, key)
+            await f.fixture.fake.fault('none')
+            await assertStillUnknown(f, runId, key, answer)
+          }
+          const settled = await verify(f, runId, key)
+          assert.strictEqual(settled.state, 'settled_incomplete', 'both deleted-record 404s')
+          assert.strictEqual((await stateOf(f, runId, key)).conflict, REASONS[kind])
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  // A filled parameter row always goes with its Part: a `PATCH` creates no row.
+  const ORPHANS = OWN_RECORDS.filter(({ kind }) => kind !== 'parameter_fill')
+  for (const { version, kind, model } of ORPHANS) {
+    test(
+      `a /${version} ${kind} stored after its Part was deleted never settles as gone`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const effect = await partEffect(f, version, kind)
+          const { runId } = await f.reserve(effect.plan)
+          await f.fixture.fake.fault(effect.uncertain)
+          let deleted = false
+          await f.apply(runId, {
+            checkpoint: async (phase, request) => {
+              if (phase === 'intent_committed' && request === 'create' && !deleted) {
+                deleted = true
+                await f.fixture.fake.deletePart(PART)
+              }
+            },
+          })
+          await f.fixture.fake.fault('none')
+          assert.ok(deleted)
+          const [pk] = (await stateOf(f, runId, effect.key)).remotePks
+          assert.ok(await f.fixture.fake.ownRecordExists(model, pk), 'the row is on no Part')
+          await assertStillUnknown(f, runId, effect.key, 'the Part is gone, the row is not')
+
+          await f.fixture.fake.changeOwnRecord(model, pk)
+          await verify(f, runId, effect.key)
+          await assertStillUnknown(f, runId, effect.key, 'a changed row still exists')
+
+          await f.fixture.fake.deleteOwnRecord(model, pk)
+          assert.strictEqual((await verify(f, runId, effect.key)).state, 'settled_incomplete')
+          assert.strictEqual((await stateOf(f, runId, effect.key)).conflict, REASONS[kind])
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+  }
+
+  for (const { version, kind, model } of OWN_RECORDS) {
+    test(
+      `an unknown /${version} ${kind} deleted on its own settles only once its Part goes too`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const { runId, key } = await unknownEffect(f, version, kind)
+          await f.fixture.fake.deleteOwnRecord(model, (await stateOf(f, runId, key)).remotePks[0])
+          await verify(f, runId, key)
+          await assertStillUnknown(f, runId, key, 'the Part still exists')
+          await f.fixture.fake.deletePart(PART)
+          assert.strictEqual((await verify(f, runId, key)).state, 'settled_incomplete')
+          assert.strictEqual((await stateOf(f, runId, key)).conflict, REASONS[kind])
         } finally {
           await f.dispose()
         }

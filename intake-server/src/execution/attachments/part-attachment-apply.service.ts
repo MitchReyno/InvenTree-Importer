@@ -48,7 +48,10 @@ interface VerificationContext {
   file: (input: { pk: string; partPk: string; path: string }) => Promise<Response>
 }
 
-/** File reads derive solely from the exact known metadata receipt, never discovery by name. */
+/**
+ * File reads derive solely from the exact known metadata receipt, never discovery by name.
+ * `record` is the attachment's own read, which says whether InvenTree still holds it.
+ */
 export async function verifyPartAttachment(context: VerificationContext) {
   const wire: PartAttachmentWire = {
     artifactKey: context.artifactKey,
@@ -81,6 +84,7 @@ export async function verifyPartAttachment(context: VerificationContext) {
       resultIntentId: metadata.intentId,
       metadataIntentId: metadata.intentId,
       verifiedDigest: null,
+      record: metadata,
     }
   }
   const file = await context.request(
@@ -110,6 +114,7 @@ export async function verifyPartAttachment(context: VerificationContext) {
     resultIntentId: file.intentId,
     metadataIntentId: metadata.intentId,
     verifiedDigest: matches ? sha256(file.bytes) : null,
+    record: metadata,
   }
 }
 
@@ -120,7 +125,7 @@ export async function recordPartAttachmentAssessment(
   createIntentId: string,
   remotePk: string,
   partPk: string,
-  verification: NonNullable<Awaited<ReturnType<typeof verifyPartAttachment>>>,
+  verification: Omit<NonNullable<Awaited<ReturnType<typeof verifyPartAttachment>>>, 'record'>,
 ) {
   await executorTransaction(pool, async (client) => {
     await lockRun(client, runId)
@@ -183,7 +188,7 @@ export async function applyPartAttachmentEffect(
         verification,
       )
     }
-    await settleDeletedParent(deps, context, step, recovery, {
+    await settleDeletedParent(deps, context, step, recovery, verification?.record ?? null, {
       kind: 'get_part',
       pk: partPk,
       read: () => transport.read(context.plan, { kind: 'get_part', pk: partPk }),

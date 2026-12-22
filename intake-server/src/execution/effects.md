@@ -95,10 +95,12 @@ A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deploymen
 
 ## Effects on a deleted record
 
-Someone can delete the Part or stock item an unknown effect was written to, and then no verification can find the effect.
-So when a verification of a stock or Part attachment, datasheet fill, Part image or parameter fill left unknown finds no match, apply reads the record it was written to, under every plan version (`settleDeletedParent` in `effects/deleted-parent.service.ts`).
-Only the recorded deleted-record 404 for that model (`recordGone`) settles the effect, since InvenTree deletes a record's attachments and parameters with it: an attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
-It is never sent again, and the run stops blocking later rounds of its source. Any other answer leaves the effect unknown for another verification.
+Someone can delete the Part or stock item an unknown effect was written to, and then no verification can match the effect.
+So an unknown stock or Part attachment, datasheet fill, parameter fill or Part image settles once InvenTree says both it and that record are deleted, under every plan version (`settleDeletedParent` in `effects/deleted-parent.service.ts`).
+The proof of each is InvenTree's deleted-record 404 for that model (`recordGone`): first in the check's own read of the attachment or parameter by its known PK, then in a read of the Part or stock item.
+Both are needed because an attachment or parameter can outlive its Part: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part, so the Part's 404 is enough.
+An attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
+It is never sent again, and the run stops blocking later rounds of its source. Any other answer to either read, including a record that still exists, leaves the effect unknown for another verification.
 An effect with no retained PK can't be verified, so it stays for manual inspection.
 
 ## Effects plan 4: barcode attribution, real replies and stock attachments

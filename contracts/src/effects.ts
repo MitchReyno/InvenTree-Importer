@@ -90,8 +90,8 @@ export const MAX_SUPPORTED_EFFECTS = 200
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
  * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
  * link the operator settled without the intake barcode, a `/4` link never sent whose item was
- * deleted, an attachment left unknown whose stock item or Part InvenTree has since deleted, or a
- * Part image or parameter fill left unknown whose Part InvenTree has since deleted.
+ * deleted, an attachment left unknown that InvenTree has since deleted with its stock item or
+ * Part, or a Part image or parameter fill left unknown that it has since deleted with its Part.
  */
 export const SupportedEffectConflict = Type.Union(
   (

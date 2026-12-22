@@ -6,7 +6,7 @@ import {
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
-import { supportedStates } from './effects-state.service.ts'
+import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKey, type EffectStep } from './effects-step.ts'
 
 /** The Part or stock item an effect was written to, and how to read it. */
@@ -23,17 +23,36 @@ const JOURNAL = {
   record: recordSupportedConflict,
 }
 
+/** What InvenTree answered a check of the effect's own attachment or parameter, once retained. */
+export interface OwnRecordRead {
+  status: number
+  bytes: Buffer
+}
+
 /**
- * An effect left unknown that its verification didn't find reads the record it was written to. A
- * 404 that says that record is gone means InvenTree deleted it, and what was written to it, so the
- * effect settles as a conflict and is never sent again. Any other answer leaves it unknown for a
- * later verification.
+ * Whether this check proved the effect itself gone, short of its parent. An attachment or a
+ * parameter is a record of its own that can outlive its parent, so only its own deleted-record 404
+ * proves it. An image is a field of the Part, so the Part's 404 is its proof.
+ */
+function ownRecordGone(state: SupportedState, own: OwnRecordRead | null) {
+  if (state.kind === 'part_image') {
+    return state.verification !== null && state.verification !== 'matches'
+  }
+  const model = state.kind === 'parameter_fill' ? 'Parameter' : 'Attachment'
+  return own !== null && recordGone(own.status, own.bytes, model)
+}
+
+/**
+ * An effect left unknown settles as a conflict, never sent again, once InvenTree has said that both
+ * it and the record it was written to are deleted. `own` is this check's read of the effect's own
+ * record. Any other answer to either read leaves the effect unknown for a later verification.
  */
 export async function settleDeletedParent(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
   step: EffectStep,
   recovery: SupportedRecovery | undefined,
+  own: OwnRecordRead | null,
   parent: EffectParent,
   journal: typeof JOURNAL = JOURNAL,
 ) {
@@ -41,8 +60,7 @@ export async function settleDeletedParent(
   const state = (await journal.states(context.pool, context.runId, context.plan)).find(
     (item) => item.operationKey === operationKey,
   )
-  const notFound = state?.verification && state.verification !== 'matches'
-  if (state?.certainty !== 'unknown' || !notFound) {
+  if (state?.certainty !== 'unknown' || !ownRecordGone(state, own)) {
     return
   }
   const read = await journal.request(

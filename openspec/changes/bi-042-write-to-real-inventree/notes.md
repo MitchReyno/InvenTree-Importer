@@ -140,8 +140,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-23T00:07+11:00, #632 (fixed after task 8, before any external server is designated):** the parent read that settles an unknown `/4` attachment on a deleted record now covers `/3` Part attachments and `/3` and `/4` stage effects through one rule, `execution/effects/deleted-parent.service.ts` (design D6). This closes the open item Mitch raised to Medium on 2026-12-22. Decisions:
   - **A second outcome, `part_missing`.** A Part image and a parameter fill aren't attachments, and the reason is stored for good and shown in the Added view, so they don't reuse `attachment_parent_missing`. A datasheet fill is an attachment and does. This cost migration 0081, a contract literal and one sentence.
   - **A verification keeps to the Part its write was sent to.** A Part image on a Part this run created did nothing on `verify_effect` once the Part's own create had been inspected as missing, so it could not have settled.
-  - **Rejected:** settling on any 404 from the effect's own read. A missing attachment or parameter on a Part that still exists says someone removed it, not that nothing can be left.
-  - **What the 404 can't rule out.** 1.5.0 looks up no Part when it stores an attachment or parameter (`AttachmentSerializer.save`, `ParameterSerializer.save`), so an upload that arrives after the Part's deletion leaves a row on no record. It confirms if its check reads it back, and otherwise settles as above; no Part shows it either way.
+  - **Rejected:** settling on the effect's own 404 alone. A missing attachment or parameter on a Part that still exists says someone removed it, not that nothing can be left.
+  - **What the 404 can't rule out.** 1.5.0 looks up no Part when it stores an attachment or parameter (`AttachmentSerializer.save`, `ParameterSerializer.save`), so an upload that arrives after the Part's deletion leaves a row on no record. It confirms if its check reads it back, and otherwise stays unknown (corrected in review round 1; design "Risks and open decisions").
   - **Impact check, by `git grep` for `supportedStates(`, `.conflict`, `selectSupportedConflicts` and `source_history_unsettled`.** A settled effect leaves no unknown, so `snapshot`, reservation, recovery selection (`effect_conflict_recorded`), the cutover check and Review's offers need only `supportedStates` to accept the new reason. `confirmedTransfer` (`part-attachment-index.service.ts`) still refuses a later upload of the same file to the deleted Part with `part_transfer_history_unconfirmed`, as it already did for `/4`; a lot matched to another Part is unaffected.
 
 ## Open items
@@ -795,3 +795,29 @@ The coordinator read the full diff.
 - The Part deleted before a write, between its calls and after it; a crash after the Part's read and before the settle is recorded; a second recovery after the settle; and unsent siblings on the same Part.
 - 480 seeded sequences over `/3` and `/4` (`deleted-part-effects-sequence.integration.test.ts`), and Part deletions in the stock-line sequence (60 `mixed` and 40 `lost_links` seeds).
 - These found no defect in the fix. Tracing the callers before it had found the Part image on a created Part, recorded in the #632 entry above.
+
+### Round 1 (#632 fix, reviewed head `fcc05cc2`), 2026-12-23T01:31+11:00
+
+Codex found one blocking finding; it is fixed.
+
+1. **Blocking:** `settleDeletedParent` settled on any stored verification but `matches`, so a failed read of the attachment or a changed one, with its Part deleted, settled an effect InvenTree could still hold. The operator text said any copy was gone. An effect now settles only when InvenTree's deleted-record 404 answers both the check's own read of it and the read of its Part or stock item; a Part image, a field of the Part, needs the Part's alone. Each verifier returns that read, so a stored `missing_or_changed` is never taken as proof.
+   - Accepting `unavailable` was not deliberate. It came with the `/4` attachment rule this fix extended, and no recording supports it.
+   - A deleted parameter's 404 is not recorded. Its text is read from 1.5.0's source: `ParameterDetail` is the same view class as `AttachmentDetail`, whose 404 is recorded. If the real text differs, the fill stays unknown rather than settling wrongly.
+
+**What stays unknown, and why:** a record of the effect's own that InvenTree still holds, or whose read proves nothing. An orphan that reads back as sent still confirms. The rest is a deferred limit in the design's "Risks and open decisions", as is an effect whose own record is deleted while its Part stays (Related: #1153).
+
+**Operator text:** "Not attached" and "Not written" became "No longer in InvenTree", since the write may have landed first. The rest is true in each case that settles, now that both records are proven gone.
+
+**Impact check**, by `git grep` for `settleDeletedParent(`, `recordGone(`, `verifyPartAttachment(`, `verifyDatasheet(` and `recordPartAttachmentAssessment(` in `intake-server/src`, and for both reasons across the repository:
+- Callers of the rule: the Part attachment, the stock attachment and the stage effects (datasheet, parameter, image) all pass this check's own read. A send with no check after it (a parameter) passes none, so it can't settle on that turn.
+- `effects-preconditions.service.ts` also calls `verifyPartAttachment`, for an earlier run's transfer. It reads only the outcome and settles nothing; unchanged.
+- `stock-attribution.service.ts` settles a link never sent on its item's 404. Nothing was written, so nothing can outlive the item; unchanged.
+- Readers of the two reasons: `supportedStates` (not written, settled), the contract, the Added view and both migrations. The meaning is narrower and no reader changes.
+
+**Pre-review pass, by the implementer.** Tried:
+- Seven answers that prove nothing, to the effect's own read as well as to the Part's; a changed orphan; a wrong-bytes orphan; the record deleted first and the Part second; a stock photo left by its Part's deletion; and a check stopped between the two reads and the settle.
+- The other model's 404 for each kind, such as a parameter's 404 for an attachment.
+- A late write after both 404s: an attachment's or a new parameter's PK is known only from its reply, so its write has already landed, and an update of a deleted row or Part answers 404.
+- 480 seeded sequences (240 seeds under each of `/3` and `/4`), with the effect's own record deleted, edited, unreadable or left on no Part between any two calls; and the old condition put back, which the sequence test fails on in `/3` and `/4`.
+
+Found in the tests, not the fix: the fake's second Part deletion would have removed orphans, and the sequence generator reached none until a deletion and a misread write were made one event.

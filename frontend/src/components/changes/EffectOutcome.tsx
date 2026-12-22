@@ -25,7 +25,7 @@ const CONFLICTS: Record<Conflict, string> = {
   attribution_key_unlinked:
     'this line’s intake barcode was already on the stock item it created, though this run never linked it',
   link_not_attributed: 'the stock item was kept without this line’s intake barcode',
-  attachment_parent_missing: 'the record was deleted in InvenTree, with any copy of this file',
+  attachment_parent_missing: 'the record was deleted in InvenTree, and this upload is gone too',
   link_item_missing: 'the stock item was deleted in InvenTree before it could be linked',
   part_missing: 'the Part was deleted in InvenTree, with any change this run made to it',
 }
@@ -83,10 +83,10 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
     return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.`
   }
   if (conflict === 'attachment_parent_missing') {
-    return `Not attached: ${inspectionTarget(effect)} was deleted in InvenTree, with any copy of this file. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too. It isn’t sent again.`
   }
   if (conflict === 'part_missing') {
-    return `Not written: ${inspectionTarget(effect)} was deleted in InvenTree, with any change this run made to it. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
   }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }

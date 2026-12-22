@@ -6,10 +6,12 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { generator } from '#test/support/continuation.ts'
 import {
+  ownModel,
   PART,
   PART_EFFECT_KINDS,
   partEffect,
   partEffectsFixture,
+  UNPROVING_OWN_READS,
   UNPROVING_PART_READS,
   type PartEffects,
   type PartEffectsVersion,
@@ -20,12 +22,16 @@ useSystemClock()
 describe('deleted-part-effects-sequence', () => {
   /**
    * What can land between any two calls one attempt makes, and between attempts: the Part being
-   * deleted, a changed fake fault, an operator cancel, the supervisor stopping apply, or a crash of
+   * deleted, one of the run's own records being deleted or edited, a changed fake fault, an operator cancel, the supervisor stopping apply, or a crash of
    * the apply child.
    */
   type Event =
     | { kind: 'fault'; value: string }
     | { kind: 'delete_part' }
+    /** The Part goes after its last check and before the write, whose reply or file is misread. */
+    | { kind: 'orphan' }
+    | { kind: 'delete_own' }
+    | { kind: 'change_own' }
     | { kind: 'cancel' }
     | { kind: 'stop' }
     | { kind: 'crash' }
@@ -37,19 +43,28 @@ describe('deleted-part-effects-sequence', () => {
     'part_image_wrong_content',
     'parameter_fill_drop',
     'parameter_wrong_part',
+    'parameter_malformed',
   ]
   const FAULTS: Record<PartEffectsVersion, readonly string[]> = {
     3: [...WRITE_FAULTS, 'part_attachment_drop', 'part_attachment_wrong_content'],
     4: [...WRITE_FAULTS, 'attachment_drop', 'attachment_wrong_bytes'],
   }
+  /** The fault that leaves a new attachment or parameter unknown with its PK kept. */
+  function misread(version: PartEffectsVersion, kind: string | undefined) {
+    if (kind === 'parameter_fill') {
+      return 'parameter_malformed'
+    }
+    return version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
+  }
   const MISSING = ['part_missing', 'attachment_parent_missing']
+  const REACHED = [...MISSING, 'orphan']
 
-  const SEEDS = Number(process.env.DELETED_PART_SEEDS ?? 8)
+  const SEEDS = Number(process.env.DELETED_PART_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.DELETED_PART_FIRST_SEED ?? 1)
   const ATTEMPTS = 8
-  // One check for each effect the attempts could leave unknown, and one more for a cancelled run.
-  const DRAIN_ROUNDS = 8
+  // Two checks for each effect the attempts could leave unknown, and more for a cancelled run.
+  const DRAIN_ROUNDS = 12
 
   type Random = ReturnType<typeof generator>
   class Crash extends Error {}
@@ -59,47 +74,93 @@ describe('deleted-part-effects-sequence', () => {
     version: PartEffectsVersion
     deleted: boolean
     stopping: boolean
+    /** Whether this attempt's misread write keeps its fault, so nothing confirms it at once. */
+    misreading: boolean
     /** Settled and confirmed effects, by key. */
     final: Map<string, string>
-    /** Writes the fake had answered when an effect settled on the deleted Part. */
-    settledPaths: Map<string, number>
+    /** Whether an effect was left unknown with its own record outliving the deleted Part. */
+    orphan: boolean
   }
 
   /** Every write re-reads the Part first, so a refused read is drawn less often than a lost write. */
   function fault(random: Random, world: World): Event {
     const value = random.chance(0.25)
-      ? random.pick(['read_unavailable', ...UNPROVING_PART_READS])
+      ? random.pick(['read_unavailable', ...UNPROVING_PART_READS, ...UNPROVING_OWN_READS])
       : random.pick(FAULTS[world.version])
     return { kind: 'fault', value }
   }
 
-  function callEvent(random: Random, world: World): Event | null {
+  function callEvent(random: Random, world: World, call: string): Event | null {
+    if (call === 'intent_committed/create' && random.chance(0.4)) {
+      return { kind: 'orphan' }
+    }
     // An attempt passes some 15 checkpoints, so interruptions stay rare enough to get far.
-    if (random.chance(0.72)) {
+    if (random.chance(0.82)) {
       return null
     }
     if (random.chance(0.7)) {
-      return fault(random, world)
+      return world.misreading ? null : fault(random, world)
     }
-    if (random.chance(0.35)) {
+    // Nothing is sent once the Part is gone, so deleting it early would end most sequences.
+    if (random.chance(0.15)) {
       return { kind: 'delete_part' }
+    }
+    if (random.chance(0.25)) {
+      return { kind: random.pick(['delete_own', 'change_own'] as const) }
     }
     return { kind: random.pick(['cancel', 'stop', 'stop', 'crash', 'crash'] as const) }
   }
 
-  function idleEvent(random: Random, world: World): Event | null {
+  /** Deletions and edits come mostly while an effect is unknown, when they decide its outcome. */
+  function idleEvent(random: Random, world: World, states: SupportedState[]): Event | null {
     if (random.chance(0.4)) {
       return null
     }
-    return random.chance(0.25) ? { kind: 'delete_part' } : fault(random, world)
+    const unknown = states.some((state) => state.certainty === 'unknown')
+    if (random.chance(unknown ? 0.7 : 0.1)) {
+      return {
+        kind: random.pick(['delete_part', 'delete_part', 'delete_own', 'change_own'] as const),
+      }
+    }
+    return fault(random, world)
   }
 
-  async function land(f: PartEffects, runId: string, step: Event, world: World) {
+  /** The attachment or parameter an effect is known to have made or filled. */
+  function ownRecord(state: SupportedState) {
+    const model = ['part_attachment', 'datasheet_fill', 'parameter_fill'].includes(state.kind)
+      ? ownModel(state.kind)
+      : null
+    return model && state.remotePks.length === 1 ? { model, pk: state.remotePks[0] } : null
+  }
+
+  /** The unknown effect's own record, or the last one the run made. */
+  async function targetRecord(f: PartEffects, runId: string) {
+    const states = await f.states(runId)
+    const unknown = states.find((state) => state.certainty === 'unknown')
+    return (
+      (unknown && ownRecord(unknown)) ?? states.flatMap((state) => ownRecord(state) ?? []).at(-1)
+    )
+  }
+
+  async function land(f: PartEffects, runId: string, step: Event, world: World, intentId?: string) {
     if (step.kind === 'fault') {
       await f.fixture.fake.fault(step.value)
     } else if (step.kind === 'delete_part') {
       await f.fixture.fake.deletePart(PART)
       world.deleted = true
+    } else if (step.kind === 'orphan') {
+      world.misreading = true
+      const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
+      await f.fixture.fake.fault(misread(world.version, sending?.kind))
+      await f.fixture.fake.deletePart(PART)
+      world.deleted = true
+    } else if (step.kind === 'delete_own' || step.kind === 'change_own') {
+      const record = await targetRecord(f, runId)
+      if (record && step.kind === 'delete_own') {
+        await f.fixture.fake.deleteOwnRecord(record.model, record.pk)
+      } else if (record) {
+        await f.fixture.fake.changeOwnRecord(record.model, record.pk)
+      }
     } else if (step.kind === 'stop') {
       world.stopping = true
     } else if (step.kind === 'cancel') {
@@ -115,27 +176,25 @@ describe('deleted-part-effects-sequence', () => {
   async function writes(f: PartEffects) {
     return {
       part_image: (await f.requests('PATCH', `/api/part/${PART}/`)).length,
-      parameter_fill: (await f.requests('PATCH', '/api/parameter/5501/')).length,
+      parameter_update: (await f.requests('PATCH', '/api/parameter/5501/')).length,
+      parameter_create: (await f.requests('POST', '/api/parameter/')).length,
       attachments: (await f.requests('POST', '/api/attachment/')).length,
     }
-  }
-
-  function writePath(kind: string): keyof Awaited<ReturnType<typeof writes>> {
-    return kind === 'part_image' || kind === 'parameter_fill' ? kind : 'attachments'
   }
 
   /**
    * The invariants after every step:
    * - each effect's write reaches InvenTree at most once;
-   * - an effect settles on a deleted Part only once the Part is deleted, and nothing is sent for it
-   *   afterwards;
+   * - an effect settles on a deleted Part only once the Part is deleted and InvenTree holds no
+   *   attachment or parameter of the effect's own, and nothing is sent for it afterwards;
    * - a confirmed or settled effect stays so;
    * - a run holds at most one unknown effect, which leaves it requiring recovery and, with one
    *   attributed record, offers its verification.
    */
   async function invariants(f: PartEffects, runId: string, world: World) {
     const sent = await writes(f)
-    assert.ok(sent.part_image <= 1 && sent.parameter_fill <= 1, 'a Part write is sent once')
+    assert.ok(sent.part_image <= 1, 'the image is sent once')
+    assert.ok(sent.parameter_update <= 1 && sent.parameter_create <= 1, 'each fill is sent once')
     assert.ok(sent.attachments <= 2, 'the attachment and the datasheet are each uploaded once')
     const states = await f.states(runId)
     for (const state of states) {
@@ -148,11 +207,11 @@ describe('deleted-part-effects-sequence', () => {
       if (MISSING.includes(state.conflict ?? '')) {
         assert.ok(world.deleted, `${state.kind} settles only on a deleted Part`)
         assert.strictEqual(state.certainty, 'none')
-        const path = writePath(state.kind)
-        const settledAt = world.settledPaths.get(state.operationKey) ?? sent[path]
-        world.settledPaths.set(state.operationKey, settledAt)
-        if (path !== 'attachments') {
-          assert.strictEqual(sent[path], settledAt, `${state.kind} is never sent again`)
+        const own = ownRecord(state)
+        assert.ok(own || state.kind === 'part_image', `${state.kind} settles by its known PK`)
+        if (own) {
+          const kept = await f.fixture.fake.ownRecordExists(own.model, own.pk)
+          assert.ok(!kept, `${state.kind} settles only once its own record is gone`)
         }
       }
     }
@@ -161,6 +220,9 @@ describe('deleted-part-effects-sequence', () => {
     if (unknowns.length) {
       assert.strictEqual((await f.snapshot(runId)).state, 'recovery_required')
       const [unknown] = unknowns
+      const own = ownRecord(unknown)
+      world.orphan ||=
+        world.deleted && !!own && (await f.fixture.fake.ownRecordExists(own.model, own.pk))
       const action = offered(states, true).find((choice) => choice.key === unknown.operationKey)
       // A `/4` link has recoveries of its own (`linkRecovery`), which its own sequence test covers.
       if (unknown.kind !== 'link_stock_barcode') {
@@ -201,18 +263,19 @@ describe('deleted-part-effects-sequence', () => {
     log: string[],
   ) {
     world.stopping = false
+    world.misreading = false
     let interrupted = false
     try {
       await f.apply(runId, {
         recoveryIds,
         stopped: () => world.stopping,
-        checkpoint: async (phase, kind) => {
-          const step = callEvent(random, world)
+        checkpoint: async (phase, kind, intentId) => {
+          const step = callEvent(random, world, `${phase}/${kind}`)
           if (!step) {
             return
           }
           log.push(`  ${phase}/${kind}: ${step.kind}${'value' in step ? `=${step.value}` : ''}`)
-          await land(f, runId, step, world)
+          await land(f, runId, step, world, intentId)
         },
       })
     } catch (error) {
@@ -226,9 +289,18 @@ describe('deleted-part-effects-sequence', () => {
     return interrupted
   }
 
+  /** Why a check that InvenTree answered left an effect unknown. */
+  async function assertBlocked(f: PartEffects, state: SupportedState, world: World) {
+    const own = ownRecord(state)
+    assert.ok(own, `${state.kind} settles or confirms once InvenTree answers`)
+    const kept = await f.fixture.fake.ownRecordExists(own.model, own.pk)
+    assert.ok(kept || !world.deleted, `${state.kind} settles once both records are gone`)
+  }
+
   /**
-   * Once faults stop, checking each unknown effect settles or confirms it if its Part is deleted or
-   * its write is there, so only an unattributed effect can keep the run and its source blocked.
+   * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
+   * the Part, was edited, or is gone from a Part that still exists. Deleting both then settles it,
+   * so only an unattributed effect can keep the run and its source blocked.
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
     await f.fixture.fake.fault('none')
@@ -243,10 +315,22 @@ describe('deleted-part-effects-sequence', () => {
         await land(f, runId, { kind: 'delete_part' }, world)
         log.push('drain: delete_part')
       }
+      if (random.chance(0.3)) {
+        await land(f, runId, { kind: 'change_own' }, world)
+        log.push('drain: change_own')
+      }
       const recovery = await f.recover(runId, choice.key, choice.action)
       await f.apply(runId, { recoveryIds: [recovery] })
       log.push(`drain: ${choice.action} ${choice.kind}`)
-      await invariants(f, runId, world)
+      const checked = (await invariants(f, runId, world)).find(
+        (item) => item.operationKey === choice.key,
+      )
+      if (checked?.certainty === 'unknown') {
+        await assertBlocked(f, checked, world)
+        log.push('drain: delete_own, delete_part')
+        await land(f, runId, { kind: 'delete_own' }, world)
+        await land(f, runId, { kind: 'delete_part' }, world)
+      }
     }
     const states = await invariants(f, runId, world)
     log.push(`drained -> ${(await f.snapshot(runId)).state} ${describeStates(states)}`)
@@ -285,13 +369,14 @@ describe('deleted-part-effects-sequence', () => {
         version,
         deleted: false,
         stopping: false,
+        misreading: false,
         final: new Map(),
-        settledPaths: new Map(),
+        orphan: false,
       }
       let interrupted = false
       for (let round = 0; round < ATTEMPTS; round += 1) {
-        const idle = idleEvent(random, world)
         const states = await f.states(runId)
+        const idle = idleEvent(random, world, states)
         const choices = offered(states, (await f.snapshot(runId)).state === 'recovery_required')
         const open = choices.filter((choice) => !world.final.has(choice.key))
         let recoveryIds: string[] = []
@@ -329,7 +414,8 @@ describe('deleted-part-effects-sequence', () => {
       if (process.env.DELETED_PART_TRACE) {
         console.log(`/${version} seed ${seed}:\n${log.join('\n')}`)
       }
-      return states.flatMap((state) => (state.conflict ? [state.conflict] : []))
+      const conflicts: string[] = states.flatMap((state) => state.conflict ?? [])
+      return world.orphan ? [...conflicts, 'orphan'] : conflicts
     } catch (error) {
       assert.fail(`/${version} seed ${seed}: ${log.join('\n')}\n${(error as Error).stack}`)
     } finally {
@@ -348,11 +434,11 @@ describe('deleted-part-effects-sequence', () => {
             reached.add(conflict)
           }
         }
-        if (FIRST_SEED === 1 && SEEDS >= 8) {
+        if (FIRST_SEED === 1 && SEEDS >= 12) {
           assert.deepEqual(
-            MISSING.filter((reason) => reached.has(reason)),
-            MISSING,
-            'the default seeds reach both outcomes',
+            REACHED.filter((outcome) => reached.has(outcome)),
+            REACHED,
+            'the default seeds reach both outcomes and a record that outlives its Part',
           )
         }
       },

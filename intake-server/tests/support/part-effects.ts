@@ -16,20 +16,32 @@ export const PART_EFFECT_KINDS = [
   'datasheet_fill',
   'part_image',
   'parameter_fill',
+  'parameter_create',
 ] as const
 export type PartEffectKind = (typeof PART_EFFECT_KINDS)[number]
 export type PartEffectsVersion = 3 | 4
 
-/** Part read answers that don't say the Part was deleted (`partReadFault`). */
-export const UNPROVING_PART_READS = [
-  'part_read_unauthorized',
-  'part_read_forbidden',
-  'part_read_unavailable',
-  'part_read_lost',
-  'part_read_proxy_missing',
-  'part_read_other_model',
-  'endpoint_not_found',
+/** Answers that don't say the record read was deleted (`detailReadFault`). */
+const UNPROVING = [
+  'unauthorized',
+  'forbidden',
+  'unavailable',
+  'lost',
+  'proxy_missing',
+  'other_model',
+  'unknown_route',
 ] as const
+export const UNPROVING_PART_READS = UNPROVING.map((answer) => `part_read_${answer}`)
+/** The same answers to the read of the effect's own attachment or parameter. */
+export const UNPROVING_OWN_READS = UNPROVING.map((answer) => `own_read_${answer}`)
+
+/** The record of its own an effect makes or fills; a Part image is a field of the Part. */
+export function ownModel(kind: string): 'attachment' | 'parameter' | null {
+  if (kind === 'part_image') {
+    return null
+  }
+  return kind === 'parameter_fill' || kind === 'parameter_create' ? 'parameter' : 'attachment'
+}
 
 /** A `/3` or `/4` fixture with an existing Part that has one empty parameter row and no image. */
 export async function partEffectsFixture(version: PartEffectsVersion) {
@@ -64,6 +76,16 @@ export async function partEffect(
       expected: { row: '5501', data: '' as const },
     }
     return { plan: { gapsFills: [fill] }, key: gapsFillKey(fill), uncertain: 'parameter_fill_drop' }
+  }
+  if (kind === 'parameter_create') {
+    const fill = {
+      kind: 'parameter' as const,
+      ...target,
+      template: '201',
+      value: '10k',
+      expected: { row: null },
+    }
+    return { plan: { gapsFills: [fill] }, key: gapsFillKey(fill), uncertain: 'parameter_malformed' }
   }
   if (kind === 'part_image') {
     const evidence = await f.seedVersion('image/png', Buffer.from('synthetic Part image'))

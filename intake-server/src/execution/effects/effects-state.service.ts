@@ -26,8 +26,8 @@ export interface SupportedState {
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
-   * or key another barcode holds. Under both, an unknown attachment, Part image or gaps fill whose
-   * Part or stock item is deleted.
+   * or key another barcode holds. Under both, an unknown attachment, Part image or gaps fill that
+   * InvenTree said is deleted, with its Part or stock item.
    */
   conflict: SupportedConflictReason | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
@@ -169,7 +169,7 @@ export async function supportedStates(
     const settledLink =
       recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
     const conflict = link && !settledLink ? undefined : recorded
-    // InvenTree deletes a record's attachments, image and parameters with it, so nothing is left.
+    // Recorded only once InvenTree said the effect and its record are both gone (`settleDeletedParent`).
     const parentMissing =
       conflict?.reason === 'attachment_parent_missing' || conflict?.reason === 'part_missing'
     const settled = (link && conflict !== undefined) || parentMissing

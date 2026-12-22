@@ -975,6 +975,33 @@ describe('fourth-effects', () => {
     }
   })
 
+  test('a stock photo left by its deleted item stays unknown until it is deleted too', async () => {
+    const f = await fourthEffectsFixture()
+    try {
+      const { runId, key } = await unknownStockAttachment(f)
+      const [pk] = (await stateOf(f, runId, key)).remotePks
+      // Deleting the Part takes its stock item, but not that item's attachments.
+      await f.fixture.fake.deletePart('144')
+      assert.strictEqual((await f.fixture.fake.items()).length, 0)
+      for (const fault of ['own_read_unavailable', 'attachment_wrong_bytes']) {
+        await f.fixture.fake.fault(fault)
+        const verify = await f.recover(runId, key, 'verify_effect')
+        await f.apply(runId, { recoveryIds: [verify] })
+        await f.fixture.fake.fault('')
+        const state = await stateOf(f, runId, key)
+        assert.deepEqual([state.certainty, state.conflict], ['unknown', null], fault)
+        assert.strictEqual((await offer(f, runId, state)).recovery_action, 'verify_effect')
+      }
+      await f.fixture.fake.deleteOwnRecord('attachment', pk)
+      const verify = await f.recover(runId, key, 'verify_effect')
+      const result = await f.apply(runId, { recoveryIds: [verify] })
+      assert.strictEqual(result.state, 'settled_incomplete')
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'attachment_parent_missing')
+    } finally {
+      await f.dispose()
+    }
+  })
+
   test('an unknown /4 Part attachment whose Part was deleted settles as never attached', async () => {
     const f = await fourthEffectsFixture()
     try {
