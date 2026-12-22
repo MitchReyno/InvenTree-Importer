@@ -60,6 +60,14 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **Observations, not defects:** the header said "No provider can run agents" while scripted sessions ran; the uploaded datasheet PDF became a lot of its own, which was left out of the selection; a resume continues only the selected effect, so the stock photo needed its own resume after the link.
 - **Stack ownership:** the reset and `up` ran from this change's worktree, so the stack's Compose working directory is that checkout. `up` from another checkout refuses with `inventree_dev_owned_by_other_checkout` until `pnpm inventree:dev down` runs here.
 
+- **2026-12-22T23:57+11:00, changed writer (old code):** with Mitch's approval, a throwaway writer user and token were made in the local InvenTree, the credential file was backed up, and the runner was given the throwaway token through a source reload (a full `pnpm dev` restart runs `inventree:dev up`, which reissues `intake-writer`'s token). Run `71b816d9` (one lot of Part 1, with a photo) was queued: the runner refused with `writer_identity_changed`, nothing was sent and the dispatch stayed `queued`. With the token restored byte for byte and `pnpm dev` restarted, the run never started: the DBOS workflow had ended in `ERROR` and its outbox row was acknowledged. Filed as #1152 (see "Unexpected challenges"). The throwaway user and token were deleted afterwards.
+- **2026-12-23T00:47+11:00, #1152 fix, no wipe:** Evidence is kept outside the repository for the PR.
+  - Run `71b816d9`, stranded by the old code, is not rescued. "Request cancellation" was accepted, but the run stays `queued` with its source guard held. Its lot can't be prepared again: `source_history_unsettled`, and the contribution already has an approval.
+  - Changed writer: a new run (`1ded8254`) was queued while the runner held a throwaway user's token. It waited with nothing sent, logged one `manual_dispatch_waiting` and its round named the reason. Once the token was restored and the runner restarted, DBOS recovered the waiting workflow and the run completed with one stock item (8) carrying one key, and its photo.
+  - Server stopped: only `inventree-server` was stopped before a new run (`229b5bdb`) was queued. It waited on `writer_identity_unreadable`. Once the server was healthy again it started within the one-minute backoff and completed with one stock item (9) carrying one key. The stack was healthy afterwards.
+  - Reload while waiting: a third run (`4f2224f1`) waited through two source reloads with the server stopped, then completed with one stock item (10) carrying one key.
+  - Cleanup: the throwaway user and token are deleted, and the credential file is identical to its backup. `intake-writer` has one token, and `pnpm dev` is stopped.
+
 ## Unexpected challenges
 
 - **2026-12-22T02:29+11:00, task 8.1:** The `up` after the reset, and one `pnpm inventree:dev seed` after it, both failed with `inventree_dev_seed_import_failed`. Run by hand, `invimport parameters --write` then succeeded, creating the last 40 of 158 templates, and the next `seed` finished cleanly (22 fixtures created). The seed discards the importer's output, so the cause of the first failures is unknown. Not fixed here; filed as #1149 (see "Open items").
@@ -81,6 +89,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T13:51+11:00, task 7:** The recording created only `bi04x-recording-51d508` records on the shared stack: category 126, location 11, Part 14 with an image, stock item 40 with attachment 15, and then created and deleted its own stock item 41, Part 15 and attachment 16 to record the deleted reads.
 
 - **2026-12-21T23:28+11:00, task 6 (PR-E):** BI-043 (`bi-043-import-parity-with-cli`) relies on "BI-042's generalised cutover" for `/4`→`/5` (its design "Cutover from /4 to /5", rollback, proposal prerequisites and task 8). Task 6 no longer builds it. BI-043's task 8 now carries a replan note; its design and proposal still describe the cutover and need reworking before that task starts.
+
+- **2026-12-22T23:57+11:00, closeout:** a writer check that failed before the claim stranded the run (#1152). The runner acknowledged the outbox row on delivery, then the workflow threw `writer_identity_changed`, or `writer_identity_unreadable` whenever InvenTree didn't answer. That left the workflow in `ERROR` and nothing ever delivered the dispatch again. Fixed in this change (see "Decisions made during implementation").
+- **2026-12-23T00:36+11:00, #1152 fix:** a source reload while a dispatch waited stopped all of `pnpm dev`. The runner drained for 30 s, then stayed alive on the waiting workflow's DBOS sleep timer past the supervisor's 45 s grace. The runner now exits once its main loop has stopped (`exitOnceStopped`). `dispatch-wait.dbos.functional.test.ts` stops a worker during a wait and expects it to exit; without the exit the test fails. The fix was also verified live through two reloads.
 
 ## Decisions made during implementation
 
@@ -137,6 +148,24 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
     - BI-042 `notes.md`'s PR-D rounds 4 and 6 ("revisits #632's priority", "operator release"): dated review history; unchanged.
   - No `ARCHITECTURE.md` mentions either.
 
+- **2026-12-23T00:47+11:00, #1152:** a pre-claim failure that can pass makes the workflow wait durably; it does not fail the dispatch.
+  - **The attempt:** `attemptManualDispatch` returns `waiting` and leaves the dispatch queued with its reason in `safe_code`, which the run reports as `dispatch_waiting`. Each attempt is a recorded DBOS step (`manualDispatchAttempt`). Between attempts, a `DBOS.sleep` runs from 2 s, doubling to 1 min. A restart replays the recorded attempts and resumes the pause.
+  - **Rejected:** a check that gates delivery would still need a second check before the claim, and that check could strand the run in the same way. Making the outbox row deliverable again doesn't work, because DBOS won't run a workflow ID it has already finished.
+  - **Pre-claim failures that wait:**
+    - `writer_identity_changed`;
+    - `writer_identity_unreadable`, which includes 5xx, timeout, 401 and an echoed token;
+    - a lost or refused intake database: socket errors, class 08 and 28, 57P01–57P03, 53300, 40001 and 40P01, and node-postgres's lost-connection messages.
+  - **Permanent pre-claim failures, which fail the dispatch as before:**
+    - `apply_runner_profile_refused`;
+    - `manual_dispatch_authority_missing`;
+    - `manual_dispatch_binding_mismatch` and a digest mismatch;
+    - `verification_only_runner_not_switched`;
+    - any other database error.
+
+    None leaves a reachable run stuck: the runner binds its profile to the designation at start, the designation is immutable, a verify-only runner starts only after the switch, and the rest mean tampering.
+  - **Cancel while waiting:** a cancelled start settles `finished` without the writer, as apply would find it: no intents, the source guard released with apply's own role (`settleRun` through `applyDatabaseUrl`, as `verifyInProcess` already connects).
+  - **Logging:** one `manual_dispatch_waiting` and one `manual_dispatch_resumed` per workflow per runner process (`keyedFailureRun`). A recovered workflow logs its replayed wait once more.
+
 ## Open items
 
 - \#592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
@@ -147,7 +176,16 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test (a changed writer refused with `writer_identity_changed` before any mutation) waits for a designated deployment that runs `/4`. It is still outstanding: task 8 exercised successful designated dispatch and crash recovery, not a changed writer, and `tests/execution/designation.functional.test.ts` covers the refusal with an identity stub and a `manual-no-dispatch` runner.
+- The "run stays queued" scenario for a changed writer was qualified on the local stack on 2026-12-23, after the #1152 fix, together with a stopped server (see "Local qualification run"). Tests cover the wait with scripted checks: `review/runner/runner.service.integration.test.ts`, `runner.service.functional.test.ts` (including a seeded sequence) and `dispatch-wait.dbos.functional.test.ts`.
+- \#1152 limits, deferred because fixing them is out of proportion to this change:
+  - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
+  - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it, including a later cancel's settle. They all need the same writer.
+  - A recovery dispatch of a cancelled run waits for the writer like any other. Once the check passes, apply finds the cancel and sends nothing.
+  - Stopping the runner while a dispatch waits takes its whole 30 s drain.
+  - `database_unavailable` can be recorded only if the database comes back between the writer check and the claim. While the database is down, the round keeps its earlier reason, or shows none.
+  - A wait timer that fires between DBOS's shutdown and the runner's exit runs one attempt against a closing pool. That attempt fails, and the workflow stays `PENDING` because DBOS has stopped.
+  - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
+  - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
@@ -772,3 +810,24 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 - Clean: Codex found nothing blocking or non-blocking. Both round 1 blocking findings are resolved, and the journals and digests support the claims.
 - The coordinator's pre-review pass matched each behaviour named as recorded to its fixture under `intake-server/tests/fixtures/inventree-1.5.0/`: `sequence_part_tag_writes`, `parameter_create` and `sequence_parameter_update`, the manufacturer and supplier Part lists, `manufacturer_create`, `barcode_link_taken`, `stock_read_deleted`, `part_read_deleted`, `attachment_read_deleted`, `attachment_over_upload_limit`, `user_me_*` and `sequence_invalid_token`.
 - Following the reviewer's note, recommendation (a) now says the photo is also held when its dependency's latest inspection is `unavailable`, as `dependencyReady` reads it. The recommendation itself is unchanged.
+
+### Pre-review pass (#1152 fix), 2026-12-23T01:20+11:00
+
+**Tried:**
+- **A restart at every point:**
+  - mid-wait: the DBOS process test and the live runs;
+  - between the check and the claim, where the claim is row-locked and a repeat only inspects;
+  - after the claim, where a changed or passing check only inspects.
+- **A token changed after the check:** the token is read once at runner start, so a change needs a restart, and a claimed dispatch is then only inspected.
+- **A cancel:** before the check, during it and between attempts, in the seeded sequence; the run settles, releases the guard and sends nothing.
+- **Duplicate deliveries after a decision:** they only inspect.
+- **A binding mismatch:** it refuses before any wait is noted.
+- **A lost database:** the attempt waits and notes nothing.
+- **Log noise:** one warning per wait over 75 s live.
+- **Request rate:** the backoff is capped at 1 min. Live, the run resumed 59 s after the server was healthy.
+- **A reload while waiting:** this found the `pnpm dev` stop, now fixed and tested.
+- **The run the old code stranded:** it is not rescued; see "Open items".
+
+**Found:** the `pnpm dev` stop and a refused database login (class 28), both folded in. Also, a literal `'running'` written in the repository broke the written-values rule; the service now passes it.
+
+**Seed search:** `runner.service.functional.test.ts` passed at `ci` and at `deep` (97 s).

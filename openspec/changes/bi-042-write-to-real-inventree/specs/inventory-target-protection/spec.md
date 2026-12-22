@@ -264,13 +264,25 @@ A second designation for the same target SHALL be refused while a deployment for
 
 ### Requirement: Runner write credential
 
-The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before its first write in a run, the runner SHALL read the current user and refuse to send when that user differs from the one bound at designation.
+The writer token SHALL reach only the apply runner, through its private configuration, and SHALL never be saved in the app database, retained state, logs, readiness, connection status or Settings. Before it claims a dispatch, the runner SHALL send nothing while its token's user differs from the designated writer or can't be read, and SHALL start the dispatch by itself once the check passes.
 
 #### Scenario: Writer token replaced by another user's
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner refuses with `writer_identity_changed` before any mutation, and the run stays queued.
+- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token belongs to another user, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+
+#### Scenario: Writer identity unreadable
+
+- **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`
+- **WHEN** a run starts
+- **THEN** the runner sends nothing, the run stays queued and shows that the runner can't reach the server, and once the server answers as the designated writer the run starts by itself and is applied once.
+
+#### Scenario: Cancelled while waiting for the writer
+
+- **GIVEN** a started run that is waiting because the writer check fails
+- **WHEN** the operator cancels it
+- **THEN** the run settles with nothing sent and its source released, and a later passing check does not start it.
 
 #### Scenario: Token never exposed
 

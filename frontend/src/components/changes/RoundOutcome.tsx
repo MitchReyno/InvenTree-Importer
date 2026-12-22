@@ -82,6 +82,21 @@ function recoveryNote(run: ManualRunDto) {
   return `Stock may have been created, or the original physical owner may still be active. Nothing is created again; ${checked}.`
 }
 
+type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
+
+const WAITING: Record<WaitReason, (writesTo?: ApprovalTarget) => string> = {
+  writer_identity_changed: (writesTo) => {
+    const writer = writesTo?.writer ?? 'the designated writer'
+    return `The runner’s InvenTree token belongs to another user, not ${writer}, so nothing is sent. The round starts once the runner has ${writer}’s token again.`
+  },
+  writer_identity_unreadable: (writesTo) => {
+    const destination = approvalDestination(writesTo)
+    return `The runner can’t reach ${destination} to check whose token it holds, so nothing is sent. It keeps checking and starts the round once ${destination} answers.`
+  },
+  database_unavailable: () =>
+    'The runner can’t reach the intake database. It keeps trying and starts the round once it can.',
+}
+
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
   running: 'Adding to InvenTree',
@@ -249,6 +264,9 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>
+      )}
+      {run.dispatch_waiting && (
+        <Banner tone="warn">{WAITING[run.dispatch_waiting](writesTo)}</Banner>
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>

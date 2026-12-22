@@ -11,6 +11,7 @@ import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
+import type { DispatchWait } from './runner/dispatch-wait.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
@@ -400,6 +401,18 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
+const WAIT_REASONS = new Set<string>([
+  'writer_identity_changed',
+  'writer_identity_unreadable',
+  'database_unavailable',
+] satisfies DispatchWait[])
+
+/** The runner's reason for not starting a dispatch yet; a settled dispatch has none. */
+function queuedWaitReason(state: string, safeCode: string | null) {
+  const waiting = state === 'queued' && safeCode !== null && WAIT_REASONS.has(safeCode)
+  return waiting ? (safeCode as DispatchWait) : null
+}
+
 export async function manualRunSnapshot(
   client: PoolClient,
   config: ManualConfig,
@@ -409,6 +422,7 @@ export async function manualRunSnapshot(
   const journal = await snapshot(client, runId)
   const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
+  const dispatchWaiting = queuedWaitReason(dispatchState, dispatchResult[0]?.safeCode ?? null)
   let state: ManualRunDto['state'] = journal.state
   if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
     if (dispatchState === 'running') {
@@ -562,6 +576,7 @@ export async function manualRunSnapshot(
     attributed_stock_ids: journal.attributedStockIds,
     cancellation_requested: journal.cancellationRequested,
     dispatch_state: dispatchState,
+    ...(dispatchWaiting ? { dispatch_waiting: dispatchWaiting } : {}),
     operations,
     ...(isEffectsPlan(preparation.plan)
       ? { part_attachments: preparation.preview.part_attachments }

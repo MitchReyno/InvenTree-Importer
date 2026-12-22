@@ -18330,6 +18330,7 @@ export interface components {
             attributed_stock_ids: string[];
             cancellation_requested: boolean;
             dispatch_state: "not_requested" | "queued" | "running" | "finished" | "interrupted";
+            dispatch_waiting?: "writer_identity_changed" | "writer_identity_unreadable" | "database_unavailable";
             attachments?: {
                 artifact_key: string;
                 lot_id: string;
@@ -18467,6 +18468,7 @@ export interface components {
                 attributed_stock_ids: string[];
                 cancellation_requested: boolean;
                 dispatch_state: "not_requested" | "queued" | "running" | "finished" | "interrupted";
+                dispatch_waiting?: "writer_identity_changed" | "writer_identity_unreadable" | "database_unavailable";
                 attachments?: {
                     artifact_key: string;
                     lot_id: string;

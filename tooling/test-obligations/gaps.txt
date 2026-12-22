@@ -1014,7 +1014,6 @@ intake-server/src/review/approve-preparation.service.ts integration-test
 intake-server/src/review/approve-preparation.service.ts unit-test
 intake-server/src/review/authority.service.ts unit-test
 intake-server/src/review/cutover.service.ts unit-test
-intake-server/src/review/dispatches.repository.ts integration-test
 intake-server/src/review/dispatches.repository.ts unit-test
 intake-server/src/review/effects-plan.service.ts unit-test
 intake-server/src/review/effects-preview.ts unit-test
@@ -1050,7 +1049,6 @@ intake-server/src/review/routes.ts unit-test
 intake-server/src/review/run-access.service.ts unit-test
 intake-server/src/review/run-commands.service.ts integration-test
 intake-server/src/review/run-commands.service.ts unit-test
-intake-server/src/review/runner/runner.service.ts integration-test
 intake-server/src/review/runner/runner.service.ts unit-test
 intake-server/src/review/runs.repository.ts integration-test
 intake-server/src/review/runs.repository.ts unit-test

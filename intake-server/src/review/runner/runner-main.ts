@@ -9,10 +9,11 @@ import { MEDIA_EXECUTOR_BUILD, MEDIA_CAPABILITY } from '#/execution/media-plan.t
 import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.service.ts'
 import {
+  attemptManualDispatch,
   dispatchManualCommands,
-  executeManualDispatch,
   type ManualRunnerConfig,
 } from './runner.service.ts'
+import { dispatchWaits, durableDispatch, exitOnceStopped } from './dispatch-wait.ts'
 import { readRunnerConfig, runnerReadyLine } from './runner-config.ts'
 import { requireVerifyOnlySwitched } from '#/review/cutover.service.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
@@ -58,6 +59,7 @@ async function main() {
     systemDatabasePoolSize: 3,
     logLevel: 'ERROR',
   })
+  const waits = dispatchWaits()
   DBOS.registerWorkflow(
     async (payload: unknown) => {
       requireHandlerVersion(DBOS.applicationVersion, build)
@@ -65,10 +67,9 @@ async function main() {
       if (!workflowId) {
         throw new Error('manual_workflow_context_required')
       }
-      return DBOS.runStep(() => executeManualDispatch(db.pool, config, workflowId, payload), {
-        name: 'originalSupervisedApply',
-        retriesAllowed: false,
-      })
+      return durableDispatch(DBOS, workflowId, waits, () =>
+        attemptManualDispatch(db.pool, config, workflowId, payload),
+      )
     },
     { name: 'intakeCommand' },
   )
@@ -99,9 +100,12 @@ async function main() {
   }
 }
 
-runEntrypoint('runner', main, () =>
-  writeMarker(
-    'stderr',
-    'Manual runner stopped; inspect retained original-run authority before recovery.',
-  ),
+runEntrypoint(
+  'runner',
+  () => exitOnceStopped(main),
+  () =>
+    writeMarker(
+      'stderr',
+      'Manual runner stopped; inspect retained original-run authority before recovery.',
+    ),
 )

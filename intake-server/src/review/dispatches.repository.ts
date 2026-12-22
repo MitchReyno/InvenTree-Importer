@@ -86,7 +86,7 @@ export function insertRecoveryDispatch(
 export function selectLatestDispatchState(client: PoolClient, runId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ state: manualDispatches.state })
+      .select({ state: manualDispatches.state, safeCode: manualDispatches.safeCode })
       .from(manualDispatches)
       .where(eq(manualDispatches.runId, runId))
       .orderBy(desc(manualDispatches.sequence))
@@ -167,14 +167,32 @@ export function settleDispatch(
   )
 }
 
-type DispatchState = (typeof manualDispatches.$inferSelect)['state']
-
-export function setDispatchState(client: PoolClient, row: { id: string }, state: DispatchState) {
+/** Claims a queued dispatch for launch; a reason it was waiting no longer applies. */
+export function claimDispatch(client: PoolClient, row: { id: string }, state: 'running') {
   return executeDatabaseQuery(
     queryDatabase(client)
       .update(manualDispatches)
-      .set({ state })
+      .set({ state, safeCode: null })
       .where(eq(manualDispatches.id, row.id)),
+  )
+}
+
+/**
+ * Records why a queued dispatch is waiting, only when the reason changed, so a repeated wait
+ * does not bump the run's revision.
+ */
+export function noteDispatchWait(client: PoolClient, row: { id: string }, reason: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .update(manualDispatches)
+      .set({ safeCode: reason })
+      .where(
+        and(
+          eq(manualDispatches.id, row.id),
+          eq(manualDispatches.state, 'queued'),
+          sql`${manualDispatches.safeCode} IS DISTINCT FROM ${reason}`,
+        ),
+      ),
   )
 }
 

@@ -257,6 +257,40 @@ describe('Added', () => {
     )
   })
 
+  // As `review/runs.service.ts` reports a queued dispatch the runner refuses to start.
+  const waiting = (n: number, reason: ManualRunDto['dispatch_waiting']) =>
+    run(n, {
+      state: 'queued',
+      effect_certainty: 'none',
+      dispatch_state: 'queued',
+      dispatch_waiting: reason,
+      operations: [operation(lotC, 'none', null)],
+    })
+
+  it('a waiting round says why the runner has not started it, and that nothing is sent', () => {
+    setup(
+      [waiting(7, 'writer_identity_changed'), waiting(8, 'writer_identity_unreadable')],
+      [],
+      WORKSHOP,
+    )
+    const changed = screen.getByRole('region', { name: 'Round 7' })
+    expect(changed).toHaveTextContent('Waiting for the supervised runner.')
+    expect(changed).toHaveTextContent(
+      'The runner’s InvenTree token belongs to another user, not intake-writer, so nothing is sent. The round starts once the runner has intake-writer’s token again.',
+    )
+    const unreadable = screen.getByRole('region', { name: 'Round 8' })
+    expect(unreadable).toHaveTextContent(
+      'The runner can’t reach Workshop InvenTree to check whose token it holds, so nothing is sent. It keeps checking and starts the round once Workshop InvenTree answers.',
+    )
+  })
+
+  it('control: a queued round the runner has not refused gives no reason', () => {
+    setup([waiting(9, undefined)], [], WORKSHOP)
+    const round = screen.getByRole('region', { name: 'Round 9' })
+    expect(round).toHaveTextContent('Waiting for the supervised runner.')
+    expect(round).not.toHaveTextContent('nothing is sent')
+  })
+
   it('a /4 round on the owned test inventory never says it checks by import reference', () => {
     setup([{ ...lostFourth(7), capability: 'owned-fake-effects/4' }], [], OWNED)
     const round = screen.getByRole('region', { name: 'Round 7' })
