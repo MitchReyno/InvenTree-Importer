@@ -8,6 +8,8 @@ import {
   testId,
   TEST_IDS,
 } from '@invimport/contracts/testing'
+import { MEDIA_TOOLCHAIN } from '@invimport/media-decoder/protocol'
+import { DECODER_BUILD } from '#/media/media.service.ts'
 import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
 
 const LOT_ADDED_AT = '2026-11-02T01:00:00.000Z'
@@ -42,7 +44,7 @@ export function decodedPhoto(n: number, placed: Partial<Evidence> = {}): Evidenc
         byte_size: '2048',
         media_type: 'image/png',
         state: 'ready',
-        decoder_build: 'bench-media-decoder/1:test-toolchain:sha256:test-image',
+        decoder_build: `${DECODER_BUILD};${MEDIA_TOOLCHAIN};sha256:${'0'.repeat(64)}`,
         recipe: null,
         pages: [{ page: 1, width: 640, height: 480, preview_id: testId('7', n) }],
       },

@@ -397,6 +397,7 @@ Outside scope, pre-existing: a selected Part attachment stalls lot claims (#1156
 1 blocking and 5 non-blocking, all valid and fixed. The blocking point was this file claiming that every dependent fixture value was computed. The others: a lot without its formation time, a decoder build name the worker never writes, lot A's digest passed with lot B, the batch note's text no longer checked, and round 7's missing pre-review check.
 
 - **Pre-review check of these fixes.** Every sentence above was read against the fixture. Blanking batch notes in a lead's input, which passed before, now fails its test.
+- **Round 9 (at `d6ce2963`)** had nothing blocking. Its one point, the decoder build's separators, is fixed by using the worker's own constants.
 
 ## Open items
 
