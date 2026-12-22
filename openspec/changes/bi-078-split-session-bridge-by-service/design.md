@@ -82,7 +82,7 @@ A PR stops and returns to design when the derivation finds a dependency that wou
     - Intended outcome: the three services are units, the limits and peer bookkeeping are owned once, the returned object is unchanged; no "short composition"; turn admission, lanes and running stay in the closure.
     - Related changes: BI-011's bullet keeps only PR-A. BI-077, BI-011 PR-C and PR-F, BI-034 and BI-032 become one bullet on the turn side this change no longer moves. BI-036's bullet says this change leaves that code in place, not that BI-036 builds on a turn-lane unit.
     - Current behaviour: "Code other changes will change" adds that this is why only the services move.
-    - Scope: the first in-scope bullet names the limits, peers and three services; the docs bullet adds `docs/tech-debt.md`. Non-goals add turn admission, greeting dispatch, turn lanes, `runTurn` and the `driver`; `noteOutdatedLane` and `refuseOutdatedPeer` "stay unchanged" rather than move.
+    - Scope: the first in-scope bullet names the limits, peers and three services; the docs bullet adds `docs/tech-debt.md`. Non-goals add turn admission, greeting dispatch, turn lanes, `runTurn` and the `driver`; `noteOutdatedLane` stays unchanged, and `refuseOutdatedPeer` keeps its place, refusal and order while its state update calls the service's `markOutdated`.
     - Impact: ordering is PR-A only.
     - Open decisions: the open item becomes the decision; drop the stale BI-077 and BI-011 prerequisites from the priority decision; drop the BI-011 PR-F assumption.
   - `tasks.md`:
