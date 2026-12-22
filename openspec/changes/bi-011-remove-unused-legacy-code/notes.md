@@ -18,6 +18,10 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 
 - **2026-12-23, review round 1:** PR-J's derivation is now a question (Q8): the plan recommends keeping the stored batch context. PR-N is conditional on Q7: the plan recommends keeping `documentary-rotated-region/1` and dropping PR-N; if Q2 stands, D10 Option B replaces the version planned on 2026-12-22. PR-O also removes the Inventory model selection. PR-L, not PR-K, makes deployments unique per target. Seven requirements gained deltas here, five rows were added to "Deferred spec deltas", and three deltas are left for PR-K and PR-O to write at their start (round 1 table below).
 
+- **2026-12-23, review round 2:** The plan changed form. Both rounds found reader and test lists that missed entries, so the design and tasks no longer list readers, tests, docs or lines. The design keeps decisions, invariants, field meanings, prerequisites, spec dispositions, migration refusals and a "Known traps" section; each task's first box derives the rest with tools and names stop conditions (design, "Derived, not planned"), following #1143's BI-078 and BI-079 designs.
+- **2026-12-23, plan:** BI-077 retires the synthetic bridge (its D6), so PR-F removes every plain lane, and PR-G also removes the test-only `bridge` route and moves the fixtures to `/7`. BI-080 is cancelled into BI-031 task 9.
+- **2026-12-23, plan:** Tasks renumbered after PR-N was dropped: read levels are task 14, the archive task 15.
+
 ## Unexpected challenges
 
 - **2026-12-22T01:57+11:00, plan:** The OpenSpec validator refuses a MODIFIED block that drops a scenario. Retired scenarios keep their headings and state the behaviour after the removal, as BI-069 did.
@@ -30,6 +34,8 @@ BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 - **2026-12-22T01:57+11:00, plan:** `media-inputs/2` needs no replacement signal: Processing already refuses any `part_attachment` destination, so the version test is redundant (design D4).
 
 - **2026-12-22T23:44+11:00, Mitch:** Q1, BI-011 PR-F removes the plain provider route. Q2, extend `bench-intake-view/2` with arbitrary rotation and remove `documentary-rotated-region/1` (design D10, `capture-media` delta written). Q3, the `legacy` server mode in the frontend feature tests stays; this differs from the plan's recommendation, and PR-O now keeps it and the history handling it tests (design D9). Q4, the old-link redirects stay. Q5, BI-043's rework drops `/1`–`/3`, and PR-L does not wait for BI-043 to sync. Q6, BI-078 waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`.
+
+- **2026-12-23, Mitch:** Q7, keep `documentary-rotated-region/1` as the operator recipe; PR-N, its `capture-media` delta and Option B are dropped (this reverses Q2). Q8, keep the stored batch context row; no derivation.
 
 ## Review round 1 (Codex, at `a182da1a`)
 
@@ -62,9 +68,50 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
 ### Pre-review impact check for round 2
 
 - **Readers of the changed plan state.** Each class A table was built by searching names (tables, columns, fields, types and functions), not version strings: `processing_lane`, `processingLanes`, `heldLaneJob`, `selectActorLanes`, `lane_occupied`, `occupies_lane`, the five dropped tables and their camel-case names, `ifRelation`, `evidenceFormat`, `LEGACY_OFFER`, `outdatedOfferRoute`, `bench-lane/1`, `dependency_bytes`, `lotFactsVersion`, the document versions, `LegacyMediaRecipe` and `documentary-crop/1`. Every match is in the task 2, 3, 8 or 13 table with its action.
-- **Siblings of each rule.** Locks: every `.for('update')` and `FOR UPDATE` in `intake-server/src` (two: the lane lock, and `rendition-backfill.repository.ts:150`, which PR-B does not touch). Conditional grants: every `ifRelation` (`execution/grants.ts`, `review/grants.ts`, `operations/effects-activation.service.ts:370`); only `executor_effects_cutover`'s blocks name a table a PR drops. Presence: every presence test on review facts (one, `usesLocationDraft`). Migrations: every PR with one (B, D, G, K, L, O) is in D6's table.
+- **Siblings of each rule.** Locks: the `.for('update')` and `FOR UPDATE` sites that lock a table PR-B or PR-K changes (only the lane lock; others, such as `rendition-backfill.repository.ts:150`, `db/targets.repository.ts:23` and `execution/guards.repository.ts:32`, lock tables no PR here changes). Conditional grants: every `ifRelation` (`execution/grants.ts`, `review/grants.ts`, `operations/effects-activation.service.ts:370`); only `executor_effects_cutover`'s blocks name a table a PR drops. Presence: every presence test on review facts (one, `usesLocationDraft`). Migrations: every PR with one (B, D, G, K, L, O) is in D6's table.
 - **What moved.** Deployment uniqueness moved from PR-K to PR-L, after PR-L deletes the `/1`–`/3` builds. The Inventory model selection moved to PR-O, which already waits for BI-040's and BI-032's syncs. PR-J's scope now waits for Q8 and PR-N's for Q7.
 - **Set and clear.** Agent settings are set by the settings save and kept by the wipe; only PR-O's migration clears the `inventory` key. The lane row is inserted at start and never updated or deleted.
+
+## Review round 2 (Codex, at `477525f4`)
+
+21 blocking and 6 non-blocking findings. Each was checked against the code. One was rejected and one became moot.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| 1 | PR-H misses consumers and independent digest pins | Valid (`review/model.vectors.test.ts` pins `materialize` output) | Derivation task; trap: independent expectations; digest-equality trap |
+| 2 | PR-M misses readers through enclosing schemas and the decoder protocol | Valid | Derivation searches enclosing schemas; trap: refusal at the decoder protocol |
+| 3 | A 90000 rotated region turns the wrong way | Valid (`decode.ts` rotates clockwise after extraction; `rotated-region.ts` inverts the window) | Trap: 270000, assert orientation |
+| 4 | PR-B misses mixed tests | Valid | Derivation classifies dedicated, mixed and pinning tests |
+| 5 | PR-B misses `laneAttempt` and an orphaned helper | Valid | Trial removal and typecheck |
+| 6 | PR-B's RED test already passes | Valid (`lane_occupied` is always false) | RED is the field and column removal; the lock test is a characterisation |
+| 7 | PR-C loses delivery coverage; socket closes after a refusal | Valid (`coordinator.ts` destroys the socket in the catch) | Traps |
+| 8 | PR-I would change `lot.excluded`'s meaning | Valid (`brief.service.ts` tests `!== undefined`) | D2 meaningful absence; task 9 RED |
+| 9 | PR-D lacks a delta for "Older image after an upgrade" | Valid | Delta on "Status reads never change the guest" |
+| 10 | PR-G's RED case already refuses | Valid (422 for an Inventory-only `/7` start) | `['research', 'inventory']` → 400 |
+| 11 | PR-G's check names a nonexistent column | Valid (`value_bytes` is `bytea`) | D6: decode bytes; missing `schema_version` refused |
+| 12 | PR-J overstates which kinds are refused | Valid (only location and context after intent) | D7 trap; task 10 maps each field to a writer |
+| 13 | PR-K and PR-L misdescribe refusals | Valid; also the previous wipe table deleted immutable shared claim rows | D6 and D8: PR-K refuses nothing; no duplicate check; claims and origin bindings kept |
+| 14 | PR-L understates `owned-fake-media/1` | Valid | D8 lists each path to remove or justify |
+| 15 | Option B's geometry guarantees fail | Moot: Q7 dropped Option B | — |
+| 16 | PR-O must wait for BI-077's cutover | Valid | Prerequisite added everywhere |
+| 17 | Narrowed writes need the client write level | Valid (the route checks the level before parsing) | D9 rule and per-PR table |
+| 18 | The rollout still guarantees reader refusal | Valid (`usesLocationDraft` accepts an unwrapped subject) | D6 and rollout state only enforced refusals |
+| 19 | 26 test callers of `batches` | Valid (27 `batches={` in the test) | Trap |
+| 20 | BI-028's deferred scenario contradicts target isolation | Valid | Row rewritten; header delta scoped to the target context |
+| 21 | The `/7` Start request sends `inventory` | Valid (`ProcessingWorkspace` sends it) | PR-E drops it before PR-G narrows |
+| NB1 | CHECK order | Valid | Delete rows, then narrow |
+| NB2 | Orphan dependency-order function | Valid | Dropped in PR-B |
+| NB3 | Rollback-column grants | Valid | Derivation covers grants; named in task 4 |
+| NB4 | Wrong sender path | **Rejected:** `agents/shared-vm/tools/server.ts` does not exist; the sender is `agents/tools/server.ts`, the session tool server built with the coordinator. The design now names it that way | — |
+| NB5 | Malformed delivery table and counts | Valid | Tables rewritten; counts corrected |
+| NB6 | Lock claim too broad | Valid | Round 1 impact note narrowed |
+
+### Pre-review impact check for round 3
+
+- **Readers of the plan.** `openspec validate`, `overlap.mjs`, `backlog.cjs` and `docs:check` read these files. The removed `capture-media` delta leaves `capture-media` with no pending operation; the new `shared-vm-execution` requirement is held by no other change.
+- **Siblings of each rule.** The write-level rule was applied to every PR (D9 table). The meaningful-absence rule covers every field PR-H and PR-I make required, through the derivation. The migration-refusal table covers every PR with a migration (B, D, G, K, L, O).
+- **What moved.** The Start producer moved into PR-E. Deployment uniqueness stays in PR-L without a duplicate check. PR-O gained BI-077 PR-D as a prerequisite.
+- **Set and clear.** Claims and origin bindings are never cleared. Agent settings are changed only by PR-O's migration.
 
 ## Adversarial pass on the plan
 
@@ -93,8 +140,13 @@ Class D also found that PR-D and PR-O were missing from the migration table; bot
   - **The new deltas.** Re-read the seven new MODIFIED blocks against the code they describe: Processing's tabs end with Match (`navigation/batch-route.ts:28-35`), and the overview's lot table drops Inventory when no lot has it (`LotTable.tsx:20`). The two stage-pipeline rewrites name no consumer, and PR-G's first task checks them against `currentness.service.ts`.
 - **Found and fixed:** the `selectActorLanes` reader; `locationDraft`'s presence read; PR-D and PR-O missing from the migration table; the task 10 numbering after PR-J shrank.
 
+- **2026-12-23, after review round 2, aimed at invariants, prerequisites and spec dispositions.** What was tried:
+  - **Invariants.** For each row of the state table, asked which PR sets and clears it and whether any other PR reads it in between. Found that the earlier wipe table deleted `executor_target_claim` rows, which are immutable and shared by every deployment of a target, and fixed it. Checked that PR-B's lock grant cannot let a row change, and that PR-O's key strip leaves other selections and the revision meaning unchanged.
+  - **Prerequisites.** Walked each write narrowing back to its producer. PR-G's Start narrowing needed PR-E to change the producer first; PR-O's settings narrowing needed BI-077's cutover. Checked that no PR waits for a change that waits for it: PR-E, PR-F, PR-G and PR-O follow BI-077 PR-D, which does not wait for BI-011.
+  - **Spec dispositions.** Re-ran the behaviour search for the synthetic route and the plain route after BI-077's D6, and for the older-image scenarios after PR-D's delta. Checked that the dropped `capture-media` delta leaves its main requirement true: its "Rotated region" scenario names the kept recipe. Checked that the header delta's target scoping and the BI-028 row agree.
+  - **The new form.** Checked that each task's first box, plus the design's traps, give PR-H and PR-M enough to start: the outcome, the D2 table and its absence rule, the traps, the RED cases and the starting points for the derivation.
+- **Found and fixed:** the claim-row deletion in the wipe table; the NB4 path, corrected to `agents/tools/server.ts`.
+
 ## Open items
 
-- **Q7 (Mitch):** keep `documentary-rotated-region/1` as the operator recipe and drop PR-N (recommended), or keep Q2 with D10 Option B.
-- **Q8 (Mitch):** keep the stored batch capture context (recommended), or build the history-based derivation in PR-J.
 - BI-078's own plan is being updated in #1143 (Q6).

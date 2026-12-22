@@ -2,11 +2,11 @@
 
 ### Requirement: An idle summary needs proof
 
-Inside a batch, the summary SHALL say the batch name with "no agents working" only when nothing in it is working, waiting or failed, the active-session read is fresh and complete, and no session holds a slot.
+Inside a batch, the summary SHALL say the batch name with "no agents working" only when nothing in it is working, waiting or failed, the active-session read is fresh and complete, and no session in the batch's target context holds a slot. A session of another target context never counts, whether it holds or releases its slot.
 
 #### Scenario: Nothing running
 
-- **GIVEN** the open batch with no step working, waiting or failed, a fresh and complete work read and active-session read, and no session holding a slot
+- **GIVEN** the open batch with no step working, waiting or failed, a fresh and complete work read and active-session read, and no session in its target context holding a slot
 - **WHEN** the masthead summary renders
 - **THEN** it reads the batch name with "no agents working", not "Retained work · ready" or "all done".
 

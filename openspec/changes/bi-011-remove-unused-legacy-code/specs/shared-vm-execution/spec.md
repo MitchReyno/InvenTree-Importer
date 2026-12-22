@@ -38,3 +38,43 @@ The guest SHALL stage the image a fetch_evidence delivery carries, and record th
 - **GIVEN** a delivery whose image bytes don't match its stated delivered digest
 - **WHEN** the guest stages it
 - **THEN** staging fails with `invalid_evidence_file` and the provider receives no image.
+
+### Requirement: Status reads never change the guest
+
+Each provider's display status read SHALL reach that provider's credential process through a status-only endpoint that accepts only the authenticated paired worker, needs no management key and offers no mutating action. The dialog's Codex status command is not this read. A timed-out read SHALL be abandoned on both sides. A provider whose service is missing, older, busy or times out SHALL read as unknown, independently of the other, never as signed out.
+
+#### Scenario: Older guest
+
+- **GIVEN** a paired guest image without the status capability
+- **WHEN** the server reads provider status
+- **THEN** it reports the status as unknown with the reason, and changes nothing on the guest
+
+#### Scenario: Reading leaves sign-in untouched
+
+- **GIVEN** a Codex device sign-in that has expired but not been cancelled
+- **WHEN** the server reads provider status
+- **THEN** it reports the sign-in state without cancelling, completing or otherwise changing the login
+
+#### Scenario: Before any turn
+
+- **GIVEN** a paired VM that has run no turns, with a Codex sign-in pending
+- **WHEN** the server reads provider status
+- **THEN** it reports Codex as signing in, and Claude's token as stored or not
+
+#### Scenario: Older image after an upgrade
+
+- **GIVEN** a guest credential store written by a guest image from before versioned stores
+- **WHEN** the current image opens it
+- **THEN** it neither imports nor rebuilds the older layout; the provider reads as not signed in until the operator signs in again, and no save time is shown
+
+#### Scenario: Not reachable from the browser
+
+- **GIVEN** the browser, or any other caller that is not the authenticated paired worker
+- **WHEN** it sends a request to a status-only path
+- **THEN** it is refused, and only the authenticated paired worker reaches the status endpoints
+
+#### Scenario: One provider times out
+
+- **GIVEN** a deployment running both providers, where Codex's credential process doesn't answer
+- **WHEN** the server reads provider status
+- **THEN** Claude's status is reported, Codex reads as unknown because it timed out, and the abandoned Codex request's own work stops on the guest; only a background Codex check keeps running, until its own timeout
