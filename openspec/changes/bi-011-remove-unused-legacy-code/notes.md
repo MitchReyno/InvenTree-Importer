@@ -210,7 +210,20 @@ Checks for the new rule: PR-Z's prerequisites name every holder known today; non
 
 ### Pre-review impact check for round 8
 
-- **Siblings.** Every task's spec obligations now say code PRs record new hits as rows; no task resolves a row. D1 and D3 state the lag. Task 12.3 no longer writes the effects deltas.
+- **Siblings.** The spec obligations of tasks 2, 6, 7, 11, 12 and 14 now say code PRs record new hits as rows; tasks 3, 4, 5, 8 and 13 keep their wording and follow the same rule in the design's "Deferred spec deltas". No task resolves a row. D1 and D3 state the lag. Task 12.3 no longer writes the effects deltas.
+
+## Review round 8 (Codex, at `b03867b5`, 2026-12-23T01:22+11:00)
+
+0 blocking and 4 non-blocking findings, all verified; none rejected. Merged `origin/main` with #1146 (BI-077's plan, `a309cd6a`); BI-077's D6, D7, PR-D and tasks 6.3 and 6.4 checked against main and unchanged.
+
+| # | Finding | Verdict | Fix |
+| - | ------- | ------- | --- |
+| N1 | PR-Z's maps omit the archive prerequisites | Valid | Both maps cite task 15's prerequisites |
+| N2 | Holder index misstates BI-077's conditional edits | Valid (BI-077 tasks 6.3, 6.4) | Credential and VM-wait rows and the trap name BI-077's conditional edits |
+| N3 | BI-034's dropped requirement needs an absent outcome | Valid (BI-034 notes) | "Already resolved" covers an absent requirement; REMOVED needs it in main |
+| N4 | Impact record overstates updated tasks | Valid | Narrowed to tasks 2, 6, 7, 11, 12 and 14 |
+
+- **2026-12-23T01:25+11:00, adversarial pass.** Tried a holder whose requirement never reaches main (already resolved), BI-077's conditional edits in each sync order (PR-Z waits for its archive), and stale BI-077 citations after its merge (none). Nothing new found.
 
 ## Adversarial pass on the plan
 

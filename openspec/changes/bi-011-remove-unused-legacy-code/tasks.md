@@ -35,7 +35,7 @@ A RED test must fail before the change. A test that already passes is a characte
 | 12 | Removal | Effects plans before `/4`; one deployment per target | Task 11 merged |
 | 13 | Removal | `documentary-crop/1` | None |
 | 14 | Removal | Read levels, older-server fallbacks, the Inventory model selection | BI-032 and BI-040 synced; BI-077 PR-D merged |
-| 15 | Sync and archive | Deferred deltas resolved, specs synced, change archived | Every other PR merged |
+| 15 | Sync and archive | Deferred deltas resolved, specs synced, change archived | Every other PR merged; every holder archived (task 15 prerequisites) |
 
 ## PR delivery map
 
@@ -55,7 +55,7 @@ A RED test must fail before the change. A test that already passes is a characte
 | PR-L | Effects before `/4` | 12 | Large fixture move | PR-K | `main`; `refactor/bi-011-remove-unused-legacy-code-effects`; `refactor(bi-011-remove-unused-legacy-code): keep only effects plan 4 and later` | Apply flows on `/4`; migration test |
 | PR-M | `documentary-crop/1` | 13 | Decoder and contracts; can start now | None | `main`; `refactor/bi-011-remove-unused-legacy-code-crop-recipe`; `refactor(bi-011-remove-unused-legacy-code): remove the unproduced crop recipe` | Decoder tests |
 | PR-O | Read levels and Inventory selection | 14 | Waits for two syncs and BI-077's cutover | BI-032 and BI-040 synced; BI-077 PR-D | `main`; `refactor/bi-011-remove-unused-legacy-code-read-levels`; `refactor(bi-011-remove-unused-legacy-code): remove read-level negotiation` | Bootstrap and live feature tests |
-| PR-Z | Sync and archive | 15 | Closes the change | Every other bundle | `main`; `docs/bi-011-remove-unused-legacy-code-archive`; `docs(bi-011-remove-unused-legacy-code): sync specs and archive` | Overlap check, strict validation, no unchecked box |
+| PR-Z | Sync and archive | 15 | Closes the change | Every other bundle; every holder archived (task 15 prerequisites) | `main`; `docs/bi-011-remove-unused-legacy-code-archive`; `docs(bi-011-remove-unused-legacy-code): sync specs and archive` | Overlap check, strict validation, no unchecked box |
 
 There is no PR-N: Mitch kept `documentary-rotated-region/1` (Q7).
 
