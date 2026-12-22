@@ -22,7 +22,7 @@ The outcome: every profile a server can be configured with seals `/7`, so no con
 
 - Canonical change name: `bi-077-move-agent-profiles-to-stage-inputs` (BI-077), used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
-  - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) removes the `/6` pipeline once this merges: the `/6` input, proposals `/5` and `/6`, the Processing `/6` branches, `native-agent/2`'s and `shared-vm-agent/1`'s contract literals and profile entries, and (see design D7) the plain provider route that only `shared-vm-agent/1` reached. Another session is implementing BI-011's guest-protocol item in `agents/shared-vm/coordinator.ts`; this plan does not touch those protocol lists.
+  - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) (BI-011) removes the `/6` pipeline once this merges: the `/6` input, proposals `/5` and `/6`, the Processing `/6` branches, `native-agent/2`'s and `shared-vm-agent/1`'s contract literals and profile entries, and, in its PR-F, the plain provider route that only `shared-vm-agent/1` reached (design D7). BI-011's guest-protocol item merged in #1144 (`guest-services.ts`); this plan does not touch it.
   - [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) (BI-010, Blocked) owns confining Codex's extra tools on host subscription turns. `native-agent/3` keeps `native_unverified` until it lands.
   - [`bi-034-catch-version-skew-early`](../bi-034-catch-version-skew-early/) (BI-034): its PR-E is no longer needed once this merges ([its notes](../bi-034-catch-version-skew-early/notes.md)).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) (PR-B), [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) each add a pack migration for `shared-vm-agent/4`. Design D3 makes the host packs follow `/4`'s, checked by a test, so whichever lands second carries both.
@@ -55,7 +55,7 @@ In scope:
 Non-goals:
 
 - Removing `/6`: the input, proposals `/5` and `/6`, Processing branches, `native-agent/2`'s and `shared-vm-agent/1`'s rows, contract literals and `sessionProfiles` entries. BI-011 does that.
-- Removing the plain provider route in the coordinator, guest and relay, which only `shared-vm-agent/1` used. Nothing selects it after this change; BI-011 removes it with the other superseded versions (design D7).
+- Removing the plain provider route in the coordinator, guest and relay, which only `shared-vm-agent/1` used. Nothing selects it after this change; BI-011's PR-F removes it (design D7).
 - Web access for host agents, and per-profile stage gating (design D4).
 - Confining Codex's extra tools on host subscription turns (BI-010).
 - Compatibility for retained rows: no backfill, refusal path or dual-read for `/6` state. The batches are removed instead.
@@ -70,7 +70,7 @@ This is configuration, instructions and wiring inside the existing Processing an
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Reuse the stage pipeline, stage tools and `shared-vm-agent/4`'s texts (chosen)  | The tool server, briefs, groups, Match and image tools are profile-agnostic; one new row set   | Host texts must follow `/4`'s as those change (D3's parity test); a host release point is new code                                            | `agents/tools/server.ts` `offered`; `stage-policy.service.ts`; migrations `0044`, `0079`, 2026-12-22 | Host lot groups and image delivery on a real CLI are unqualified (`native_unverified`) |
 | Give `native-agent/2` the stage tools in place                                 | No new profile ID                                                                              | Its sealed instruction digest and tool profile describe `/6`; changing them in place breaks the immutable profile row and BI-011's removal     | `processing_profile` immutability, migration `0018`                                   | —                                                                                |
-| Write host texts from scratch                                                   | Free wording for the host                                                                      | Two sets of rules to keep consistent; contradicts assumption 3                                                                                 | Mitch's answer to the open questions                                                  | —                                                                                |
+| Write host texts from scratch                                                   | Free wording for the host                                                                      | Two sets of rules to keep consistent; contradicts decision A3                                                                                 | Mitch's decisions, 2026-12-22                                                         | —                                                                                |
 
 Recommended: reuse, with the host texts derived from `/4`'s by a fixed list of edits that a test re-applies.
 
@@ -96,10 +96,10 @@ None.
 
 ## Open decisions and assumptions
 
-Mitch answered the brief's three open questions with "proceed with sensible defaults" on 2026-12-22. Each default is recorded in the design as an assumption he can override:
+Mitch decided the brief's three open questions on 2026-12-22 ("go with the recommendations"), recorded in the design as A1 to A3:
 
-1. The profile is named `native-agent/3` (design A1).
-2. Host Research runs without web, as every host stage does today; no per-profile stage gating (design A2, with the quality limit).
-3. The host texts are `/4`'s with the web and guest-workspace lines removed and one no-web line added, as their own rows and digests (design A3).
+1. The profile is named `native-agent/3`.
+2. Host Research runs without web, as every host stage does today, accepting the quality limit; no per-profile stage gating.
+3. The host texts are `/4`'s with the web and guest-workspace lines removed and one no-web line added, as their own rows and digests.
 
-Remaining questions for Mitch are in the design's "Risks and open decisions".
+He also decided that BI-011's PR-F removes the plain provider route, that the pack changes in BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows once `native-agent/3` exists, and that BI-010's blocker text is updated with the retirement (task 5.7). No open question remains.

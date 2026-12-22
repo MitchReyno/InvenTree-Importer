@@ -2,7 +2,7 @@
 
 Make every agent profile seal `bench-intake-input/7` stage inputs, so no configuration can start a `/6` session. Mitch decided on 2026-12-21 to move everything to `/7` rather than keep the `/6` pipeline for the opt-in profiles.
 
-Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch's defaults for the three open questions below are the design's assumptions A1 to A3 ([notes](notes.md#assumptions)).
+Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided the three open questions below on 2026-12-22 (design A1 to A3, [notes](notes.md#decisions)).
 
 ## Why
 

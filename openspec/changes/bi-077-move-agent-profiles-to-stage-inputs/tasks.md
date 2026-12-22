@@ -4,7 +4,7 @@
 
 - Change name: `bi-077-move-agent-profiles-to-stage-inputs` (appears in every delivering branch and commit/PR subject).
 - Related changes: [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-078 to BI-080 (draft PR #1143) wait for this change. See the [proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for the assumptions.
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
 - Reuse decision: no package. Reuse the stage pipeline and `shared-vm-agent/4`'s texts with a fixed list of host edits (design D3).
 
 ## Completion and commit ordering
@@ -42,13 +42,13 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 - Prerequisites: None.
 - Acceptance: contract tests in design "Verification strategy" (PR-A bullet).
 - TDD approach: RED: contract tests that validate a host `/7` input and a bridge synthetic input fail on today's schema; GREEN: add the variants.
-- Verification: `pnpm contracts:check`, `pnpm typecheck`, `pnpm test:intake`.
+- Verification: `pnpm contracts:check`, `pnpm typecheck`, `pnpm test:intake`, and the frontend typecheck (generated types).
 - Risks and decisions: None.
 
 - [ ] 1.1 Confirm `stage-input.ts` and the `/5` command union on `main`, and that no reader exhaustively switches on the `/7` profile union in a way the new variant breaks (`git grep "profile_id ===" intake-server/src` over `/7` readers).
 - [ ] 1.2 RED: add contract tests for a host lead and lot input, a synthetic `bridge` input, and the three refusals (`agent: null` on host, host on `bridge`, mismatched `instruction_version`); run them and see the valid cases fail.
 - [ ] 1.3 GREEN: add the host variant and widen the synthetic route; add `native-agent/3` to the command union; regenerate.
-- [ ] 1.4 Run `pnpm contracts:check`, `pnpm typecheck` and `pnpm test:intake`.
+- [ ] 1.4 Run `pnpm contracts:check`, `pnpm typecheck`, `pnpm test:intake` and the frontend typecheck.
 
 ## 2. The host stage profile
 
@@ -62,13 +62,14 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 - Risks and decisions: if BI-071 PR-B or another `/4` pack migration has merged first, copy its result (D3). Record the exact edit list in `notes.md`.
 
 - [ ] 2.1 Confirm `/4`'s current texts on `main` (the latest migration touching `processing_stage_instructions` and `processing_stage_guide` for `shared-vm-agent/4`) and list every web, guest-workspace and download line in them.
-- [ ] 2.2 RED: write the parity and digest test with the edit list as data, the sealing test and the changed-pack claim test; run them and record the failures.
+- [ ] 2.2 RED: write the parity and digest test with the edit list as data, the sealing test and the changed-pack claim test; run them and record the failures. The parity failure message names the rule: a `/4` pack or guide change adds the matching `native-agent/3` rows in the same migration (design D3).
 - [ ] 2.3 GREEN: write the migration (constraint, profile row, packs, guides) with texts produced by applying the edit list to `/4`'s, and pin the digests.
 - [ ] 2.4 GREEN: add `native-agent/3` to `sessionProfiles`, `stagePacks`, `stageGuides`, `stageOnlyProfile`, `packCarriesRules`, the input and repository unions and `processingConfig`; add `hostAgentProfile` and use it at the seven host checks and in `builtInDriver`.
   - [ ] 2.4.1 Check every reader of the changed predicates by search (`git grep -n "native-agent/2\|stageOnlyProfile\|packCarriesRules\|vmAgentProfile" intake-server/src`), record the search and each match in `notes.md`, and say whether it now covers `native-agent/3`.
 - [ ] 2.5 Extend `tests/agents/session-worker.functional.test.ts` with a `native-agent/3` worker running a `/7` lead and a two-lot Research group on the controlled CLI; keep its `native-agent/2` case until task 5.
 - [ ] 2.6 Check admission: the Claude and Codex host checks accept the `/7` stage tool lists and still refuse any built-in or web tool; add a case per provider.
 - [ ] 2.7 Run the PR-B checks and the named files; confirm `pnpm test:obligations` reports no new gap.
+- [ ] 2.8 Before PR-B merges, merge `main` and check whether a `/4` pack or guide migration landed since 2.1 (BI-071 PR-B, BI-072, `revalidate-stale-lots-in-session` or another); if so, re-derive the host texts and digests from it in a new migration number and rerun the parity test.
 
 ## 3. Host photo release
 
@@ -108,7 +109,7 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 
 - PR delivery: PR-D.
 - Outcome: no configuration starts a `/6` session. The launcher selects `native-agent/3` and `shared-vm-agent/4`; `INTAKE_VM_AGENT_TOOLS` is refused as unused; relays always carry tools; the server refuses `native-agent/2` and `shared-vm-agent/1`; docs and deployment notes name the new profile; the development databases' batches are removed.
-- Scope and approach: `tooling/dev/settings.cjs`, `tooling/dev/environment.cjs`, `tooling/dev/vm.cjs` if it reads the switch, `config.ts`, `.env.example`, `docs/development.md`, `docs/development-vm.md`, `tooling/deployment/dispatch.md`, `intake-server/src/agents/worker.md`, `stages.md`, `agents/ARCHITECTURE.md`, root `ARCHITECTURE.md`; the two flow tests that start a process with a retired profile; `tooling/tests/dev-settings.test.cjs` and `dev-environment.test.cjs`. Design D7, D8.
+- Scope and approach: `tooling/dev/settings.cjs`, `tooling/dev/environment.cjs`, `tooling/dev/vm.cjs` if it reads the switch, `config.ts`, `.env.example`, `docs/development.md`, `docs/development-vm.md`, `tooling/deployment/dispatch.md`, `intake-server/src/agents/worker.md`, `stages.md`, `agents/ARCHITECTURE.md`, root `ARCHITECTURE.md`; the two flow tests that start a process with a retired profile; `tooling/tests/dev-settings.test.cjs` and `dev-environment.test.cjs`. Design D7, D8. BI-010's blocker text (task 5.7).
 - Prerequisites: tasks 3 and 4.
 - Acceptance: `development-launcher` deltas; ADDED requirement's "Retired host or plain VM profile configured"; `processing-stage-pipeline` "Every configuration starts the stage pipeline".
 - TDD approach: RED: `dev-settings.test.cjs` expecting `native-agent/3` and the retired switch refused (for `pnpm dev` and `vm:setup`); `config.test.ts` expecting both retired profiles refused; an integration test sealing a new batch's inputs under each selectable configuration. GREEN: implement D7.
@@ -121,7 +122,8 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 - [ ] 5.4 Update the docs listed above, `.env.example` and `tooling/deployment/dispatch.md`; check every remaining mention of `native-agent/2`, `shared-vm-agent/1` and `INTAKE_VM_AGENT_TOOLS` outside tests, migrations, `/6` contract literals and archives (`git grep`), and record the search in `notes.md`.
 - [ ] 5.5 Impact check for the cutover: every caller of `configuredInputVersion`, `batchInputVersion`, `processingConfig` and `resolveProcessing`, with each match recorded.
 - [ ] 5.6 Write the PR body's database section: the incompatible rows (design D8) and `pnpm dev:wipe-batches` then `pnpm dev:wipe-batches --write --yes`.
-- [ ] 5.7 Optional, only with Mitch's authorisation for live provider use: one batch on real host agents (`INTAKE_USE_MOCK_AI_AGENTS=false`); record the outcome on the PR. Otherwise record it as not run.
+- [ ] 5.7 Update `bi-010-assess-native-session-admission`'s blocker text (`.openspec.yaml`) to name `native-agent/3` in place of `native-agent/2`, changing nothing else.
+- [ ] 5.8 Optional, only with Mitch's authorisation for live provider use: one batch on real host agents (`INTAKE_USE_MOCK_AI_AGENTS=false`); record the outcome on the PR. Otherwise record it as not run.
 
 ## 6. Sync specs and archive
 
