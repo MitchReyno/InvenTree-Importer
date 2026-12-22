@@ -9,22 +9,17 @@ x-planning:
   type: Maintenance
   # Decided Medium (Mitch, 2026-12-22).
   priority: Medium
-  # Two functions (about 700 and 480 lines) split into named steps, in two PRs.
-  size: M
+  # Two small verbatim extractions with unit tests, two PRs; the wider split was dropped in review round 1.
+  size: S
   decision: Proposed
   prerequisites:
-    - bi-031-explicit-agent-turn-state
     - bi-077-move-agent-profiles-to-stage-inputs
-  conditions: The turn part (PR-A) needs BI-031 PR-D and PR-E merged, which
-    create the settlement module it builds on; the rest of BI-031 is not
-    needed. Both parts need BI-077 merged, because it changes the claim's
-    synthetic `/7` refusal and the synthetic route check in `main`. BI-011 PR-G
-    removes `/6` opening branches in the runner; whichever lands second
-    rebases. BI-028, BI-072 and
-    `revalidate-stale-lots-in-session` edit the same function; whichever lands
-    second rebases. BI-054 (`bi-054-read-config-at-the-edges`) is separate, because
-    `main` is an entry point and may read the environment.
-  intent: Split `runSessionTurn` (about 700 lines) into claim, controls, send
-    gate, drive and settle steps sharing one named turn-progress value, and the
-    session worker's `main` (about 480 lines, 14 environment reads) into a pure
-    configuration parse and ordered startup phases, without changing behaviour.
+  conditions: The claim PR waits for BI-077's bridge PR, and the config PR for
+    its cutover PR. The rest of `runSessionTurn` is left to
+    `bi-031-explicit-agent-turn-state`. BI-011 PR-G, BI-072 and BI-079's PR-A
+    touch the same code; whichever lands second rebases. BI-054
+    (`bi-054-read-config-at-the-edges`) is separate, because `main` is an
+    entry point and may read the environment.
+  intent: Move the session turn's claim and bounded slot wait into a named
+    step, and the session worker's first configuration block into a pure
+    `readSessionWorkerConfig(env)`, without changing behaviour.

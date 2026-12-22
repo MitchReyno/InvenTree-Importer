@@ -10,9 +10,14 @@ Three frontend files are each one large component that most frontend changes edi
 | `frontend/src/components/batches/Batch.tsx`               | 886   | 46      | One component from line 112: 9 `useState`, 5 `useEffect`, 9 `useMemo`/`useCallback`, the saved-values lifecycle (`edit`, `observe`, reload, retry, discard), per-batch stores and the old-link redirect |
 | `frontend/src/App.tsx`                                    | 755   | 46      | One component from line 131: the bootstrap read, the write gate's `update_required` state (11 sites: 4 latch calls, 7 comparisons), the restored-history handoff, the health read, about 10 feature-client memos and route chunks, with 20 `useMemo`/`useCallback` |
 
-The [frontend guidelines](../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` and `Batch.tsx` are on the unit-test gap list; their logic is reached only through feature tests.
+The [frontend guidelines](../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` and `Batch.tsx` are on the unit-test gap list. App's logic is reached only through the `App.*.feature` suites; Batch's through its component tests (`BatchHeader`, `BatchReload`, `BatchRestore`, `BatchRevision`) and those suites.
 
-The outcome: each file keeps the role it has (the Processing page, the batch page, the app shell), and the parts with their own state or rules move into components, hooks and plain functions with colocated unit tests. Behaviour, markup, accessibility names, styling and request patterns do not change.
+The outcome is narrower than first planned. Review round 1 showed that hooks called where their first state sits would move Effects across other hooks, so only parts that can move without changing hook order are extracted:
+
+- plain decisions, which become functions with explicit inputs;
+- contiguous runs of hooks, which become one hook called at the same position.
+
+Each file keeps its role: the Processing page, the batch page and the app shell. Behaviour, markup, accessibility names, styling, request patterns and Effect order do not change.
 
 ## Change identity and linked items
 
@@ -20,7 +25,7 @@ The outcome: each file keeps the role it has (the Processing page, the batch pag
 - Related changes:
   - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) (in progress; tasks 5 to 9 open): PR-B3 to PR-B5 and PR-C change Processing reads, command gates, chat sends and status lines in these files. This change starts after them.
   - [`bi-040-save-agent-settings-together`](../bi-040-save-agent-settings-together/) adds the readiness strip to `App.tsx`'s alert block (its implementation tasks are done; live checks remain). [`load-inventory-details-on-demand`](../load-inventory-details-on-demand/) task 6 measures splitting the Settings, Agents and Batch route chunks in `App.tsx`. [`speed-up-page-component-tests`](../speed-up-page-component-tests/) moves page tests; its remaining work is archival.
-  - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) keeps `legacySubject` in `Batch.tsx` and the `legacy` mode of `frontend/src/test/app-feature.tsx` unless their requirements change; this change moves them unchanged.
+  - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) PR-E stops the frontend reading `/6` and touches the Processing › Inventory drawer and `Batch.tsx`'s routing. PR-A and PR-B of this change coordinate with it; whichever lands second rebases. The old-link redirect (`legacySubject`) stays in `Batch.tsx`, untouched.
   - Siblings: [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/), [`bi-080-split-session-turn-and-worker-start`](../bi-080-split-session-turn-and-worker-start/).
 
 ## Current behavior and evidence
@@ -33,9 +38,8 @@ The outcome: each file keeps the role it has (the Processing page, the batch pag
 
 In scope:
 
-- Extract from each file the parts the design names, each into its own file with a colocated unit, unit-dom or component test, following the [one component per file](../../../frontend/CODE_GUIDELINES.md#components-and-state) rule.
-- Name the update-required rule once in App (one derived value and one write-gate method) instead of repeating `=== 'update_required'` at each site.
-- Fill the unit-test gaps of `App.tsx` and `Batch.tsx`.
+- Extract from each file the parts the design names, each into its own file with a colocated unit or unit-dom test.
+- Name the update-required rule once in App. The render-time comparisons use one derived value; the live reads use one write-gate method.
 - Update `frontend/ARCHITECTURE.md` and `frontend/src/lifecycle/README.md` where they name moved code, and `docs/tech-debt.md`.
 
 Non-goals:
@@ -43,6 +47,8 @@ Non-goals:
 - Any behaviour change, including focus order, request timing, dirty-guard reports, the number of renders a test can observe, and Effect timing. An Effect that the [Effects table](../../../frontend/CODE_GUIDELINES.md#effects) would put in a handler moves unchanged; this change lists it in `notes.md` as a follow-up rather than changing when it runs.
 - Styling, markup or copy changes; the screenshot diff must show no pixel change.
 - Route splitting (`load-inventory-details-on-demand`) and removing old-link redirects (BI-011).
+- Moving hooks that are not contiguous, the session drawer, the saved-values lifecycle and the commands. Their state and Effects are interleaved with other hooks.
+- Filling the unit-test gaps of `App.tsx` and `Batch.tsx`. The gap entries stay; the moved code's tests sit beside the new files.
 
 Behaviour preserving: `skip_specs: true`.
 
@@ -50,7 +56,8 @@ Behaviour preserving: `skip_specs: true`.
 
 | Option and relevant version                                  | Goal fit and strengths                                                                       | Limitations, risks and total adoption cost                                                  | Primary evidence and date checked                                                     | Unknowns / proof of fit                                     |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Extract components, hooks and plain functions (recommended) | Uses the patterns already in the codebase (`useDirtySources`, `useReportDirty`, `createWriteGate`, `batchState.tsx`) | Many small diffs across tests' support modules                                             | `frontend/CODE_GUIDELINES.md`, `frontend/src/lifecycle/`, `frontend/src/processing/`, 2026-12-22 | Whether every extracted hook can be tested without the App |
+| Extract plain decisions and contiguous hook runs only (recommended) | Keeps hook and Effect order by construction; uses existing patterns (`batchState.tsx`, `createWriteGate`) | Leaves the interleaved state in the components | `frontend/CODE_GUIDELINES.md`, the hook order traced in the design, 2026-12-22 | None |
+| Hooks for every stateful part, called at their first state | Shorter components | Moves Effects across other hooks (round 1, finding 9) | The hook order traced in the design | Rejected |
 | A state library (reducer store, Zustand, XState)             | Central state                                                                                | A new framework needs "demonstrated requirements and an explicit engineering decision" (guidelines, Tooling); changes render timing | `frontend/CODE_GUIDELINES.md` "Tooling and tests"                                     | Not applicable                                              |
 | React Compiler or more memoization                           | Fewer hand-written memos                                                                     | Does not split responsibilities; the app does not use the compiler                          | `frontend/CODE_GUIDELINES.md` "Effects"                                               | Not applicable                                              |
 
@@ -68,7 +75,7 @@ None. `skip_specs: true`: a behaviour-preserving refactor.
 
 ## Impact and dependencies
 
-- **Code:** the three files; new files under `components/processing/`, `processing/`, `components/batches/`, `lifecycle/` and `components/query/`; test support modules in `src/test/` where an import moves.
+- **Code:** the three files; new files under `processing/`, `components/batches/`, `lifecycle/` and `components/query/`; `lifecycle/write-gate.ts` gains `updateRequired()`.
 - **Docs:** as listed in scope.
 - **State:** browser state only; no server, contract or persisted change.
 - **Ordering:** after BI-028's frontend bundles; see the design.

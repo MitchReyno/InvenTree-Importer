@@ -9,22 +9,19 @@ x-planning:
   type: Maintenance
   # Decided Medium (Mitch, 2026-12-22). Three planned features edit this file, but none needs the split.
   priority: Medium
-  # A 3,532-line file split into five modules plus a Processing service with its PG test, in three PRs.
+  # Many verbatim moves (about 2,900 lines) into eight modules, three PRs, plus testedBy entries.
   size: L
   decision: Proposed
-  prerequisites:
-    - bi-077-move-agent-profiles-to-stage-inputs
-  conditions: PR-A after BI-077 merges. PR-B after BI-011
-    (`bi-011-remove-unused-legacy-code`) PR-G removes the `/6` branches and after
-    `bi-071-decide-fields-from-confidence` PR-B and
-    `revalidate-stale-lots-in-session` PR-C merge. PR-C after
+  prerequisites: []
+  conditions: PR-A can start now; BI-077 does not change this file. PR-B
+    waits for BI-011 (`bi-011-remove-unused-legacy-code`) PR-G, which removes
+    the `/6` branches, and for `bi-071-decide-fields-from-confidence` PR-B and
+    `revalidate-stale-lots-in-session` PR-C. PR-C waits for
     `bi-072-notify-sessions-of-overrides` PR-E and
-    `revalidate-stale-lots-in-session` PR-D merge. BI-034 task 7 touches the
-    write tools; whichever lands second rebases. BI-053
-    (`bi-053-module-public-surfaces`) owns the rest of the agents and processing
-    import cycle and follows this change.
+    `revalidate-stale-lots-in-session` PR-D. BI-034 task 7 and BI-080's worker
+    PR touch the same code; whichever lands second rebases.
   intent: Split the session tool handlers (`agents/tools/handlers.service.ts`,
-    3,532 lines) by responsibility into session envelope, evidence delivery,
-    image tools, questions, publication and a tool registry, and move the
-    reliance and provenance checks Processing owns into a Processing service,
-    without changing behaviour.
+    3,532 lines) into layered modules for evidence scope, the session
+    envelope, messages, image delivery, image tools, questions and
+    publication, keeping each tool's orchestration in the registry, without
+    changing behaviour.

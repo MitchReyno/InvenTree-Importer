@@ -2,99 +2,146 @@
 
 ## Context and grounding
 
-The [proposal](proposal.md) maps the file's function groups. The [tool exchange rules](../../../intake-server/src/agents/tools/README.md) (capability scope, inbox acknowledgement, question replacement, evidence checks, publication order) and [Processing authority](../../../intake-server/src/processing/ARCHITECTURE.md) (currentness, provenance, the lot's facts) are the guarantees the split must keep.
-Nontrivial: the publication path runs validation, Processing and Capture reads, row locks and writes inside one transaction, in an order the guidelines require to stay visible.
+The [proposal](proposal.md) maps the file's function groups. The guarantees the split must keep are the [tool exchange rules](../../../intake-server/src/agents/tools/README.md): capability scope, inbox acknowledgement, question replacement, removal rechecked on every read, and publication order.
+This is nontrivial because the helpers call each other across those groups (traced below), and the publication path runs validation, reads, locks and writes in one transaction whose order must stay visible.
 
 ## Goals and constraints
 
-- `sessionTools(context)` keeps its signature and returns the same tool names with the same handlers' behaviour; `tools/server.ts` is untouched apart from imports.
-- Each tool's transaction keeps its steps in today's order: capability and session checks, lock order (capture, then job and attempt, then the session row, per the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions-native-agent2-synthetic-session1)), validation, reads, writes, outbox and events.
-- Every refusal keeps its `SessionToolErrorDto` code and message text, because agents act on them.
-- No new import from processing into agents. The Processing service built here imports nothing from `agents/`.
-- Open TODOs move with their code (for example `TODO(#386)` in `requireCurrentReliance`, until BI-011 PR-G removes the `/6` branch it marks).
+- `sessionTools(context)` keeps its signature, tool names and inline per-tool orchestration; `tools/server.ts` changes only its imports.
+- Each tool's transaction keeps its steps in today's order. The lock order is capture, then job and attempt, then the session row, as the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions-native-agent2-synthetic-session1) describes.
+- Every refusal keeps its `ToolRefusal` code, message and issue list, because agents act on them.
+- Every check keeps throwing at the point it throws today: no check is turned into a returned value.
+- Open TODOs move with their code; for example `TODO(#386)` moves with `requireCurrentReliance` until BI-011 PR-G removes the `/6` branch it marks.
 
 ## Decisions and alternatives
 
-### Target modules
+### Moving reliance checks into Processing: dropped
 
-| Module                                         | Owns                                                                                                                                                                       |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents/tools/session-envelope.service.ts`     | Resolving a capability to a running session and running a tool's work in its transaction: `withSession`, `withMediaSession`, `withBriefRead`, `withLeadSession`, `requireRunningSession`, `refusalOutput`, `ok`, `validated` |
-| `agents/tools/evidence-delivery.service.ts`    | `fetch_evidence`: deliverable versions, bounded images, the per-run image budget, delivery records, `evidenceImageMode`                                                     |
-| `agents/tools/image-stage-tools.service.ts`    | `inspect_region`, `match_logo`, `preview_images`: stage checks, plans, rendering and delivery                                                                              |
-| `agents/tools/question-tools.service.ts`       | `ask`: building the question, room and replacement checks, envelope sealing and retention, figures and previews                                                           |
-| `agents/tools/publication.service.ts`          | `propose`, `propose_images`, `record_observation`, `propose_lot`, `regroup`: the publication transaction, Match holds, stored images, and calls to the reliance service   |
-| `processing/proposals/reliance.service.ts`     | Whether what a proposal relies on and cites is still current and admissible for its input: `requireCurrentReliance`, `requireOwnObservationSet`, `refuseExamineReliance`, `refuseRelyingOnRetired`, `refuseRemovedSources`, `refuseRemovedVersions` |
-| `agents/tools/handlers.service.ts`             | `sessionTools`: the registry, each entry naming its module's handler                                                                                                       |
+The first plan moved the proposal currentness checks into a Processing service returning `{ code, message, path? }`. Review round 1 showed that this does not earn its cost:
 
-**The rule for what moves to Processing:** a check moves when it decides, from retained Processing, Capture or media facts, whether something a proposal relies on or cites is still current or admissible for the lot and input. Two kinds stay with the tool:
+- **Lost issue data.** The checks throw `ToolRefusal` with structured issues (`handlers.service.ts:1435`, `relianceRefusal` at `:1803`). `refusalOutput` returns these after rollback, and `examine-facts.integration.test.ts` and `stage-outputs-stale-identities.integration.test.ts` assert them. A returned value either loses those issues or rebuilds `ToolRefusal` in Processing's terms.
+- **Callers outside publication.** `refuseRemovedVersions` is called from evidence fetching (`:390`), the final image checks (`:668`, `:2631`) and question evidence (`:2149`). Turning it into a returned value would need a mandatory adapter at each of those sites, and a missed site would let removed evidence through.
+- **Import direction.** Processing cannot throw the tool layer's `ToolRefusal` without importing `agents/tools/refusal.ts`.
 
-- Checks of the call's own arguments (shape, storable text, repeated recipes, uncited recipe sources, accepted web pages, room for another question): `refuseUnreliedReferences`, `refuseUnlistedValuePages`, `refuseUnacceptedWebPages`, `requireOwnMarkings`.
-- Checks of what the session was given: `requireDeliveredSources` with `deliveredSourcePredicate` and `deliveredPages` read the worker's in-memory record of delivered media (`SessionToolContext.deliveredMedia`) and the session's inbox, which agents own. They stay in `publication.service.ts`.
+The checks therefore stay in the tool layer, throwing as today. The module boundary between agents and Processing stays with BI-053.
 
-The implementer confirms each check against the rule in task 3.1 and records any departure in `notes.md`.
+### Registry stays orchestration
 
-### Refusals cross the boundary as values
+`sessionTools` keeps each tool's orchestration inline, so one place shows the order of checks, locks and writes for that tool. This covers every tool, including `read_batch`, `read_lot`, `read_guide`, `read_vocabulary`, `status`, `reply` and `read_inbox` (`:3098–3333`).
+The split moves the helper functions it calls. Moving each tool's body into a named handler was dropped: the bodies close over `context` and would be rewritten, not moved, which adds risk without separating any responsibility.
 
-The reliance service does not throw `ToolRefusal`. It returns `RelianceRefusal | null`, where `RelianceRefusal` is `{ code, message, path? }` with `code` drawn from the same contract type the tool refusal uses (`SessionToolErrorDto` in `@invimport/contracts`). `publication.service.ts` calls it and, on a refusal, calls `refuse(code, message)` at the same point in the transaction the old throw happened.
-Rejected: throwing a Processing error type and catching it in the tool layer. A catch-and-rethrow would sit around SQL and could swallow an infrastructure failure as a refusal, which the [patterns to avoid](../../../CODE_GUIDELINES.md#patterns-to-avoid) forbid.
+### Target modules, lowest layer first
 
-### SQL the reliance service runs
+All files live in `agents/tools/`. Each module imports only modules above it in this table.
 
-The service reads through existing services where they exist (`notCurrent` in `processing/identity-basis.service.ts`, the Capture reads in `capture/reads.service.ts`). `selectReplacedNote` and `selectRemovedSources` in `agents/tools/evidence-reads.repository.ts` read Processing, Capture and media tables; they move to a repository the [ownership rules](../../../intake-server/CODE_GUIDELINES.md#services-and-repositories) allow (a joined read in the module that runs it, so a Processing repository) and `table-ownership.json`'s `joined` entries are updated with them. The statements' text does not change.
+| Layer | Module | Owns |
+| --- | --- | --- |
+| 0 | `session-tool-context.ts` | `SessionToolContext` (type) and the constants several modules share: `SESSION_IMAGE_BUDGET_BYTES`, `AGENT_IMAGE_LONG_EDGE`, `AGENT_IMAGE_MAX_BYTES`, `LEAD_PREVIEW_LONG_EDGE`, `JPEG_QUALITIES` and `SCALE_DECIMALS` |
+| 1 | `evidence-scope.service.ts` | What a session may see and whether it is still there: `deliverableVersions`, `refuseRemovedVersions`, `refuseRemovedSources`, `requireLiveMediaLot`, `deliveredPages`, `deliveredSourcePredicate` |
+| 2 | `session-envelope.service.ts` | The transaction wrappers and results: `validated`, `ok`, `principalPending`, `groupLotCurrent`, `requireRunningSession`, `refusalOutput`, `batchStream`, `shareBatchStream`, `withSession`, `withMediaSession`, `lotForEvidence`, `withBriefRead`, `hasBrief`, `withLeadSession`, `queueSuccessors`, `publicationLot`, `subjectIdPattern` |
+| 2 | `session-messages.service.ts` | Retained session messages: `sealSessionEnvelope`, `retainSessionMessage`, `requireRoom`, `requireReplaceable` and `MAX_SESSION_ENVELOPE_BYTES` |
+| 3 | `image-delivery.service.ts` | Handing images to the session: `evidenceImageMode`, `boundedImage`, the per-run budget (`imageBudgetApplies`, `reserveImageBudget`, `releaseImageBudget`), `recordMediaDelivery`, `fetchEvidenceImage`, `finishEvidenceFetch` and `finishImageTool` |
+| 4 | `image-stage-tools.service.ts` | `inspect_region`, `match_logo` and `preview_images`: `IMAGE_TOOLS_AT_ONCE`, `IMAGE_TOOL_STAGES`, `DEFAULT_GRID_PREVIEW_WIDTH`, `DEFAULT_LOGO_CANDIDATES`, `requireImageToolStage`, `runImageTool`, `readPages`, `renderAndDeliver` and the three plans |
+| 4 | `question-tools.service.ts` | `ask`: `askOf`, `withConflictShown`, `requireNamedEvidence`, `replaceQuestion`, `requireFigures`, `requirePreviewRelay`, previews (`queuePreviews`, `storeQuestionFigures`, `settledPreviews`, `previewState`, `previewOutput`), `beforeDeadline`, `LATE`, `QUESTION_REASON_MAX_CHARACTERS` and the `FIGURE_PREVIEW_*` constants |
+| 4 | `publication.service.ts` | Every proposal check and write helper: `publishedProposal`, `imagesProposal`, `recordPublishedUnder`, `currentMatch`, `refuseHeldLot`, `requireLotScope`, `refuseUncitedRecipeSources`, `refuseRepeatedRecipes`, `refuseUnstorableText`, `storeProposalImages`, `refuseRelyingOnRetired`, `proposalStale`, `leadEstimate`, `refuseStageEstimate`, `refuseUnacceptedWebPages`, `requireDeliveredSources`, `requireCurrentReliance`, `carriesIdentity`, `reliesOnOwnSet`, `relianceRefusal`, `requireOwnObservationSet`, `refuseExamineReliance`, `refuseUnreliedReferences`, `valuePages`, `refuseUnlistedValuePages`, `markedObservations` and `requireOwnMarkings` |
+| 5 | `handlers.service.ts` | `sessionTools`: the registry and each tool's orchestration |
+
+`requireLiveMediaLot` and `deliveredPages`/`deliveredSourcePredicate` sit in layer 1 because the envelope, image delivery, questions and publication all use them. `sealSessionEnvelope`, `requireRoom` and `retainSessionMessage` sit in layer 2 because both `ask` and `propose` use them.
+
+### Moved-code contracts
+
+These were traced from the code at `765e9c8a`. Each PR re-traces its rows first.
+
+**A. Inputs and shared state.**
+- **Worker-wide context.** `SessionToolContext` is created once per worker and passed to `sessionTools`. It holds `deliveredMedia`, `imageBudget` and `imageToolsRunning`.
+  - `deliveredMedia` is written by `recordMediaDelivery` and read by `deliveredPages`.
+  - `imageBudget` is reserved and released only by the budget functions.
+  - `imageToolsRunning` is the worker-wide concurrency counter. `runImageTool` increments it and releases it in its `finally` (`:2709–2719`).
+  - Each moved function keeps receiving `context` as its argument. No module keeps a copy of any of it.
+- **Per-call values.** Values local to a tool call are passed as arguments, as today: the principal, the client, the transaction's `refused` callback and the stream.
+- **Module constants** move with their one user, or to layer 0 when several modules use them.
+
+**B. Failure contract.**
+- Every check keeps throwing `ToolRefusal` (through `refuse`, `relianceRefusal` or `new ToolRefusal(code, message, issues)`) inside the same transaction, at the same point.
+- `withSession`, `withMediaSession`, `withLeadSession` and `withBriefRead` keep catching it and returning `refusalOutput`, with the issue list and the rollback. `withBriefRead` reads under repeatable read without row locks and retains its result after commit. `withLeadSession` takes its locks in the order at `:1029–1103`. The two are moved, not merged.
+- Image tools' `refused(...)` results (for example `capacity_reached`) stay as returned outputs, as today.
+
+**C. Dependency direction.** The layers above have no upward call. Each PR moves a whole layer, or more, before anything that depends on it, so no PR leaves a moved module importing from `handlers.service.ts`:
+
+| After | Moved | Still in `handlers.service.ts` |
+| --- | --- | --- |
+| PR-A | Layers 0 to 4 for images: context, evidence scope, envelope, messages, image delivery, image stage tools | Questions, publication, registry |
+| PR-B | Questions | Publication, registry |
+| PR-C | Publication | Registry |
+
+Messages move in PR-A because both later layers use them. The call graph was checked by script over every top-level declaration's body, comments excluded: no module calls one in a higher layer or a sibling in its own layer 4; the layer 4 modules share only layer 0 constants. Comment mentions of other names (for example `IMAGE_TOOLS_AT_ONCE` in the context interface's comment) are not calls.
+
+**D. Order.** Function bodies move verbatim, so the call order inside each transaction does not change. The registry is untouched, so the order between checks does not change either.
+
+**E. Registries.**
+- `table-ownership.json` names `evidence-reads.repository.ts` and the other repositories, not this file. No SQL moves, so no entry changes.
+- `gaps.txt` lists `handlers.service.ts` as a unit-test gap. The entry stays while the registry has no unit test; the new modules ship their own.
+- New modules that run SQL owe integration coverage. Each gets a `testedBy` entry in `tooling/test-obligations/register.json` naming the existing suite that reaches it (rows below). `pnpm test:obligations` checks each entry.
+- `session-worker-main.ts` imports `evidenceImageMode` from its new module (PR-A). BI-080's worker PR touches the same import; whichever lands second rebases.
 
 ### Move code verbatim
 
-As in [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/design.md#move-code-verbatim-pass-state-explicitly), function bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved. The written lines are the new signatures, the refusal mapping and the registry entries; their unit tests are listed below.
+As in [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/design.md#move-code-verbatim-pass-state-explicitly), bodies move unchanged so review can use `git diff --color-moved` and the [written-lines rule](../../../TESTING.md#written-lines-are-covered) counts them as moved.
 
 ### Rejected alternatives
 
-- **One file per tool.** Seventeen files, many sharing the publication or session envelope helpers, which would then need a shared module anyway. Grouping by responsibility keeps shared helpers with their one owner.
-- **Moving publication itself to Processing.** Publication also writes the outbox and answers the tool, which are agents' responsibilities; only the currentness decision is Processing's.
+- **One file per tool.** Seventeen files sharing the envelope and evidence helpers; the layers above already give each shared helper one owner.
+- **Reliance checks in Processing.** Dropped (above).
 
 ## State, authority and failure behavior
 
-No persisted state is added or changed, so no field lifecycle table is needed. `SessionToolContext` (pool, config, image budget map, delivered-media record, status interval) is passed to each module's handlers as today; the image budget stays a per-worker in-memory `Map` owned by the context and is reserved and released only by `evidence-delivery.service.ts`.
-
-Authority is unchanged: a capability resolves only for a running session; each tool rechecks it under the locks; a session cannot approve or dispatch inventory effects. Failure classification is unchanged: refusals are typed, infrastructure failures propagate as today (`session_tool_failed`).
+No persisted state is added or changed, so no field lifecycle table is needed. Authority is unchanged: a capability resolves only for a running session; each tool rechecks it under its locks; removal is rechecked on every read and before every image leaves.
 
 ## Verification strategy
 
 Existing tests pin each module and run unchanged:
 
-| Module                   | Tests                                                                                                                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session envelope         | `tools/server.refusal.integration.test.ts`, `tools/activity.service.integration.test.ts`, every handler suite                                                                                                             |
-| Evidence delivery        | `handlers.service.evidence-bounds.integration.test.ts`, `session-photo-views.integration.test.ts`, `media/session-photo-view-crops.integration.test.ts`, `shared-vm/shared-vm-tool-images.functional.test.ts`         |
-| Image stage tools        | `image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts`                                                                                                                       |
-| Questions                | `handlers.service.asks.integration.test.ts`, `tests/agents/question-figures.integration.test.ts`                                                                                                                         |
-| Publication and reliance | `handlers.service.evidence-citations.integration.test.ts`, `tests/processing/identify.integration.test.ts`, `tests/processing/stage-outputs-publication.integration.test.ts`, `tests/media/media-removal-processing.integration.test.ts`, `tests/records/records-proposed.integration.test.ts`, `review/match/match-gate.service.identity-work.integration.test.ts`, `synthetic-lead.sequence.test.ts` |
+| Module | Tests (also the `testedBy` suite for SQL-running modules) |
+| --- | --- |
+| Evidence scope, envelope | `handlers.service.evidence-bounds`, `tools/server.refusal`, `tools/activity.service` integration tests |
+| Messages and questions | `handlers.service.asks.integration.test.ts`, `tests/agents/question-figures.integration.test.ts` |
+| Image delivery | `handlers.service.evidence-bounds`, `session-photo-views`, `media/session-photo-view-crops` integration tests; `shared-vm/shared-vm-tool-images.functional.test.ts` |
+| Image stage tools | `image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts` |
+| Publication | `handlers.service.evidence-citations` integration test; `tests/processing/examine-facts`, `stage-outputs-stale-identities`, `identify`, `stage-outputs-publication`, `tests/media/media-removal-processing`, `tests/records/records-proposed` integration tests; `review/match/match-gate.service.identity-work.integration.test.ts`; `synthetic-lead.sequence.test.ts` |
 
-New tests:
+New unit tests go beside each module and cover its pure parts, with expected values written out by hand:
 
-- Unit tests beside each new module for its pure parts, with expected values written out by hand: `evidenceImageMode` and the budget reserve/release arithmetic; the image tool plans (`inspectRegionPlan`, `matchLogoPlan`, `previewImagesPlan`); `askOf` and `withConflictShown`; the argument and delivery checks that stay in publication; the reliance service's pure helpers (such as `carriesIdentity`, `reliesOnOwnSet` and the source partitioning in `requireCurrentReliance`) and its mapping to `RelianceRefusal`, each refusal next to an accepted control.
-- An integration test of `processing/proposals/reliance.service.ts` against PostgreSQL for each refusal reason it can return (stale proposal, moved Match outcome, changed observation, replaced note, retired lot, moved observation set, removed evidence), plus a current proposal that passes.
-- A unit test of the registry: `sessionTools` returns exactly today's tool names, written out by hand.
+- `evidenceImageMode` and the budget arithmetic;
+- the three image tool plans;
+- `askOf` and `withConflictShown`;
+- the argument checks in publication, and the pure reliance helpers (`carriesIdentity`, `reliesOnOwnSet`, `valuePages`), each refusal next to an accepted control and asserting the full issue list.
 
-These fill `handlers.service.ts`'s unit-test gap. Locally each PR runs the fast suite, typecheck, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`, the ownership policy test (`tests/db/table-ownership.policy.test.ts`), and the integration and functional files in its rows through `pnpm db:intake test:files`. Full tiers run in CI.
+Locally each PR runs:
 
-Core flows touched: none in behaviour; their flow tests are the evidence, unchanged:
+- the fast suite and typecheck;
+- `pnpm lint:readability`, `pnpm format:check` and `pnpm test:obligations`;
+- the integration and functional files in its rows, through `pnpm db:intake test:files`.
+
+Full tiers run in CI.
+
+Core flows touched: none in behaviour. Their flow tests are the evidence, unchanged:
 
 - `processing-images`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/agents/image-tools.dispatcher.functional.test.ts`.
-- `processing-rework` (reliance and staleness): `src/agents/tools/image-tools.service.functional.test.ts`, `tests/processing/facts-identity-sequence.integration.test.ts`.
-- `agent-question-answer` (questions): `src/agents/session/sessions.service.functional.test.ts`, `tests/agents/session-worker.functional.test.ts`.
-- `processing-examine` (lead tools): `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`.
+- `processing-rework`: `src/agents/tools/image-tools.service.functional.test.ts`, `tests/processing/facts-identity-sequence.integration.test.ts`.
+- `agent-question-answer`: `src/agents/session/sessions.service.functional.test.ts`, `tests/agents/session-worker.functional.test.ts`.
+- `processing-examine`: `src/agents/session/examine-lead.integration.test.ts`, `tests/processing/stage-briefs.functional.test.ts`.
 
 ## Migration, rollout and recovery
 
-No migration, data change or runner image refresh. `table-ownership.json` changes only where a statement moves repository. Rollback is reverting the PR.
+No migration, data change or runner image refresh. Rollback is reverting the PR.
 
 ## Risks and open decisions
 
-- **Ordering.** The split must not move code that pending changes delete or rewrite:
-  - BI-077 changes photo delivery and release for the synthetic bridge on `/7` (evidence delivery), and BI-011 PR-G removes the `/6` branches. PR-A starts after BI-077 merges and moves its four `/6` comparisons unchanged; PR-B and PR-C start after BI-011 PR-G.
-  - BI-071 PR-B changes `publish` and the ask dedupe; BI-072 adds a `flag` tool and per-value reliance; `revalidate-stale-lots-in-session` adds `close_question`, keeping an earlier output, and changes `publish`'s refusal and `requireDeliveredSources`. PR-B (questions) waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C; PR-C (publication and reliance) waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D.
-  - BI-034 task 7 changes write tools' outcome reports; whichever lands second rebases.
-- **Hidden order inside a transaction.** Moving a check to another module could move it before or after a lock. The verbatim move keeps each call at its site; review checks the order of calls in each publication transaction against the old file.
-- **Ownership map churn.** Moving `evidence-reads.repository.ts` statements changes `joined` entries, a design change the policy test enforces; the PR lists each moved entry.
+- **Ordering.**
+  - BI-077 does not change this file. It keeps `requirePreviewRelay` and adds its release helper in `tools/server.ts`. PR-A therefore waits for nothing.
+  - BI-011 PR-G removes the `/6` branches. PR-A moves its four `/6` comparisons unchanged, and PR-B and PR-C start after PR-G.
+  - BI-071 PR-B changes `publish` and the ask dedupe. BI-072 adds a `flag` tool and per-value reliance. `revalidate-stale-lots-in-session` adds `close_question` and changes `publish`'s refusal and `requireDeliveredSources`.
+  - Because of those three, PR-B waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C, and PR-C waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D. A new helper those changes add goes into its layer's module when the matching PR re-traces.
+  - BI-034 task 7 changes the write tools' outcome reports; whichever lands second rebases.
+- **Hidden order inside a transaction.** The verbatim move keeps each call at its site. Review compares each tool's orchestration in the registry, which does not change.
 - **Decided (Mitch, 2026-12-22):** keep the planned order after the three feature changes; priority Medium.
