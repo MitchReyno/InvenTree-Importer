@@ -1,7 +1,8 @@
 import type { Pool } from 'pg'
 import { logicalEffectKey, type EffectsPlan, type EffectOperation } from './effects-plan.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import { provenDeleted, recordUsable, supportedStates } from './effects-state.service.ts'
+import { provenDeleted, supportedStates } from './effects-state.service.ts'
+import { recordUsable } from './state-rules.ts'
 import type { EffectStep } from './effects-step.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>

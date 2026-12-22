@@ -15,11 +15,8 @@ import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
-import {
-  provenDeleted,
-  recordUsable,
-  supportedStates,
-} from '#/execution/effects/effects-state.service.ts'
+import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
+import { recordUsable } from '#/execution/effects/state-rules.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {

@@ -909,3 +909,15 @@ Codex raised nothing blocking and two low test tidy-ups, both in `deleted-part-e
 
 1. A comment said an attachment can't outlive its Part, and a test name said a record stored after the deletion "never settles as gone". The comment now says what the conflict reasons are, and the test is named for what it asserts: a changed record stays unknown until it is deleted too. Nothing else named that test.
 2. A blank line was missing before `storedAfterDeletion`'s comment.
+
+### CI, written lines (#632 fix, head `79a27015`), 2026-12-23
+
+Every CI test job passed, and the Coverage job failed the written-lines rule: unit tests ran 36 of the 118 lines written (30.5%; the rule is 80%). The behaviour was covered by database tests, which the rule doesn't count. No runtime behaviour, rule, exclusion or gap changed; four gap entries went because their files now have a unit test.
+
+- **Moved.** The pure rules over a run's states are now in `effects/state-rules.ts`: `fileExpectation`, `createdRecord`, `writtenTo`, `withDeletedTargets`, `resumable`, `withUnconfirmedDependencies`, `dependencyMet` and `recordUsable`. `effects-state.service.ts` keeps the journal reads.
+- **Tested directly.** `state-rules.test.ts` and `supported-effect-result.test.ts` use one real `/4` plan that holds every effect kind on a created, a reused and an existing Part (`tests/support/effects-run-plan.ts`).
+- **Tested on a fake pool.** `effects-state.service.test.ts`, `effects-body.service.test.ts` and `stage-effects-apply.service.test.ts` use `tests/support/fake-supported-journal.ts`. The real `loadRun` and `lockRun` check its rows and digests, a statement or column it doesn't know fails, and it says which paths it suits: it keeps inserts apart and doesn't add them to later reads.
+- **Result.** 98 of 120 lines (81.7%), and 33 of 33 in the new file. Each of eleven deliberate faults, one at a time in the covered code, failed a unit test.
+- **Still run only by database tests.** `effects-apply.service.ts`'s skip, the two attachment services' settle calls, the cutover, recovery selection, preparation's reuse of a Part or record, the run snapshot, and the Part image paths of `stage-effects-apply.service.ts`.
+
+**Found while testing, not changed:** `provenDeleted` refuses a 404 whose body wasn't kept. The journal keeps no body over 64 KiB, and a file download may answer with up to 20 MiB, so a proxy's large 404 page for a download would make every later state read of that run fail with `supported_result_authority_missing`. `deletedRecords` already treats a missing body as proving nothing.

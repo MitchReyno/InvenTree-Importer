@@ -1,5 +1,6 @@
 import { assert, test, describe, vi } from 'vitest'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
+import { supportedState } from '#test/support/effects-run-plan.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { settleDeletedParent, type EffectParent } from './deleted-parent.service.ts'
 import type { SupportedJournalContext } from './effects-journal.service.ts'
@@ -15,24 +16,16 @@ describe('deleted-parent', () => {
     return { status, bytes: Buffer.from(JSON.stringify(body)) }
   }
 
-  function state(fields: Partial<SupportedState> = {}): SupportedState {
-    return {
+  function state(fields: Partial<SupportedState> = {}) {
+    return supportedState({
       operationKey: KEY,
       kind: 'part_attachment',
       certainty: 'unknown',
       remotePks: ['13001'],
       createIntentId: '00000000-0000-4000-8000-000000000002',
       verification: 'missing_or_changed',
-      rejected: false,
-      conflict: null,
-      keyOwner: null,
-      attributionUnreadable: false,
-      linkFacts: null,
-      dependencyUnconfirmed: false,
-      recordDeleted: false,
-      targetDeleted: false,
       ...fields,
-    }
+    })
   }
 
   /** A parameter's deleted-record 404, read from InvenTree 1.5.0's source rather than recorded. */

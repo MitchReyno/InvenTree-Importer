@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { isEffectsPlan } from './effects/effects-plan.ts'
-import { resumable, supportedStates } from './effects/effects-state.service.ts'
+import { supportedStates } from './effects/effects-state.service.ts'
+import { resumable } from './effects/state-rules.ts'
 import { loadRun, snapshot } from './authority.service.ts'
 import {
   boundClaimRoot,
