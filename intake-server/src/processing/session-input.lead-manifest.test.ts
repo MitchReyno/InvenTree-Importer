@@ -32,7 +32,8 @@ describe('session lead input manifest', () => {
 
   function batchMedia(batchId: string) {
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId,
       subjectIds: [],
       evidence: [],
@@ -73,7 +74,8 @@ describe('session lead input manifest', () => {
   test('media scoped to a lot is refused before anything is sealed', () => {
     const capture = manualInputFixture()
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: capture.id,
       subjectIds: [capture.lots[0].id],
       evidence: [],

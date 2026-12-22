@@ -1,6 +1,6 @@
 # Implementation notes
 
-BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged; the rest is not started. This file is written at planning because the plan departs from the brief in places.
+BI-011 is planned as sixteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
 
 ## Changes to the plan
 
@@ -279,6 +279,29 @@ Checks for the new rule: PR-Z's prerequisites name every holder known today; non
   - No row fits none of the four. Found nothing new beyond round 6's findings.
 
 - **2026-12-23T01:21+11:00, after review round 7.** Tried: a holder that syncs but has a pending conditional archive edit (PR-Z waits for archive); a holder that never archives (row stays open and blocks PR-Z, except BI-043); a cycle with a holder waiting for BI-011 (none found); a grouped row with mixed outcomes (per requirement); a code PR finding a new hit (recorded as a row, not resolved). Nothing new found.
+
+## PR-H derivation (task 8.1)
+
+Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm typecheck:intake`, a search for each version string, field and type, and the presence search on each field D2 makes required.
+
+| Hit | Disposition |
+| --- | ----------- |
+| `review/model.ts` lot, Part, subject and selection producers | One version each; absent parts written |
+| `ManualMaterial.locations` and `companies`, with readers in `selection`, `prepare-selection`, `effects-plan` and `media-material` | Required arrays; every reader tests length or iterates, so empty means the same as absent did |
+| `usesLocationDraft` (`review/runs.service.ts`), presence reader of `locationDraft` | Key stays optional. The branch for unwrapped facts goes: a review without `facts` is refused as `retained_preparation_corrupt` |
+| Readers of review bytes by equality or digest (`authority`, `review-state`, `impact`, `runs`, `manual`, `approve-preparation`) | Keep: they compare whole documents of the one version |
+| Dismissal readers (`operator-review.service`, `projection.service`, `currentDisposition`) | Keep: they already use the fact digest, not the review digest |
+| `contracts/src/media.ts` manifest union | One schema; `context` required |
+| `media/inputs.service.ts`, `media/input-manifest.ts` | Always `/3` with context |
+| Context readers (`processing/model.ts`, `session-input.ts`, `brief.service.ts`, `brief-read.service.ts`, `synthetic-lead.ts`) | `context` is no longer optional; none told an absent context from an empty one |
+| `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
+| Frontend, tooling, e2e, migrations, grants | No hit |
+
+- **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
+- **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
+- **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
+- **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
+- **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
 
 ## Open items
 

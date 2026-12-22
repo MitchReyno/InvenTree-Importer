@@ -115,7 +115,7 @@ Those four writes, and the review-context reads, use Drizzle on the caller-owned
 Review state uses the same exact-bytes rule as preparation.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
-When a subject has a dismissal or predecessors, its review bytes use `manual-subject-review/3`; otherwise the retained `/1` and `/2` bytes are unchanged.
+A subject's review bytes are a `manual-subject-review/3` document: its facts, its current dismissals and its predecessor lots, with an empty list where there are none.
 Unresolved warnings block review, preparation and approval. Blocking issues cannot be dismissed. The gate also applies to lots created before T08, so an older unapproved preparation for a lot with no supporting evidence refuses approval until the warning is resolved.
 
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.

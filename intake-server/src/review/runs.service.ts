@@ -56,13 +56,17 @@ function isReviewBinding(value: unknown): value is ReviewBinding {
   )
 }
 
+/** Only a lot that takes a new-location draft has the key in its review facts. */
 function usesLocationDraft(bytes: Buffer) {
-  const value: unknown = strictJson(bytes.toString('utf8'))
-  const facts =
-    value && typeof value === 'object' && !Array.isArray(value) && 'facts' in value
-      ? value.facts
-      : value
-  return !!facts && typeof facts === 'object' && !Array.isArray(facts) && 'locationDraft' in facts
+  const review: unknown = strictJson(bytes.toString('utf8'))
+  if (!review || typeof review !== 'object' || !('facts' in review)) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  const { facts } = review
+  if (!facts || typeof facts !== 'object') {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return 'locationDraft' in facts
 }
 
 export async function retainedPreparation(

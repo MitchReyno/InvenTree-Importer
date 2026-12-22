@@ -119,19 +119,37 @@ describe('operator-review-model', () => {
     }
   }
 
-  test('subjects without dispositions or lineage keep their exact /1 dependency bytes', () => {
+  test('a subject without dispositions, lineage or media is wrapped, with each absent part written', () => {
     const capture = snapshot()
     const [lotA] = capture.lots
     const material = materialize(capture, [lotA.id])
-    const lotBytes = material.subjects.find((value) => value.subjectId === lotA.id)!.bytes
-    const parsed = JSON.parse(lotBytes.toString('utf8'))
-
-    assert.strictEqual(parsed.version, 'manual-lot-review/1')
-    assert.strictEqual(parsed.effectiveQuantity.value, '17.000001')
-    assert.strictEqual(canonical(parsed), lotBytes.toString('utf8'))
-    for (const subject of material.subjects) {
-      assert.ok(subject.digest.equals(subject.factDigest))
+    const document = (subjectId: string | null) => {
+      const subject = material.subjects.find((value) => value.subjectId === subjectId)!
+      const text = subject.bytes.toString('utf8')
+      assert.strictEqual(canonical(JSON.parse(text)), text)
+      return JSON.parse(text)
     }
+
+    const lot = document(lotA.id)
+    assert.deepEqual(Object.keys(lot), ['dispositions', 'facts', 'predecessorLotIds', 'version'])
+    assert.strictEqual(lot.version, 'manual-subject-review/3')
+    assert.deepEqual([lot.dispositions, lot.predecessorLotIds], [[], []])
+    assert.strictEqual(lot.facts.version, 'manual-lot-review/3')
+    assert.strictEqual(lot.facts.effectiveQuantity.value, '17.000001')
+    assert.deepEqual(lot.facts.captureContext, [])
+    for (const field of ['stageInputs', 'mediaDigest', 'supplierDraft', 'locationSource']) {
+      assert.isNull(lot.facts[field], field)
+    }
+    // Apply reads this key's presence to find the lots that take a draft location.
+    assert.notProperty(lot.facts, 'locationDraft')
+
+    const part = document(lotA.part_subject_id)
+    assert.strictEqual(part.facts.version, 'manual-part-review/2')
+    assert.deepEqual([part.facts.captureContext, part.facts.mediaDigest], [[], null])
+
+    const selection = JSON.parse(material.bytes.toString('utf8'))
+    assert.strictEqual(selection.version, 'manual-selection/3')
+    assert.deepEqual(selection.records, { locations: [], companies: [] })
   })
 
   test('an empty note is not supporting evidence; a human note, Part note or predecessor note is', () => {
@@ -169,7 +187,7 @@ describe('operator-review-model', () => {
     assert.ok(!afterRetirement.warnings.some((value) => value.code === 'possible_duplicate_part'))
   })
 
-  test('a current dismissal seals /3 bytes, changes the review digest and goes stale with the facts', () => {
+  test('a current dismissal is sealed, changes the review digest and goes stale with the facts', () => {
     const capture = snapshot()
     const lotB = capture.lots[1]
     const raised = materialize(capture, [lotB.id])
@@ -187,7 +205,9 @@ describe('operator-review-model', () => {
     assert.strictEqual(sealed.version, 'manual-subject-review/3')
     assert.strictEqual(sealed.dispositions[0].code, 'no_supporting_evidence')
     assert.strictEqual(subject.factDigest.toString('hex'), warning.factDigest)
-    assert.ok(!subject.digest.equals(subject.factDigest))
+    const undismissed = raised.subjects.find((value) => value.subjectId === lotB.id)!
+    assert.ok(!subject.digest.equals(undismissed.digest))
+    assert.ok(subject.factDigest.equals(undismissed.factDigest))
 
     lotB.quantity = { mode: 'set', value: '24' }
     const changed = materialize(capture, [lotB.id], new Map(), dismissed)
@@ -233,7 +253,7 @@ describe('operator-review-model', () => {
     assert.match(message, /^Excluded: x+…\. Include it again to add it\.$/)
   })
 
-  test('lineage alone seals /3 bytes so a successor review never matches its predecessor', () => {
+  test('lineage alone changes the review bytes, so a successor review never matches its predecessor', () => {
     const capture = snapshot()
     const [lotA, lotB] = capture.lots
     const plain = materialize(capture, [lotB.id])

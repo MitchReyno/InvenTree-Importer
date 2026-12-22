@@ -112,7 +112,11 @@ describe('media-removal-processing', () => {
       resolveMediaInputs(client, fixture.config, batchId, [led.id]),
     )
     assert.deepEqual(inputs.versions, [])
-    assert.strictEqual(inputs.context, undefined, 'its evidence note leaves new inputs too')
+    assert.deepEqual(
+      inputs.context,
+      { groups: [], evidenceNotes: [] },
+      'its evidence note leaves new inputs too',
+    )
     const unchanged = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
     assert.ok(unchanged.input_bytes.equals(frozen.input_bytes))
     assert.ok(unchanged.input_bytes.toString('utf8').includes(tray.version))

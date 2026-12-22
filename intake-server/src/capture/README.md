@@ -41,7 +41,7 @@ Splits copy explicit context; conflicting merged context becomes unknown rather 
 Group rename/retirement and per-evidence notes are append-only. `move_many` and `ungroup` serialize under the existing Capture/media locks and commit all memberships together.
 Ungroup retires active presentation without deleting originals, links, group identities or historical instructions. Current group notes reuse Capture's versioned instruction authority and reject writes to retired groups under the shared Capture lock.
 
-Relevant group labels/notes and evidence notes enter additive `media-inputs/3` manifests. Existing /1 and /2 bytes remain decodable; Part attachments still cannot enter Processing.
+Relevant group labels/notes and evidence notes enter the `media-inputs/3` manifest, whose context lists are empty when none is relevant. Part attachments cannot enter Processing.
 Capture context materializes as bounded untrusted human notes with retained IDs/actors/versions. Group/evidence note text remains verbatim with scope/version sealed separately in the media descriptor.
 Review fact/media digests invalidate stale dependencies. Native prompts receive only scoped retained context; no new tool/provider or execution capability is granted.
 Interpreted media and compiled HTTP validation share the same exact int64 bound.

@@ -156,10 +156,10 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - RED: document-bytes tests whose expected values are built independently of `materialize` (absent parts written, the subject always wrapped); a selected media input with no relevant context written as `/3` with empty context. Both fail today. The existing Part-attachment refusal test keeps passing.
 - Starting points for the derivation: the producers in `review/model.ts` and `media/inputs.service.ts`, the schemas in `contracts/src/media.ts`, and every reader of the review, selection and manifest bytes, by content and by digest.
 
-- [ ] 8.1 Derive, including the presence search on every field D2 makes required.
-- [ ] 8.2 RED tests.
-- [ ] 8.3 Remove the forks and the older manifest schemas; regenerate contracts and confirm `openapi.json` is unchanged; rewrite pinning and mixed tests.
-- [ ] 8.4 Update docs; run the common gates and the files the derivation names.
+- [x] 8.1 Derive, including the presence search on every field D2 makes required.
+- [x] 8.2 RED tests.
+- [x] 8.3 Remove the forks and the older manifest schemas; regenerate contracts and confirm `openapi.json` is unchanged; rewrite pinning and mixed tests.
+- [x] 8.4 Update docs; run the common gates and the files the derivation names.
 
 ## 9. Capture snapshot fields
 
