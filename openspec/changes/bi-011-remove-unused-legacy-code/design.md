@@ -17,7 +17,7 @@ Owners touched: Processing and agents (`intake-server/src/processing`, `agents`)
 
 ### D1. One PR per family, ordered by what it waits for
 
-Each PR removes one family and is landable alone: it compiles, passes its tiers and leaves the specs true of the code. The table in the proposal gives the order; the PR delivery map in [tasks](tasks.md) gives branches and gates. PR-A is the delivered guest-protocol rule (#1144).
+Each PR removes one family and is landable alone: it compiles, passes its tiers and leaves the specs true of the code, except for the effects lag Mitch accepted (D8, Q5). The table in the proposal gives the order; the PR delivery map in [tasks](tasks.md) gives branches and gates. PR-A is the delivered guest-protocol rule (#1144).
 
 Rejected: one sweep PR after every prerequisite (waits for five changes, conflicts with every refactor), and grouping by package (a contract version and its server branches must go together or neither compiles).
 
@@ -29,11 +29,11 @@ For the byte-keeping forks, the document keeps its newest version identifier and
 
 | Document                                  | Kept version                | Always present                                                                       |
 | ----------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------ |
-| Lot review facts                          | `manual-lot-review/3`       | `stageInputs`, `mediaDigest`, `captureContext`, location and supplier drafts, location source |
-| Part review facts                         | `manual-part-review/2`      | `mediaDigest`, `captureContext`                                                      |
-| Review subject                            | `manual-subject-review/3`   | Always wrapped, with empty dispositions and predecessor lots                         |
-| Selection                                 | `manual-selection/3`        | `records`, media digests                                                             |
-| Media input manifest (`contracts/src/media.ts`) | `media-inputs/3`       | `context`, empty when the selection has no relevant group or evidence note           |
+| Lot review facts (`review/model.ts:474-494`) | `manual-lot-review/3`    | `captureContext` (`[]`), `stageInputs`, `mediaDigest`, `locationDraft`, `supplierDraft` and `locationSource` (each `null` when absent; `locationSource` is `null` for a lot, batch or unresolved source) |
+| Part review facts (`:453-462`)            | `manual-part-review/2`      | `captureContext` (`[]`), `mediaDigest` (`null`)                                       |
+| Review subject (`retain`, `:298-347`)     | `manual-subject-review/3`   | Always wrapped, with empty `dispositions` and `predecessorLotIds`; the fact digest that dismissals key on is unchanged in meaning |
+| Selection (`:690-707`)                    | `manual-selection/3`        | `records` (`{ locations: [], companies: [] }` when empty). The version no longer depends on media, which `/2` only signalled. The in-memory material keeps its shape |
+| Media input manifest (`media/inputs.service.ts:243-255`, `contracts/src/media.ts:752-782`) | `media-inputs/3` | `context`, with empty `groups` and `evidenceNotes` when nothing is relevant (the schema has no `minItems`) |
 | Capture snapshot (PR-I)                   | Unversioned snapshot fields | Part `location`, `settings_intent`, `setting_notes`, `reference_drafts`, `catalogue_drafts`, `creation_notices`, `group_locations`, forming fields, `retired`, `stock`, `evidence_observations` |
 
 Keeping the newest identifier is valid because each newest version already admits every case (for `media-inputs/3`, the contract requires `context` and allows any destination). If implementation finds a newest schema that cannot express the empty case (for example a `minItems`), that PR bumps the family to a new version instead and records it in `notes.md`.
@@ -45,7 +45,7 @@ Rejected: bumping every family to a fresh version. It adds contract churn for no
 The brief's search was run for every family (see "Spec dispositions"). Each hit is one of:
 
 - **Delta here.** The requirement is in no other active change's delta. This change holds the MODIFIED or REMOVED block now, and PR-Z syncs it.
-- **Deferred.** Another active change's delta holds the requirement. This change does not edit that change; the code removal may still land, because the requirement then describes a state no configuration reaches (no `/6` batch exists after BI-077's wipe, no deployment before `/4` after BI-042 PR-E). PR-Z adds the delta once the holder has synced, or records that the holder dropped the text itself.
+- **Deferred.** Another active change's delta holds the requirement. This change does not edit that change; the code removal may still land, because the requirement then describes a state no configuration reaches (no `/6` batch exists after BI-077's wipe). The one exception is effects (D8): PR-K and PR-L wait for BI-042 to sync, and the remaining holder, BI-043, drops `/1`–`/3` in its own rework (Q5), so the main spec trails the code until BI-043 syncs. PR-Z adds the delta once the holder has synced, or records that the holder dropped the text itself.
 - **Unaffected,** with the reason.
 
 Retired scenarios keep their headings and state the behaviour after the removal, because the validator refuses a MODIFIED block that drops a scenario (as in BI-069).
@@ -80,21 +80,47 @@ PR-J gives Capture one read that returns the batch's effective context derived f
 
 Lot-level `capture_context` rows (`subject_id` set) are the lot's own context, not a derived copy, and stay. PR-J's first task confirms that no lot-level reader depends on the batch-level row and records the result.
 
+The same PR checks the `settings` and `defaults` capture change kinds (`contracts/src/capture.ts:99,113`). They are writes from clients before the settings intent; once an intent exists, they are refused with `settings_intent_superseded` (`capture/capture.service.ts:588-595`). No client sends them; only tests and `tests/support/manual.ts` do. They go if `batch_settings` covers every field they write (task 10.5).
+
 Rejected: keeping the row as a cache. It is a stored copy with its own staleness rule (the dual write), which is what this PR removes.
 
 ### D8. Effects: machinery first, versions second
 
 PR-K removes the cutover and activation code BI-042 PR-E left (its notes estimate about 1,800 source and 4,100 test lines), the pre-0065 readers and `executor_retained_deployment`, and replaces `0065`'s partial unique indexes with one deployment per target. PR-L then removes plans `/1`–`/3`, `bench-stock-plan/1`, `bench-media-plan/1` and the capabilities, and moves the fixtures to `/4`.
 
-`owned-fake-media/1` still runs beside `/3` and `/4` today (the `{ media: true, fourth: true }` fixture, `runner-config.ts:164`, `apply.service.ts:86-88`). PR-L's first task traces every `/4` attachment path; if `/4` still needs the media capability for any write, PR-L keeps it, records why in `notes.md`, and removes only its `/1`–`/3` uses.
+PR-K waits for BI-042 PR-Z, not only PR-E: BI-042's own `apply-execution` delta still keeps the `/2`→`/3` switch scenarios ("Switch waits for retained runs", "Verifying an earlier run after the switch") that this code serves, so deleting it first would leave BI-042 syncing a requirement for code that is gone. PR-K's first task separates the `/2`→`/3` effects activation (`operations/effects-activation*.ts`) from the external activation gate ("Apply external activation gate"), which stays, and keeps any shared helper, such as `activation-lock.repository.ts`, that the gate still reads.
+
+`/4` no longer needs `owned-fake-media/1` to send attachments: `apply.service.ts:85-88` admits `/4` media without it and `runner-config.ts:125` reads blobs for any capability that admits `stock_attachment`. It survives only as a field the `pnpm dev` profile must carry (`dev/state.ts:259`, `runner-config.ts:117-120,164`, `runner-main.ts:30`). PR-L removes it with `/1`–`/3`: the dev profile stops writing it, `dev/state.ts` refuses a profile that still names it, and a developer on an earlier mock namespace starts a fresh one, as BI-042 PR-E already requires for one from before `/4`.
+
+The `/3` stage-effects code is not legacy: `/4` stage effects (datasheet fills, Part images, parameter fills) run through it (BI-042 notes, "A `/4` stage effect whose Part was deleted", #632). PR-L keeps `stage-effects-plan.ts` and `stage-effects-scope.ts` and changes only their `/3`-only version tests.
 
 ### D9. Read-level negotiation goes with its requirements
 
-PR-O removes `api/read-level.ts`, the request header and every "older server" fallback, and makes the fields required in `contracts`, only after BI-032 has synced (its scenario "A build that doesn't read continuations") and BI-040 has finished task 19.5. It also takes the other contract fields marked "absent from older servers" (`settings_revision`, `paused`, `attempt_id`, `seq`) after confirming each is always sent. `update_required` stays.
+PR-O removes `api/read-level.ts`, `READ_LEVEL` and its header (`contracts/src/client-level.ts:16-17`), and every "older server" fallback, and makes the fields required in `contracts`, only after BI-032 has synced (its scenario "A build that doesn't read continuations") and BI-040 has synced (its `app-settings` scenario "A tab left open across the update", from task 19.5, which is done). It also takes the other contract fields marked "absent from older servers" (`settings_revision`, `paused`, `attempt_id`, `seq`) after confirming each is always sent.
 
-### D10. Rotated regions need a decision first
+What stays (Mitch, 2026-12-22): the `legacy` server mode in `frontend/src/test/app-feature.tsx` and the tests that use it, in `App.bootstrap.feature.test.tsx`, `App.restore-handoff.feature.test.tsx` and `App.restore-boundary.feature.test.tsx`. That mode models a rollback to a build from before database histories: `legacyReply` drops `history_id` and the history header and changes nothing else. Read levels are a different mechanism (an older tab reading a newer server), and none of the fields PR-O makes required is on the health, bootstrap or Capture reads those tests drive, so they pass unchanged. PR-O therefore keeps, untouched:
 
-`documentary-rotated-region/1` cannot move to `bench-intake-view/2`, whose straightening is bounded at 15° (`VIEW_MAX_STRAIGHTEN_MILLIDEGREES`), while "Media immutable derived crops" requires oblique selections (scenario "Rotated region"). PR-N is planned for either answer to Q2 and starts only once Mitch picks one.
+- `CLIENT_LEVEL`, `HISTORY_HEADER`, `UPDATE_REQUIRED_HEADER` and the server's write gate (`api/client-level.ts`, including `hasMismatchedHistory` and the receipt replay for history-less requests);
+- the frontend's handling of a reply without a history (the unmarked fallback read and the `update_required` latch);
+- `legacyReply` and every `server.legacy` test.
+
+PR-O runs those three files unchanged as its guard. Limit, accepted with Q3: after PR-O, a tab rolled back to a server older than PR-O's fields fails schema validation on the Processing, sessions, agents and Match reads that carried them; only the bootstrap and Capture paths the legacy tests cover keep working.
+
+### D10. Operator rotated crops become `bench-intake-view/2`
+
+Mitch chose on 2026-12-22 to extend `/2` with arbitrary rotation (Q2). Both recipes already share the sampler: a `/2` view cuts its window with `sampleRotatedWindow` (`media-decoder/src/view-pixels.ts`), the function `documentary-rotated-region/1` uses (`rotated-region.ts`). So the extension is a wider angle, not a new field.
+
+- **Contract.** `/2` gets its own geometry, `MediaLitViewGeometry`, equal to `MediaViewGeometry` except that `straighten_millidegrees` is an integer with `exclusiveMinimum: -45000` and `maximum: 45000` (`VIEW_MAX_TURN_MILLIDEGREES = 45_000`). `bench-intake-view/1`, used for question figures, keeps `MediaViewGeometry` and its 15° bound, which "Questions carry pictures" requires. The recipe's other fields are unchanged.
+- **One recipe per rotation.** Any rotation is `quarter_turns × 90°` plus a further angle in (−45°, 45°]. The bounds make that pair unique, so a rotation has one canonical byte form under `canonicalMedia`.
+- **From the crop dialog's frame.** The frame is a centre, a size W × H and a window angle θ (`frontend/src/media/crop-model.ts:22-50`). The window angle of `/2` is −s (`samplingWindow` in `view-pixels.ts`), and a quarter turn is a clockwise `sharp.rotate(90)` after the cut. So the dialog picks q and s with s + 90000·q ≡ −θ (mod 360000) and s in (−45000, 45000]. The region's size before quarter turns is W × H when q is even and H × W when q is odd. Its integer origin is the centre minus half that size, rounded. This moves the centre by at most half a pixel, where the `/1` recipe kept micropixels. The output size is the rounded window size, as both recipes compute it now.
+- **Light.** An operator crop carries neutral light (`white_balance: false`, `contrast_clip_permille: null`, `gamma_thousandths: null`, `sharpen: false`). `applyLight` returns the image unchanged for that (`media-decoder/src/light.ts:390-397`).
+- **Bounds and what is refused.** `viewLayout` keeps its corner guard for agent crops, which may shrink. For the turned window, `/2` replaces the check that the unturned region box lies on the page with a check that the window's centre lies on the page. At 45° a turned window can sit inside the page while its unturned box does not, so the old check would refuse valid selections. The `derive` command (`media/edit.service.ts:110-131`) accepts a `/2` recipe and refuses it with `invalid_recipe_source` (409) when its source page does not match (`page_width` and `page_height` now) or when `viewLayout(recipe, 'full').guard < 1`. So a saved operator crop is exactly the selection drawn. The dialog limits the frame to the page so this refusal is a safety net, not a normal path. A light setting other than neutral stays allowed but is not offered.
+- **Decoder.** `decode.ts` derives `/2` through `deriveLitCrop`, as for Images crops. The `documentary-rotated-region/1` branch, `decodeRotatedRegion` and `rotatedMediaRegion` go. `sampleRotatedWindow` stays, because `view-pixels.ts` uses it.
+- **Frontend.** `cropRecipe` builds the `/2` recipe. `sameRotatedRecipe` compares `/2` recipes. `MediaCropDialog.tsx:116-120` matches `bench-intake-view/2`. Reopening a saved crop converts the recipe back to a frame with the inverse of the rule above.
+- **Readers of `/2`** that might take an operator crop for an Images crop: `media/projection.ts:74` and `image-selections.service.ts:75` parse by version only. Provenance comes from the derivation and image-selection tables, so neither changes meaning. PR-N's first task re-runs this search.
+- **Parity.** Before deleting the old recipe, a test renders frames at 0°, 7°, 45°, 90°, 130° and 300° both ways and compares the pixels. The interpolation is the same; the only expected difference is the half-pixel origin rounding.
+
+PR-N follows PR-M, because both edit `MediaRecipe`, `requireMediaRecipeBounds` and `decode.ts`.
 
 ## Spec dispositions
 
@@ -120,6 +146,7 @@ Searches run on 2026-12-22 over `openspec/specs` and every active change's delta
 | `processing-coordination` "Processing start command"                           | MODIFIED  | PR-G | The earlier-input start and Inventory go                                                      |
 | `processing-match` "Approval checks the latest search"                         | MODIFIED  | PR-G | No configuration changes from not sealing `/7` to sealing it                                   |
 | `approval-preparation` "Confirmed images and gap fills become effects"         | MODIFIED  | PR-G | The retained `/6` lot on effects `/3` cannot exist                                            |
+| `capture-media` "Media immutable derived crops"                                | MODIFIED  | PR-N | Any rotation as quarter turns plus an angle within 45°; operator crops lie on the page (D10)  |
 
 ### Deferred spec deltas
 
@@ -137,17 +164,19 @@ PR-Z adds each once its holder has synced, unless the holder has removed the tex
 | `provider-runtime` "Provider default sealed at queue time" ("No default saved")                              | BI-040                                                   | Rewrite for `/7`, where a lot waits unclaimed (PR-G); BI-077 records the same         |
 | `processing-agent-sessions` "VM turns carry their raw output" ("A direct guest turn")                         | BI-029                                                   | Remove the scenario (PR-F)                                                            |
 | BI-034's ADDED "A `/6` proposal with a superseded source is stored stale" and its `/6` and plain-guest manifest scenarios in `shared-vm-execution` | BI-034 | BI-034 should drop them before it syncs, since its PR-E is no longer needed; otherwise PR-Z removes them |
-| `apply-execution` "Apply supported capability scope" (effects `/1`–`/3`, the `/2`→`/3` switch scenarios, `owned-fake-stock/1`, `owned-fake-media/1`) | BI-042, BI-043 | Rewrite for `/4` and later only (PR-K, PR-L); BI-043's delta still lists `/1`–`/3` (Q5) |
+| `apply-execution` "Apply supported capability scope" (effects `/1`–`/3`, the `/2`→`/3` switch scenarios, `owned-fake-stock/1`, `owned-fake-media/1`) | BI-042, BI-043 | PR-K and PR-L wait for BI-042 PR-Z. BI-043's rework drops `/1`–`/3` and the switch scenarios from its delta (Q5), so its sync corrects the main spec; until then the spec names versions the code refuses (accepted lag). If BI-043 no longer holds it by PR-Z, PR-Z adds the delta |
 | `inventory-target-protection` "Target effect capability gating" (first and third effects version scenarios) | BI-042, BI-043 | Same (PR-L)                                                                      |
-| `changes-commit` "Added" (import-reference check before `/4`)                                                 | BI-042                                                   | Remove the before-`/4` condition (PR-L)                                               |
+| `changes-commit` "Added" (import-reference check before `/4`)                                                 | BI-042                                                   | Free once BI-042 syncs: PR-L writes the delta removing the before-`/4` condition    |
 | `processing-agent-sessions` "Resume idle sessions for pending input" ("Chat during the cutover drain")        | BI-072                                                   | The scenario already says no fence exists; recheck after PR-B drops the fence table    |
 | `shared-vm-execution` "Relays carry concurrent turns", "Relays start guests only on demand", "Read-only provider sign-in status", "Model lists read without a provider turn" (older guest images) | BI-040, BI-034 | Unaffected by PR-C (D5); PR-D rechecks the rollback scenarios |
 | `processing-agent-sessions` BI-032 "Every surface renders the session's continuation" ("A build that doesn't read continuations") | BI-032 | Remove with the read levels (PR-O); PR-O waits for this sync |
+| `app-settings` "Model list read again by hand" ("A tab left open across the update") | BI-040 | Remove the read-level clause with PR-O, which waits for this sync |
 | `live-updates` "Live authorized channel" ("Protocol mismatch" names `/1` and `/2`)                            | BI-028                                                   | Unaffected: the refusal stays, with a test using another version                      |
 
 ### Unaffected hits
 
-- `capture-media` "Media immutable derived crops": unaffected by PR-M (`documentary-crop/1` has no producer and no scenario names it; "Crop then rotate" holds for `/2`). PR-N's delta depends on Q2.
+- `capture-media` "Media immutable derived crops": unaffected by PR-M (`documentary-crop/1` has no producer and no scenario names it). PR-N's delta is written (see above).
+- `processing-agent-sessions` "Questions carry pictures": unaffected; question figures keep `bench-intake-view/1` and its 15° bound (D10).
 - `processing-agent-sessions` "VM web tool sessions run under the stage profile": its refusal of `shared-vm-agent/2` and `/3` stays, tested through the configuration check, without profile rows.
 - `processing-agent-sessions` "Legacy conversation compatibility": applies to any pre-policy conversation, not a retired version.
 - `processing-match` "Lots the operator adds", "Processing › Match"; `processing-stage-pipeline` "Evidence-based currentness", "Identify first when nothing can be searched"; `processing-agent-sessions` "Typed stage outputs": their "`/7`" or "configuration that seals `/7`" conditions stay true of every batch. Simplifying them is optional wording.
@@ -176,7 +205,7 @@ Persisted state this change alters. "After" is the state once the owning PR has 
 | Batch-level `capture_context` (`subject_id IS NULL`)                      | Context derived from the settings intent                    | Nothing (D7)                                      | Wipe                                           | Nothing; readers derive from the intent | No derived copy is stored                                                 | PR-J |
 | `agent_settings` rollback columns (provider, authentication, model)       | Selection for a build before independent providers          | Dropped                                           | Migration                                      | Nothing                                | Per-provider settings only                                               | PR-D |
 | `executor_deployment` rows and `capability` CHECK; `0065` partial indexes; `executor_retained_deployment`, `executor_effects_cutover`, `executor_effects_switch` | Deployments and the `/2`→`/3` cutover | PR-K drops cutover and retained state; PR-L deletes `/1`–`/3` rows and narrows the CHECK | Migrations (D6) | Execution, review | One deployment per target; capabilities `/4` and later | PR-K, PR-L |
-| `media_version` and derived recipe bytes, `processing_figure_render`      | Derived image recipes                                       | Media, decoder                                    | Wipe                                           | Decoder, figures                       | PR-M: no `documentary-crop/1` (and `bench-intake-view/1` if folded). PR-N: per Q2 | PR-M, PR-N |
+| `media_version` and derived recipe bytes, `processing_figure_render`      | Derived image recipes                                       | Media, decoder                                    | Wipe                                           | Decoder, figures                       | PR-M: no `documentary-crop/1`. PR-N: operator crops are `bench-intake-view/2`; no `documentary-rotated-region/1`. Question figures keep `bench-intake-view/1` | PR-M, PR-N |
 
 Authority and effects: no PR adds a write. Deleting retired deployment rows removes local records of owned-fake targets only; it never undoes a remote write, and no designated `inventree-effects/` deployment is touched. The schema compatibility gate still refuses startup on a migration mismatch.
 
@@ -197,20 +226,20 @@ Authority and effects: no PR adds a write. Deleting retired deployment rows remo
 | PR-I | Batches                                                                                                                                              | Review facts and Processing input digests change                                        |
 | PR-J | Batches                                                                                                                                              | Batch-level context rows go; review and input digests change                            |
 | PR-K | Batches; `executor_retained_deployment`, `executor_effects_cutover`, `executor_effects_switch` and their deployments' claim rows                     | The tables are dropped; runs and approvals reference deployments                        |
-| PR-L | Batches; `executor_deployment` rows with `owned-fake-stock/1`, `owned-fake-media/1` (if D8 removes it), `owned-fake-effects/1`–`/3` or `bench-effects/1`–`/3`, with their `executor_target_claim` and `executor_origin_target` rows | The capability CHECK narrows |
-| PR-M | Batches                                                                                                                                              | Derived versions and figure renders may hold the removed recipes                        |
+| PR-L | Batches; `executor_deployment` rows with `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`–`/3` or `bench-effects/1`–`/3`, with their `executor_target_claim` and `executor_origin_target` rows; the `pnpm dev` mock namespace, whose profile names `owned-fake-media/1` (start a fresh one, D8) | The capability CHECK narrows; `dev/state.ts` refuses the old profile |
+| PR-M | Batches                                                                                                                                              | Derived versions may hold the removed recipe                                            |
 | PR-N | Batches                                                                                                                                              | Derived versions hold rotated-region recipes                                            |
 | PR-O | None                                                                                                                                                 | Reads only                                                                              |
 
 ## Effect on other changes
 
-- **BI-077:** PR-E, PR-F and PR-G follow its PR-D. Its design D7 leaves the plain provider route here (PR-F); BI-078 expects BI-077 to remove it (Q1).
-- **BI-078:** its conditions cite "PR-A, PR-B" for the guest-protocol item and "PR-C" for the outdated-image guards, expecting `noteOutdatedLane` deleted. Here the guest-protocol item is PR-A alone (delivered), PR-C keeps the outdated report (D5), and PR-F removes the plain lane route. BI-078 should wait for PR-A, PR-C and PR-F and move `noteOutdatedLane` (Q6).
+- **BI-077:** PR-E, PR-F and PR-G follow its PR-D. Its design D7 leaves the plain provider route here, and Mitch confirmed BI-011 PR-F removes it (Q1).
+- **BI-078:** waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`, which stays (D5; Q6 decided). Its own plan is being updated in #1143.
 - **BI-079:** its PR-B and PR-C wait for "BI-011's `/6` removal", which is PR-G (and PR-F for `requirePreviewRelay`). `TODO(#386)` in `requireCurrentReliance` goes with PR-G.
 - **BI-080:** PR-G removes the `/6` opening branches in the runner; whichever lands second rebases.
 - **BI-081:** keeps `useLegacySubjectRedirect`, consistent with this plan.
-- **BI-042:** PR-E (#1145) also edits this change's README and `.openspec.yaml` conditions; whichever lands second rebases. Its notes' cutover estimate is PR-K.
-- **BI-043:** its design relies on a generalised cutover BI-042 no longer builds, and its deltas list `/1`–`/3`; see Q5.
+- **BI-042:** PR-E (#1145) has merged. What is left is the task 8 evidence, its review boxes and PR-Z (sync and archive). PR-K and PR-L wait for that PR-Z (D8). Its notes' cutover estimate is PR-K.
+- **BI-043:** its rework drops effects `/1`–`/3` from its deltas (Q5 decided), and PR-L does not wait for BI-043 to sync. Until it syncs, the main specs still name `/1`–`/3` in "Apply supported capability scope" and "Target effect capability gating", after BI-042's sync, while the code refuses them. That lag is accepted and recorded in "Deferred spec deltas".
 - **BI-034:** its PR-E is no longer needed; its `/6` requirements are in "Deferred spec deltas".
 
 ## Verification strategy
@@ -233,9 +262,9 @@ Core flows touched:
 | `review-lots-records`, `review-map`                                         | PR-E's Locations view; PR-H to PR-J's review documents           | `operator-review.integration.test.ts`, `record-edits.integration.test.ts`, `evidence-observations.integration.test.ts`, `App.capture-review.feature.test.tsx` |
 | `approval-prepare`, `apply-run`, `apply-attachments`, `apply-cancel-recover`, `target-protection` | PR-H's selection document; PR-K and PR-L's plans and fixtures | `manual.functional.test.ts`, `manual-runner.functional.test.ts`, `stage-preparation.functional.test.ts`, `record-effects.functional.test.ts`, `routes.preparation-tree.integration.test.ts`, moved to `/4` |
 | `capture-create-batch`, `capture-edit-lots`                                 | PR-I's snapshot fields; PR-J's context read                      | `capture.integration.test.ts`, `capture-settings.integration.test.ts`, `batch-settings-journey.functional.test.ts` |
-| `capture-media-pipeline`                                                    | PR-M and PR-N's recipes                                          | `media-renditions.functional.test.ts`, `media.spec.ts`                                                           |
+| `capture-media-pipeline`                                                    | PR-M and PR-N's recipes                                          | `media-renditions.functional.test.ts`, `media.functional.test.ts`, the decoder's `decode.renditions.test.ts` and `lit-crop.lit-view.test.ts`, and PR-N's parity test |
 | `settings-agents`, `vm-setup`                                               | PR-D's settings columns and credential import                    | `settings.service.save-receipts.integration.test.ts`, `credential-routes.integration.test.ts`                     |
-| `access-bootstrap`, `live-updates`                                          | PR-O's read levels                                               | `App.bootstrap.feature.test.tsx`, `live.integration.test.ts`                                                     |
+| `access-bootstrap`, `live-updates`                                          | PR-O's read levels                                               | `App.bootstrap.feature.test.tsx`, `App.restore-handoff.feature.test.tsx` and `App.restore-boundary.feature.test.tsx`, unchanged, with their `legacy` mode (D9), and `live.integration.test.ts` |
 
 No flow is created or retired.
 
@@ -249,14 +278,17 @@ Once real batches exist, this plan's remaining PRs must be replanned: AGENTS.md 
 
 - **Drift while PRs wait.** Several PRs wait weeks. Each re-runs the brief's search at its start, re-reads its delta against `main`, and records new hits.
 - **A newest version that cannot express the empty case** (D2): the PR bumps the family and records why.
-- **`owned-fake-media/1` still needed by `/4`** (D8): PR-L keeps it for `/4` and records why.
+- **Spec lag behind BI-043** (D8, Q5): accepted, recorded.
+- **Rollback reads after PR-O** (D9): accepted with Q3.
 - **Deferred deltas never added:** PR-Z's checklist lists each, and the archive's overlap check fails on a pending requirement.
 
-Questions for Mitch:
+Decisions by Mitch on 2026-12-22:
 
-- **Q1. Who removes the plain provider route?** This plan gives it to BI-011 PR-F, as BI-077 D7 proposes; BI-078 expects BI-077 to. Recommendation: BI-011 PR-F, so BI-077's cutover stays small; BI-078 then waits for PR-F.
-- **Q2. Rotated regions.** Either give `/2` arbitrary rotation (an angle field replacing quarter turns plus straightening for operator crops, in contracts, decoder and crop dialog; about M), or narrow "Media immutable derived crops" to quarter turns plus 15° and drop oblique operator selections. Recommendation: extend `/2`, because the crop dialog offers any angle today and narrowing removes an operator capability.
-- **Q3. The `legacy` server mode in frontend feature tests** proves an open tab survives a rollback to a build from before histories. Recommendation: remove it in PR-O, since rolling back below histories is no longer supported.
-- **Q4. Old-link redirects.** Kept, because five requirements require them. Recommendation: keep; say if they should go, and PR-O can remove the requirements and the code.
-- **Q5. BI-043's deltas** list effects `/1`–`/3` in "Apply supported capability scope" and "Target effect capability gating", and its design relies on a cutover BI-042 no longer builds. Recommendation: BI-043's rework drops `/1`–`/3`, so PR-L's delta does not wait for BI-043 to sync.
-- **Q6. BI-078's labels.** It cites PR-A and PR-B as the guest-protocol item and PR-C as deleting `noteOutdatedLane`. Recommendation: BI-078 waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`, which stays (D5).
+- **Q1. Plain provider route:** BI-011 PR-F removes it, not BI-077.
+- **Q2. Rotated regions:** extend `bench-intake-view/2` with arbitrary rotation; `documentary-rotated-region/1` then goes (D10, PR-N).
+- **Q3. `legacy` server mode:** stays, against this plan's earlier recommendation. PR-O keeps it and the history handling it tests (D9).
+- **Q4. Old-link redirects:** stay.
+- **Q5. BI-043:** its rework drops `/1`–`/3`; PR-L does not wait for BI-043 to sync.
+- **Q6. BI-078:** waits for PR-A, PR-C and PR-F and moves `noteOutdatedLane`.
+
+Open questions: none.

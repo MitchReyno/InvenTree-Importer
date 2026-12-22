@@ -5,11 +5,11 @@ x-planning:
   priority: Medium
   # Fifteen delivery PRs of S to L plus the archive, across contracts,
   # intake-server, frontend, media-decoder and tooling, several with their own
-  # migration and development wipe. PR-A is delivered (#1144).
+  # migration and development wipe.
   size: XL
   decision: Planned
-  # Each PR waits only for the item named in conditions; PR-B, PR-H and PR-M can
-  # start now, PR-C once #1144 merges.
+  # Each PR waits only for the item named in conditions; PR-B, PR-C, PR-H and
+  # PR-M can start now. PR-A is merged (#1144).
   prerequisites:
     - bi-077-move-agent-profiles-to-stage-inputs
     - bi-042-write-to-real-inventree
@@ -17,14 +17,16 @@ x-planning:
     - bi-040-save-agent-settings-together
     - bi-032-name-agent-failure-causes
   conditions: Per PR (tasks.md). The /6 removal (PR-E, PR-F, PR-G) follows
-    BI-077 PR-D and its development wipe. The effects cutover and activation
-    removal (PR-K) follows BI-042 PR-E (#1145), which provisions the `pnpm dev`
-    mock on `/4` in a fresh namespace without moving retained targets, and the
-    effects versions (PR-L) follow PR-K. The capture forks (PR-I, then PR-J)
-    and the settings rollback columns (PR-D) follow BI-071 PR-B (#1138); PR-D also
-    waits for BI-040 task 11.1. The read-level removal (PR-O) waits for BI-032
-    to sync and BI-040 task 19.5. Rotated regions (PR-N) wait for Mitch's
-    choice (design Q2). PR-Z adds the spec deltas other active changes still
+    BI-077 PR-D and its development wipe. BI-042 PR-E (#1145) has merged and
+    runs the `pnpm dev` mock on `/4` in a fresh namespace without moving
+    retained targets; the effects cutover and activation removal (PR-K) waits
+    for BI-042 to sync, because its delta still keeps the `/2`→`/3` switch
+    scenarios, and the effects versions (PR-L) follow PR-K without waiting for
+    BI-043 to sync. The capture forks (PR-I, then PR-J) and the settings
+    rollback columns (PR-D) follow BI-071 PR-B (#1138); PR-D also waits for
+    BI-040 task 11.1. The read-level removal (PR-O) waits for BI-032 and
+    BI-040 to sync. Rotated operator crops move to `bench-intake-view/2`
+    (PR-N) after PR-M. PR-Z adds the spec deltas other active changes still
     hold once each has synced.
   intent: Sweep the backend, frontend, contracts, scripts and skills for unused
     legacy code and remove it. Candidates include superseded components,

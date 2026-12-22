@@ -27,11 +27,11 @@ Every task starts by re-running the brief's search for its family (main specs an
 | 8    | Removal     | Review and media-input version forks                                        | None                                                       |
 | 9    | Removal     | Capture snapshot byte-keeping omissions                                     | #1138 merged                                               |
 | 10   | Migration of readers | Batch capture context derived from the settings intent             | Task 9 merged                                              |
-| 11   | Removal     | Effects cutover and activation; pre-0065 readers                            | BI-042 PR-E (#1145) merged                                 |
+| 11   | Removal     | Effects cutover and activation; pre-0065 readers                            | BI-042 PR-Z merged (PR-E, #1145, has merged)               |
 | 12   | Removal     | Effects plans `/1`–`/3` and the plans before them; fixtures on `/4`        | Task 11 merged                                             |
-| 13   | Removal     | `documentary-crop/1`, and `bench-intake-view/1` if `/2` can draw a page figure | None                                                    |
-| 14   | Removal     | `documentary-rotated-region/1`                                              | Mitch's answer to design Q2                                |
-| 15   | Removal     | Read-level negotiation and older-server fallbacks                           | BI-032 synced; BI-040 task 19.5 done; Mitch's answer to Q3 |
+| 13   | Removal     | `documentary-crop/1`                                                        | None                                                       |
+| 14   | Replacement | Operator rotated crops as `bench-intake-view/2`; `documentary-rotated-region/1` removed | Task 13 merged                                  |
+| 15   | Removal     | Read-level negotiation and older-server fallbacks                           | BI-032 and BI-040 synced                                   |
 | 16   | Sync and archive | Deferred deltas added, specs synced, change archived                   | Every other PR merged                                      |
 
 ## PR delivery map
@@ -48,11 +48,11 @@ Every task starts by re-running the brief's search for its family (main specs an
 | PR-H | Review and media-input forks | 8 | Review and media only; can start now | None | `main`; `refactor/bi-011-remove-unused-legacy-code-review-bytes`; `refactor(bi-011-remove-unused-legacy-code): give review and media documents one version` | Common gates; review and preparation files |
 | PR-I | Capture snapshot omissions | 9 | Same files as #1138 | #1138 merged | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-bytes`; `refactor(bi-011-remove-unused-legacy-code): always write capture snapshot fields` | Common gates; capture files |
 | PR-J | Capture intent readers moved; legacy context row gone | 10 | A migration of readers, reviewed on its own | PR-I merged | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-intent`; `refactor(bi-011-remove-unused-legacy-code): read batch context from the settings intent` | Common gates; capture, Processing and Review files |
-| PR-K | Cutover and activation machinery; pre-0065 readers | 11 | Mostly tests; changes deployment schema | BI-042 PR-E merged | `main`; `refactor/bi-011-remove-unused-legacy-code-cutover`; `refactor(bi-011-remove-unused-legacy-code): remove the effects cutover and activation` | Common gates; execution and operations files |
+| PR-K | Cutover and activation machinery; pre-0065 readers | 11 | Mostly tests; changes deployment schema | BI-042 PR-Z merged | `main`; `refactor/bi-011-remove-unused-legacy-code-cutover`; `refactor(bi-011-remove-unused-legacy-code): remove the effects cutover and activation` | Common gates; execution and operations files |
 | PR-L | Effects `/1`–`/3`, stock and media plans, old capabilities; fixtures on `/4` | 12 | Large fixture move, reviewed apart from PR-K's schema | PR-K merged | `main`; `refactor/bi-011-remove-unused-legacy-code-effects`; `refactor(bi-011-remove-unused-legacy-code): keep only effects plan 4 and later` | Common gates; apply and preparation flow tests on `/4` |
-| PR-M | `documentary-crop/1`, and `bench-intake-view/1` if foldable | 13 | Decoder and contracts only; can start now | None | `main`; `refactor/bi-011-remove-unused-legacy-code-crop-recipe`; `refactor(bi-011-remove-unused-legacy-code): remove the unproduced crop recipe` | Common gates; media-decoder tests |
-| PR-N | `documentary-rotated-region/1` | 14 | Needs a product decision | Q2 answered | `main`; `refactor/bi-011-remove-unused-legacy-code-rotated-region`; `refactor(bi-011-remove-unused-legacy-code): derive rotated selections as views` | Common gates; decoder, crop dialog and media pipeline tests |
-| PR-O | Read levels and older-server fallbacks | 15 | Waits for two other changes' requirements | BI-032 synced; BI-040 task 19.5; Q3 | `main`; `refactor/bi-011-remove-unused-legacy-code-read-levels`; `refactor(bi-011-remove-unused-legacy-code): remove read-level negotiation` | Common gates; bootstrap and live feature tests |
+| PR-M | `documentary-crop/1` | 13 | Decoder and contracts only; can start now | None | `main`; `refactor/bi-011-remove-unused-legacy-code-crop-recipe`; `refactor(bi-011-remove-unused-legacy-code): remove the unproduced crop recipe` | Common gates; media-decoder tests |
+| PR-N | Operator rotated crops as `bench-intake-view/2`; `documentary-rotated-region/1` removed | 14 | Shares `MediaRecipe`, `requireMediaRecipeBounds` and `decode.ts` with PR-M | PR-M merged | `main`; `refactor/bi-011-remove-unused-legacy-code-rotated-region`; `refactor(bi-011-remove-unused-legacy-code): derive rotated selections as views` | Common gates; decoder, crop dialog and media pipeline tests |
+| PR-O | Read levels and older-server fallbacks | 15 | Waits for two other changes' requirements | BI-032 and BI-040 synced | `main`; `refactor/bi-011-remove-unused-legacy-code-read-levels`; `refactor(bi-011-remove-unused-legacy-code): remove read-level negotiation` | Common gates; bootstrap and live feature tests |
 | PR-Z | Deferred deltas, sync and archive | 16 | Closes the change once all delivered work has merged | Every other bundle merged | `main`; `docs/bi-011-remove-unused-legacy-code-archive`; `docs(bi-011-remove-unused-legacy-code): sync specs and archive` | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm format:check`, `pnpm test:obligations`, `pnpm docs:check`, `pnpm contracts:check` when contracts change, frontend typecheck, lint, tests and build when the frontend changes, the named PostgreSQL and functional files through `pnpm db:intake test:files` (full tiers in CI), the identifier `git grep` in the PR body, impact analysis before each commit, local review rounds, CI green.
@@ -67,7 +67,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - Verification: as in #1144's body.
 - Risks and decisions: the lane check is left to task 3 (design D5).
 
-- [ ] 1.1 #1144 merged into `main` (check in the first BI-011 commit after it merges).
+- [x] 1.1 #1144 merged into `main` (`b6864d47`).
 
 ## 2. Dead tables, values, lane reads and unreachable wording
 
@@ -187,14 +187,14 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-H.
 - Outcome: each review and media-input document has one version with every field present (design D2); a Part attachment is refused by its destination (D4).
-- Scope and approach: `review/model.ts` (`lotFactsVersion`, part facts, the subject wrap, `manual-selection`), `media/inputs.service.ts`, `media/input-manifest.ts`, `processing/model.ts:288-293`, `contracts/src/media.ts` (`MediaInputsV1`, `V2`).
+- Scope and approach: `review/model.ts` (`lotFactsVersion` and the lot facts at `:474-494`, the part facts at `:453-462`, `retain`'s optional wrap at `:298-347`, `manual-selection` at `:690-707`), `media/inputs.service.ts:243-255`, `media/input-manifest.ts:39`, `processing/model.ts:288-293` (drop the version test, keep the destination test), `contracts/src/media.ts` (`MediaInputManifestV1`, `MediaInputManifestV2` and the union). Docs: `capture/README.md:44` and `processing/ARCHITECTURE.md:40,74`, which describe `/1` and `/2`. The field list per document is in design D2.
 - Prerequisites: none.
 - Acceptance: one version per document; a `/3` manifest with a Part attachment is refused with `unsupported_processing_input`.
 - TDD approach: RED: document-bytes tests for each absent part and the D4 refusal test fail or are missing today. GREEN: remove the forks.
 - Verification: common gates; `operator-review.integration.test.ts`, `manual.functional.test.ts`, `routes.preparation-tree.integration.test.ts` (`review-lots-records`, `approval-prepare`, `review-dismiss-warning`).
 - Risks and decisions: a newest schema that cannot express an empty part is bumped instead (D2).
 
-- [ ] 8.1 Re-run the search; confirm each newest version admits every case.
+- [ ] 8.1 Re-run the search (`manual-lot-review`, `manual-part-review`, `manual-subject-review`, `manual-selection/`, `media-inputs/`, `MediaInputManifest`); on 2026-12-22 only `review/model.ts` names the review versions and no decoder reads them, and the manifest readers are `processing/model.ts`, `media/input-manifest.ts` and tests. Confirm each newest version admits every case.
 - [ ] 8.2 RED: document-bytes and Part-attachment regressions.
 - [ ] 8.3 Remove the forks and the older media-input schemas; regenerate contracts.
 - [ ] 8.4 Run the common gates and the named files.
@@ -230,20 +230,21 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [ ] 10.2 Characterisation: derived context equals the stored one across the sequence.
 - [ ] 10.3 Move each reader to the derived read.
 - [ ] 10.4 RED then GREEN: stop the batch-level write; remove the two helpers.
-- [ ] 10.5 Run the common gates and the named files.
+- [ ] 10.5 The `settings` and `defaults` capture change kinds (`contracts/src/capture.ts:99,113`) and their `settings_intent_superseded` refusal (`capture/capture.service.ts:588-595`) serve clients from before the settings intent; no client sends them now, only tests and `tests/support/manual.ts`. If `batch_settings` covers every field they write, move those callers to it and remove both kinds and the refusal; otherwise record in `notes.md` which field keeps them.
+- [ ] 10.6 Run the common gates and the named files.
 
 ## 11. Effects cutover, activation and pre-0065 readers
 
 - PR delivery: PR-K.
 - Outcome: no cutover, activation, retained-deployment or bind code; one deployment per target.
 - Scope and approach: `execution/cutover-policy.service.ts`, `cutover.service.ts`, `cutover-bind.service.ts`, `cutover.repository.ts`, `review/cutover.service.ts`, `operations/effects-activation.service.ts` and `-main.ts`, `operations/retained-apply*.ts`, `activation-lock.repository.ts`, `dev/retained-grants.ts`, the pre-0065 paths in `review/runner/runner-config.ts` and `deployments.repository.ts`, their tests and support, `execution/cutover.md` and the architecture sections that cite it, `tooling/deployment/host-apply.compose.yaml`, `release.md` and `credentials.md` entries. Migration: drop `executor_retained_deployment`, `executor_effects_cutover`, `executor_effects_switch`; replace `0065`'s partial unique indexes with one deployment per target (checking `0069`'s references).
-- Prerequisites: BI-042 PR-E (#1145) merged.
+- Prerequisites: BI-042 PR-Z merged, so its `apply-execution` delta, which keeps the `/2`→`/3` switch scenarios, has synced (design D8).
 - Acceptance: a second deployment for a target is refused by the index; the remaining apply flows pass.
 - TDD approach: RED: an index test that a second deployment per target is refused fails while the partial indexes stand. GREEN: migrate and remove.
 - Verification: common gates; `manual.functional.test.ts`, `manual-runner.functional.test.ts` (`apply-run`, `apply-cancel-recover`, `target-protection`), `operations.functional.test.ts` (`operations-maintenance`).
 - Risks and decisions: the apply-execution scenarios about the `/2`→`/3` switch are deferred deltas (BI-042, BI-043).
 
-- [ ] 11.1 Re-run the search; confirm #1145 merged and list what it left.
+- [ ] 11.1 Re-run the search; confirm BI-042 has synced and list what it left. Separate the `/2`→`/3` effects activation from the external activation gate ("Apply external activation gate"), which stays, and keep any helper the gate still reads.
 - [ ] 11.2 RED: one-deployment-per-target regression.
 - [ ] 11.3 Remove the machinery, readers, tests and docs; migration.
 - [ ] 11.4 Run the common gates and the named files.
@@ -252,14 +253,14 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-L.
 - Outcome: only effects plan `/4` and later remain; fixtures default to `/4`.
-- Scope and approach: `EFFECTS_VERSIONS`, the `fourth`, `stage` and `records` flags and their branches (`effects-plan.ts`, `apply.service.ts`, `authority.service.ts`), `effects-capability.ts`, `contracts/src/manual.ts`, `bench-stock-plan/1` (`execution/plan.ts` and about 15 readers), `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1` per design D8, `preparation-tree.ts`, `IMPORT_REFERENCE_PLANS` in `RoundOutcome.tsx`, frontend fixtures; `manualFixture` defaults to `/4` and its ~194 callers drop the old options. Migration: delete retired deployments (D6) and narrow `executor_deployment.capability`.
+- Scope and approach: `EFFECTS_VERSIONS`, the `fourth`, `stage` and `records` flags and their branches (`effects-plan.ts`, `apply.service.ts`, `authority.service.ts`), `effects-capability.ts`, `contracts/src/manual.ts`, `bench-stock-plan/1` (`execution/plan.ts` and about 15 readers), `bench-media-plan/1`, `owned-fake-stock/1`, `owned-fake-media/1` (with its `pnpm dev` profile field: `dev/state.ts:259`, `review/runner/runner-config.ts:117-120,164`, `runner-main.ts:30`, `inventory/transport.ts:38`; design D8), keeping the `/3`-named stage-effects code `/4` runs through (`stage-effects-plan.ts`, `stage-effects-scope.ts`), `preparation-tree.ts`, `IMPORT_REFERENCE_PLANS` in `RoundOutcome.tsx`, frontend fixtures; `manualFixture` defaults to `/4` and its ~194 callers drop the old options. Migration: delete retired deployments (D6) and narrow `executor_deployment.capability`.
 - Prerequisites: PR-K merged.
 - Acceptance: a plan or deployment before `/4` is refused; every apply flow passes on `/4`.
 - TDD approach: RED: decoding a `bench-effects-plan/3` is refused (fails today). GREEN: remove; move fixtures, keeping each test's assertion.
 - Verification: common gates; `manual.functional.test.ts`, `manual-runner.functional.test.ts`, `stage-preparation.functional.test.ts`, `record-effects.functional.test.ts`, `routes.preparation-tree.integration.test.ts` (`approval-prepare`, `apply-run`, `apply-attachments`, `apply-cancel-recover`, `target-protection`).
-- Risks and decisions: D8's media capability check; BI-043's deltas (Q5).
+- Risks and decisions: a developer's earlier mock namespace is refused and replaced with a fresh one (design D8). The main spec trails the code until BI-043 syncs (Q5, accepted). PR-L writes the `changes-commit` "Added" delta, which is free once BI-042 has synced.
 
-- [ ] 12.1 Re-run the search; trace every `/4` attachment path (D8).
+- [ ] 12.1 Re-run the search; confirm `/4` sends every attachment without `owned-fake-media/1` (`apply.service.ts:85-88`, `runner-config.ts:125`), and list the stage-effects code `/4` shares with `/3`.
 - [ ] 12.2 RED: old-plan refusal regression.
 - [ ] 12.3 Move `manualFixture` and its callers to `/4`; run the affected files.
 - [ ] 12.4 Remove the versions, plans and capabilities; migration; regenerate contracts.
@@ -268,50 +269,57 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 ## 13. Unproduced crop recipe
 
 - PR delivery: PR-M.
-- Outcome: `documentary-crop/1` is gone; `bench-intake-view/1` is folded into `/2` if a neutral `/2` renders a page figure identically.
-- Scope and approach: `contracts/src/media.ts` (`LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRecipe`), `media-geometry.ts`, `media-decoder/src/decode.ts:387-391`, tests; for view `/1`, `media-decoder/src/view.ts`, `lit-crop.ts`, `agents/tools/figures.service.ts:176-177`.
+- Outcome: `documentary-crop/1` is gone. `bench-intake-view/1` stays: it is the current recipe for question figures (design D10, proposal non-goals).
+- Scope and approach: `contracts/src/media.ts` (`LegacyMediaRecipe` and its place in `MediaRecipe` and `MediaDerivedRecipe`), `contracts/src/media-geometry.ts` (`requireMediaRecipeBounds`'s axis-aligned branch), `media-decoder/src/decode.ts:387-395` (the extract-and-rotate path), `media-decoder/README.md`, `contracts/generated/api.d.ts` (regenerated), and the tests that build the recipe: `contracts/src/media-geometry.contract.test.ts`, `media-decoder/src/decode.renditions.test.ts`, and `intake-server/src/media/` `decoder-runner.functional.test.ts`, `media-removal.integration.test.ts`, `media.functional.test.ts` and `media-backfill.functional.test.ts`. Move those tests that need any crop to `documentary-rotated-region/1` at 0°, which PR-N then moves to `/2`.
 - Prerequisites: none.
-- Acceptance: a `documentary-crop/1` recipe is refused; question figures render as before.
-- TDD approach: RED: the decoder refuses a `documentary-crop/1` recipe (fails today); for view `/1`, a pixel comparison of `/1` and neutral `/2` on the figure fixtures decides the fold.
-- Verification: common gates; media-decoder tests per `media-decoder/TESTING.md`; contracts tests; `media-renditions.functional.test.ts` (`capture-media-pipeline`).
-- Risks and decisions: if neutral `/2` is not a no-op or marks need the view, `/1` stays and `notes.md` says why.
+- Acceptance: a `derive` naming `documentary-crop/1` is refused by the contract, and the decoder refuses it as input.
+- TDD approach: RED: a contract test that `MediaRecipe` rejects `documentary-crop/1` fails today. GREEN: remove.
+- Verification: common gates; media-decoder tests per `media-decoder/TESTING.md`; contracts tests; `media.functional.test.ts` (`capture-media-pipeline`).
+- Risks and decisions: none known. On 2026-12-22 no source outside tests produces the recipe.
 
-- [ ] 13.1 Re-run the search; confirm no producer of `documentary-crop/1`.
-- [ ] 13.2 RED: refusal regression; pixel comparison for view `/1`.
-- [ ] 13.3 Remove crop `/1`; fold view `/1` if the comparison allows.
+- [ ] 13.1 Re-run the search for `documentary-crop/1` and `LegacyMediaRecipe`; confirm no producer outside tests.
+- [ ] 13.2 RED: contract refusal regression.
+- [ ] 13.3 Remove the recipe, its decoder path and its bounds branch; move the tests; regenerate contracts.
 - [ ] 13.4 Run the common gates and the named files.
 
-## 14. Rotated regions
+## 14. Operator rotated crops as `bench-intake-view/2`
 
 - PR delivery: PR-N.
-- Outcome: per Q2, operator rotated selections are `bench-intake-view/2` (with arbitrary rotation) or limited to quarter turns plus 15°; `documentary-rotated-region/1` is gone.
-- Scope and approach: `contracts/src/media.ts`, `media-geometry.ts`, `media-decoder/src/rotated-region.ts` and `decode.ts:380-385`, `frontend/src/media/crop-model.ts`, `MediaCropDialog.tsx`; a `capture-media` delta for "Media immutable derived crops" matching the answer.
-- Prerequisites: Mitch's answer to Q2.
-- Acceptance: the crop dialog's output derives as the chosen recipe; the "Rotated region" scenario is rewritten to match.
-- TDD approach: RED: a decoder test deriving an oblique selection as the new recipe (or refusing it, per Q2) fails today.
-- Verification: common gates; decoder and crop dialog tests; `media-renditions.functional.test.ts`, `media.spec.ts` (`capture-media-pipeline`).
-- Risks and decisions: the delta is written when Q2 is answered.
+- Outcome: the crop dialog saves `bench-intake-view/2` recipes with any rotation (quarter turns plus an angle in (−45°, 45°]); `documentary-rotated-region/1`, `RotatedMediaRecipe`, `rotatedMediaRegion` and `decodeRotatedRegion` are gone (design D10).
+- Scope and approach:
+  - Contracts: `MediaLitViewGeometry` and `VIEW_MAX_TURN_MILLIDEGREES` in `contracts/src/media.ts`; `MediaLitViewRecipe` uses it; `MediaViewRecipe` (`/1`) keeps `MediaViewGeometry`. `viewLayout` checks the window's centre, not the unturned box, for `/2`. `MediaRecipe` (the `derive` command's recipe) becomes `MediaLitViewRecipe`; `MediaDerivedRecipe` drops the old recipes; `requireMediaRecipeBounds` becomes a `/2` check that the page matches and `viewLayout(recipe, 'full').guard === 1`.
+  - Server: `media/edit.service.ts:110-131` compares `page_width` and `page_height`; `media/projection.ts` parses one recipe family.
+  - Decoder: `decode.ts` drops the rotated-region branch; `rotated-region.ts` keeps `sampleRotatedWindow` only.
+  - Frontend: `frontend/src/media/crop-model.ts` (`cropRecipe`, `sameRotatedRecipe`, and the inverse that reopens a saved crop) and `MediaCropDialog.tsx:116-120`.
+  - Docs: `intake-server/media.md`, `media-decoder/README.md`.
+  - Delta: `capture-media` "Media immutable derived crops" (written).
+- Prerequisites: PR-M merged.
+- Acceptance: the delta's scenarios; a saved crop reopens to the same frame; Images `/2` crops and their corner guard behave as before.
+- TDD approach: RED: a parity test rendering frames at 0°, 7°, 45°, 90°, 130° and 300° as both recipes, comparing pixels (expected equal apart from the half-pixel origin rounding); a conversion test that every angle gives one (q, s) pair and round-trips; a `derive` test refusing a `/2` recipe whose guard is below 1. GREEN: switch the producer, then remove the old recipe.
+- Verification: common gates; decoder tests (`lit-crop.lit-view.test.ts`, `view.test.ts`, `decode.renditions.test.ts`), contracts geometry tests, crop dialog and crop-model tests, `media.functional.test.ts` (`capture-media-pipeline`).
+- Risks and decisions: centres lose sub-pixel precision (at most half a pixel). Agents may now straighten up to 45°; their stage guides still ask for at most 15°. #1121 regroups frontend components; whichever lands second rebases.
 
-- [ ] 14.1 Record Q2's answer in `notes.md`; write the `capture-media` delta.
-- [ ] 14.2 RED: decoder and dialog regressions.
-- [ ] 14.3 Implement the answer; remove the recipe.
-- [ ] 14.4 Run the common gates and the named files.
+- [ ] 14.1 Re-run the search for `documentary-rotated-region/1`, `RotatedMediaRecipe`, `rotatedMediaRegion` and every reader of `bench-intake-view/2`; confirm none infers an Images crop from the version.
+- [ ] 14.2 RED: conversion, parity and guard-refusal tests.
+- [ ] 14.3 Contract, geometry, server and decoder changes; regenerate contracts.
+- [ ] 14.4 Crop dialog and crop model produce and reopen `/2`.
+- [ ] 14.5 Remove the old recipe and its code; update docs; run the common gates and the named files.
 
 ## 15. Read levels and older-server fallbacks
 
 - PR delivery: PR-O.
-- Outcome: no read-level negotiation; the fields it withheld are required; the frontend has no older-server fallback; per Q3, the `legacy` server mode is gone.
-- Scope and approach: `intake-server/src/api/read-level.ts` and its header, `contracts/src/client-level.ts`, the fields it strips, `settings_revision`, `paused`, `attempt_id`, `seq` after confirming each is always sent; `frontend/src/agents/model-catalog.ts:199-201`, `processing/continuation.ts:55-61`, `processing/session-history.ts:457-464`, `ProcessingJobCard`; `frontend/src/test/app-feature.tsx` and its three feature tests per Q3. Remove BI-032's "A build that doesn't read continuations" in a delta.
-- Prerequisites: BI-032 synced; BI-040 task 19.5 done; Q3 answered.
-- Acceptance: every read returns the fields; `update_required` still fences an open tab from a newer server.
+- Outcome: no read-level negotiation; the fields it withheld are required; the frontend has no older-server fallback. The `legacy` server mode and the history handling it tests stay (Mitch, 2026-12-22; design D9).
+- Scope and approach: `intake-server/src/api/read-level.ts` and its callers (`attention/routes.ts`, `processing/routes.ts`, `agents/routes.ts`, `header/routes.ts`), `READ_LEVEL` and `READ_LEVEL_HEADER` in `contracts/src/client-level.ts`, the fields it strips, and `settings_revision`, `paused`, `attempt_id` and `seq` after confirming each is always sent; `frontend/src/agents/model-catalog.ts:199-201`, `processing/continuation.ts:55-61`, `processing/session-history.ts:457-464` (which `ProcessingJobCard.tsx` reads). Docs: `agents/catalogue.md`, `agents/diagnostics.md`. Not touched: `CLIENT_LEVEL`, `HISTORY_HEADER`, `UPDATE_REQUIRED_HEADER`, `api/client-level.ts`, the frontend's history-less fallback and `update_required` latch, and `legacyReply` in `frontend/src/test/app-feature.tsx`. Deltas: BI-032's "A build that doesn't read continuations" and BI-040's "A tab left open across the update", once both have synced.
+- Prerequisites: BI-032 and BI-040 synced.
+- Acceptance: every read returns the fields; the `server.legacy` tests in `App.bootstrap.feature.test.tsx`, `App.restore-handoff.feature.test.tsx` and `App.restore-boundary.feature.test.tsx` pass unchanged.
 - TDD approach: RED: a contract test that each field is required fails today.
-- Verification: common gates; `App.bootstrap.feature.test.tsx` (`access-bootstrap`), `App.restore-boundary.feature.test.tsx`, `live.integration.test.ts` (`live-updates`).
-- Risks and decisions: none beyond the conditions.
+- Verification: common gates; the three feature files above (`access-bootstrap`), `live.integration.test.ts` (`live-updates`).
+- Risks and decisions: a tab rolled back to a server older than these fields fails validation on Processing, sessions, agents and Match reads (design D9, accepted with Q3).
 
-- [ ] 15.1 Re-run the search; confirm the conditions and Q3.
+- [ ] 15.1 Re-run the search; confirm both syncs and that none of the fields is on a health, bootstrap or Capture read.
 - [ ] 15.2 RED: required-field contract tests.
-- [ ] 15.3 Remove the negotiation, fallbacks and per Q3 the `legacy` mode; regenerate contracts.
-- [ ] 15.4 Run the common gates and the named files.
+- [ ] 15.3 Remove the negotiation and fallbacks; write the two deltas; regenerate contracts.
+- [ ] 15.4 Run the common gates and the named files, including the three `legacy`-mode feature files unchanged.
 
 ## 16. Sync specs and archive
 
