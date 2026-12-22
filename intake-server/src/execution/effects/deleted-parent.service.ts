@@ -72,6 +72,7 @@ export async function settleDeletedParent(
     parent.read,
     recovery,
   )
+  // TODO(#1153): an effect whose own record is gone but whose parent still exists never settles.
   const model = parent.kind === 'get_part' ? 'Part' : 'StockItem'
   if (!read || !recordGone(read.status, read.bytes, model)) {
     return

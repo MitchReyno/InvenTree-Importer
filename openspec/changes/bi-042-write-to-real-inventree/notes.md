@@ -159,7 +159,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
   - **Recommendation (2026-12-22T02:29+11:00, task 8):** don't build an "attach anyway" release before external writes. In the qualification, each photo was sent about a second after its link when nothing interrupted the run, so the hold arises only after an interruption. `dependencyReady` (`effects-state.service.ts`) holds the photo while the latest inspection of its stock line or link is `missing_or_changed` (the lot was used or changed) or `unavailable` (the reply was unreadable). An unavailable inspection holds it only until a later one matches; a used lot holds it for good. The stock item and its key are still right in that case, the run shows `settled_incomplete`, and the fix is one manual attach in InvenTree. Record it as a backlog item, to build if operators report it. Neither hold was exercised on the real server.
-- \#1153 (merged code): a create left unknown with its PK, whose own record is then deleted, never settles, since `inspectKnownEffect` records only that it is missing. Found by reading the code during the #632 fix; not reproduced. Marked `TODO(#1153)` in `effects-apply.service.ts`.
+- \#1153 (merged code): an effect left unknown with its PK, whose own record is then deleted, never settles. It covers a create, since `inspectKnownEffect` records only that it is missing (found by reading the code during the #632 fix; not reproduced), and an attachment, datasheet or parameter fill whose Part or stock item still exists, since `settleDeletedParent` needs both gone (`deleted-part-effects.integration.test.ts` shows it staying unknown). Marked `TODO(#1153)` in `effects-apply.service.ts` and `deleted-parent.service.ts`.
 - \#1149: the local stack's seed failed twice with `inventree_dev_seed_import_failed` on a freshly reset server and then succeeded (see "Unexpected challenges"). The tooling discards the importer's output, so the cause is unknown. Filed as #1149 (Low); a reproduction with the output kept is the next step. Marked `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 - A barcode applied between the item read and the link, or after a lost link's read-back and before it lands, is overwritten (deferred limit; design "Risks and open decisions"). The same late landing can follow the scan an operator's `settle_without_link` runs before it records the settle, which the Added view tells the operator to check.
 - The cutover's earlier-run check does not count a `/4` `resend_link` as a pending write. It stays unreachable: no cutover from `/4` exists or is planned in this change (D8). BI-043's task 8 carries it if it switches targets from `/4`.
@@ -804,7 +804,7 @@ Codex found one blocking finding; it is fixed.
    - Accepting `unavailable` was not deliberate. It came with the `/4` attachment rule this fix extended, and no recording supports it.
    - A deleted parameter's 404 is not recorded. Its text is read from 1.5.0's source: `ParameterDetail` is the same view class as `AttachmentDetail`, whose 404 is recorded. If the real text differs, the fill stays unknown rather than settling wrongly.
 
-**What stays unknown, and why:** a record of the effect's own that InvenTree still holds, or whose read proves nothing. An orphan that reads back as sent still confirms. The rest is a deferred limit in the design's "Risks and open decisions", as is an effect whose own record is deleted while its Part stays (Related: #1153).
+**What stays unknown, and why:** a record of the effect's own that InvenTree still holds, or whose read proves nothing. An orphan that reads back as sent still confirms. The rest is a deferred limit in the design's "Risks and open decisions", as is an effect whose own record is deleted while its Part stays, which #1153 covers.
 
 **Operator text:** "Not attached" and "Not written" became "No longer in InvenTree", since the write may have landed first. The rest is true in each case that settles, now that both records are proven gone.
 
@@ -821,3 +821,16 @@ Codex found one blocking finding; it is fixed.
 - 480 seeded sequences (240 seeds under each of `/3` and `/4`), with the effect's own record deleted, edited, unreadable or left on no Part between any two calls; and the old condition put back, which the sequence test fails on in `/3` and `/4`.
 
 Found in the tests, not the fix: the fake's second Part deletion would have removed orphans, and the sequence generator reached none until a deletion and a misread write were made one event.
+
+### Second pre-review pass (#632 fix, head `ee643ce1`), 2026-12-23
+
+Made by the coordinator, on `ee643ce1`.
+
+**Checked:**
+- The proof comes from this check's own retained reply, not the stored label.
+- `unavailable`, a 200 whose content changed and a 404 that doesn't name the record all stay unknown.
+- A Part image needs only the Part's 404.
+- All four calls pass their own read: the Part attachment, the stock attachment, and the stage effects' verification and send.
+- The operator text is true in every case that settles.
+
+**Found:** nothing to change. #1153 is widened from creates to every unknown effect whose own record was deleted, including attachments, datasheets and parameter fills.
