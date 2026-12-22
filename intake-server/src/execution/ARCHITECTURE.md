@@ -119,16 +119,25 @@ The activation of a designated deployment names `targetClass: "designated"`, whi
 
 The runner binds a designated profile to its deployment's designation at start (`bindDesignatedProfile`): origin, target, context and capability must match it, and only then does the profile gain the origin the transport writes to.
 
+### The runner's writer check, cancellation and stop
+
 Before claiming each dispatch, the runner's attempt (`attemptManualDispatch`) reads `GET /api/user/me/` with the write token (`requireDesignatedWriter`).
-A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
+A user other than the designated writer (`writer_identity_changed`), an identity the server can't confirm (`writer_identity_unreadable`: no answer, 5xx, a refused token's 401, or an unreadable reply, including one that echoes the token), or a lost or refused intake database connection or a statement, lock or idle-transaction timeout (`database_unavailable`) leaves the dispatch queued and unclaimed, with nothing launched.
 The attempt records a writer reason on the queued dispatch (`safe_code`, which the run reports as `dispatch_waiting`) and returns `waiting`. A lost database is never recorded, since it can't be reported through that database; the attempt just waits.
 The runner reads its token once at start, so a replaced token takes effect only when the runner restarts.
 
 The workflow (`durableDispatch` in `review/runner/dispatch-wait.ts`) runs each attempt as a recorded DBOS step and waits with `DBOS.sleep`, from 2 s doubling to 1 min, so a restart resumes the wait and replays the attempts already made. It logs the first wait and the resumption once each (`manual_dispatch_waiting`, `manual_dispatch_resumed`).
-A start cancelled while it waits is settled without the writer: its source guard is released with apply's own role, as apply would on finding the cancel, and nothing is sent.
+
+Cancellation doesn't wait for the queue or the writer. A dispatch is revoked once a cancellation is newer than its selection (`selectionRevoked` in `cancellation.service.ts`): any cancellation for a start, a version other than the one each recovery selection recorded for a recovery.
+The runner's loop settles every revoked, unclaimed dispatch each pass (`settleRevokedDispatches`), even while a waiting dispatch holds the queue's only worker, and an attempt checks the same rule before it claims, whatever the writer check said.
+
+A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is sent, and the source is released with apply's own role through `settleRun`, which releases it only where the journal is safely settled. Until then the run shows `stopping`, with no writer reason.
+The runner takes a per-run advisory lock (`lockRunDispatchDecision`) after the dispatch row's lock and holds it through the claim, and the web's start, cancel and recover take it before the run's lock, so a cancellation lands wholly before the decision or after the claim.
 
 Permanent refusals (`apply_runner_profile_refused`, `manual_dispatch_authority_missing`, `manual_dispatch_binding_mismatch`, `verification_only_runner_not_switched`) still fail the workflow, and a dispatch already claimed is only inspected, whatever the check says.
-The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dispatch holds back the ones behind it, which need the same writer. Stopping the runner while one waits takes its 30 s drain. The runner then exits (`exitOnceStopped`), though the wait's timer is still pending, and DBOS resumes the wait at the next start.
+The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dispatch holds back the ones behind it, which need the same writer; cancelled ones are settled by the loop instead.
+
+Once the runner is signalled, an attempt claims nothing (`runner_stopping`) and leaves the dispatch queued. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
 
 Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
 It is held by an owned-disposable target like the earlier owned-fake capabilities. Tests provision it with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
@@ -157,7 +166,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a key already taken; recorded: the link refused for a key another item holds;
 - `link_item_missing` and `attachment_parent_missing`; recorded: the 404 for a deleted stock item, Part or attachment;
 - an upload over the 10 MiB limit; recorded: the refusal;
-- the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer, and a lost intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
+- the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
 - `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
 - any server other than the local stack, including the upload deadline over a slower link.
 

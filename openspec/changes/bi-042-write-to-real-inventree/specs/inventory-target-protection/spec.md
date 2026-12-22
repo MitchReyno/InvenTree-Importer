@@ -270,20 +270,21 @@ The writer token SHALL reach only the apply runner, through its private configur
 
 - **GIVEN** a designated deployment bound to user `intake-writer`, and a runner configured with a token for `admin`
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token belongs to another user, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
+- **THEN** the runner sends nothing, the run stays queued and shows that the runner's token didn't identify as `intake-writer`, and once the runner restarts holding `intake-writer`'s token again the run starts by itself and is applied once.
 
 #### Scenario: Writer identity unconfirmed
 
 - **GIVEN** a designated deployment whose server does not answer the runner's `GET /api/user/me/`, refuses its token with 401, or answers with a reply that names no user
 - **WHEN** a run starts
-- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds because the server isn't answering or refused the token
+- **THEN** the runner sends nothing, and the run stays queued, showing that the runner couldn't confirm whose token it holds, with the server not answering, a refused token or an unreadable reply as possible causes
 - **AND** once the check confirms the designated writer (after a runner restart, if the token was replaced) the run starts by itself and is applied once.
 
 #### Scenario: Cancelled while waiting for the writer
 
 - **GIVEN** a started run that is waiting because the writer check fails
 - **WHEN** the operator cancels it
-- **THEN** the run settles with nothing sent and its source released, and a later passing check does not start it.
+- **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with nothing sent and its source released, even while another run's dispatch is waiting
+- **AND** a later passing check does not start it.
 
 #### Scenario: Token never exposed
 

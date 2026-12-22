@@ -50,6 +50,21 @@ const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
 /** Changes › Added: what each approval added, what is still being checked, and what was refused. */
+/** What the batch's rounds are doing now, if one is in flight: only a running round is adding. */
+function roundsActivity(runs: ManualRunDto[]) {
+  const active = runs.filter(activeRun)
+  if (active.some((run) => run.state === 'running')) {
+    return 'Adding now'
+  }
+  if (active.some((run) => run.state === 'stopping')) {
+    return 'Stopping'
+  }
+  if (active.some((run) => run.dispatch_waiting)) {
+    return 'Waiting for the writer check'
+  }
+  return active.length ? 'Queued' : null
+}
+
 export function Added({
   batch,
   workspace,
@@ -81,6 +96,8 @@ export function Added({
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
+  const activity = roundsActivity(runs)
+
   const notIncludedReason = (lotId: string) =>
     ready.includes(lotId) ? 'Ready, not prepared yet' : 'Not prepared'
 
@@ -91,7 +108,7 @@ export function Added({
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={beingChecked ? 'warn' : 'neutral'}>{beingChecked} being checked</Pill>
         <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
-        {runs.some(activeRun) && <span>Adding now</span>}
+        {activity && <span>{activity}</span>}
       </Strip>
       <Columns>
         <Main>

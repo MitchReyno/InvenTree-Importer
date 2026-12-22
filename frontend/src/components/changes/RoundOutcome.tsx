@@ -87,11 +87,11 @@ type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 const WAITING: Record<WaitReason, (writesTo?: ApprovalTarget) => string> = {
   writer_identity_changed: (writesTo) => {
     const writer = writesTo?.writer ?? 'the designated writer'
-    return `The runner’s InvenTree token belongs to another user, not ${writer}, so nothing is sent. The round starts once the runner is restarted with ${writer}’s token.`
+    return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The round starts once the runner is restarted with ${writer}’s token.`
   },
   writer_identity_unreadable: (writesTo) => {
     const destination = approvalDestination(writesTo)
-    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Either ${destination} isn’t answering or it refused the token. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.`
+    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.`
   },
 }
 
@@ -102,6 +102,20 @@ const STATES: Record<ManualRunDto['state'], string> = {
   settled_complete: 'Added',
   settled_incomplete: 'Stopped before every record was added',
   recovery_required: 'Needs checking',
+}
+
+/** The round's status line: a queued round says what it waits for, a revoked one that it stops. */
+export function roundStatus(run: ManualRunDto) {
+  if (run.dispatch_state !== 'queued') {
+    return STATES[run.state]
+  }
+  if (run.state === 'stopping') {
+    return 'Cancelling; nothing more is sent'
+  }
+  if (run.dispatch_waiting) {
+    return 'Queued, waiting for the writer check'
+  }
+  return run.state === 'queued' ? 'Queued for the supervised runner' : STATES[run.state]
 }
 
 export const activeRun = (run: ManualRunDto) =>
@@ -169,7 +183,7 @@ export function roundSummary(run: ManualRunDto) {
   if (run.state === 'settled_complete') {
     return `${added} stock ${added === 1 ? 'item' : 'items'} added`
   }
-  return STATES[run.state].toLowerCase()
+  return roundStatus(run).toLowerCase()
 }
 
 function TargetLink({
@@ -247,7 +261,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
   return (
     <Panel id={`run-${run.run_id}`} aria-label={`Round ${run.round_number}`}>
       <Heading>
-        Round {run.round_number} · {STATES[run.state]}
+        Round {run.round_number} · {roundStatus(run)}
       </Heading>
       {run.state === 'recovery_required' && <Banner tone="warn">{recoveryNote(run)}</Banner>}
       {unstarted && (
@@ -258,7 +272,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
           </Button>
         </>
       )}
-      {run.dispatch_state === 'queued' && (
+      {run.dispatch_state === 'queued' && run.state === 'queued' && (
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>

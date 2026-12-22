@@ -86,7 +86,11 @@ export function insertRecoveryDispatch(
 export function selectLatestDispatchState(client: PoolClient, runId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ state: manualDispatches.state, safeCode: manualDispatches.safeCode })
+      .select({
+        state: manualDispatches.state,
+        safeCode: manualDispatches.safeCode,
+        recoveryBytes: manualDispatches.recoveryBytes,
+      })
       .from(manualDispatches)
       .where(eq(manualDispatches.runId, runId))
       .orderBy(desc(manualDispatches.sequence))
@@ -123,6 +127,47 @@ export function selectUndeliveredDispatches(
       )
       .orderBy(manualDispatches.sequence)
       .limit(limit),
+  )
+}
+
+/** Joined: up to `limit` queued dispatches of the runner's deployment and context, oldest first. */
+export function selectQueuedDispatches(
+  pool: Pool,
+  config: { deploymentId: string; profile: { targetId: string; contextId: string } },
+  limit: number,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({ id: manualDispatches.id, command_id: manualDispatches.commandId })
+      .from(manualDispatches)
+      .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
+      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
+      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
+      .innerJoin(
+        manualPrepareCommands,
+        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
+      )
+      .where(
+        and(
+          eq(manualPrepareCommands.deploymentId, config.deploymentId),
+          eq(manualPrepareCommands.targetId, config.profile.targetId),
+          eq(manualPrepareCommands.contextId, config.profile.contextId),
+          eq(manualDispatches.state, 'queued'),
+        ),
+      )
+      .orderBy(manualDispatches.sequence)
+      .limit(limit),
+  )
+}
+
+/**
+ * Serialises a run's dispatch decisions (claim, revoke) with its cancellations and recovery
+ * selections, which take the same lock before the run's. The runner cannot lock the run row.
+ */
+export function lockRunDispatchDecision(client: PoolClient, runId: string) {
+  return client.query(
+    "SELECT pg_advisory_xact_lock(hashtextextended('manual-dispatch:' || $1, 0))",
+    [runId],
   )
 }
 

@@ -1,6 +1,7 @@
 import {
   insertRecoveryDispatch,
   insertStartDispatch,
+  lockRunDispatchDecision,
   selectCommandDispatch,
 } from './dispatches.repository.ts'
 import { insertCommand } from '#/db/command.repository.ts'
@@ -55,6 +56,9 @@ export async function runCommand(
       async () => {
         const identity = await runIdentity(client, config, runId)
         await lockedCapture(client, config, identity.row.batch_id)
+        // Before the run's lock, as the runner takes it: a cancellation or a new recovery lands
+        // wholly before or after the runner decides a dispatch of this run.
+        await lockRunDispatchDecision(client, runId)
         const authority = await lockRun(client, runId)
         const current = await manualRunSnapshot(client, config, runId)
         if (current.revision !== input.expected_run_revision) {

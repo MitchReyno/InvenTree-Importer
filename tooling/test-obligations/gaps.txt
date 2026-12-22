@@ -699,7 +699,6 @@ intake-server/src/execution/media-source.service.ts unit-test
 intake-server/src/execution/operations.repository.ts integration-test
 intake-server/src/execution/operations.repository.ts unit-test
 intake-server/src/execution/ownership.service.ts unit-test
-intake-server/src/execution/recoveries.repository.ts integration-test
 intake-server/src/execution/recoveries.repository.ts unit-test
 intake-server/src/execution/runs.repository.ts integration-test
 intake-server/src/execution/runs.repository.ts unit-test

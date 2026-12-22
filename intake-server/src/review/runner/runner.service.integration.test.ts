@@ -5,14 +5,18 @@ import {
   attemptDispatch,
   dispatchRow,
   guardHolder,
+  hostClaimed,
   readRun,
+  recoveryDispatch,
   requestCancel,
   sentSince,
   startedDispatch,
   writer,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
-import { attemptManualDispatch } from './runner.service.ts'
+import { attemptManualDispatch, settleRevokedDispatches } from './runner.service.ts'
+import { lockRunDispatchDecision } from '#/review/dispatches.repository.ts'
+import { settlesWithin } from '@invimport/test-kit/owned'
 
 useSystemClock()
 
@@ -77,11 +81,16 @@ describe('runner.service', () => {
       )
       await requestCancel(fixture, dispatch.runId)
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+      // Until the runner settles it, the round is stopping, no longer waiting for the writer.
+      const stopping = await readRun(fixture, dispatch.runId)
+      assert.strictEqual(stopping.state, 'stopping')
+      assert.strictEqual(stopping.dispatch_state, 'queued')
+      assert.strictEqual(stopping.dispatch_waiting, undefined)
       const settled = await attemptDispatch(fixture, dispatch, writer('writer_identity_changed'))
       assert.strictEqual(settled.kind, 'decided')
       assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
         state: 'finished',
-        safe_code: null,
+        safe_code: 'dispatch_cancelled',
       })
       const shown = await readRun(fixture, dispatch.runId)
       assert.strictEqual(shown.state, 'settled_incomplete')
@@ -89,6 +98,175 @@ describe('runner.service', () => {
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
       // The writer coming back later does not start it.
       assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a cancelled start is never claimed, even when the writer check passes', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      await requestCancel(fixture, dispatch.runId)
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      // Settled as revoked, never claimed: apply was not launched for it.
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: 'dispatch_cancelled',
+      })
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+      assert.strictEqual(hostClaimed(fixture), false)
+      assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('the runner settles a cancelled run while another dispatch waits for the writer', async () => {
+    const fixture = await manualFixture()
+    try {
+      const waiting = await startedDispatch(fixture)
+      const cancelled = await startedDispatch(fixture)
+      assert.strictEqual(
+        (await attemptDispatch(fixture, waiting, writer('writer_identity_changed'))).kind,
+        'waiting',
+      )
+      await requestCancel(fixture, cancelled.runId)
+      // No attempt reaches the cancelled dispatch: the waiting one holds the queue's only worker.
+      assert.strictEqual(
+        await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+        1,
+      )
+      assert.deepEqual(await dispatchRow(fixture, cancelled.runId), {
+        state: 'finished',
+        safe_code: 'dispatch_cancelled',
+      })
+      assert.strictEqual(await guardHolder(fixture, cancelled.runId), 0)
+      // Control: the waiting dispatch is left as it is.
+      assert.deepEqual(await dispatchRow(fixture, waiting.runId), {
+        state: 'queued',
+        safe_code: 'writer_identity_changed',
+      })
+      assert.strictEqual(await guardHolder(fixture, waiting.runId), 1)
+      assert.strictEqual(
+        await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+        0,
+      )
+      // The second run's capture reads InvenTree; neither run writes.
+      const sent = await sentSince(fixture, waiting)
+      assert.deepEqual(
+        sent.filter((value) => !value.startsWith('GET ')),
+        [],
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a cancellation newer than a waiting recovery revokes it, and its settled source is released', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await recoveryDispatch(fixture)
+      assert.strictEqual(
+        (await attemptDispatch(fixture, dispatch, writer('writer_identity_unreadable'))).kind,
+        'waiting',
+      )
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+      await requestCancel(fixture, dispatch.runId)
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: 'dispatch_cancelled',
+      })
+      assert.strictEqual((await readRun(fixture, dispatch.runId)).state, 'settled_incomplete')
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+      assert.strictEqual(hostClaimed(fixture), false)
+      assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('one dispatch that cannot be read does not hold back settling the others', async () => {
+    const fixture = await manualFixture()
+    try {
+      const broken = await startedDispatch(fixture)
+      const cancelled = await startedDispatch(fixture)
+      await requestCancel(fixture, broken.runId)
+      await requestCancel(fixture, cancelled.runId)
+      // Storage damage the immutability trigger would refuse, so the trigger is set aside for it.
+      await fixture.db.pool.query('ALTER TABLE manual_dispatch DISABLE TRIGGER USER')
+      await fixture.db.pool.query(
+        "UPDATE manual_dispatch SET recovery_digest=decode(repeat('00', 32), 'hex') WHERE run_id=$1",
+        [broken.runId],
+      )
+      await fixture.db.pool.query('ALTER TABLE manual_dispatch ENABLE TRIGGER USER')
+      const failed: string[] = []
+      const failures = {
+        failed: (key: string) => failed.push(key),
+        succeeded: () => {},
+        gone: () => {},
+      }
+      assert.strictEqual(
+        await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig, failures),
+        1,
+      )
+      assert.strictEqual(failed.length, 1)
+      assert.strictEqual((await dispatchRow(fixture, broken.runId)).state, 'queued')
+      assert.deepEqual(await dispatchRow(fixture, cancelled.runId), {
+        state: 'finished',
+        safe_code: 'dispatch_cancelled',
+      })
+      // Control: without a failure run the fault is thrown.
+      await expect(
+        settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+      ).rejects.toThrow()
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a cancellation waits while the runner decides a dispatch of its run', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      const decider = await fixture.runner.pool.connect()
+      let cancelling: Promise<void> | undefined
+      try {
+        await decider.query('BEGIN')
+        await lockRunDispatchDecision(decider, dispatch.runId)
+        cancelling = requestCancel(fixture, dispatch.runId)
+        assert.strictEqual(await settlesWithin(cancelling, 500), false)
+        await decider.query('COMMIT')
+      } finally {
+        decider.release()
+      }
+      // Control: once the decision commits, the cancellation lands.
+      await cancelling
+      assert.strictEqual(
+        await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+        1,
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a stopping runner claims nothing, even once the writer check passes', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      assert.deepEqual(
+        await attemptDispatch(fixture, dispatch, writer('ok'), fixture.runner.pool, () => true),
+        { kind: 'waiting', reason: 'runner_stopping' },
+      )
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'queued',
+        safe_code: null,
+      })
+      assert.strictEqual((await readRun(fixture, dispatch.runId)).dispatch_waiting, undefined)
+      assert.strictEqual(hostClaimed(fixture), false)
       assert.deepEqual(await sentSince(fixture, dispatch), [])
     } finally {
       await fixture.dispose()

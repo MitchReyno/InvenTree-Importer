@@ -31,6 +31,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
+import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryMappingDto } from '@invimport/contracts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
@@ -406,6 +407,22 @@ function queuedWaitReason(state: string, safeCode: string | null) {
   return state === 'queued' && isWriterWait(safeCode) ? safeCode : null
 }
 
+/** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
+async function revokedDispatch(
+  client: PoolClient,
+  runId: string,
+  latest: { state: string; recoveryBytes: Buffer } | undefined,
+) {
+  if (latest?.state !== 'queued') {
+    return false
+  }
+  const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
+  if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
+    fail('retained_preparation_corrupt', 409)
+  }
+  return selectionRevoked(client, runId, recovery as string[])
+}
+
 export async function manualRunSnapshot(
   client: PoolClient,
   config: ManualConfig,
@@ -415,13 +432,17 @@ export async function manualRunSnapshot(
   const journal = await snapshot(client, runId)
   const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
-  const dispatchWaiting = queuedWaitReason(dispatchState, dispatchResult[0]?.safeCode ?? null)
+  // A revoked dispatch is stopping, not waiting: it will never start.
+  const revoked = await revokedDispatch(client, runId, dispatchResult[0])
+  const dispatchWaiting = revoked
+    ? null
+    : queuedWaitReason(dispatchState, dispatchResult[0]?.safeCode ?? null)
   let state: ManualRunDto['state'] = journal.state
   if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
     if (dispatchState === 'running') {
       state = journal.cancellationRequested ? 'stopping' : 'running'
     } else if (dispatchState === 'queued') {
-      state = 'queued'
+      state = revoked ? 'stopping' : 'queued'
     } else if (dispatchState === 'interrupted') {
       state = 'recovery_required'
     }

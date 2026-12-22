@@ -6,12 +6,17 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
 import {
   claimDispatch,
+  lockRunDispatchDecision,
   lockWorkflowDispatch,
   noteDispatchWait,
+  selectQueuedDispatches,
   selectUndeliveredDispatches,
   settleDispatch,
   settleRunningDispatch,
 } from '#/review/dispatches.repository.ts'
+import { selectCommandById } from '#/db/command.repository.ts'
+import { selectionRevoked } from '#/execution/cancellation.service.ts'
+import type { KeyedFailureRun } from '#/events/failure-run.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import {
   loadRun,
@@ -54,6 +59,9 @@ export interface ManualRunnerConfig {
 /** Dispatches one delivery pass sends at most. */
 const DISPATCHES_PER_PASS = 10
 
+/** The code on a dispatch settled because a cancellation revoked it before it was claimed. */
+const DISPATCH_CANCELLED = 'dispatch_cancelled'
+
 /** One bounded delivery pass. Scheduler ACK grants no physical ownership or new approved scope. */
 export async function dispatchManualCommands(
   pool: Pool,
@@ -68,10 +76,49 @@ export async function dispatchManualCommands(
 }
 
 /**
+ * One pass over the runner's queued dispatches, settling each that a cancellation revoked. It
+ * runs from the runner's own loop, so a cancelled dispatch settles and its source is released
+ * even while another dispatch holds the queue's only worker. With `failures`, one dispatch's
+ * failure is reported under its ID and the pass goes on to the rest; without, it is thrown.
+ */
+export async function settleRevokedDispatches(
+  pool: Pool,
+  config: ManualRunnerConfig,
+  failures?: KeyedFailureRun,
+) {
+  const queued = await selectQueuedDispatches(pool, config, DISPATCHES_PER_PASS)
+  let settled = 0
+  for (const dispatch of queued) {
+    try {
+      if (await settleIfRevokedCommand(pool, config, dispatch.command_id)) {
+        settled += 1
+      }
+      failures?.succeeded(dispatch.id)
+    } catch (error) {
+      if (!failures) {
+        throw error
+      }
+      failures.failed(dispatch.id, { dispatch_id: dispatch.id, error })
+    }
+  }
+  return settled
+}
+
+async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, commandId: string) {
+  const command = (await selectCommandById(pool, commandId))[0]
+  const payload: unknown = strictJson(command.payloadBytes.toString('utf8'))
+  return transaction(pool, async (client) => {
+    const read = await readDispatch(client, config, command.workflowId, payload)
+    return read.row.state === 'queued' && (await settleIfRevoked(client, config, read))
+  })
+}
+
+/**
  * One attempt at a dispatch, run as a durable step. A resumed step is inspection-only once the
  * dispatch was claimed; only a new explicit original-run recovery selection authorizes further
  * attempts. Before the claim, a failure that can pass leaves the dispatch queued and returns
- * `waiting`, so the workflow tries again later; nothing is launched while it fails.
+ * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch a
+ * cancellation revoked is settled, never claimed, and a stopping runner claims nothing.
  * `checkWriter` is the designated writer's identity check, replaceable only by controlled tests.
  */
 export async function attemptManualDispatch(
@@ -81,12 +128,13 @@ export async function attemptManualDispatch(
   payload: unknown,
   checkWriter: () => Promise<void> = () =>
     requireDesignatedWriter(pool, config.deploymentId, config.profile),
+  stopping: () => boolean = () => false,
 ): Promise<DispatchAttempt<StockSnapshot>> {
   const writerWait = await writerWaitReason(checkWriter)
   let retained: Retained
   try {
     retained = await transaction(pool, (client) =>
-      retainDispatch(client, config, workflowId, payload, writerWait),
+      retainDispatch(client, config, workflowId, payload, writerWait, stopping),
     )
   } catch (error) {
     if (waitReason(error) === 'database_unavailable') {
@@ -175,14 +223,19 @@ type Retained =
       readOnly: boolean
     }
 
-/** Under the dispatch row's lock: refuses, settles, waits or claims the dispatch. */
-async function retainDispatch(
+interface ReadDispatch {
+  row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
+  authority: RunAuthority
+  recoveryIds: string[]
+}
+
+/** Locks a workflow's dispatch and checks it against its command and run; a mismatch is refused. */
+async function readDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
   workflowId: string,
   payload: unknown,
-  writerWait: DispatchWait | null,
-): Promise<Retained> {
+): Promise<ReadDispatch> {
   const result = await lockWorkflowDispatch(client, workflowId)
   const row = result[0]
   if (!row) {
@@ -226,6 +279,39 @@ async function retainDispatch(
   ) {
     throw new Error('manual_dispatch_binding_mismatch')
   }
+  return { row, authority, recoveryIds }
+}
+
+/**
+ * Under the run's dispatch-decision lock, which the caller's transaction keeps until it commits:
+ * settles a queued dispatch that a cancellation revoked, launching nothing. Its source is released
+ * only where the run's journal is safely settled.
+ */
+async function settleIfRevoked(client: PoolClient, config: ManualRunnerConfig, read: ReadDispatch) {
+  const { row, authority, recoveryIds } = read
+  await lockRunDispatchDecision(client, row.run_id)
+  if (!(await selectionRevoked(client, row.run_id, recoveryIds))) {
+    return false
+  }
+  // No other dispatch of the run can need the source: the run offers no new start or recovery
+  // while its latest dispatch is queued, and checks that under this same lock.
+  await releaseSettledSource(config, authority)
+  await settleDispatch(client, row, 'finished', DISPATCH_CANCELLED)
+  await publishManualRun(client, row.run_id)
+  return true
+}
+
+/** Under the dispatch row's lock: refuses, settles, waits or claims the dispatch. */
+async function retainDispatch(
+  client: PoolClient,
+  config: ManualRunnerConfig,
+  workflowId: string,
+  payload: unknown,
+  writerWait: DispatchWait | null,
+  stopping: () => boolean,
+): Promise<Retained> {
+  const read = await readDispatch(client, config, workflowId, payload)
+  const { row, authority, recoveryIds } = read
   const original = await snapshot(client, row.run_id)
   const verificationOnly = await verificationOnlySelection(
     client,
@@ -242,6 +328,9 @@ async function retainDispatch(
   }
   const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
   const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+  if (row.state === 'queued' && (await settleIfRevoked(client, config, read))) {
+    return { ...retained, launch: false }
+  }
   if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
     await settleDispatch(client, row, 'interrupted', 'verification_only_runner')
     await publishManualRun(client, row.run_id)
@@ -264,13 +353,6 @@ async function retainDispatch(
     return { ...retained, launch: false }
   }
   if (writerWait) {
-    if (isCancelledStart(original, recoveryIds)) {
-      // Apply would send nothing for it, so it settles as apply would, without the writer.
-      await releaseCancelledStart(config, authority)
-      await settleDispatch(client, row, 'finished', null)
-      await publishManualRun(client, row.run_id)
-      return { ...retained, launch: false }
-    }
     // A database lost during the check is not recorded: the next attempt checks again.
     if (isWriterWait(writerWait)) {
       const noted = await noteDispatchWait(client, row, writerWait)
@@ -280,25 +362,26 @@ async function retainDispatch(
     }
     return { kind: 'waiting', reason: writerWait }
   }
+  if (stopping()) {
+    return { kind: 'waiting', reason: 'runner_stopping' }
+  }
   await claimDispatch(client, row, 'running')
   await publishManualRun(client, row.run_id)
   return { ...retained, launch: true, readOnly }
 }
 
-/** A start whose run was cancelled before it sent anything: apply has nothing left to send. */
-function isCancelledStart(original: StockSnapshot, recoveryIds: string[]) {
-  return (
-    recoveryIds.length === 0 &&
-    original.cancellationRequested &&
-    original.state === 'settled_incomplete'
-  )
-}
-
-/** Releases the run's source guard as apply does once a run settles, with apply's own role. */
-async function releaseCancelledStart(config: ManualRunnerConfig, authority: RunAuthority) {
+/**
+ * Releases the run's source as apply does once its journal is safely settled, with apply's own
+ * role; a source another run has reserved since is left alone.
+ */
+async function releaseSettledSource(config: ManualRunnerConfig, authority: RunAuthority) {
   const db = database(config.applyDatabaseUrl)
   try {
     await settleRun(db.pool, authority)
+  } catch (error) {
+    if (!(error instanceof Error && error.message === 'source_reserved')) {
+      throw error
+    }
   } finally {
     await db.close()
   }

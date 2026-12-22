@@ -182,9 +182,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - The "run stays queued" scenario for a changed writer was qualified on the local stack on 2026-12-23, after the #1152 fix, together with a stopped server (see "Local qualification run"). Tests cover the wait with scripted checks: `review/runner/runner.service.integration.test.ts`, `runner.service.functional.test.ts` (including a seeded sequence) and `dispatch-wait.dbos.functional.test.ts`.
 - \#1152 limits, deferred because fixing them is out of proportion to this change:
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
-  - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it, including a later cancel's settle. They all need the same writer.
-  - A recovery dispatch of a cancelled run waits for the writer like any other. Once the check passes, apply finds the cancel and sends nothing.
-  - Stopping the runner while a dispatch waits takes its whole 30 s drain.
+  - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
+  - A cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns; recorded for follow-up.
+  - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
   - While the database is down, the round keeps any earlier writer reason, or shows none.
   - A wait timer that fires between DBOS's shutdown and the runner's exit runs one attempt against a closing pool. That attempt fails, and the workflow stays `PENDING` because DBOS has stopped.
   - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
@@ -849,3 +849,56 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 - `database_unavailable` should not be stored or shown. It is now an internal wait only. `runner.service.integration.test.ts` covers a check that lost the database followed by a claim that reaches it; when the wait was recorded, the test failed.
 
 **Filed:** #1154, for a database lost after the claim.
+
+### Review round 1 (#1152 fix, reviewed head `b0d32a5b`), 2026-12-23T02:25+11:00
+
+Codex found ten blocking findings and one non-blocking. Findings 2–5 are one class: the durable wait holds the queue's only worker, so cancelling and stopping depended on it. They are fixed by three rules, each in one place, not case by case.
+
+**Rule A: cancellation is independent of the queue and the writer (findings 2, 3, 4).**
+- `selectionRevoked` (`execution/cancellation.service.ts`) decides whether a dispatch is revoked: any cancellation for a start; for a recovery, a cancellation version other than the one each of its selections recorded (`selectRecoverySelectionVersions` reads all three recovery tables).
+- `settleIfRevoked` (`review/runner/runner.service.ts`) applies it under the dispatch row's lock and the run's decision lock (`lockRunDispatchDecision`). A revoked dispatch is settled `finished` with `dispatch_cancelled`, and the source is released through apply's `settleRun`, which releases it only where the journal is safely settled and keeps it for unknown effects.
+- The runner loop calls it for every queued dispatch each pass (`settleRevokedDispatches`), whatever the queue is doing; one dispatch's failure is reported under its ID and the pass goes on. The claim calls it too, before the writer wait or the claim, so a revoked dispatch is never claimed, whether the check passed or not. The workflow that wakes later finds the dispatch settled and ends quietly.
+- The web's start, cancel and recover take the same advisory lock before the run's lock, so a cancellation lands wholly before the runner's decision or after its claim. The old `isCancelledStart` path is gone.
+- The run shows a revoked queued dispatch as `stopping`, with no writer reason (finding 7's server half).
+
+**Rule B: a stopping runner claims nothing and never abandons an apply child (finding 5).** `runnerLifecycle` (`review/runner/runner-lifecycle.ts`) tracks every attempt. Once signalled, an attempt returns `runner_stopping` without claiming. `drainRunner` stops new claims, runs DBOS's 30 s drain and then waits, without a limit, for every attempt still running, so an apply child is reaped and its host claim released before the runner exits. `exitOnceStopped` and the reload fix are unchanged.
+
+**Rule C: failure sorting (finding 1).** Before the claim, `57014` (statement timeout; `db/database.ts` sets `statement_timeout: 5000`), `25P03` (`idle_in_transaction_session_timeout: 10000`, also there) and `55P03` (lock not available; no `lock_timeout` or `NOWAIT` is set on this path, so it is unreachable but harmless) now wait. Still permanent, after checking: `57P04` (database dropped), `40003` (commit outcome unknown), class `58` (system or I/O error) and class `XX` (internal error); none comes from a setting in `db/database.ts`.
+
+**The rest:**
+- 6: the changed-writer banner says the token "didn't identify as" the writer, which is all the check knows (`designation.service.ts` compares the user ID and the username). The unconfirmed banner gives the server not answering, a refused token or an unreadable reply as possible causes. The spec scenarios say the same.
+- 7: a revoked queued round's heading is "Cancelling; nothing more is sent", with no banner and no "Waiting for the supervised runner" line. A queued round is titled "Queued for the supervised runner", or "Queued, waiting for the writer check", never "waiting to be queued". The Added strip says "Adding now" only while a round runs, and otherwise "Stopping", "Waiting for the writer check" or "Queued".
+- 8: the design's failure behaviour now separates a writer refusal, which shows its reason, from a lost or timed-out database, which shows none.
+- 9: `tests/support/workers/dispatch-wait-worker.ts` is in `clock-rule.json`'s `testEntryPoints`; `pnpm test:tooling` is now part of the checks.
+- 10: the DBOS process tests own the database, scheduler, claim directory and each worker through `ownedResources` and `stoppable`; every wait is bounded (`until`, `settlesWithin`).
+- Non-blocking: `maxRecoveryAttempts` is a one-line workflow option in DBOS 5.4.0 (`WorkflowConfig`), so `intakeCommand` sets it to 1,000,000; a dispatch may wait across many restarts.
+
+**Tests, each shown failing against its regression first:** a held row lock past `statement_timeout` waits, then the run applies once (57014 removed: fails); a cancelled run behind a waiting one is settled by the loop pass (pass emptied: fails); a cancelled start with a passing check is never claimed, and a cancelled waiting recovery is settled with its source released (claim-side check removed: four fail); a fresh recovery after the cancellation applies once (release removed: fails); a cancellation waits for the runner's decision lock (web lock removed: fails); a stopping attempt claims nothing (stop check removed: fails); `settled` covers an apply in flight (drain skipped: fails); the DBOS worker exits only after a claimed attempt ends and its claim is released, and a writer returning during shutdown is not claimed (drain or stop flag removed: fail); one unreadable dispatch doesn't block the pass (rethrow: fails); the round components (previous UI: three fail).
+
+**Sequence test:** `seeded sequences of two runs` generates two runs, each a start or a recovery, with attempts whose check passes or fails, cancels before an attempt, during its writer check or racing it, loop passes, stops before an attempt, during its check or once it claimed, and restarts. After every step: a dispatch cancelled before its decision is settled as cancelled and never launched; at most one stock create per run; no claim outlives its attempt; the source is held exactly while the run's dispatch is queued; no host claim is left. The first searches found three counterexamples, all in the model: a racing cancel the attempt didn't decide revokes the dispatch, and a runner stopped before an attempt claims nothing. The model was fixed and each replays clean.
+
+**Impact check:**
+- Readers of dispatch state (`git grep -nE "manualDispatches\.state|dispatchState|dispatch_state|lockWorkflowDispatch|selectUndeliveredDispatches|selectQueuedDispatches"`, and `git grep -lnE "manualDispatches|manual_dispatch"` for other modules): `runs.service.ts` (state, recovery offers, `/4` inactivity: a revoked dispatch is still `queued`, so no recovery is offered until it settles; fine), `header/imports.service.ts` (shows `stopping`; fine), `review/cutover.service.ts` (counts a queued non-verification dispatch as a possible writer until the loop settles it; conservative, fine), the runner's own paths (all now go through `readDispatch`), `RoundOutcome.tsx` and `Added.tsx` (updated).
+- Readers of `safe_code` (`git grep -nE "safeCode|safe_code"`): `runs.service.ts` (`queuedWaitReason`, now null for a revoked dispatch), the repository writers, and `grants.ts` (the runner's column grant already covers it). `dispatch_cancelled` is read nowhere as a wait reason, since `isWriterWait` accepts only the two writer codes.
+- Readers of the cancellation version (`git grep -nE "cancellationVersion|selectCancelVersion|cancelVersion|cancel_version|selectCancels\b|selectionRevoked"`): apply's `/3` stock path, the attachment and effects journals, the recovery selections and `authority.service.ts` all compare a selection's version with the current one, the same rule as `selectionRevoked`. They are left as they are: the effects files belong to another change, and the rule matches.
+- Where the touched state is set and cleared: `dispatch_cancelled` is set once, under the row lock and the run's decision lock, and never cleared. A runner transaction that fails after `settleRun` committed leaves the dispatch queued with its source released; the next pass settles it, `settleRun` finds nothing to release (`source_reserved` is taken as that), and the dispatch can't launch meanwhile because it is revoked.
+
+### Adversarial pass on rules A, B and C (round 1 fixes), 2026-12-23T03:05+11:00
+
+**Tried against A:**
+- A cancellation landing in each gap of the decision: before the row lock, between the row lock and the decision lock (the revocation check runs after the decision lock, on a fresh read, so it sees it), and while the runner holds the decision lock (the web waits on it and lands after the claim, where apply sees it). Tested by `a cancellation waits while the runner decides a dispatch of its run`.
+- A recovery selected after the cancellation: not revoked, applies once. A recovery whose journal holds an unknown effect: settled as cancelled, the source kept by `settleRun`.
+- Two runners at once (a reload): both may pass the same queued dispatch; the second finds it settled under the row lock and skips it.
+- One dispatch that can't be read: it used to stop the whole pass, so every dispatch behind it would wait. Found here and fixed: failures are reported per dispatch and the pass goes on (`one dispatch that cannot be read does not hold back settling the others`).
+- The runner's transaction failing after `settleRun` committed (an idle-transaction timeout while `settleRun` waits on the target row): the dispatch stays queued with its source released; it can't launch, being revoked, and the next pass settles it.
+- Lock order: the runner takes the dispatch row, then the decision lock, then `settleRun`'s run locks on a second connection; the web takes the decision lock before the run's locks and never locks a dispatch row. No cycle.
+- A verify-only runner: its config always carries the apply URL, so it can settle a revoked dispatch of the deployment it serves.
+
+**Tried against B:**
+- A stop before an attempt, during its writer check and once it claimed, in the seeded sequence; a writer that returns during shutdown, in the DBOS process test.
+- An attempt that settles a revoked dispatch while stopping: allowed, since it sends nothing; it is tracked, so the runner waits for it.
+- DBOS's drain giving up while an apply runs: `drainRunner` still waits for it, and the worker exits 0 only after its claim directory is gone.
+
+**Tried against C:** each SQLSTATE now waited on was matched with the setting or statement that raises it (`statement_timeout` and `idle_in_transaction_session_timeout` in `db/database.ts`; `55P03` needs `lock_timeout` or `NOWAIT`, neither used on this path), and each still permanent with the reason it can't pass by waiting.
+
+**Found and folded in:** the per-dispatch isolation above. The seeded search's three counterexamples were all in the test's model, not the code: a racing cancel the attempt didn't decide revokes the dispatch, and a runner already stopped before an attempt claims nothing, even when the step stops it again after the claim.

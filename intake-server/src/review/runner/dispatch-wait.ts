@@ -6,9 +6,10 @@ export type WriterWait = 'writer_identity_changed' | 'writer_identity_unreadable
 /**
  * Why a dispatch is left unclaimed for now. Each can pass by itself or be put right by the
  * operator, so the dispatch stays deliverable and is tried again. A lost database can't be
- * recorded in that database, so only a writer wait is.
+ * recorded in that database, so only a writer wait is. A stopping runner claims nothing; the
+ * runner that starts next tries again.
  */
-export type DispatchWait = WriterWait | 'database_unavailable'
+export type DispatchWait = WriterWait | 'database_unavailable' | 'runner_stopping'
 
 /** One attempt's outcome: wait and try again, or the dispatch's final result. */
 export type DispatchAttempt<T> =
@@ -36,12 +37,20 @@ const SOCKET_CODES = new Set([
 ])
 
 /**
- * PostgreSQL states that pass by themselves or that the operator puts right: connection exceptions
- * (class 08), the server shutting down or starting (57P01–57P03), too many connections, a
- * serialization failure or deadlock, and a refused login (class 28), which a restarted runner with
- * corrected configuration resumes.
+ * PostgreSQL states that pass by themselves or that the operator puts right:
+ * - connection exceptions (class 08) and a refused login (class 28), which a runner restarted with
+ *   corrected configuration resumes;
+ * - insufficient resources (class 53), such as too many connections or a full disk;
+ * - a serialization failure or deadlock (40001, 40P01);
+ * - the server shutting down or starting (57P01–57P03), or an idle session ended (57P05);
+ * - a statement cancelled or over `statement_timeout` (57014) and a session idle in a transaction
+ *   past `idle_in_transaction_session_timeout` (25P03), both set on every pool by `db/database.ts`;
+ * - a lock not available (55P03), which a lock timeout or `NOWAIT` raises.
+ * Anything else, such as a dropped database (57P04), an unknown commit (40003), a system or I/O
+ * error (class 58) or an internal error (class XX), needs inspection and fails the dispatch.
  */
-const TRANSIENT_SQLSTATE = /^(08[0-9A-Z]{3}|57P0[1-3]|53300|40001|40P01|28000|28P01)$/
+const TRANSIENT_SQLSTATE =
+  /^(08[0-9A-Z]{3}|28[0-9A-Z]{3}|53[0-9A-Z]{3}|40001|40P01|57P0[1235]|57014|25P03|55P03)$/
 
 /** node-postgres's own messages for a connection it lost or could not open in time. */
 const LOST_CONNECTION_MESSAGES = new Set([

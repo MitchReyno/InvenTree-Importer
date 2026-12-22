@@ -1,7 +1,12 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { executorCancels, executorRecoveries } from './schema.ts'
+import {
+  executorAttachmentRecoveries,
+  executorCancels,
+  executorRecoveries,
+  supportedRecoveries,
+} from './schema.ts'
 
 export function insertCancel(client: PoolClient, runId: string, actorId: string) {
   return executeDatabaseQuery(
@@ -80,5 +85,47 @@ export function selectStockRecoveries(pool: Pool, recoveryIds: readonly string[]
       })
       .from(executorRecoveries)
       .where(inArray(executorRecoveries.id, [...recoveryIds])),
+  )
+}
+
+/** The cancellation version each of a run's selected recoveries was recorded at, of every kind. */
+export function selectRecoverySelectionVersions(
+  client: PoolClient,
+  runId: string,
+  recoveryIds: readonly string[],
+) {
+  const ids = [...recoveryIds]
+  const orm = queryDatabase(client)
+  return executeDatabaseQuery(
+    orm
+      .select({
+        id: executorRecoveries.id,
+        version: sql<string>`${executorRecoveries.cancelVersion}::text`,
+      })
+      .from(executorRecoveries)
+      .where(and(eq(executorRecoveries.runId, runId), inArray(executorRecoveries.id, ids)))
+      .unionAll(
+        orm
+          .select({
+            id: executorAttachmentRecoveries.id,
+            version: sql<string>`${executorAttachmentRecoveries.cancelVersion}::text`,
+          })
+          .from(executorAttachmentRecoveries)
+          .where(
+            and(
+              eq(executorAttachmentRecoveries.runId, runId),
+              inArray(executorAttachmentRecoveries.id, ids),
+            ),
+          ),
+      )
+      .unionAll(
+        orm
+          .select({
+            id: supportedRecoveries.id,
+            version: sql<string>`${supportedRecoveries.cancelVersion}::text`,
+          })
+          .from(supportedRecoveries)
+          .where(and(eq(supportedRecoveries.runId, runId), inArray(supportedRecoveries.id, ids))),
+      ),
   )
 }

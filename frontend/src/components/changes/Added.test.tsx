@@ -274,21 +274,51 @@ describe('Added', () => {
       WORKSHOP,
     )
     const changed = screen.getByRole('region', { name: 'Round 7' })
+    expect(changed).toHaveTextContent('Round 7 · Queued, waiting for the writer check')
     expect(changed).toHaveTextContent('Waiting for the supervised runner.')
     expect(changed).toHaveTextContent(
-      'The runner’s InvenTree token belongs to another user, not intake-writer, so nothing is sent. The round starts once the runner is restarted with intake-writer’s token.',
+      'The runner’s InvenTree token didn’t identify as intake-writer, so nothing is sent. The round starts once the runner is restarted with intake-writer’s token.',
     )
     const unreadable = screen.getByRole('region', { name: 'Round 8' })
     expect(unreadable).toHaveTextContent(
-      'The runner couldn’t confirm with Workshop InvenTree whose token it holds, so nothing is sent. Either Workshop InvenTree isn’t answering or it refused the token. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.',
+      'The runner couldn’t confirm with Workshop InvenTree whose token it holds, so nothing is sent. Possible causes: Workshop InvenTree isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.',
     )
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('Waiting for the writer check')
+    expect(strip).not.toHaveTextContent('Adding now')
+  })
+
+  it('a waiting round cancelled before the runner settles it shows it stopping, not waiting', () => {
+    // As `review/runs.service.ts` reports a queued dispatch a newer cancellation revoked.
+    setup(
+      [
+        {
+          ...waiting(7, undefined),
+          state: 'stopping',
+          cancellation_requested: true,
+        },
+      ],
+      [],
+      WORKSHOP,
+    )
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
+    expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
+    expect(round).not.toHaveTextContent('waiting to be queued')
+    expect(round).toHaveTextContent('Cancellation was requested.')
+    expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeDisabled()
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('Stopping')
+    expect(strip).not.toHaveTextContent('Adding now')
   })
 
   it('control: a queued round the runner has not refused gives no reason', () => {
     setup([waiting(9, undefined)], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 9' })
+    expect(round).toHaveTextContent('Round 9 · Queued for the supervised runner')
     expect(round).toHaveTextContent('Waiting for the supervised runner.')
     expect(round).not.toHaveTextContent('nothing is sent')
+    expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
   it('a /4 round on the owned test inventory never says it checks by import reference', () => {

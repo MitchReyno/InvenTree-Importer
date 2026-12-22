@@ -27,7 +27,12 @@ describe('dispatches.repository', () => {
           async (client) => (await noteDispatchWait(client, row, reason)).rowCount,
         )
       const latest = () =>
-        transaction(fixture.runner.pool, async (client) => selectLatestDispatchState(client, runId))
+        transaction(fixture.runner.pool, async (client) =>
+          (await selectLatestDispatchState(client, runId)).map(({ state, safeCode }) => ({
+            state,
+            safeCode,
+          })),
+        )
 
       assert.strictEqual(await noted('writer_identity_changed'), 1)
       assert.strictEqual(await noted('writer_identity_changed'), 0)
