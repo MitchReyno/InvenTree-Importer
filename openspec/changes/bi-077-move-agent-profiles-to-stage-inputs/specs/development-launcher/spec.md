@@ -2,7 +2,7 @@
 
 ### Requirement: Processing switches select the profile
 
-The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true) and `INTAKE_RUN_AGENTS_IN_VM` (default false), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route (`local` or `bridge`). Every profile it can select runs agent sessions and seals `bench-intake-input/7` stage inputs, and the session worker is the only processing worker it starts.
+The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true) and `INTAKE_RUN_AGENTS_IN_VM` (default false), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route `local`. Every profile it can select runs agent sessions and seals `bench-intake-input/7` stage inputs, and the session worker is the only processing worker it starts. Scripted agents run only on the host: mock agents with agents in the VM SHALL be refused with `scripted_vm_agents_unsupported`, and an `INTAKE_SYNTHETIC_ROUTE` other than `local` with `synthetic_route_mismatch`, before any setup, by every command that resolves these settings (`pnpm dev`, `pnpm codex:login` and `pnpm dev:wipe-batches`).
 
 #### Scenario: Profile table
 
@@ -13,7 +13,7 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 | Mock agents | VM    | Profile                                     |
 | ----------- | ----- | ------------------------------------------- |
 | true        | false | `synthetic-session/1` on the host           |
-| true        | true  | `synthetic-session/1` through the VM bridge |
+| true        | true  | Refused (`scripted_vm_agents_unsupported`)  |
 | false       | false | `native-agent/3`                            |
 | false       | true  | `shared-vm-agent/4`                         |
 
@@ -51,7 +51,13 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 - **GIVEN** each combination of mock agents and VM
 - **WHEN** `pnpm dev` validates the settings
-- **THEN** each one maps to a profile in the table and none is refused as unsupported.
+- **THEN** mock agents with VM on is refused with `scripted_vm_agents_unsupported`, naming `INTAKE_USE_MOCK_AI_AGENTS` and `INTAKE_RUN_AGENTS_IN_VM` and starting nothing, and each other combination maps to a profile in the table.
+
+#### Scenario: Bridge route requested
+
+- **GIVEN** `INTAKE_SYNTHETIC_ROUTE=bridge` in an env file or the shell
+- **WHEN** `pnpm dev` resolves its settings
+- **THEN** it refuses with `synthetic_route_mismatch`, naming the variable with the hint to use `local`, and starts nothing.
 
 #### Scenario: Drain then switch
 
@@ -120,3 +126,59 @@ When it manages the VM, the launcher SHALL, before the agent worker starts, boot
 - **GIVEN** the named instance does not exist or `limactl start` fails
 - **WHEN** `pnpm dev` starts with VM management
 - **THEN** startup fails with `vm_start_failed` and no application service is started
+
+### Requirement: VM settings have defaults
+
+With agents in the VM, the development launcher SHALL default `INTAKE_VM_PORT` to 14313, `INTAKE_VM_PAIR` to `vm-pair` in the development state directory, `INTAKE_VM_NAME` to `bench-agent`, `INTAKE_VM_GUEST_DIR` to `bench-intake-guest` in the guest user's home directory, and `INTAKE_VM_RUNNER_IMAGE` to `bench-intake-runner:personal`. An explicit value SHALL always win. The startup summary SHALL mark each value it filled in as a default.
+
+#### Scenario: Nothing but the switches
+
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true`, no other VM setting, and a paired VM at the defaults
+- **WHEN** `pnpm dev` starts
+- **THEN** it uses port 14313, the default pairing directory, the instance `bench-agent`, the guest's `bench-intake-guest` directory and the image `bench-intake-runner:personal`, and the summary marks them as defaults
+
+#### Scenario: Explicit values win
+
+- **GIVEN** `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
+- **WHEN** `pnpm dev` starts
+- **THEN** it uses those values, and the summary does not mark them as defaults
+
+#### Scenario: The worker gets the resolved pairing
+
+- **GIVEN** real agents in the VM, managed or not, with `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` unset
+- **WHEN** the agent worker starts
+- **THEN** its environment carries the default pairing directory and port 14313
+
+#### Scenario: Pairing follows the state directory
+
+- **GIVEN** `INTAKE_DEV_STATE` names another private directory and `INTAKE_VM_PAIR` is unset
+- **WHEN** the launcher resolves the pairing directory
+- **THEN** it uses `vm-pair` inside that directory
+
+### Requirement: VM management is on by default for real VM agents
+
+The launcher SHALL boot and stop the VM and its relays whenever real agents run in the VM, unless `INTAKE_VM_MANAGED` is false. `INTAKE_VM_MANAGED=true` with scripted agents on the host or without agents in the VM SHALL be refused with `vm_launch_requires_real_vm_agents`; scripted agents in the VM are refused before this check (`scripted_vm_agents_unsupported`). With management off, the launcher SHALL start nothing on the VM side, as before.
+
+#### Scenario: Default on
+
+- **GIVEN** real agents in the VM and no `INTAKE_VM_MANAGED`
+- **WHEN** `pnpm dev` starts
+- **THEN** it boots the VM if needed and starts its four relays
+
+#### Scenario: Opted out
+
+- **GIVEN** real agents in the VM and `INTAKE_VM_MANAGED=false`
+- **WHEN** `pnpm dev` starts
+- **THEN** it starts no VM or relay, and relays the developer runs keep working
+
+#### Scenario: Scripted agents in the VM
+
+- **GIVEN** scripted agents with `INTAKE_RUN_AGENTS_IN_VM=true` and no `INTAKE_VM_MANAGED`
+- **WHEN** `pnpm dev` starts
+- **THEN** it refuses with `scripted_vm_agents_unsupported` and starts nothing
+
+#### Scenario: Management asked for without real VM agents
+
+- **GIVEN** `INTAKE_VM_MANAGED=true` with scripted agents and the VM switch off
+- **WHEN** `pnpm dev` resolves its settings
+- **THEN** it refuses with `vm_launch_requires_real_vm_agents` before any setup

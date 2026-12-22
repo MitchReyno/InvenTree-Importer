@@ -7,13 +7,11 @@ x-planning:
     runId: "50804710796"
   type: Improvement
   priority: Medium
-  # Three delivery PRs plus archive, after review round 1: the host profile
-  # with its contract readers, migration, parity test, release and web-source
-  # rule (L); the synthetic bridge with lot groups across the VM, the run-route
-  # rule, the fixture field and the image rebuild (L); and the cutover with the
-  # launcher, entry points, smoke harness, docs and wipe (M). XL assumes the
-  # bridge is kept (design option A); retiring it (option B, M) makes it L.
-  size: XL
+  # Three delivery PRs plus archive: the host profile with its contract
+  # readers, migration, parity test, release and web-source rule (L); the
+  # synthetic bridge retired with its /4 ask-resume coverage (M); and the
+  # cutover with the launcher, entry points, smoke harness, docs and wipe (M).
+  size: L
   decision: Planned
   prerequisites: []
   conditions: The host profile keeps `native_unverified` until
@@ -25,8 +23,10 @@ x-planning:
     `native-agent/3` rows, enforced by the pack parity test. Scenarios that
     name `native-agent/2` in bi-040's and bi-029's deltas are updated by
     whichever change syncs second or by BI-011 (design "Spec ordering"). PR-D
-    updates BI-010's blocker text to name `native-agent/3`.
+    updates BI-010's blocker text to name `native-agent/3`. The retired
+    synthetic bridge changes plans in BI-011 (PR-F keeps no general lane),
+    BI-034, BI-078 and BI-080, listed in design "Effect on other changes".
   intent: Make every agent profile seal `/7` stage inputs, so no configuration
     can start a `/6` session. A host stage profile replaces `native-agent/2`,
-    the synthetic route through the VM bridge seals `/7` or is retired (open for Mitch), and
+    the synthetic route through the VM bridge is retired, and
     `shared-vm-agent/1` is retired.

@@ -15,7 +15,7 @@ While they do, every Processing change keeps a `/6` branch, the known issues rea
 The outcome: every profile a server can be configured with seals `/7`, so no configuration starts a `/6` session.
 
 - A host stage profile, `native-agent/3`, replaces `native-agent/2`: Claude Code or Codex on the host, the `/7` stage tools, its own base instructions, stage packs and guides with no web or guest-workspace lines, and no web access.
-- The synthetic route through the VM bridge either seals `/7`, with the photo release `/7` citations need, or is retired; Mitch has not decided which (design "Risks and open decisions").
+- The synthetic route through the VM bridge is retired (decided by Mitch on 2026-12-23): scripted sessions run only on the host, where they already seal `/7`, and mock agents with agents in the VM are refused.
 - `shared-vm-agent/1` and the `INTAKE_VM_AGENT_TOOLS` switch are retired: the launcher refuses the switch as unused, and the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile.
 
 ## Change identity and linked items
@@ -28,7 +28,7 @@ The outcome: every profile a server can be configured with seals `/7`, so no con
   - [`bi-048-match-with-examine`](../bi-048-match-with-examine/) (BI-048) adds a second stage tool profile; the host seals whichever is current (design D9).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) (PR-B), [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) each add a pack migration for `shared-vm-agent/4`. Design D3 makes the host packs follow `/4`'s, checked by a test, so whichever lands second carries both.
   - [`bi-040-save-agent-settings-together`](../bi-040-save-agent-settings-together/) and [`bi-029-capture-agent-raw-output`](../bi-029-capture-agent-raw-output/) hold deltas on requirements whose scenarios name `native-agent/2` or the plain guest route; design "Spec ordering" records how those are updated.
-  - Draft PR #1143 plans `bi-078-split-session-bridge-by-service`, `bi-079-split-session-tool-handlers` and `bi-080-split-session-turn-and-worker-start`, which wait for this change. This plan keeps its edits to `coordinator.ts`, `handlers.service.ts`, `session-runner.service.ts` and `session-worker-main.ts` local, so those refactors move the result unchanged (design "Effect on other changes").
+  - Draft PR #1143 plans `bi-078-split-session-bridge-by-service`, `bi-079-split-session-tool-handlers` and `bi-080-split-session-turn-and-worker-start`, which wait for this change. This plan keeps its edits to `handlers.service.ts` and `session-runner.service.ts` local and removes the synthetic paths from `coordinator.ts`, `guest-turn.ts` and `session-worker-main.ts`; design "Effect on other changes" lists what their plans must change.
 
 ## Current behavior and evidence
 
@@ -48,7 +48,7 @@ Paths are under `intake-server/src` unless they start with another package. Chec
 In scope:
 
 - The `native-agent/3` profile: its contract variant with every reader, migration (profile row, three stage packs, guides), digests, host predicate, driver, photo release by the tool server, refusal of web-page sources in host publications, and tests.
-- Option A, held for that decision: the synthetic bridge on `/7`: route sealed from configuration, one rule for which worker runs a synthetic attempt, lot groups carried to the guest, release and hold in the coordinator, the guest's route check (fixes #506), a VM image rebuild, and a test-only field so the fixtures that use the bridge to select `/6` keep their pipeline until BI-011.
+- Retiring the synthetic bridge: `INTAKE_SYNTHETIC_ROUTE=bridge` and mock agents with agents in the VM refused at every entry point; the synthetic turn removed from the worker, coordinator, guest, relay, keeper and smoke (closes #506); ask and resume across VM turns rebuilt on `/4` with the fake CLI; `manual-process.ts` moved to `/7`; the fixtures keep `/6` through a test-only config value until BI-011; a runner image rebuild and keeper reinstall.
 - Cutover: every selectable profile seals `/7`; the server refuses `native-agent/2` and `shared-vm-agent/1` as its configured profile; the launcher selects `native-agent/3`, refuses `INTAKE_VM_AGENT_TOOLS` as unused from every command that loads settings, and always starts relays with the tool worker; the deployment smoke and the paired VM flow test move to `/4`.
 - Docs: `docs/development.md`, `docs/development-vm.md`, `.env.example`, `tooling/deployment/dispatch.md`, `intake-server/src/agents/worker.md`, `stages.md`, `agents/ARCHITECTURE.md` and the root `ARCHITECTURE.md` where they name a profile.
 - Wiping the development databases' batches when the cutover lands.
@@ -83,17 +83,17 @@ None.
 
 ### Modified capabilities
 
-- `processing-agent-sessions`: the tool boundary names the host stage profile; host sessions run under `native-agent/3`; every route records a photo release after its handover; host instructions carry no web lines.
-- `processing-stage-pipeline`: every configuration seals `/7`, including the synthetic bridge.
-- `development-launcher`: the profile table, the retired `INTAKE_VM_AGENT_TOOLS`, and relays always with tools.
+- `processing-agent-sessions`: the tool boundary names the host stage profile; host sessions run under `native-agent/3`; synthetic sessions run only on the host; every route records a photo release after its handover; host instructions carry no web lines.
+- `processing-stage-pipeline`: every configuration seals `/7`; the synthetic profile runs only on the host.
+- `development-launcher`: the profile table (mock agents in the VM refused), the bridge route refused, the retired `INTAKE_VM_AGENT_TOOLS`, and relays always with tools.
 - `shared-vm-execution`: `shared-vm-agent/1`'s egress line removed; the host scenario names `native-agent/3`.
 
 ## Impact and dependencies
 
 - **Applications:** `contracts` (the `/7` input and the `/5` command), `intake-server` (migration, Processing policy, agents runtime, coordinator, guest), `tooling/dev` (launcher), `tooling/deployment` (smoke harness, runner image), test fixtures, docs. No frontend source change: the session page reads `runs_on`, which `runsOn` already gives as `host`; two frontend fixtures that name `native-agent/2` are test data BI-011 sweeps.
-- **State:** new `processing_profile`, `processing_stage_instructions` and `processing_stage_guide` rows; new setters of `photo_release`; synthetic `/7` inputs may seal `session_route: 'bridge'`. See the design's state table.
+- **State:** new `processing_profile`, `processing_stage_instructions` and `processing_stage_guide` rows; a new setter of `photo_release`; `ProcessingConfig.syntheticRoute`'s `bridge` value becomes test-only until BI-011. See the design's state table.
 - **Data:** the development databases' batches are removed when the cutover lands (`pnpm dev:wipe-batches --write --yes`); configuration stays.
-- **Deployment:** a host deployment changes `INTAKE_PROCESSING_PROFILE=native-agent/2` to `native-agent/3`; one on `shared-vm-agent/1` moves to `shared-vm-agent/4` with public web pages off in Agent settings. The VM runner image is rebuilt with the synthetic bridge PR.
+- **Deployment:** a host deployment changes `INTAKE_PROCESSING_PROFILE=native-agent/2` to `native-agent/3`; one on `shared-vm-agent/1` moves to `shared-vm-agent/4` with public web pages off in Agent settings. The VM runner image is rebuilt and the keeper reinstalled with the bridge retirement PR; a deployment's `host-runner.compose.yaml` no longer sets `INTAKE_SYNTHETIC_ROUTE`.
 
 ## Open decisions and assumptions
 
@@ -105,4 +105,4 @@ Mitch decided the brief's three open questions on 2026-12-22 ("go with the recom
 
 He also decided that BI-011's PR-F removes the plain provider route, that the pack changes in BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows once `native-agent/3` exists, and that BI-010's blocker text is updated with the retirement (task 5.7).
 
-One question is open: keep the synthetic bridge and move it to `/7` (option A, PR-C) or retire it (option B, one smaller PR). The design sets out both, with sizes and the coverage B loses, and recommends B. PR-C's tasks are held until Mitch decides.
+On 2026-12-23 he decided to retire the synthetic bridge rather than move it to `/7` (design A4, D6), accepting the loss of the VM test of an exception thrown inside the guest. No question is open.

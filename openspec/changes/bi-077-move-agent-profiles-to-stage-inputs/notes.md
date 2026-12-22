@@ -4,7 +4,7 @@ Planning only so far: no implementation has started. This file holds Mitch's dec
 
 ## Decisions
 
-Mitch decided these on 2026-12-22, relayed by the planning session. None is open.
+Mitch decided these on 2026-12-22 and 2026-12-23, relayed by the planning session. None is open.
 
 - **A1. Name: `native-agent/3`.** "Go with the recommendations". Design D1. Keeps the `native-agent/*` family that `runsOn` and "Host sessions keep no built-in tools" already use.
 - **A2. Host Research runs without web; no per-profile stage gating.** Mitch accepted the quality limit: identify-mode Research mostly ends `unresolved` without a printed MPN and maker, and full and gaps Research fills values only from the batch's own PDFs. Design D4.
@@ -12,11 +12,12 @@ Mitch decided these on 2026-12-22, relayed by the planning session. None is open
 - **Plain provider route: BI-011's PR-F removes it, not this change.** BI-011's plan (draft PR #1148) has it as PR-F after this change's PR-D. BI-078 in #1143 is being corrected by another session. Design D7.
 - **BI-010's blocker text.** [docs/openspec.md](../../../docs/openspec.md) only asks for a pointer in a change's own brief, and gives no rule for editing another change's plan, so PR-D, which retires `native-agent/2`, updates it (task 5.7).
 - **Pack parity.** BI-071 PR-B, BI-072 and `revalidate-stale-lots-in-session` update the host rows when they change `/4`'s packs once `native-agent/3` exists. Their plans are not edited here (BI-071 is in implementation, #1138). Tasks 2.1, 2.2 and 2.8 cover either order (design "Effect on other changes").
+- **A4. Retire the synthetic bridge (2026-12-23).** Round 2's option B, recommended by the plan. Reason: the `controlled-provider` and `controlled-lifecycle` runner targets already drive the deployed VM path on `/4` without a provider, so moving a synthetic script that no deployment runs to `/7` was not worth an L-sized PR. Losing the VM test of an exception thrown inside the guest is accepted. Design D6.
 
 ## Departures from the brief
 
 - **The host tool server already has the stage tools and image decoding** (2026-12-22T00:00:00+10:00). The brief listed them as work. `agents/tools/server.ts` offers tools by the sealed input's version and stage, not by profile, and `pnpm dev` already gives every worker the shared local decoder owner (`tooling/dev/stack.cjs`). The host's real gap is recording a photo release (design D5). This is why PR-B is M–L rather than larger.
-- **The synthetic bridge also needs a contract change.** `ProcessingInputV7` pins synthetic inputs to `session_route: 'local'`; the bridge needs `bridge` (design D2, D6).
+- **The synthetic bridge also needed a contract change** to move to `/7` (`ProcessingInputV7` pins synthetic inputs to `session_route: 'local'`). Superseded by A4: the bridge is retired and the contract is unchanged.
 - **The plain provider route is left for BI-011's PR-F, not removed here** (design D7). BI-078's proposal (draft PR #1143) listed it as BI-077's; Mitch decided BI-011 owns it.
 - **#506 is fixed here** rather than changing meaning: the plain guest checks a synthetic `/7` manifest's sealed route (design D6).
 - **The retired switch is refused, not silently removed** (2026-12-22T00:00:00+10:00). The brief allowed either; refusing follows "Switch values and retired names", which already refuses `INTAKE_VM_AGENT_DRAIN` as unused.
@@ -48,7 +49,7 @@ What was tried, and what was found:
 - **Release hold, every event order.** Abort, lost connection, retry, parallel request, slow or failed commit, worker restart: design "Release and route checks by event order". Found: the coordinator holds only its latest release (`releaseCommit` is overwritten), and the host design had copied that; two fetches finishing together could leave the first unheld. The host hold now waits for every pending release of the attempt. The bridge path is sequential, so one pending release suffices there.
 - **Route check.** Route changed between seal and claim (waits; dev only, wiped), replacement sealed after a change (mixed routes, each claimed by its own worker), `local` manifest at the guest (refused). No gap found.
 - **Pack parity, either order.** If a `/4` pack migration lands first, task 2.1 copies it and task 2.8 re-checks before merge; if this lands first, the parity test's message names the obligation (task 2.2).
-- **Agreement.** Proposal, design, tasks, notes, README and `.openspec.yaml` now record the decisions above. No "assumption" is left; the one open question is the synthetic bridge (see Open items).
+- **Agreement.** Proposal, design, tasks, notes, README and `.openspec.yaml` now record the decisions above. No "assumption" is left, and since A4 no question is open.
 
 ## Review round 1 (Codex, 2026-12-22, on `e5563e82`)
 
@@ -127,8 +128,43 @@ Each finding was checked against the code before it was fixed. None was rejected
 - **Scenario modes and the general lane.** `smoke.sh` exports `INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1` for the controlled and scenario modes, and `vm-smoke-world.ts` drives `shared-vm-agent/4`; only the default mode's flagless relay offers `none none plain`.
 - **Tests rule.** Each first task's search terms are the identifiers its PR changes; a term missed there can leave an integration or functional file unrun locally, which CI's full tiers then catch before merge.
 
+## Bridge retirement rewrite (2026-12-23, from `dc846583`)
+
+Mitch chose option B. The plan was rewritten to it:
+- design D6 replaced (D6b removed): what is removed, the refusal at each entry point, what is kept test-only for BI-011, `manual-process.ts` on `/7`, the `/4` `ask-resume` coverage, #506 and #478, the upgrade, and the image and keeper;
+- the release table, consumers, state table, verification, core flows, rollout, effects, spec ordering and risks were updated to match;
+- tasks section 4 is now the retirement PR, size M, and the change is L;
+- the deltas lost the four bridge scenarios. The launcher delta refuses scripted VM agents and the bridge route, and MODIFIES "VM settings have defaults" and "VM management is on by default for real VM agents", so PR-Z's "both relays" fix became a delta. A new ADDED requirement, "Synthetic sessions run only on the host", covers the server, guest and relay refusals.
+
+Round 2 findings 5–7 and the synthetic half of 8 no longer apply: there is no `sealInputVersion`, `lots` or recovery-envelope check. Finding 6's `manual-process.ts` point still applies, because the web process now refuses `bridge`. It moves to `/7` (D6).
+
+**Spec holders.** Searched `git grep -n -i synthetic -- openspec/specs`, filtered for VM, guest, bridge, relay, lane, route and paired. The hits are:
+- `development-launcher`: the profile table, "The worker gets the resolved pairing" and "Scripted agents in the VM". All three are MODIFIED here.
+- `processing-stage-pipeline` "Examine stage and parallel successors": MODIFIED here.
+
+No other main requirement names a synthetic VM session. Searched the same terms in active changes' deltas: only BI-032's scenario "No relay for a route without tools or a subscription" names a synthetic VM route; it is recorded under other changes and in design "Spec ordering".
+
+**Other changes** (searched their plans on `main` and on draft PRs #1143 and #1148 for synthetic, bridge, general relay, `none none` and `INTAKE_SYNTHETIC_ROUTE`). Design "Effect on other changes" lists what each owner must change. None is edited here.
+- **BI-011 (#1148).** PR-F's acceptance keeps "the synthetic bridge's `none none plain` lane"; it should now refuse every plain offer. Its `/6` removal also takes the test-only `bridge` value and the claim's `bridge` wait.
+- **BI-034.** Its rule says a dropped guest profile needs a new schema identifier. Its owner decides how its frozen corpus treats `synthetic-session/1`.
+- **BI-032.** Its delta adds a scenario about "no relay connected for a synthetic session's route". Its owner drops or rewords it; PR-Z here removes it if BI-032 syncs first.
+- **BI-040.** Its merged work includes the synthetic journals check and `catalogRoute`'s synthetic guest route, both removed by PR-C. Its open tasks name neither.
+- **BI-078 and BI-080 (#1143).** BI-078 waits for a "release hold in the synthetic tool path" and lists `shared-vm-synthetic-failure`. BI-080 expects a route comparison in the claim and a kept pairing check. All are gone or different now.
+
+### Adversarial pass after the rewrite (readers of what is removed; what still needs the general lane)
+
+- **Who still needs `none none plain`.** `smoke.sh`'s scenario and controlled modes export `INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, so their relays offer `claude tools`. `vm-smoke-world.ts` drives `/4`. `shared-vm.functional` uses the key relays. Only the default mode's flagless relay and the session-worker synthetic case used the general lane. Probes wait on the route of the turn they inspect (`probeConnections`), so only synthetic turns probed `none:plain`.
+- **Readers the first draft missed.** The guest's non-VM branch requiring lane route `none` (`guest-turn.ts`), `guest-main.ts`'s `none` default, `lane-binding.ts`'s `ROUTES`, and tests that bind lanes on route `none`: `shared-vm-protected-hosts.test.ts`, `vm-hops.ts`, `tooling/tests/turn-keeper-specs.test.cjs` and `turn-keeper.test.cjs`. All were added to D6 and to task 4.0's search.
+- **Deployment default.** `host-runner.compose.yaml` sets `INTAKE_SYNTHETIC_ROUTE` to `bridge` by default, even under `/4`. With `processingConfig` refusing `bridge`, the deployment would stop starting, so PR-C drops both lines.
+- **`main.ts` order.** The database-free refusal is needed for the bridge route in PR-C, so the `processingConfig` move happens there, before PR-D's profile refusals.
+- **Upgrade with a recorded synthetic VM child.** No lane remains to reap it. Expected `agent_vm_unavailable`; no compatibility added. The PR body says to finish turns or wipe first.
+- **Fixtures.** Test configs are object literals (`tests/support/processing.ts`) and never reach `processingConfig`, so the test-only `bridge` value keeps them on `/6`. `manual-process.ts` is the one env-started fixture, and it moves to `/7`.
+- **`ask-resume` on the fake.** `ask-steps` and `crash` live in `work()`, reached by both CLIs' guest paths. `steppedQuestion` parses a `/6` JSON opening, so the fake gains `settings.subjectId`. `settings.toolProfile` reports guest built-ins as `guest-tools` mode does.
+- **`session_route: 'bridge'`** remains the `/4` input's route (`session-input.ts`) and is unrelated. Task 4.7 records it as such.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
-- **Synthetic bridge: keep or retire (open, for Mitch).** Design "Risks and open decisions" sets out option A (keep on `/7`, PR-C size L, change XL) and option B (retire, one M PR, change L), with what each removes or still needs and the coverage B loses. Recommendation: B. PR-C's tasks are held until Mitch decides.
+- **Other changes' plans** (BI-011 PR-F, BI-034, BI-078, BI-080) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here.
+- **BI-034 ordering.** If its PR-C1 lands before PR-C, PR-C asks its owner how the frozen guest corpus treats the dropped synthetic profile.

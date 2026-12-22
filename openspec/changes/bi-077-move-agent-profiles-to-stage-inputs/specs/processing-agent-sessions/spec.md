@@ -28,6 +28,28 @@ Provider sessions run directly on the host SHALL run under `native-agent/3`, whi
 - **WHEN** it publishes `research/1` with a `datasheet.url`
 - **THEN** the publication is refused as `web_source_unavailable`, a correctable result, nothing is stored, and the session can publish again citing only delivered evidence, notes and proposals; a datasheet given as a retained batch PDF (`datasheet.version`) with delivered sources is accepted
 
+### Requirement: Synthetic sessions run only on the host
+
+`synthetic-session/1` SHALL run only in the host session worker, on the local route. The web process and the session worker SHALL refuse at startup an `INTAKE_SYNTHETIC_ROUTE` other than `local` with `unsupported_synthetic_route`. No synthetic manifest SHALL run in a guest, and no VM lane SHALL be offered without a provider.
+
+#### Scenario: Bridge route configured
+
+- **GIVEN** `INTAKE_SYNTHETIC_ROUTE=bridge` on the web process or the session worker, with or without a database
+- **WHEN** it starts
+- **THEN** it exits with `unsupported_synthetic_route` before listening or claiming work
+
+#### Scenario: Synthetic manifest reaches a guest
+
+- **GIVEN** a guest that receives a command whose manifest is `synthetic-session/1`
+- **WHEN** it validates the manifest
+- **THEN** it refuses with `invalid_profile` and starts nothing
+
+#### Scenario: Relay without a provider route
+
+- **GIVEN** `tooling/deployment/bridge/relay.mjs` started with no subscription flag and no `INTAKE_VM_API_KEY_PROVIDER`
+- **WHEN** it starts
+- **THEN** it refuses to run and offers no lane, and a coordinator that receives a `bench-lane/2 none none plain` offer closes the connection
+
 ## MODIFIED Requirements
 
 ### Requirement: Session tool boundary
@@ -80,7 +102,7 @@ A successful fetch_evidence delivery SHALL include the complete source reference
 
 For `/7` sessions, delivery authority SHALL be a release recorded for the view on the current attempt. A recorded release SHALL survive a worker restart for that attempt; a view without one SHALL be fetched again.
 
-The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session on the local route, the driver once it has inspected a result carrying the image; for a synthetic session on the VM bridge, the coordinator once it has received a result carrying the image and finished sending that result's delivery details to the guest, which needs no image bytes. A reply that is not written, sent or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
+The component that hands a fetched image to the session SHALL record its release only after the handover: for a host session, the intake tool server once the reply carrying the image has been written in full to the provider's connection; for a VM tool session, the coordinator once the guest acknowledges the reply; for a synthetic session, which runs only on the host, the driver once it has inspected a result carrying the image. A reply that is not written in full or acknowledged SHALL record no release. Where the release is recorded after the reply, the session's next tool request SHALL wait for that release to commit, for at most the same bound the VM route uses, before it runs.
 
 #### Scenario: New evidence during a session
 
@@ -110,18 +132,6 @@ The component that hands a fetched image to the session SHALL record its release
 
 - **GIVEN** a `native-agent/3` session on a `/7` input whose connection closes before an `ok` `fetch_evidence` reply carrying an image content block and a `view_seq` is written in full
 - **WHEN** the session later cites that photo without fetching it again
-- **THEN** the citation is refused as unreleased
-
-#### Scenario: Synthetic bridge citation
-
-- **GIVEN** a synthetic `/7` Research session on the VM bridge whose `fetch_evidence` of its lot's first photo returned an `ok` result with an image content block and a `view_seq`
-- **WHEN** it publishes `research/1` citing that photo
-- **THEN** the citation is accepted, because the coordinator recorded the release after sending the fetch's delivery details to the guest
-
-#### Scenario: Synthetic bridge send fails
-
-- **GIVEN** a synthetic `/7` session on the VM bridge whose guest connection closes before the coordinator finishes sending an `ok` `fetch_evidence` result with an image content block and a `view_seq`
-- **WHEN** a later attempt or turn cites that photo without fetching it again
 - **THEN** the citation is refused as unreleased
 
 ### Requirement: Instructions describe the VM web tools
