@@ -56,16 +56,25 @@ describe('questions', () => {
     )
   })
 
-  test('two choices for a Part with a long name still read differently', () => {
-    const long = partCandidate({
-      part: { pk: '1', name: 'R'.repeat(100), has_image: true },
-      missing: [{ kind: 'datasheet' }],
-    })
-    const labels = question('candidates', [long]).steps[0]!.answer
-    const [add, fill] = labels.kind === 'choice' ? labels.options.map(({ label }) => label) : []
+  test('long names are cut so that every option still reads differently', () => {
+    const long = (pk: string, last: string) =>
+      partCandidate({
+        part: { pk, name: `${'Resistor '.repeat(10)}${last}`, has_image: true },
+        missing: [{ kind: 'datasheet' }],
+      })
+    const { answer } = question('candidates', [long('144', '1%'), long('145', '5%')]).steps[0]!
+    const labels = answer.kind === 'choice' ? answer.options.map(({ label }) => label) : []
 
-    assert.match(add!, /^Add stock to R+…$/)
-    assert.match(fill!, /^Add stock to R+…, and fill what's missing$/)
+    assert.strictEqual(new Set(labels).size, labels.length)
+    assert.match(labels[0]!, /^Add stock to Resistor .*… \(Part 144\)$/)
+    assert.match(labels[3]!, /^Add stock to Resistor .*… \(Part 145\), and fill what's missing$/)
+    // The longest name and number a Part may have still fit the contract, which `question` checks.
+    question('candidates', [long('9223372036854775807', '1%')])
+    const whole = partCandidate({ part: { pk: '1', name: 'R'.repeat(67), has_image: true } })
+    assert.strictEqual(
+      questionOptions('candidates', [whole])[0]!.label,
+      `Add stock to ${'R'.repeat(67)}`,
+    )
   })
 
   test('keeping a lot held decides nothing, and only that question refuses other words', () => {

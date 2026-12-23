@@ -11,6 +11,7 @@ import {
   correctedIdentity,
   correctionStands,
 } from './correction.service.ts'
+import { decodeIdentity } from './state.service.ts'
 
 const MAKER = { observation_id: 'maker', pk: '7' }
 const SHOP = { observation_id: 'shop', pk: '8' }
@@ -58,9 +59,10 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     batch_id: testId('c', 2),
     lot_id: LOT,
     generation: '1',
-    identity: examine,
+    // `requestSearch` writes the row and its request with one identity (`state.service.ts`).
+    identity: row ? decodeIdentity(row) : examine,
     keys,
-    reason: 'examine',
+    reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
     {

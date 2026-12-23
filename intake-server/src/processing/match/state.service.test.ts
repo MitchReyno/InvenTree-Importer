@@ -121,7 +121,11 @@ describe('state.service', () => {
   })
 
   describe('a search request', () => {
-    /** The lot's row and what Capture binds it to now; keeps what the request stored. */
+    /**
+     * The lot's row and what Capture binds it to now; keeps what the request stored. The upsert
+     * starts at generation 1 and adds one after, as `upsertMatchSearching` does
+     * (`match.repository.ts`), and `insertSearch` (`searches.repository.ts`) keeps the request.
+     */
     function match(row: ReturnType<typeof matchRow> | undefined, binding = UNBOUND) {
       const stored: { identity?: unknown; revision?: unknown; search?: readonly unknown[] } = {}
       const { pool } = fakePool([

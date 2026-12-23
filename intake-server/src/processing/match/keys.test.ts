@@ -4,7 +4,7 @@ import type {
   MatchKeyDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
-import { COMPANY_VECTORS, PART_NUMBER_VECTORS } from '@invimport/contracts/testing'
+import { COMPANY_VECTORS, examineFacts, PART_NUMBER_VECTORS } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { LOT } from '#test/support/match-results.ts'
 import {
@@ -165,18 +165,22 @@ describe('keys', () => {
   })
 
   test("an amendment's part number and aliases take its own maker, or else the lot's", () => {
+    const { sources } = examineFacts()
     const amendment = (manufacturer?: string): ResearchIdentityV1Dto => ({
       schema_version: 'research-identity/1',
       subject_id: LOT,
       summary: 'Amended.',
-      sources: [],
-      relies_on: { fields: ['identity'], sources: [] },
+      sources,
+      relies_on: { fields: ['identity'], sources },
       resolution: 'resolved',
       mpn: '1N4148W-7-F',
-      ...(manufacturer ? { manufacturer } : {}),
+      mpn_evidence: { confidence: 'high', sources },
+      ...(manufacturer
+        ? { manufacturer, manufacturer_evidence: { confidence: 'high', sources } }
+        : {}),
       aliases: [
-        { value: '1N914', kind: 'cross_reference', confidence: 'high', sources: [] },
-        { value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources: [] },
+        { value: '1N914', kind: 'cross_reference', confidence: 'high', sources },
+        { value: 'TK-1N4148', kind: 'house_number', confidence: 'high', sources },
       ],
     })
     const expected = (manufacturer: string): MatchKeyDto[] => [

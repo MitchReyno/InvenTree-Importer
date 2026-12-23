@@ -72,13 +72,19 @@ function partName(candidate: MatchPartCandidateDto) {
   return candidate.part.ipn ? `${candidate.part.ipn} · ${candidate.part.name}` : candidate.part.name
 }
 
-/** Names the Part, shortened so what follows it stays in the label. */
+/**
+ * Names the Part, and what follows it. A name too long for the label is shortened and followed by
+ * the Part's number, so two Parts whose names start alike still read differently.
+ */
 function addStockLabel(candidate: MatchPartCandidateDto, ending = '') {
   const start = 'Add stock to '
   const name = [...(candidate.part.ipn ?? candidate.part.name)]
   const room = OPTION_LABEL_CHARACTERS - start.length - ending.length
-  const shown = name.length > room ? `${name.slice(0, room - 1).join('')}…` : name.join('')
-  return `${start}${shown}${ending}`
+  if (name.length <= room) {
+    return `${start}${name.join('')}${ending}`
+  }
+  const number = `… (Part ${candidate.part.pk})`
+  return `${start}${name.slice(0, room - number.length).join('')}${number}${ending}`
 }
 
 /** The options a candidates question offers, each with what it does. */

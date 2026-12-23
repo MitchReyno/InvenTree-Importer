@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg'
-import type {
-  ExamineIdentityV2Dto,
-  MatchIdentityDto,
-  MatchKeyDto,
-  ResearchIdentityV1Dto,
-  ResearchV1Dto,
+import {
+  validate,
+  type ExamineIdentityV2Dto,
+  type MatchIdentityDto,
+  type MatchKeyDto,
+  type ResearchIdentityV1Dto,
+  type ResearchV1Dto,
 } from '@invimport/contracts'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -30,15 +31,23 @@ const sources = [photo!]
 const references = examineIdentity().candidates[0]!.sources
 const relies_on = { fields: ['identity' as const], sources }
 
-const amendment = (values: Partial<ResearchIdentityV1Dto> = {}): ResearchIdentityV1Dto => ({
-  schema_version: 'research-identity/1',
-  subject_id: LOT,
-  summary: 'Amended.',
-  sources,
-  relies_on,
-  resolution: 'resolved',
-  ...values,
-})
+/** An amendment as Research may publish it: each identity value has its evidence beside it. */
+function amendment(values: Partial<ResearchIdentityV1Dto> = {}): ResearchIdentityV1Dto {
+  const evidence = { confidence: 'high' as const, sources }
+  const value: ResearchIdentityV1Dto = {
+    schema_version: 'research-identity/1',
+    subject_id: LOT,
+    summary: 'Amended.',
+    sources,
+    relies_on,
+    resolution: 'resolved',
+    ...(values.mpn === undefined ? {} : { mpn_evidence: evidence }),
+    ...(values.manufacturer === undefined ? {} : { manufacturer_evidence: evidence }),
+    ...values,
+  }
+  validate('ResearchIdentityV1', value)
+  return value
+}
 
 const examined = (
   candidates: Omit<ExamineIdentityV2Dto['candidates'][number], 'confidence' | 'sources'>[],
@@ -224,7 +233,6 @@ describe('identity.service', () => {
           mpn: 'A',
           manufacturer: 'B',
           resolution: 'unresolved',
-          aliases: [],
           cross_references: [{ mpn: 'C', relation: 'similar', confidence: 'high', sources }],
         }),
       ),
