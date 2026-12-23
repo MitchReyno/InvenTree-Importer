@@ -4,6 +4,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import type { Pool } from 'pg'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { manualFixture } from '#test/support/manual.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
@@ -23,6 +24,19 @@ import { grantFoundation } from '#/operations/grants.ts'
 import { database } from '#/db/database.ts'
 
 useSystemClock()
+
+const UNFINISHED_SIGN_IN = `INSERT INTO access_login
+  VALUES (sha256('state'), sha256('browser'), repeat('n',43), repeat('v',43),
+    'http://127.0.0.1:4310', '/', now(), now() + interval '10 minutes')`
+
+/** How many sessions and unfinished sign-ins a database holds. */
+async function signIns(pool: Pool) {
+  const { rows } = await pool.query<{ sessions: number; logins: number }>(
+    `SELECT (SELECT count(*)::int FROM access_session) AS sessions,
+      (SELECT count(*)::int FROM access_login) AS logins`,
+  )
+  return [rows[0].sessions, rows[0].logins]
+}
 
 describe('operations', () => {
   async function disabled(root: string) {
@@ -57,6 +71,18 @@ describe('operations', () => {
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
         }
+        // A signed-in owner and an unfinished sign-in, neither of which an archive may hold.
+        const { actorId, targetId, targetContextId } = fixture.config
+        await fixture.db.pool.query(
+          `INSERT INTO operator_identity
+             VALUES ($1,$2,'https://inventree.example/o','bench-intake','7',$3,$4,now())`,
+          [randomUUID(), actorId, targetId, targetContextId],
+        )
+        await fixture.db.pool.query(
+          `INSERT INTO access_session SELECT sha256('session'), id, substr(sha256('key'),1,16),
+             sha256('tokens'), now(), NULL, now(), now() FROM operator_identity`,
+        )
+        await fixture.db.pool.query(UNFINISHED_SIGN_IN)
         assert.strictEqual((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
         const manifest = JSON.parse(await readFile(join(config.archive, 'manifest.json'), 'utf8'))
         assert.strictEqual(manifest.credentials, 'excluded')
@@ -73,9 +99,19 @@ describe('operations', () => {
             schedulerDatabaseUrl: restored.url,
             blobRoot: join(root, 'restored-blobs'),
           },
-          ownedPgTools,
+          {
+            ...ownedPgTools,
+            restore: async (url, source) => {
+              await ownedPgTools.restore(url, source)
+              assert.deepEqual(await signIns(restored.pool), [0, 0])
+              // As an archive made by another tool could hold.
+              await restored.pool.query(UNFINISHED_SIGN_IN)
+            },
+          },
         )
         assert.strictEqual(result.status, 'restored-quarantined')
+        assert.deepEqual(await signIns(fixture.db.pool), [1, 1])
+        assert.deepEqual(await signIns(restored.pool), [0, 0])
         assert.strictEqual((await requireDisabledGate(fixture.gateRoot)).activation.enabled, false)
         assert.strictEqual(await compatibleSchema(restored.pool), true)
         const store = await BlobStore.initialize(join(root, 'restored-blobs'), manifest.store_id)
@@ -344,89 +380,4 @@ describe('operations', () => {
       }
     },
   )
-
-  test('readiness is read-only, redacted and refuses incompatible schema or context', async () => {
-    const fixture = await manualFixture()
-    const app = createServer(fixture.config)
-    registerReadiness(app, fixture.api.pool, fixture.config, false, 'synthetic-session/1')
-    try {
-      const response = await app.inject({
-        method: 'GET',
-        url: '/api/v1/readiness',
-        headers: { host: new URL(fixture.config.origin).host },
-      })
-      assert.strictEqual(response.statusCode, 200, response.body)
-      assert.strictEqual(response.json().web, 'unavailable')
-      // Started without a deployment, as a read-only target is, approvals write nowhere.
-      assert.strictEqual(response.json().apply, 'separately-supervised')
-      assert.strictEqual(response.json().apply_target, 'none')
-      const ownedApp = createServer(fixture.config)
-      registerReadiness(
-        ownedApp,
-        fixture.api.pool,
-        fixture.config,
-        false,
-        'synthetic-session/1',
-        fixture.config.deploymentId,
-      )
-      try {
-        const owned = await ownedApp.inject({
-          method: 'GET',
-          url: '/api/v1/readiness',
-          headers: { host: new URL(fixture.config.origin).host },
-        })
-        assert.strictEqual(owned.json().apply_target, 'owned_test')
-        assert.strictEqual(owned.body.includes(fixture.fake.origin), false)
-      } finally {
-        await ownedApp.close()
-      }
-      // The VM stage profile gives sessions web access, so Settings › Agents enables the Web
-      // research switches.
-      const vmApp = createServer(fixture.config)
-      registerReadiness(vmApp, fixture.api.pool, fixture.config, false, 'shared-vm-agent/4')
-      try {
-        const vm = await vmApp.inject({
-          method: 'GET',
-          url: '/api/v1/readiness',
-          headers: { host: new URL(fixture.config.origin).host },
-        })
-        assert.strictEqual(vm.json().web, 'available')
-      } finally {
-        await vmApp.close()
-      }
-      assert.strictEqual(response.body.includes(fixture.config.apiKey), false)
-      assert.strictEqual(response.body.includes(fixture.db.url), false)
-      const shadow = await fixture.db.pool.connect()
-      try {
-        await shadow.query(
-          'CREATE TEMP TABLE schema_migration AS SELECT * FROM public.schema_migration',
-        )
-        await fixture.db.pool.query(
-          'UPDATE public.schema_migration SET sha256=$1 WHERE name=(SELECT min(name) FROM public.schema_migration)',
-          ['0'.repeat(64)],
-        )
-        assert.strictEqual(
-          await compatibleSchema(shadow),
-          false,
-          'temporary valid hashes cannot hide public migration drift',
-        )
-      } finally {
-        shadow.release(true)
-      }
-      assert.strictEqual(await compatibleSchema(fixture.api.pool), false)
-      const stale = await app.inject({
-        method: 'GET',
-        url: '/api/v1/readiness',
-        headers: { host: new URL(fixture.config.origin).host },
-      })
-      assert.strictEqual(stale.statusCode, 503)
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((row) => row.method === 'POST').length,
-        0,
-      )
-    } finally {
-      await app.close()
-      await fixture.dispose()
-    }
-  })
 })

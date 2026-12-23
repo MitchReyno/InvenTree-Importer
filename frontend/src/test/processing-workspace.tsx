@@ -153,7 +153,7 @@ export function mount(client: ProcessingClient, cache = createServerQueryClient(
 
 export function mountView(
   client: ProcessingClient,
-  view: 'overview' | 'examine' | 'inventory',
+  view: 'overview' | 'examine' | 'research',
   sessionId?: string,
 ) {
   const queryClient = createServerQueryClient()
@@ -228,7 +228,7 @@ function RemountingWorkspace({
           key={`${batch.id}:${batch.revision}:${reset}`}
           batch={batch}
           client={client}
-          view="inventory"
+          view="research"
           sessionId={sessionId}
           questionId={pinnedQuestionId}
           navigate={vi.fn()}
@@ -241,8 +241,8 @@ function RemountingWorkspace({
   )
 }
 
-/** Opens the Inventory drawer from a session link unless `fromRow` leaves it to the session row. */
-export function mountInventoryDrawer(
+/** Opens the Research drawer from a session link unless `fromRow` leaves it to the session row. */
+export function mountSessionDrawer(
   read: ProcessingSnapshotDto,
   pinnedQuestionId?: string,
   { fromRow = false } = {},
@@ -250,7 +250,7 @@ export function mountInventoryDrawer(
   history.replaceState(
     null,
     '',
-    `#${batchId}/processing/inventory${fromRow ? '' : `?session=${jobId}`}`,
+    `#${batchId}/processing/research${fromRow ? '' : `?session=${jobId}`}`,
   )
   const client = {
     ...clientFixture(),

@@ -123,13 +123,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: none beyond the shared rules.
 
-- [ ] 2.1 Confirm each candidate needs no process: read the case and its helpers, and run it alone.
+- [x] 2.1 Confirm each candidate needs no process: read the case and its helpers, and run it alone.
 
-- [ ] 2.2 Split the functional files and move the confirmed cases; update the register and the raw-output `deep.yml` entry's path and kind.
+- [x] 2.2 Split the functional files and move the confirmed cases; update the register and the raw-output `deep.yml` entry's path and kind.
 
-- [ ] 2.3 Move the URL vectors and the pure cases to unit tests.
+- [x] 2.3 Move the URL vectors and the pure cases to unit tests.
 
-- [ ] 2.4 Add the owed pure-function unit tests and remove their gap entries; trim redundant integration cases.
+- [x] 2.4 Add the owed pure-function unit tests and remove their gap entries; trim redundant integration cases.
 
 - [ ] 2.5 Run the shared verification and record the speed comparison.
 

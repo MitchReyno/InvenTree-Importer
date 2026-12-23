@@ -117,9 +117,6 @@ export function needsAskSessions(
     return false
   }
   if (selected) {
-    if (selected.type === 'location' && selected.lot_ids.length > 0) {
-      return true
-    }
     const hasOwners = selected.part_ids.length > 0 || selected.lot_ids.length > 0
     if (
       hasOwners &&

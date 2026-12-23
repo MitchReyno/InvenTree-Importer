@@ -47,19 +47,6 @@ const source: ProcessingSource = {
       readyLots: 0,
       lots: 0,
     },
-    {
-      step: 'inventory',
-      label: 'Inventory',
-      jobs: 0,
-      queued: 0,
-      running: 0,
-      waiting: 0,
-      ready: 0,
-      failed: 0,
-      questions: 0,
-      readyLots: 0,
-      lots: 0,
-    },
   ],
   questions: [
     {

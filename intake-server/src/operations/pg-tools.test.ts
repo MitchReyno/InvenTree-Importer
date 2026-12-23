@@ -11,6 +11,8 @@ describe('pg-tools', () => {
       '--no-owner',
       '--no-acl',
       '--exclude-table-data=public.agent_session_raw_output',
+      '--exclude-table-data=public.access_login',
+      '--exclude-table-data=public.access_session',
     ])
   })
 

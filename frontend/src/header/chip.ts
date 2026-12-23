@@ -4,7 +4,6 @@ import { hasOwnWork, otherOpenWork, type OpenBatchView } from './openBatch'
 import {
   batchPaused,
   batchStepCounts,
-  isMatchBatch,
   jobState,
   processingProgress,
   processingSegments,
@@ -77,13 +76,7 @@ export function chipView(input: {
   const segments = own
     ? view.rows
     : counts || jobs.length
-      ? processingSegments(
-          drawn,
-          counts,
-          batchPaused(data, subject.batchId, counts),
-          [],
-          isMatchBatch(data, subject.batchId),
-        )
+      ? processingSegments(drawn, counts, batchPaused(data, subject.batchId, counts))
       : []
 
   return {

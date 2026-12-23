@@ -29,7 +29,7 @@ function sourceItems(proposal: ProcessingProposalDto): SourceItem[] {
   })
 }
 
-/** The pages a `/6` proposal says the agent read; the app holds no copy of any of them. */
+/** The pages a proposal says the agent read; the app holds no copy of any of them. */
 function webPages(proposal: ProcessingProposalDto): WebPageSourceDto[] {
   if (!('sources' in proposal)) {
     return []

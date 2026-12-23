@@ -478,7 +478,6 @@ export function RecordsStage({
                   record={selected}
                   records={records.records}
                   save={save}
-                  pipeline={query.data?.pipeline}
                   disabled={disabled}
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}

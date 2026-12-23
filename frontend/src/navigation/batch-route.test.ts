@@ -178,14 +178,17 @@ describe('session pages', () => {
     expect(parseBatchRoute(hash)).toMatchObject({ kind: 'route', batchId: b, route })
   })
 
-  it.each(['reading', 'identifying'])('opens the overview for the removed %s step', (step) => {
-    expect(redirect(`${b}/processing/${step}`)).toBeNull()
-    expect(parseBatchRoute(`${b}/processing/${step}`)).toMatchObject({
-      kind: 'route',
-      route: { tab: 'processing', step: 'overview' },
-    })
-    expect(processingStepFor(step)).toBe('overview')
-  })
+  it.each(['reading', 'identifying', 'inventory'])(
+    'opens the overview for the removed %s step',
+    (step) => {
+      expect(redirect(`${b}/processing/${step}`)).toBeNull()
+      expect(parseBatchRoute(`${b}/processing/${step}`)).toMatchObject({
+        kind: 'route',
+        route: { tab: 'processing', step: 'overview' },
+      })
+      expect(processingStepFor(step)).toBe('overview')
+    },
+  )
 
   it('reads a question route as before, and a bare sessions segment as the step', () => {
     expect(parseBatchRoute(`${b}/processing/research/${q}`)).toMatchObject({

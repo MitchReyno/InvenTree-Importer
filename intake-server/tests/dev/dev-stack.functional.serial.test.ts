@@ -126,8 +126,8 @@ describe('dev-stack', () => {
           change: { kind: 'add_part', label: 'Owned test subject' },
         })
         assert.strictEqual(edited.status, 200)
-        const png = await sharp(Buffer.from([10, 20, 30]), {
-          raw: { width: 1, height: 1, channels: 3 },
+        const png = await sharp(Buffer.from([10, 20, 30, 200, 100, 50]), {
+          raw: { width: 2, height: 1, channels: 3 },
         })
           .png()
           .toBuffer()
@@ -234,9 +234,100 @@ describe('dev-stack', () => {
           (entry: { label: string }) => entry.label === 'Controlled counted packet',
         )
         await edit({ kind: 'lot', id: lot.id, quantity: { mode: 'set', value: '17' } })
-        const selection = { expected_batch_revision: current.revision, selected_lot_ids: [lot.id] }
-        assert.strictEqual((await request(`/batches/${batch.id}/reviews`, selection)).status, 200)
-        // TODO(#1049): prepare, approve and apply the lot once Match can check the mock inventory.
+        // The operator links the photo to the lot and confirms a Part photo and a stock photo of it.
+        const { evidence } = (await request(`/batches/${batch.id}/media`)).value
+        const photo = evidence[0].versions[0]
+        async function changeMedia(change: unknown) {
+          // A session may move the revision between the read and the command.
+          await processingCheckpoint(
+            async () => {
+              const { revision } = (await request(`/batches/${batch.id}/media`)).value
+              const command = { expected_revision: revision, change }
+              return request(`/batches/${batch.id}/media/commands`, command)
+            },
+            (result) => {
+              if (result.value.code === 'revision_conflict') return false
+              assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+              return true
+            },
+          )
+        }
+        /** One of the photo's two pixels. */
+        const crop = (x: number) => ({
+          version: 'bench-intake-view/2',
+          source_version_id: photo.id,
+          source_digest: photo.digest,
+          page: 1,
+          page_width: 2,
+          page_height: 1,
+          view: {
+            region: { x, y: 0, width: 1, height: 1 },
+            quarter_turns: 0,
+            straighten_millidegrees: 0,
+          },
+          light: {
+            white_balance: false,
+            contrast_clip_permille: null,
+            gamma_thousandths: null,
+            sharpen: false,
+          },
+        })
+        const link = { kind: 'link', evidence_id: evidence[0].id, subject_id: lot.id, linked: true }
+        await changeMedia(link)
+        await changeMedia({
+          kind: 'select_images',
+          subject_id: lot.id,
+          part_image: crop(0),
+          stock_images: [crop(1)],
+        })
+        // Until the crops are decoded and Match has searched for the lot, preparing is blocked.
+        let blocked: unknown
+        const prepared = await processingCheckpoint(
+          async () => {
+            const { revision } = (await request(`/batches/${batch.id}`)).value
+            const selection = { expected_batch_revision: revision, selected_lot_ids: [lot.id] }
+            const reviewed = await request(`/batches/${batch.id}/reviews`, selection)
+            if (reviewed.value.code === 'revision_conflict') return reviewed.value
+            assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
+            const result = await request(`/batches/${batch.id}/preparations`, selection)
+            blocked = result.value
+            if (result.value.status !== 'prepared') await delay(500)
+            return result.value
+          },
+          (value) => value.status === 'prepared',
+          60000,
+        ).catch((error: unknown) => {
+          throw new Error(`lot_not_prepared: ${JSON.stringify(blocked)}`, { cause: error })
+        })
+        const preview = prepared.preparation
+        const approved = await request(`/preparations/${preview.id}/approvals`, {
+          preparation_id: preview.id,
+          expected_plan_sha256: preview.plan_sha256,
+          expected_review_fingerprint: preview.review_fingerprint,
+          selected_lot_ids: preview.selected_lot_ids,
+          expected_target_revision: preview.target_revision,
+        })
+        assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+        const run = (await request(`/runs/${approved.value.run_id}`)).value
+        const started = await request(`/runs/${run.run_id}/start`, {
+          expected_run_revision: run.revision,
+        })
+        assert.strictEqual(started.status, 200, JSON.stringify(started.value))
+        const settled = await processingCheckpoint(
+          async () => (await request(`/runs/${run.run_id}`)).value,
+          (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
+        )
+        const confirmed = settled.supported_effects
+          .filter((effect: { certainty: string }) => effect.certainty === 'confirmed')
+          .map((effect: { kind: string }) => effect.kind)
+        for (const kind of [
+          'part_image',
+          'create_stock',
+          'link_stock_barcode',
+          'stock_attachment',
+        ]) {
+          assert.ok(confirmed.includes(kind), `${kind}: ${JSON.stringify(settled)}`)
+        }
         const before = await running()
         await writeFile(join(root, 'runtime.json'), '{"revision":7}')
         await writeFile(source, original)

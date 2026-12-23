@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import type { MatchContributionHitDto } from '@invimport/contracts'
 import { LOT, lotCandidate, partCandidate } from '#test/support/match-results.ts'
 import { decisionModes, outcomeRecord } from './outcome.ts'
 import { targetDisagreement, validationFindings } from './validation.service.ts'
@@ -52,6 +53,36 @@ describe('validation.service', () => {
       { kind: 'stock_not_covered', part_pk: PK, stock_pk: '9001' },
       { kind: 'stock_not_covered', part_pk: PK, stock_pk: '9002' },
     ])
+
+    // Combined scenario: changed stock, uncovered stock, uncovered Parts with IPN and name fallback,
+    // and a missing target Part are all reported together in order.
+    const fallbackPart = partCandidate({
+      part: { pk: '200', name: 'Fallback Name', has_image: false },
+      stock: [],
+    })
+    delete fallbackPart.part.ipn
+    const ipnPart = partCandidate({
+      part: { pk: '201', name: 'Ignored Name', ipn: 'IPN-201', has_image: false },
+      stock: [],
+    })
+    const combined = [
+      partCandidate({
+        stock: [stock('10', '5'), stock('11', '3'), stock('12', '99'), stock('13', '1')],
+      }),
+      fallbackPart,
+      ipnPart,
+    ]
+    const held: Standing = {
+      ...standing('add_stock', { [PK]: { '10': '5', '11': '2', '12': undefined } }),
+      targetPartPk: '999',
+    }
+    assert.deepEqual(kinds(held, { candidates: combined }), [
+      { kind: 'stock_not_covered', part_pk: PK, stock_pk: '11' },
+      { kind: 'stock_not_covered', part_pk: PK, stock_pk: '13' },
+      { kind: 'part_not_covered', part_pk: '200', name: 'Fallback Name' },
+      { kind: 'part_not_covered', part_pk: '201', name: 'IPN-201' },
+      { kind: 'target_not_found', part_pk: '999' },
+    ])
   })
 
   test('a Part stock was to be added to that is not found again blocks', () => {
@@ -68,6 +99,9 @@ describe('validation.service', () => {
       ])
     }
     assert.deepEqual(kinds(standing('new_part'), { candidates: 'unavailable' }), [
+      { kind: 'unavailable' },
+    ])
+    assert.deepEqual(kinds(standing('clear'), { candidates: 'unavailable' }), [
       { kind: 'unavailable' },
     ])
   })
@@ -88,6 +122,21 @@ describe('validation.service', () => {
       { kind: 'contribution', hit: contribution },
       { kind: 'unavailable' },
     ])
+
+    const readableHit: MatchContributionHitDto = {
+      readable: true,
+      batch_id: '00000000-0000-4000-8000-000000000010',
+      run_id: '00000000-0000-4000-8000-000000000011',
+      stock: 'created',
+    }
+    assert.deepEqual(
+      kinds(standing('add_stock'), {
+        candidates: 'not_searched',
+        contribution: readableHit,
+        chosenPart: { pk: PK, has_image: false } as never,
+      }),
+      [{ kind: 'contribution', hit: readableHit }],
+    )
   })
 
   test('a declined earlier draft is named, and any other disagreement says what to do', () => {
@@ -97,6 +146,10 @@ describe('validation.service', () => {
     for (const [decided, resolved] of [
       [{ kind: 'existing', pk: PK }, prior],
       [{ kind: 'new_part' }, { kind: 'existing', pk: PK }],
+      [
+        { kind: 'existing', pk: PK },
+        { kind: 'existing', pk: '200' },
+      ],
     ] as const) {
       assert.include(targetDisagreement(decided, resolved), 'Decide again in the Match step')
     }
