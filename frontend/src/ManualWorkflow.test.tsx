@@ -400,6 +400,13 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
   return client
 }
 
+/** Reviews and prepares Packet A, since the server lists a preparation only for reviewed lots. */
+async function prepareA(client: ManualClient) {
+  const input = { expected_batch_revision: batch.revision, selected_lot_ids: [a] }
+  await client.review(batchId, input, crypto.randomUUID())
+  await client.prepare(batchId, input, crypto.randomUUID())
+}
+
 afterEach(() => {
   location.hash = ''
   vi.restoreAllMocks()
@@ -904,8 +911,7 @@ test.each([
   ['failed', () => Promise.reject(new Error('connection_unavailable'))],
 ])('approval waits while the connection read %s, and opens once it answers', async (_, read) => {
   const client = fakeClient()
-  const workspace = await client.workspace(batchId)
-  vi.mocked(client.workspace).mockResolvedValue({ ...workspace, preparations: [preview] })
+  await prepareA(client)
   const cache = createServerQueryClient()
   void cache.prefetchQuery({ queryKey: connectionKey, queryFn: read })
   render(
@@ -938,10 +944,8 @@ test.each([
 test('a cached preparation remains visible but cannot be approved before the mounted read is verified', async () => {
   const client = fakeClient()
   const cache = connectedCache()
-  const snapshot: ManualWorkspaceDto = {
-    ...(await client.workspace(batchId)),
-    preparations: [preview],
-  }
+  await prepareA(client)
+  const snapshot = await client.workspace(batchId)
   cache.setQueryData(serverQueryKey(fixtureScope, 'manual', batchId), snapshot)
   let finish: ((value: ManualWorkspaceDto) => void) | undefined
   const mountedRead = new Promise<ManualWorkspaceDto>((resolve) => {

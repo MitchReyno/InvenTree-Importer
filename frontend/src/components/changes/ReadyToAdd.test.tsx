@@ -161,27 +161,19 @@ describe('ReadyToAdd', () => {
 
   it('waits to approve until it knows where approvals write, and says so', async () => {
     const user = userEvent.setup()
-    const { props, rerender, approve } = setup({ writesTo: null })
-    // The full list has been read, so only the unknown destination holds approval.
+    // Packet A alone, whose one stock item the tree shows, so only the destination holds approval.
+    const { props, rerender, approve } = setup({ shown: preview([lots[0]]), writesTo: null })
     expect(await screen.findByRole('button', { name: 'Tree' })).toBeVisible()
-    const waiting = screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' })
-    expect(waiting).toBeDisabled()
+    const button = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+    expect(button).toBeDisabled()
     expect(screen.getByText(DESTINATION_WAIT)).toBeVisible()
-    await user.click(waiting)
+    await user.click(button)
     expect(approve).not.toHaveBeenCalled()
 
-    rerender(
-      <ReadyToAdd
-        {...props}
-        writesTo={{ writes: 'designated_server', label: 'Workshop InvenTree', writer: 'writer' }}
-      />,
-    )
-    const ready = screen.getByRole('button', {
-      name: 'Approve 3 lots and add to Workshop InvenTree',
-    })
-    expect(ready).toBeEnabled()
+    rerender(<ReadyToAdd {...props} writesTo={OWNED} />)
+    expect(button).toBeEnabled()
     expect(screen.queryByText(DESTINATION_WAIT)).not.toBeInTheDocument()
-    await user.click(ready)
+    await user.click(button)
     expect(approve).toHaveBeenCalledTimes(1)
   })
 
