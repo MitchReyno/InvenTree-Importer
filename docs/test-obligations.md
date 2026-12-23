@@ -66,6 +66,7 @@ It holds no figures.
 
 **The comparison commit.** Rules 3 and 4 and the written-lines rule compare the tree with one commit. Locally it is the merge base with `origin/main`.
 In CI it is the first parent of the commit under test (`--comparison first-parent`): the base branch's tip for a pull request, and the tip before the push on `main`.
+Because each push is compared only with the commit before it, `main-obligations.yml` checks every push to `main` in a run that a later push does not cancel. `ci.yml`'s own run can be cancelled.
 A comparison commit that cannot be read is a violation.
 
 ### Where an integration or functional test is required
