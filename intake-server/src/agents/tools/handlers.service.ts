@@ -1,3 +1,4 @@
+import { deliveredScale } from './delivered-scale.ts'
 import { clock, sleep } from '#/time/clock.ts'
 import {
   evidenceDescription,
@@ -276,7 +277,6 @@ export const AGENT_IMAGE_MAX_BYTES = 1_310_720
 
 /** JPEG qualities tried in turn until an image fits `AGENT_IMAGE_MAX_BYTES`. */
 const JPEG_QUALITIES = [90, 80, 70, 60]
-const SCALE_DECIMALS = 10_000
 
 interface DeliveredImage {
   bytes: Buffer
@@ -310,8 +310,7 @@ async function boundedImage(
 
   const scale =
     sourceLongEdge > longEdge
-      ? Math.round((Math.max(info.width, info.height) / sourceLongEdge) * SCALE_DECIMALS) /
-        SCALE_DECIMALS
+      ? deliveredScale(Math.max(info.width, info.height), sourceLongEdge)
       : 1
 
   const delivered = (bytes: Buffer, mediaType: DeliveredImage['mediaType']) => ({
