@@ -130,7 +130,8 @@ In both branches, never create the root as a side effect: do not run `openspec i
      limit whose behaviour this change built, has a known issue cited by its
      number. Search open and closed issues before adding one, and do not add
      a duplicate. Add any that are missing, each with an issue type, the
-     `known-issue` label, and the Priority field set to Critical, High,
+     `known-issue` label, a label for each module most relevant to it, and the
+     Priority field set to Critical, High,
      Medium, or Low. Do not add a `priority:` label. Use the known-issue form or
      `gh issue create` as `docs/KNOWN_ISSUES.md` describes. Set Effort
      (XS, S, M, L or XL) when the size is clear from what is already known,
@@ -141,7 +142,9 @@ In both branches, never create the root as a side effect: do not run `openspec i
      notes link the follow-up plan or backlog item that owns it. Add any
      missing links.
    - Every issue the change fixed has its `TODO(#n)` comments gone, and the
-     pull request says `Fixes #n`; run `pnpm test:known-issues`.
+     pull request says `Fixes #n`. When docs alone fixed it, the pull request
+     says `Related: #n` instead, and the issue is closed by hand after the
+     merge. Run `pnpm test:known-issues`.
    - Report what was added or closed. A failing check stops the archive until
      it is fixed or the user decides otherwise.
 

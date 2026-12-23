@@ -6,7 +6,7 @@ import { statusBinding } from '#/header/binding.service.ts'
 
 useSystemClock()
 
-describe('connection-status', () => {
+describe('connection', () => {
   const binding = {
     actorId: '00000000-0000-4000-8000-000000000001',
     targetId: '00000000-0000-4000-8000-000000000002',

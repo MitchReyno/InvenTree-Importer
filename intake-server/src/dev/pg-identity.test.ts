@@ -17,7 +17,7 @@ import { assertStateServer } from '#/dev/state.ts'
 
 useSystemClock()
 
-describe('dev-pg-identity', () => {
+describe('pg-identity', () => {
   const state = {
     version: 1,
     server_id: 'd'.repeat(32),
