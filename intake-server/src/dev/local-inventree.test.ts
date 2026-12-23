@@ -8,7 +8,7 @@ import { readDevState } from '#/dev/state.ts'
 
 useSystemClock()
 
-describe('dev-local-inventree', () => {
+describe('local-inventree', () => {
   const token = (letter: string) => `inv-${letter.repeat(40)}-20261106`
   const local = {
     version: 1,
