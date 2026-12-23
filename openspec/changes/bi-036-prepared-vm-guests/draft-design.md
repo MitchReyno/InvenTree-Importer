@@ -21,14 +21,14 @@ Mitch chose this owner on 2026-12-08, after three plan review rounds on a relay-
 
 **What changes in the coordinator.**
 
-| Piece | Today | With prepared connections |
-| --- | --- | --- |
-| `LaneOffers` | Starts a guest only while a route's waiters outnumber its starting guests. | New `prepare(route)`: takes an offer for a guest with no waiter, recorded as the route's *prepared start*. A prepared start counts as a starting guest, so a turn arriving while it starts waits for it instead of starting another. A waiter leaving (`wait()`'s release) never stops the prepared start. A prepared start that closes before admission still sets the existing failed-start hold, and also starts a 5-minute prepare backoff for its route, so a broken route can't keep imposing holds. |
-| Idle pool | A guest started for a waiter that has gone is closed after 30 s (`closeIfUnclaimed`). | A prepared connection is exempt from that close. Instead it is closed when it has been idle for 10 minutes, after which the route is prepared again. |
-| After a prepared connection closes unclaimed | Nothing. | The route is *draining*: it isn't prepared again until the relay's teardown bound (90 s: `GUEST_EXIT_MS` 60 s, then `GUEST_REMOVE_MS` 10 s, plus a margin) has passed. By then the relay has either seen the launcher exit or run its overdue removal, so the old set and a new one never both count against the route's share of the reserve. A turn of that route that finds no offer while it drains is requeued, never failed as `agent_vm_unavailable` (see below). |
-| Polling | Waiters call `demand` every 100 ms. | A 1 s bridge timer, and every new offer, call `prepareRoutes()`. |
-| Connection limits | `MAX_TURN_PEERS` (16) bounds turn connections. | Unchanged. A prepared guest uses one of its relay's lanes, so two relays of at most 8 lanes still fit. |
-| Capacity | `turnCapacity()` from the reported memory. | Unchanged formula. `ALWAYS_ON_MIB` grows by a reserve for the prepared connections (below). |
+| Piece                                        | Today                                                                                 | With prepared connections                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LaneOffers`                                 | Starts a guest only while a route's waiters outnumber its starting guests.            | New `prepare(route)`: takes an offer for a guest with no waiter, recorded as the route's *prepared start*. A prepared start counts as a starting guest, so a turn arriving while it starts waits for it instead of starting another. A waiter leaving (`wait()`'s release) never stops the prepared start. A prepared start that closes before admission still sets the existing failed-start hold, and also starts a 5-minute prepare backoff for its route, so a broken route can't keep imposing holds. |
+| Idle pool                                    | A guest started for a waiter that has gone is closed after 30 s (`closeIfUnclaimed`). | A prepared connection is exempt from that close. Instead it is closed when it has been idle for 10 minutes, after which the route is prepared again.                                                                                                                                                                                                                                                                                                                                                       |
+| After a prepared connection closes unclaimed | Nothing.                                                                              | The route is *draining*: it isn't prepared again until the relay's teardown bound (90 s: `GUEST_EXIT_MS` 60 s, then `GUEST_REMOVE_MS` 10 s, plus a margin) has passed. By then the relay has either seen the launcher exit or run its overdue removal, so the old set and a new one never both count against the route's share of the reserve. A turn of that route that finds no offer while it drains is requeued, never failed as `agent_vm_unavailable` (see below).                                   |
+| Polling                                      | Waiters call `demand` every 100 ms.                                                   | A 1 s bridge timer, and every new offer, call `prepareRoutes()`.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Connection limits                            | `MAX_TURN_PEERS` (16) bounds turn connections.                                        | Unchanged. A prepared guest uses one of its relay's lanes, so two relays of at most 8 lanes still fit.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Capacity                                     | `turnCapacity()` from the reported memory.                                            | Unchanged formula. `ALWAYS_ON_MIB` grows by a reserve for the prepared connections (below).                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 **Readiness and validators.**
 
@@ -72,13 +72,13 @@ Mitch chose this owner on 2026-12-08, after three plan review rounds on a relay-
 
 ### Prepared connection state (coordinator process memory, not persisted)
 
-| Field | Meaning | Set by | Cleared by | Read by | Invariant |
-| --- | --- | --- | --- | --- | --- |
-| `LaneOffers` prepared start, per route | The offer the coordinator asked for a guest with no waiter, until its guest is admitted or closes. | `prepare(route)` | Admission, when it becomes the prepared connection; close before admission (→ failed-start hold and prepare backoff); bridge close. | `next()` (counts as starting); `wait()` release (never stops it); `prepareRoutes()`. | At most one per route, and only for a tool route. |
-| Prepared connection, per route | The admitted idle connection started by the prepared start. | Admission of the prepared start's peer. | A turn or probe taking it from `idle`; its close; the 10-minute idle close. | `prepareRoutes()`; the idle close; the coordinator's logs. | At most one per route. Starting plus admitted prepared guests number at most one per route. It is never closed by the 30 s unclaimed rule. |
-| Prepare backoff until, per route | No prepared start for the route before this time. | A prepared start closing before admission (+5 min); a prepared connection closing unclaimed (+90 s, the draining wait). | Time. | `prepareRoutes()`; `noConnection`'s classification. | No prepared start during it. While draining, a turn of that route that finds no offer is requeued. |
-| Generation stamp, per prepared start | The host stamp read just before the prepared start was asked for. | `prepare(route)`. | With the prepared start or connection. | The claim of a prepared connection, which re-reads the host stamp. | A prepared connection is used only when its recorded stamp equals a fresh read. |
-| `vmMemory` (existing) | The latest reported `MemTotal`. | A turn greeting. | — | `vmTurnCapacity`, `prepareRoutes()`. | No prepared start without a report, or when the memory condition fails. |
+| Field                                  | Meaning                                                                                            | Set by                                                                                                                  | Cleared by                                                                                                                          | Read by                                                                              | Invariant                                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LaneOffers` prepared start, per route | The offer the coordinator asked for a guest with no waiter, until its guest is admitted or closes. | `prepare(route)`                                                                                                        | Admission, when it becomes the prepared connection; close before admission (→ failed-start hold and prepare backoff); bridge close. | `next()` (counts as starting); `wait()` release (never stops it); `prepareRoutes()`. | At most one per route, and only for a tool route.                                                                                          |
+| Prepared connection, per route         | The admitted idle connection started by the prepared start.                                        | Admission of the prepared start's peer.                                                                                 | A turn or probe taking it from `idle`; its close; the 10-minute idle close.                                                         | `prepareRoutes()`; the idle close; the coordinator's logs.                           | At most one per route. Starting plus admitted prepared guests number at most one per route. It is never closed by the 30 s unclaimed rule. |
+| Prepare backoff until, per route       | No prepared start for the route before this time.                                                  | A prepared start closing before admission (+5 min); a prepared connection closing unclaimed (+90 s, the draining wait). | Time.                                                                                                                               | `prepareRoutes()`; `noConnection`'s classification.                                  | No prepared start during it. While draining, a turn of that route that finds no offer is requeued.                                         |
+| Generation stamp, per prepared start   | The host stamp read just before the prepared start was asked for.                                  | `prepare(route)`.                                                                                                       | With the prepared start or connection.                                                                                              | The claim of a prepared connection, which re-reads the host stamp.                   | A prepared connection is used only when its recorded stamp equals a fresh read.                                                            |
+| `vmMemory` (existing)                  | The latest reported `MemTotal`.                                                                    | A turn greeting.                                                                                                        | —                                                                                                                                   | `vmTurnCapacity`, `prepareRoutes()`.                                                 | No prepared start without a report, or when the memory condition fails.                                                                    |
 
 Nothing is persisted. A coordinator restart forgets the prepared state; the relays' guests lose their connections and are torn down as any guest is today.
 
@@ -86,19 +86,19 @@ Nothing is persisted. A coordinator restart forgets the prepared state; the rela
 
 **Failures.**
 
-| Event | Result |
-| --- | --- |
-| Prepared start closes before greeting | Today's failed-start hold (30 s, all routes). That route then gets a 5-minute prepare backoff. Waiters are unaffected apart from the hold, as today. |
-| A turn arrives while the prepared guest is still starting | It counts that start as its route's starting guest and waits for its greeting, within the turn's existing deadline. If the start fails, the turn's existing handling applies: requeue, or `agent_vm_unavailable` when no guest of the route greeted during its wait. |
-| Prepared connection drops while idle | Removed from the pool. The relay tears its guest down as for any closed guest. The route drains for 90 s. |
-| 10 minutes idle | The coordinator closes it; the same as above. |
-| A turn takes it | Today's claim path; its slot, removal proof and teardown are today's. The route is prepared again on the next poll. |
-| A turn would take it, but the stamp has changed | The coordinator closes it and the route drains. The turn waits for a guest as if none were prepared. |
-| A turn finds no offer while its route drains (relay capacity 1, or every lane busy) | The turn is requeued, as for busy connections, never failed as unavailable. |
-| Teardown outlasts the relay's bound | The relay's overdue removal runs, as today for any guest; a removal that still fails is today's abandoned-guest case, not new to prepared guests. |
-| Relay restarts or dies | Its connections close, so the prepared connection goes, then the same as above. Today's relay and launcher cleanup applies to its guest. |
-| Bridge closes | No prepared start after `lifetime` aborts; open connections close as today. |
-| Memory report shrinks below the condition | No new prepared start. An existing prepared connection stays until taken or closed, and is covered by the reserve. |
+| Event                                                                               | Result                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prepared start closes before greeting                                               | Today's failed-start hold (30 s, all routes). That route then gets a 5-minute prepare backoff. Waiters are unaffected apart from the hold, as today.                                                                                                                 |
+| A turn arrives while the prepared guest is still starting                           | It counts that start as its route's starting guest and waits for its greeting, within the turn's existing deadline. If the start fails, the turn's existing handling applies: requeue, or `agent_vm_unavailable` when no guest of the route greeted during its wait. |
+| Prepared connection drops while idle                                                | Removed from the pool. The relay tears its guest down as for any closed guest. The route drains for 90 s.                                                                                                                                                            |
+| 10 minutes idle                                                                     | The coordinator closes it; the same as above.                                                                                                                                                                                                                        |
+| A turn takes it                                                                     | Today's claim path; its slot, removal proof and teardown are today's. The route is prepared again on the next poll.                                                                                                                                                  |
+| A turn would take it, but the stamp has changed                                     | The coordinator closes it and the route drains. The turn waits for a guest as if none were prepared.                                                                                                                                                                 |
+| A turn finds no offer while its route drains (relay capacity 1, or every lane busy) | The turn is requeued, as for busy connections, never failed as unavailable.                                                                                                                                                                                          |
+| Teardown outlasts the relay's bound                                                 | The relay's overdue removal runs, as today for any guest; a removal that still fails is today's abandoned-guest case, not new to prepared guests.                                                                                                                    |
+| Relay restarts or dies                                                              | Its connections close, so the prepared connection goes, then the same as above. Today's relay and launcher cleanup applies to its guest.                                                                                                                             |
+| Bridge closes                                                                       | No prepared start after `lifetime` aborts; open connections close as today.                                                                                                                                                                                          |
+| Memory report shrinks below the condition                                           | No new prepared start. An existing prepared connection stays until taken or closed, and is covered by the reserve.                                                                                                                                                   |
 
 **Sequence test.** A seeded random sequence test drives `LaneOffers` and the prepare logic through these events, between any two:
 
@@ -117,15 +117,15 @@ After each event it checks the invariants in the table. It also checks that a wa
 
 ## Verification rows
 
-| Outcome or risk | Check | Boundary it establishes |
-| --- | --- | --- |
-| Prepared start rules and invariants | `LaneOffers` unit tests for the spec's scenarios, and the seeded sequence test above | Coordinator offer state. |
-| Prepared connections through the bridge | Bridge tests in `shared-vm-startup.test.ts` with the existing fake relay: an idle tool route gets one prepared connection, a plain route none, the off switch none. A turn takes the prepared connection and the route is prepared again. The 30 s unclaimed close skips it and the 10-minute close takes it. A failed prepared start causes the hold and the backoff. No memory report means no prepare. | Coordinator behaviour with real TLS framing, fake guests. |
-| Capacity | `coordinator.turn-capacity.functional.test.ts` cases for the grown allowance at the real `MemTotal` of the 2 GiB and 4 GiB VM settings | The allowance and the memory condition. |
-| Validator warm-up | Contracts test that `warmContracts` compiles each name once and a later `validate` reuses it; a guest test that the supervisor greets only after warming | Cache path and greeting order. |
-| Credential read after the manifest | Existing native-turn credential tests, plus one case that changes the store after the worker starts but before its manifest | Credential freshness on a long-idle guest. |
-| Memory under load | Manual VM evidence for PR-3: idle RSS of a prepared set per route; then the VM at its turn capacity, from its real `MemTotal`, with both routes' prepared connections replenishing and a terminal probe running, at the 2 GiB and 4 GiB settings, with no OOM kill | Real VM. |
-| Cleanup | Manual VM run: a relay restart and a coordinator restart with prepared connections open, then `docker ps -a` showing no leftover turn containers once teardown has run | Real Docker cleanup. |
+| Outcome or risk                         | Check                                                                                                                                                                                                                                                                                                                                                                                               | Boundary it establishes                                   |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Prepared start rules and invariants     | `LaneOffers` unit tests for the spec's scenarios, and the seeded sequence test above                                                                                                                                                                                                                                                                                                                | Coordinator offer state.                                  |
+| Prepared connections through the bridge | Bridge tests in `lane-offers.test.ts` with the existing fake relay: an idle tool route gets one prepared connection, a plain route none, the off switch none. A turn takes the prepared connection and the route is prepared again. The 30 s unclaimed close skips it and the 10-minute close takes it. A failed prepared start causes the hold and the backoff. No memory report means no prepare. | Coordinator behaviour with real TLS framing, fake guests. |
+| Capacity                                | `coordinator.turn-capacity.functional.test.ts` cases for the grown allowance at the real `MemTotal` of the 2 GiB and 4 GiB VM settings                                                                                                                                                                                                                                                              | The allowance and the memory condition.                   |
+| Validator warm-up                       | Contracts test that `warmContracts` compiles each name once and a later `validate` reuses it; a guest test that the supervisor greets only after warming                                                                                                                                                                                                                                            | Cache path and greeting order.                            |
+| Credential read after the manifest      | Existing native-turn credential tests, plus one case that changes the store after the worker starts but before its manifest                                                                                                                                                                                                                                                                         | Credential freshness on a long-idle guest.                |
+| Memory under load                       | Manual VM evidence for PR-3: idle RSS of a prepared set per route; then the VM at its turn capacity, from its real `MemTotal`, with both routes' prepared connections replenishing and a terminal probe running, at the 2 GiB and 4 GiB settings, with no OOM kill                                                                                                                                  | Real VM.                                                  |
+| Cleanup                                 | Manual VM run: a relay restart and a coordinator restart with prepared connections open, then `docker ps -a` showing no leftover turn containers once teardown has run                                                                                                                                                                                                                              | Real Docker cleanup.                                      |
 
 # Draft tasks (not reviewed)
 
@@ -134,34 +134,46 @@ Moved unchanged from `bi-038-faster-vm-agent-turns` tasks 3 and 4. Task, PR and 
 ### 3. Validators warmed before the guest greets
 
 - **PR delivery:** PR-3.
+
 - **Outcome:** a guest compiles the contract validators it uses before it listens or greets, so a prepared connection, and any guest, reaches its turn with them compiled. A long-idle guest still reads its credential only after its manifest.
+
 - **Scope and approach:**
   - Add `warmContracts(names)` to `@invimport/contracts`, using the existing compile-and-cache path.
   - `tool-worker.ts` calls it before it listens on its socket.
   - `guest-main.ts` calls it before it sends its greeting.
   - Each passes the names it validates.
+
 - **Prerequisites:** task 2.
+
 - **Acceptance:** design "The coordinator keeps one prepared connection per tool route" (readiness and validators); spec "Credential changed while prepared".
+
 - **TDD approach.**
   - **RED**, each failing before the change:
     - **`warmContracts`:** compiles each name once, and a later `validate` reuses the validator.
     - **Greeting order:** the supervisor greets only after warming.
   - **Characterization** (passes today, and must keep passing): the credential store changes after the worker starts and before its manifest, and the turn uses the new token.
+
 - **Verification:**
   - `pnpm --filter @invimport/contracts test`
   - `pnpm --filter @invimport/intake-server test`
   - `pnpm typecheck:intake`
+
 - **Risks and decisions:** a warm-up that throws would stop a guest from greeting. `warmContracts` fails only on a faulty schema, which `validate` would also fail on.
 
 - [ ] 3.1 Re-read the code guidelines. Check BI-022's open PRs for `guest-main.ts`, `tool-worker.ts` and `contracts/src/index.ts`, and record the result in `notes.md`.
+
 - [ ] 3.2 RED: add the warm-up and greeting-order tests and record their failures. Add the credential-freshness characterization test and record that it passes.
+
 - [ ] 3.3 GREEN: implement `warmContracts` and its calls.
+
 - [ ] 3.4 Run the contracts and intake tests and typecheck.
 
 ### 4. Prepared connections in the coordinator
 
 - **PR delivery:** PR-3.
+
 - **Outcome:** for each tool route, the coordinator keeps one prepared guest connected and idle when the VM's memory allows, and replaces it after a turn takes it. A route whose prepared starts fail backs off. Prepared connections can be turned off with `INTAKE_VM_PREPARED_GUESTS=0`.
+
 - **Scope and approach:**
   - **`lane-offers.ts`.** Add `prepare(route)` and the per-route prepared start, the prepare backoff and the teardown wait, following the design's state table. The existing `next()` and `wait()` keep their behaviour, except that they treat the prepared start as described.
   - **`coordinator.ts`.**
@@ -178,17 +190,21 @@ Moved unchanged from `bi-038-faster-vm-agent-turns` tasks 3 and 4. Task, PR and 
   - **Settings.** `tooling/dev/environment.cjs` passes `INTAKE_VM_PREPARED_GUESTS` and `INTAKE_VM_GENERATION_FILE` to the worker, and `settings.cjs` validates them.
   - **Generation stamp.** `vm-provision.cjs` writes the stamp, VM file first and then the host file, whenever `ensureBrowserPolicy` changes the profile or the runner is loaded or retagged. `pnpm test:dev` covers the write order.
   - **Docs.** Update the agents architecture's lane and capacity paragraphs and the deployment README.
+
 - **Prerequisites:** task 3.
+
 - **Acceptance:** every scenario in the spec delta; the design's state table, failure table, and capacity and memory rules.
+
 - **TDD approach.**
   - **RED.** Confirm each new case fails before the change:
     - **`LaneOffers` unit tests** for the spec's scenarios: prepared start; no second start while it starts; a leaving waiter doesn't stop it; backoff after a failed start; the draining wait after an unclaimed close.
     - **A seeded random sequence test** over the design's event list. After each event it checks the state table's invariants, and it prints the seed and sequence on failure.
-    - **Bridge tests in `shared-vm-startup.test.ts`** with the existing fake relay, for the cases in the verification table.
+    - **Bridge tests in `lane-offers.test.ts`** with the existing fake relay, for the cases in the verification table.
     - **`coordinator.turn-capacity.functional.test.ts`** cases at the real `MemTotal` of the 2 GiB and 4 GiB settings, with prepared guests on and off.
     - **Bridge cases** for a probe skipping the prepared connection, a stale stamp closing it, and a capacity-1 relay's turn requeued while its route drains.
   - **GREEN.** The coordinator, offer and constant changes make them pass.
   - **Regressions.** Every bug the sequence test finds gets a hand-written regression.
+
 - **Verification:**
   - `pnpm --filter @invimport/intake-server test`
   - `pnpm typecheck:intake`
@@ -202,18 +218,26 @@ Moved unchanged from `bi-038-faster-vm-agent-turns` tasks 3 and 4. Task, PR and 
     - a relay restart and a coordinator restart with prepared connections open, then `docker ps -a` once teardown has run;
     - time from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, for several turns per route, before and after, prepared and cold;
     - a `vm:setup` profile refresh and a runner retag with a prepared connection idle, then a turn that runs on a fresh guest.
+
 - **Risks and decisions:**
   - If the reserve would drop a 4 GiB VM below 3 turns at its reported `MemTotal`, stop before the coordinator work and amend the plan.
   - BI-022 PR-G2 also changes `coordinator.ts`; check its state before starting.
 
 - [ ] 4.1 Re-read the code guidelines. Check BI-022's open PRs for `coordinator.ts`, `lane-offers.ts`, `turn-capacity.ts` and the agents architecture, and record the result in `notes.md`.
+
 - [ ] 4.2 Measure the start-up peak and idle RSS of one prepared set per route in the VM, and the `MemTotal` of the 2 GiB and 4 GiB settings. Record them and the reserve in `notes.md`, and stop and amend the plan if the 4 GiB VM would fall below 3 turns.
+
 - [ ] 4.3 RED: add the `LaneOffers` cases, the seeded sequence test, the bridge cases and the capacity cases, and record their failures.
+
 - [ ] 4.4 GREEN: implement the prepared start, the prepare loop, the idle-close exemption and 10-minute close, the backoff and teardown wait, the memory condition, the events, the off switch and the allowance.
   - [ ] 4.4.1 Add a hand-written regression for each failure the sequence test found.
-- [ ] 4.5 Pass the setting through `tooling/dev`, and update the agents architecture and deployment README.
-- [ ] 4.6 Rebuild the runner. Run the smoke script, and do live runs through `pnpm dev` with prepared connections on and off; record the results.
-- [ ] 4.7 Gather the manual VM evidence (memory under load, cleanup after relay and coordinator restarts, latency) and attach it to the PR.
-- [ ] 4.8 Review PR-3 at its exact head until a round finds nothing blocking, then publish it.
-- [ ] 4.9 CI green and PR-3 merged.
 
+- [ ] 4.5 Pass the setting through `tooling/dev`, and update the agents architecture and deployment README.
+
+- [ ] 4.6 Rebuild the runner. Run the smoke script, and do live runs through `pnpm dev` with prepared connections on and off; record the results.
+
+- [ ] 4.7 Gather the manual VM evidence (memory under load, cleanup after relay and coordinator restarts, latency) and attach it to the PR.
+
+- [ ] 4.8 Review PR-3 at its exact head until a round finds nothing blocking, then publish it.
+
+- [ ] 4.9 CI green and PR-3 merged.

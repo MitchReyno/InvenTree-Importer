@@ -17,12 +17,12 @@ import {
   type CommandHeader,
   type CommandRunner,
   type WorkerCommandAnswer,
-} from './credentials/credential-command-channel.ts'
+} from './credential-command-channel.ts'
 import {
   REPLY_MARGIN_MS,
   serveProviderStatusRequests,
-} from './providers/provider-status-channel.ts'
-import type { CredentialCommand } from './shared-vm/credentials/credential-command.ts'
+} from '#/agents/providers/provider-status-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 
 useSystemClock()
 

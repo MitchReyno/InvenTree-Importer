@@ -26,12 +26,18 @@ const WRAPPERS = new Set([
   ts.SyntaxKind.TypeAssertionExpression,
 ])
 
-/** Whether an expression is itself a function or a class, under parentheses and type wrappers. */
-function definesCode(expression) {
+/** An expression without its parentheses and type wrappers. */
+function unwrapped(expression) {
   let inner = expression
   while (inner && WRAPPERS.has(inner.kind)) {
     inner = inner.expression
   }
+  return inner
+}
+
+/** Whether an expression is itself a function or a class, under parentheses and type wrappers. */
+function definesCode(expression) {
+  const inner = unwrapped(expression)
   return (
     inner !== undefined &&
     (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner) || ts.isClassExpression(inner))
@@ -76,13 +82,156 @@ function isLogic(statement) {
   return true
 }
 
+const LITERALS = new Set([
+  ts.SyntaxKind.StringLiteral,
+  ts.SyntaxKind.NumericLiteral,
+  ts.SyntaxKind.BigIntLiteral,
+  ts.SyntaxKind.TrueKeyword,
+  ts.SyntaxKind.FalseKeyword,
+  ts.SyntaxKind.NullKeyword,
+])
+
+/** The one expression a function returns or runs, or undefined when it does more. */
+function onlyExpression(body) {
+  if (!ts.isBlock(body)) {
+    return body
+  }
+  const [statement] = body.statements
+  const single =
+    body.statements.length === 1 &&
+    (ts.isReturnStatement(statement) || ts.isExpressionStatement(statement))
+  return single ? statement.expression : undefined
+}
+
+/** The names a file imports: its `functions`, by any form, and its whole-module `namespaces`. */
+function importedNames(statements) {
+  const functions = new Set()
+  const namespaces = new Set()
+  for (const { importClause } of statements.filter(ts.isImportDeclaration)) {
+    if (importClause?.name) {
+      functions.add(importClause.name.text)
+    }
+    const bindings = importClause?.namedBindings
+    if (bindings && ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text)
+    }
+    if (bindings && ts.isNamedImports(bindings)) {
+      bindings.elements.forEach(({ name }) => functions.add(name.text))
+    }
+  }
+  return { functions, namespaces }
+}
+
+/** Whether a function only calls an imported one, with its own parameters and literals. */
+function forwards(definition, imported) {
+  const { body, parameters } = definition
+  if (!body || parameters.some(({ name, initializer }) => !ts.isIdentifier(name) || initializer)) {
+    return false
+  }
+  let call = unwrapped(onlyExpression(body))
+  while (call && ts.isAwaitExpression(call)) {
+    call = unwrapped(call.expression)
+  }
+  // An optional chain may skip the call, which is a decision.
+  if (!call || !ts.isCallExpression(call) || ts.isOptionalChain(call)) {
+    return false
+  }
+  const own = new Set(parameters.map(({ name }) => name.text))
+  // A named function expression's name hides an import of the same name.
+  const hidden = new Set([...own, definition.name?.text])
+  const callee = call.expression
+  const [target, names] = ts.isPropertyAccessExpression(callee)
+    ? [callee.expression, imported.namespaces]
+    : [callee, imported.functions]
+  return (
+    ts.isIdentifier(target) &&
+    names.has(target.text) &&
+    !hidden.has(target.text) &&
+    call.arguments.every((argument) => {
+      const value = ts.isSpreadElement(argument) ? argument.expression : argument
+      return LITERALS.has(value.kind) || (ts.isIdentifier(value) && own.has(value.text))
+    })
+  )
+}
+
+/** Whether a statement only names types: an interface, an alias, or an export of types alone. */
+function declaresTypes(statement) {
+  if (ts.isExportDeclaration(statement)) {
+    const { exportClause, isTypeOnly } = statement
+    const named = exportClause !== undefined && ts.isNamedExports(exportClause)
+    return isTypeOnly || (named && exportClause.elements.every((element) => element.isTypeOnly))
+  }
+  return ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
+}
+
+/** Whether a statement gives a forwarding file nothing of its own to test. */
+function onlyForwards(statement, imported) {
+  if (ts.isFunctionDeclaration(statement)) {
+    // An overload's signature has no body; its implementation is read.
+    return !statement.body || forwards(statement, imported)
+  }
+  const isForwarder = (expression) => {
+    const value = unwrapped(expression)
+    return definesCode(value) && !ts.isClassExpression(value) && forwards(value, imported)
+  }
+  if (ts.isExportAssignment(statement)) {
+    return isForwarder(statement.expression)
+  }
+  if (ts.isVariableStatement(statement)) {
+    const { declarations, flags } = statement.declarationList
+    return (
+      (flags & ts.NodeFlags.Const) !== 0 &&
+      declarations.every(
+        ({ name, initializer }) =>
+          ts.isIdentifier(name) &&
+          initializer &&
+          (LITERALS.has(unwrapped(initializer).kind) || isForwarder(initializer)),
+      )
+    )
+  }
+  return ts.isImportDeclaration(statement) || declaresTypes(statement)
+}
+
 /**
  * `logic` when the file has a top-level function or class, a `const` initialized by one, or a
  * statement that runs; `declarations` otherwise. A `const` initialized by a call is declarations
  * whatever the call does: the rule is about syntax.
+ *
+ * `forwarding` is a file with functions that each make one call to an import, with their own
+ * parameters and literals, and besides them only imports, types and literal constants. Anything
+ * else, such as state the file keeps, leaves it logic.
  */
 function classOf(text, fileName) {
-  return parse(text, fileName).statements.some(isLogic) ? 'logic' : 'declarations'
+  const { statements } = parse(text, fileName)
+  if (!statements.some(isLogic)) {
+    return 'declarations'
+  }
+  const imported = importedNames(statements)
+  return statements.every((statement) => onlyForwards(statement, imported)) ? 'forwarding' : 'logic'
 }
 
-module.exports = { classOf, parse }
+/**
+ * Whether everything a file exports, types aside, is declared as `export function register…`.
+ * Any other export, even of a constant, says no, so the file keeps its unit test.
+ */
+function exportsOnlyRegisters(text, fileName) {
+  const has = (statement, flag) => (ts.getCombinedModifierFlags(statement) & flag) !== 0
+  const exporting = parse(text, fileName).statements.filter(
+    (statement) =>
+      !declaresTypes(statement) &&
+      (ts.isExportAssignment(statement) ||
+        ts.isExportDeclaration(statement) ||
+        has(statement, ts.ModifierFlags.Export)),
+  )
+  return (
+    exporting.length > 0 &&
+    exporting.every(
+      (statement) =>
+        ts.isFunctionDeclaration(statement) &&
+        !has(statement, ts.ModifierFlags.Default) &&
+        statement.name.text.startsWith('register'),
+    )
+  )
+}
+
+module.exports = { classOf, exportsOnlyRegisters, parse }
