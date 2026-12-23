@@ -24,7 +24,7 @@ Mitch chose this direction on 2026-12-11. The four decisions were:
 
 The canonical change name is `bi-042-write-to-real-inventree`. Every delivering branch and every commit or PR subject carries it, as in `feat(bi-042-write-to-real-inventree): link stock barcodes after create`.
 
-This change delivers [BI-042](.openspec.yaml). [BI-043](../bi-043-import-parity-with-cli/) (`bi-043-import-parity-with-cli`) builds on the plan version and capability manifest introduced here. `.openspec.yaml` owns current priority, size, prerequisites and status.
+This change delivers [BI-042](.openspec.yaml). [BI-043](../../bi-043-import-parity-with-cli/) (`bi-043-import-parity-with-cli`) builds on the plan version and capability manifest introduced here. `.openspec.yaml` owns current priority, size, prerequisites and status.
 
 ## Current behavior and evidence
 
