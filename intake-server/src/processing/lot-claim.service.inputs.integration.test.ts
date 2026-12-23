@@ -14,6 +14,7 @@ import {
   type ResearchJob,
 } from '#test/support/queued-research.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { claimLotGroups, lotClaimRuns, type LotClaimPacing } from './lot-claim.service.ts'
 
@@ -44,6 +45,56 @@ async function observeCatalogue(fixture: Fixture, batchId: string) {
   }
 }
 
+async function editBatch(fixture: Fixture, batchId: string, change: unknown) {
+  const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+  const response = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: current.revision,
+    change,
+  })
+  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
+  return response.value as CaptureSnapshotDto
+}
+
+/**
+ * Links the operator's lots to a new draft Part with a confirmed MPN, which gives Match keys to
+ * search them by, and settles the searches, which queues the lots. Returns the Part's ID.
+ */
+async function confirmSharedPart(fixture: Fixture, batchId: string, lotIds: readonly string[]) {
+  const refs = await observeCatalogue(fixture, batchId)
+  const added = await editBatch(fixture, batchId, { kind: 'add_part', label: 'Shared Part' })
+  const partId = added.parts.find((item) => item.label === 'Shared Part')!.id
+  for (const id of lotIds) {
+    await editBatch(fixture, batchId, { kind: 'lot', id, part_subject_id: partId })
+  }
+  await editBatch(fixture, batchId, {
+    kind: 'part',
+    id: partId,
+    choice: {
+      mode: 'create',
+      spec: {
+        name: '1N4148W-7-F',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: '1N4148W-7-F' },
+        supplier: null,
+        tags: [],
+      },
+    },
+  })
+  await settleClear(fixture)
+  return partId
+}
+
+async function readProcessing(fixture: Fixture, batchId: string) {
+  const response = await fixture.http(`/batches/${batchId}/processing`)
+  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
+  return response.value as ProcessingSnapshotDto
+}
+
+function claimWith(fixture: Fixture, pacing: LotClaimPacing) {
+  return claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), pacing)
+}
+
 /**
  * A `/7` batch whose lots were each claimed once for Research. The two operator lots, `linked`,
  * share a draft Part whose attachment the test chooses and clears as Review's picker does; `other`
@@ -57,41 +108,11 @@ async function sharedPartBatch(t: TestContext, research: number) {
   })
   const { fixture, batchId } = batch
 
-  async function edit(change: unknown) {
-    const response = await fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: (await batch.read()).revision,
-      change,
-    })
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as CaptureSnapshotDto
-  }
-
   const [other] = await researchJobs(fixture, batchId)
-  const refs = await observeCatalogue(fixture, batchId)
-  const added = await edit({ kind: 'add_part', label: 'Shared Part' })
-  const part = added.parts.find((item) => item.label === 'Shared Part')!
-  const packets = added.lots.filter((lot) => lot.origin !== 'agent')
+  const packets = (await batch.read()).lots.filter((lot) => lot.origin !== 'agent')
   assert.strictEqual(packets.length, 2)
-  for (const lot of packets) {
-    await edit({ kind: 'lot', id: lot.id, part_subject_id: part.id })
-  }
-  await edit({
-    kind: 'part',
-    id: part.id,
-    choice: {
-      mode: 'create',
-      spec: {
-        name: '1N4148W-7-F',
-        category: refs.category,
-        parameters: [],
-        manufacturer: { company: refs.company, mpn: '1N4148W-7-F' },
-        supplier: null,
-        tags: [],
-      },
-    },
-  })
-  // The confirmed MPN gives Match keys to search the operator's lots by, which queues them.
-  await settleClear(fixture)
+  const packetIds = packets.map((lot) => lot.id)
+  const partId = await confirmSharedPart(fixture, batchId, packetIds)
 
   await grantMedia(fixture.db.pool, fixture.api.name, 'api')
   const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
@@ -99,7 +120,6 @@ async function sharedPartBatch(t: TestContext, research: number) {
     (version) => version.kind === 'original',
   )!
 
-  const packetIds = packets.map((lot) => lot.id)
   const linked = (await researchJobs(fixture, batchId)).filter((job) =>
     packetIds.includes(job.subject_id),
   )
@@ -108,18 +128,12 @@ async function sharedPartBatch(t: TestContext, research: number) {
   function attach(mode: 'selected' | 'unset' | 'declined') {
     const change: MediaEditDto['change'] = {
       kind: 'select_attachment',
-      subject_id: part.id,
+      subject_id: partId,
       mode,
       version_id: mode === 'selected' ? photo.id : null,
       destination: 'part_attachment',
     }
     return media.applied(change)
-  }
-
-  async function processing() {
-    const response = await fixture.http(`/batches/${batchId}/processing`)
-    assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-    return response.value as ProcessingSnapshotDto
   }
 
   return {
@@ -128,11 +142,10 @@ async function sharedPartBatch(t: TestContext, research: number) {
     linked,
     other,
     attach,
-    processing,
+    processing: () => readProcessing(fixture, batchId),
     research: () => researchJobs(fixture, batchId),
     requeue: (job: ResearchJob) => requeue(fixture, batchId, job),
-    claim: (pacing: LotClaimPacing) =>
-      claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), pacing),
+    claim: (pacing: LotClaimPacing) => claimWith(fixture, pacing),
   }
 }
 
@@ -168,6 +181,60 @@ describe('lot claim inputs', () => {
     const [first, second] = batch.linked.map(({ id }) => after.get(id)!)
     assert.ok(first.current_attempt_id)
     assert.strictEqual(second.current_attempt_id, first.current_attempt_id)
+  })
+
+  test('a lot whose only photo is removed after it is queued waits with its reason until it has another', async (t) => {
+    const { fixture } = await formedBatch(t, {
+      stageInputs: true,
+      note: '16 MHz crystal',
+      lotsPerSession: { research: 5, images: 8 },
+    })
+    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+    // No note anywhere, so each lot's photo is all a session would start from.
+    const created = await fixture.http('/batches', { title: 'Bare', note: '' })
+    assert.strictEqual(created.status, 201, JSON.stringify(created.value))
+    const batchId = (created.value as CaptureSnapshotDto).id
+    const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+    const photoOf = async (lotId: string) => {
+      const { evidence } = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
+      await media.applied({ kind: 'link', evidence_id: evidence, subject_id: lotId, linked: true })
+      return evidence
+    }
+    for (const label of ['Emptied', 'Kept']) {
+      await editBatch(fixture, batchId, { kind: 'add_lot', label, note: '', part_subject_id: null })
+    }
+    const { lots } = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    const [emptiedLot, keptLot] = ['Emptied', 'Kept'].map(
+      (label) => lots.find((lot) => lot.label === label)!.id,
+    )
+    const only = await photoOf(emptiedLot)
+    await photoOf(keptLot)
+    await confirmSharedPart(fixture, batchId, [emptiedLot, keptLot])
+    const jobOf = async (lotId: string) =>
+      (await researchJobs(fixture, batchId)).find((job) => job.subject_id === lotId)!
+    const emptied = await jobOf(emptiedLot)
+    const kept = await jobOf(keptLot)
+    await requeue(fixture, batchId, emptied)
+    await requeue(fixture, batchId, kept)
+    const logs = captureLogs(t)
+    await media.applied({ kind: 'remove', evidence_ids: [only] })
+
+    assert.strictEqual(await claimWith(fixture, UNPACED), 1)
+    assert.strictEqual((await jobOf(emptiedLot)).state, 'unclaimed')
+    assert.strictEqual((await jobOf(keptLot)).state, 'queued')
+    const shown = new Map(
+      (await readProcessing(fixture, batchId)).jobs.map((job) => [job.id, job.blocked_code]),
+    )
+    assert.strictEqual(shown.get(emptied.id), 'retained_evidence_required')
+    assert.strictEqual(shown.get(kept.id), undefined)
+    assert.deepEqual(
+      logs.records.filter((record) => record.event === 'lot_claim_retrying'),
+      [],
+    )
+
+    await photoOf(emptiedLot)
+    assert.strictEqual(await claimWith(fixture, UNPACED), 1)
+    assert.strictEqual((await jobOf(emptiedLot)).state, 'queued')
   })
 
   test('a lot held back by its attachment does not end the quiet period for the others', async (t) => {
