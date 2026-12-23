@@ -293,5 +293,6 @@ async function stockWritable(
   if (location?.verification === 'missing_or_changed' || location?.verification === 'unavailable') {
     return false
   }
+  // TODO(#1335): a reused location found deleted by its own run skips the line but keeps its offer.
   return reusedRecordsUsable(pool, plan)
 }
