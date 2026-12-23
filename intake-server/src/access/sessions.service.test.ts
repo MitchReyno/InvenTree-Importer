@@ -52,7 +52,12 @@ vi.mock('./sessions.repository.ts', () => {
       return ended
     },
     touchSession: async (_pool: unknown, idHash: Buffer, at: Date, cutoffs: SessionCutoffs) =>
-      updated(same(idHash) && table.session!.lastUsedAt > cutoffs.usedAfter, { lastUsedAt: at }),
+      updated(
+        same(idHash) &&
+          table.session!.lastUsedAt > cutoffs.usedAfter &&
+          table.session!.createdAt > cutoffs.createdAfter,
+        { lastUsedAt: at },
+      ),
     markRefreshStarted: async (_pool: unknown, idHash: Buffer, sealed: Buffer, at: Date) =>
       updated(
         same(idHash) &&
@@ -74,6 +79,7 @@ vi.mock('./sessions.repository.ts', () => {
     clearRefreshStarted: async (_pool: unknown, idHash: Buffer, startedAt: Date) => {
       updated(same(idHash) && refreshedAt(startedAt), { refreshStartedAt: null })
     },
+    // Its other conditions, an age limit and another owner or key, are left to those tests.
     deleteUnusableSessions: async (_pool: unknown, { usedAfter }: SessionCutoffs) => {
       if (table.session && table.session.lastUsedAt <= usedAfter) {
         table.session = undefined
@@ -131,14 +137,14 @@ describe('sessions', () => {
   test('only use keeps a session past the idle limit, and nothing past the full limit', async () => {
     const id = await signIn()
     const session = (await authenticate(context(), id))!
-    const { createdAt } = table.session!
-    while (time.clock.epochMs() - createdAt.getTime() < SESSION_LIMIT_MS - IDLE_LIMIT_MS) {
-      time.advance(IDLE_LIMIT_MS - 1)
+    const step = IDLE_LIMIT_MS - 1
+    for (let age = step; age < SESSION_LIMIT_MS; age += step) {
+      time.advance(step)
       assert.isTrue(await recordActivity(context(), session))
     }
-    time.advance(IDLE_LIMIT_MS - 1)
-    await recordActivity(context(), session)
-    time.advance(IDLE_LIMIT_MS - 1)
+    // Still in recent use, so only its age can end it.
+    time.advance(step)
+    assert.isFalse(await recordActivity(context(), session))
     assert.isUndefined(await authenticate(context(), id))
     assert.isUndefined(table.session)
   })

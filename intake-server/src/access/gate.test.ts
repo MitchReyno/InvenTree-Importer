@@ -117,7 +117,10 @@ describe('sign-in gate', () => {
       (await gate.access(named(origin, name))).status
     assert.strictEqual(await status(tailnet, '__Host-intake_session'), 'access_unverified')
     assert.strictEqual(await status(tailnet, 'intake_session'), 'sign_in_required')
-    assert.strictEqual(await status('https://evil.example', 'intake_session'), 'sign_in_required')
+    assert.strictEqual(
+      await status('https://evil.example', '__Host-intake_session'),
+      'sign_in_required',
+    )
     assert.strictEqual(gate.publicOriginOf(arriving('GET', '/')), own)
   })
 
