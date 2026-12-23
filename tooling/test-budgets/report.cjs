@@ -177,6 +177,8 @@ function allowedFor(allow, file) {
  * How much slower this run is than the reference measurement, per package: the median time of the
  * package's files that take at least `minimumFileSeconds`, over its recorded reference median, and
  * never below 1. A package with fewer than `minimumFiles` such files, or no reference, gets 1.
+ * Where `kinds` names a package's kinds, only those files count, so its other tiers' timings
+ * cannot loosen a budget.
  * File budgets scale by it, so a slow runner does not fail files that are slow only because the
  * whole run is; elapsed gates do not, so a slowdown across every file still fails its gate.
  */
@@ -186,7 +188,8 @@ function runSpeedFactors(files, runSpeed = {}) {
   const minimumFiles = runSpeed.minimumFiles ?? 1
   const timed = new Map()
   for (const file of files) {
-    if (file.seconds >= minimumFileSeconds) {
+    const counted = runSpeed.kinds?.[file.package]?.includes(file.kind) ?? true
+    if (counted && file.seconds >= minimumFileSeconds) {
       timed.set(file.package, [...(timed.get(file.package) ?? []), file.seconds])
     }
   }
