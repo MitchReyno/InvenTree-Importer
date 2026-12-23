@@ -66,14 +66,11 @@ Task 1 (PR-A) recorded InvenTree 1.5.0's behaviour for the write kinds `/5` adds
 
 ## Open items
 
-- Case-only twins and offered currencies: open decisions for task 5 (design "Risks and open decisions").
+- Case-only twins: open decision for task 10 (design "Risks and open decisions").
 - Media downloads on the local stack: open here until BI-042 PR-C merges, which adds the local media proxy to BI-042's plan (`bi-042-write-to-real-inventree` task 7, built in BI-042 PR-F; qualification through it in task 8, BI-042 PR-G). This change's task 8 waits for BI-042 PR-F.
 - Deferred limits from the plan: automatic IPN numbering, cross-tool duplicates, the archive on the supplier until BI-005, and descriptions until BI-015.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** stock notes count against the 240 KiB snapshot cap like capture notes, so long notes on many lots can make an edit refuse with `capture_capacity`. Not new behaviour, but more text now lands in the snapshot.
 - **2026-12-11T06:29+11:00, task 2 (PR-B):** task 7's provenance basis needs the derived attribution recorded above, or stored attribution added then.
-- **2026-12-11T06:29+11:00, task 2 (PR-B):** preparation and review facts don't read stock details yet; task 5 binds and plans them.
-- **2026-12-11T08:56+11:00, task 5:** the batch's default tags merged with a lot's own tags can exceed the 32 a stock item holds. Each list is limited to 32, not the merge. Task 5 decides how preparation refuses or reports it.
-- **2026-12-11T08:56+11:00, task 5:** a stock detail merged lots disagreed on (`unknown`) adds nothing, as preparation reads only set values. Review now says it is undecided; task 5 decides whether it holds preparation until chosen.
 
 ## Review rounds
 
@@ -580,3 +577,10 @@ Reviewed at `4f4eb5d6`, on round 4's fixes: one blocking finding, on wording, an
 6. **`part_not_found`** changes only the detail read. The README points to `fake.deletePart`.
 
 The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open: #1329, a category under an unseeded parent reads as top level.
+
+## PR-E: `/5` plan, stock details and tags (2026-12-24)
+
+### Changes to the plan
+
+- **2026-12-24, task 5 split into three.** Stock details and tags, catalogue creates and existing-Part changes were one PR, too much to review whole. Task 5 (PR-E) keeps the `/5` version, its capabilities and migration, and the stock line. Task 10 (PR-I) takes the catalogue creates and task 11 (PR-J) the existing-Part changes. Tasks 6 to 9 keep their numbers, so the new ones are out of order; the delivery map gives the merge order. Datasheets and provenance wait for task 11, since both attach to manufacturer parts it can create.
+- **2026-12-24, open decisions closed.** Merged tags past 32 block preparation. An `unknown` detail doesn't. Offered currencies aren't read at preparation. All three are in design "Risks and open decisions". PR-E and PR-H had the same branch name; each now has its own.
