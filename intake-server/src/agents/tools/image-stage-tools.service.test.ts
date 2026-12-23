@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { assert, describe, test } from 'vitest'
+import sharp from 'sharp'
+import { assert, beforeAll, describe, test } from 'vitest'
 import {
   validate,
   type MediaLitViewRecipeDto,
@@ -32,20 +33,35 @@ import { ToolRefusal } from './refusal.ts'
 
 describe('image stage tools', () => {
   const PAGE = { width: 800, height: 600 }
-  const bytes = Buffer.from('page preview')
-  const evidence = randomUUID()
-  const versions = Array.from({ length: 5 }, () => randomUUID())
-  const deliverable = versions.map((version_id) => ({ evidence_id: evidence, version_id }))
+  /** One uploaded photo each, so each is its own evidence. */
+  const deliverable = Array.from({ length: 5 }, () => ({
+    evidence_id: randomUUID(),
+    version_id: randomUUID(),
+  }))
+  const versions = deliverable.map((photo) => photo.version_id)
+  const [{ evidence_id: evidence }] = deliverable
   const digest = 'a'.repeat(64)
+
+  /** Every photo's page preview: a mark in the view below, and a part in the region below. */
+  let bytes: Buffer
+  beforeAll(async () => {
+    const background = { r: 200, g: 200, b: 190 }
+    const marks = `<svg width="800" height="600"><circle cx="60" cy="60" r="25"/>
+      <rect x="455" y="355" width="30" height="25"/></svg>`
+    bytes = await sharp({ create: { ...PAGE, channels: 3, background } })
+      .composite([{ input: Buffer.from(marks) }])
+      .png()
+      .toBuffer()
+  })
 
   /** Decoded pages of present originals, as `selectToolPage` returns them. */
   async function client() {
     const { pool, queries } = fakePool([
       {
         match: 'LEFT JOIN public.media_preview',
-        reply: () => [
+        reply: ([, version]) => [
           {
-            evidence_id: evidence,
+            evidence_id: deliverable.find((photo) => photo.version_id === version)!.evidence_id,
             kind: 'original',
             version_digest: digest,
             removed: false,
@@ -59,10 +75,19 @@ describe('image stage tools', () => {
     return { client: await pool.connect(), queries }
   }
 
-  /** A returned image; the fakes size each as the decoder does, and its bytes stand in for a PNG. */
-  const drawn = (width: number, height: number) => ({ width, height, bytes: Buffer.from('drawn') })
+  /** A blank PNG of the size the decoder draws. */
+  async function drawn(width: number, height: number) {
+    const create = { width, height, channels: 3 as const, background: 'white' }
+    return { width, height, bytes: await sharp({ create }).png().toBuffer() }
+  }
 
-  const headerOf = (image: ReturnType<typeof drawn>) => ({
+  /** The decoder reads each page's PNG header before anything else. */
+  async function requirePagePng(page: { bytes: Buffer; width: number; height: number }) {
+    const { format, width, height } = await sharp(page.bytes).metadata()
+    assert.deepEqual([format, width, height], ['png', page.width, page.height])
+  }
+
+  const headerOf = (image: Awaited<ReturnType<typeof drawn>>) => ({
     width: image.width,
     height: image.height,
     digest: sha256Hex(image.bytes),
@@ -145,25 +170,28 @@ describe('image stage tools', () => {
     const run: SessionImageOperations = {
       grid: async (input): Promise<GridResult> => {
         checkedGridInput(input)
+        await requirePagePng(input)
         inputs.grid.push(input)
         const grid = input.region ? quarterGrid : wholePageGrid
-        const image = input.region ? drawn(900, 675) : drawn(1200, 900)
+        const image = await (input.region ? drawn(900, 675) : drawn(1200, 900))
         assertMediaGridOutputHeader(failed ?? { ...ready, ...grid, image: headerOf(image) })
         return failed ?? { ...ready, ...grid, image }
       },
       logo: async (input): Promise<LogoMatchResult> => {
         checkedLogoMatchInput(input)
+        await requirePagePng(input)
         inputs.logo.push(input)
         const candidates = ranked.slice(0, input.top)
-        const sheet = drawn(1000, 140 * Math.ceil((candidates.length + 1) / 4))
+        const sheet = await drawn(1000, 140 * Math.ceil((candidates.length + 1) / 4))
         assertMediaLogoMatchOutputHeader(failed ?? { ...ready, candidates, sheet: headerOf(sheet) })
         return failed ?? { ...ready, candidates, sheet }
       },
       preview: async (input): Promise<PreviewResult> => {
         checkedPreviewInput(input)
+        await Promise.all(input.pages.map(requirePagePng))
         inputs.preview.push(input)
         const crops = input.crops.map((crop) => renderedCrop(crop.label))
-        const montage = drawn(1440, 382 * Math.ceil(crops.length / 4))
+        const montage = await drawn(1440, 382 * Math.ceil(crops.length / 4))
         assertMediaPreviewOutputHeader(failed ?? { ...ready, crops, montage: headerOf(montage) })
         return failed ?? { ...ready, crops, montage }
       },
@@ -273,7 +301,7 @@ describe('image stage tools', () => {
       assert.deepEqual(await plan.run([bytes]), {
         kind: 'ready',
         fields: { grid: wholePageGrid },
-        image: drawn(1200, 900),
+        image: await drawn(1200, 900),
       })
       assert.deepEqual(inputs.grid, [
         {
@@ -304,7 +332,7 @@ describe('image stage tools', () => {
       assert.deepEqual(await plan.run([bytes]), {
         kind: 'ready',
         fields: { grid: quarterGrid },
-        image: drawn(900, 675),
+        image: await drawn(900, 675),
       })
 
       const { region: sent, preview_width, step, object, boxes } = inputs.grid[0]
@@ -337,12 +365,12 @@ describe('image stage tools', () => {
       assert.deepEqual(await byDefault.run([bytes]), {
         kind: 'ready',
         fields: { candidates: ranked },
-        image: drawn(1000, 420),
+        image: await drawn(1000, 420),
       })
       assert.deepEqual(await asked.run([bytes]), {
         kind: 'ready',
         fields: { candidates: ranked.slice(0, 3) },
-        image: drawn(1000, 140),
+        image: await drawn(1000, 140),
       })
       assert.deepEqual(
         inputs.logo.map((input) => ({ view: input.view, top: input.top })),
@@ -371,7 +399,7 @@ describe('image stage tools', () => {
       assert.deepEqual(await plan.run([bytes, bytes]), {
         kind: 'ready',
         fields: { crops: [renderedCrop('Front'), renderedCrop('Back'), renderedCrop('Marking')] },
-        image: drawn(1440, 382),
+        image: await drawn(1440, 382),
       })
       assert.deepEqual(
         inputs.preview[0].pages.map((page) => page.source_version_id),

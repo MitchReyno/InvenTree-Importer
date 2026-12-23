@@ -77,6 +77,10 @@ None.
 
 ## Review rounds
 
+- **2026-12-23T17:15+11:00, PR-A round 2, Codex, on `f6f842fd2`:** no behaviour change found. Two blocking findings, both valid and the same class as round 1: photos sharing one evidence item, non-PNG page bytes, and crops pinned with no attachment selecting them.
+  - Changed the design of the fixtures rather than the cases. `session-principals.ts` now builds a contract-checked media snapshot and scopes it with `scopeMediaInputs`, as a real session's input is, so a test names photos and cannot state a manifest. The decoder fakes read each page as a PNG of its stated size before answering.
+  - Impact check: searched the five files for hand-written manifests, versions and page bytes. None is left.
+
 - **2026-12-23T16:58+11:00, PR-A round 1, Codex, on `13d1ab2d2`:** no behaviour change found. Two blocking findings, both valid, on fixtures the real system cannot produce: a preview reply with one outcome for three crops, and a lot group whose lots came from different batches.
   - Fixed as one class. The decoder fakes now answer from their input with replies recorded from the real decoder, which also corrected the grid's step, labels and image sizes. `groupedLots` builds both lots from one capture, and evidence notices are keyed by lineage.
   - Impact check: read every fixture in the five new files against its source. The rest are rows and limits the cited functions return.

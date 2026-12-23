@@ -2,12 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { fakePool, type Route } from '@invimport/test-kit/fake-pool'
-import {
-  groupedLots,
-  pinnedCrop,
-  pinnedOriginal,
-  sessionPrincipal,
-} from '#test/support/session-principals.ts'
+import { decodedPhoto } from '#test/support/noted-media.ts'
+import { croppedPhoto, groupedLots, sessionPrincipal } from '#test/support/session-principals.ts'
 import { principalForLot, type SessionPrincipal } from './capability.service.ts'
 import {
   deliverableVersions,
@@ -51,16 +47,16 @@ describe('evidence scope', () => {
   })
 
   describe('deliverable versions', () => {
-    const original = pinnedOriginal()
-    const crop = pinnedCrop(original)
+    const photo = croppedPhoto(decodedPhoto(1))
+    const [original, crop] = photo.versions
     const notice = { evidence_id: randomUUID(), version_id: randomUUID() }
     const named = (version: typeof original) => ({
-      evidence_id: version.evidenceId,
-      version_id: version.versionId,
+      evidence_id: version.evidence_id,
+      version_id: version.id,
     })
 
     test('a lot session may fetch its pinned originals and crops, then its notices', async () => {
-      const principal = sessionPrincipal({ versions: [original, crop] })
+      const principal = sessionPrincipal({ photos: [photo] })
       const { client: db, queries } = await client([notices([notice])])
 
       const versions = await deliverableVersions(db, principal)
@@ -71,7 +67,7 @@ describe('evidence scope', () => {
     })
 
     test('the lead session may fetch only the originals pinned for it, then its notices', async () => {
-      const principal = sessionPrincipal({ stage: 'examine', versions: [original, crop] })
+      const principal = sessionPrincipal({ stage: 'examine', photos: [photo] })
       const { client: db } = await client([notices([notice])])
 
       assert.deepEqual(await deliverableVersions(db, principal), [named(original), notice])
@@ -173,8 +169,10 @@ describe('evidence scope', () => {
   })
 
   describe('delivered sources', () => {
-    const pinned = pinnedOriginal({ digest: 'c'.repeat(64) })
-    const unfetched = pinnedOriginal({ digest: 'd'.repeat(64) })
+    const fetchedPhoto = decodedPhoto(1)
+    const unfetchedPhoto = decodedPhoto(2)
+    const [pinned] = fetchedPhoto.versions
+    const [unfetched] = unfetchedPhoto.versions
     const noticed = { id: randomUUID(), evidence_id: randomUUID(), sha256: 'e'.repeat(64) }
     const cite = (evidence: string, version: string, digest: string) => ({
       kind: 'media_version' as const,
@@ -194,7 +192,7 @@ describe('evidence scope', () => {
     ) {
       const { client: db } = await client([
         released([
-          { version_id: pinned.versionId, page: 1 },
+          { version_id: pinned.id, page: 1 },
           { version_id: noticed.id, page: 1 },
         ]),
         {
@@ -208,7 +206,7 @@ describe('evidence scope', () => {
     }
 
     test('a note counts by its exact text', async () => {
-      const principal = sessionPrincipal()
+      const principal = sessionPrincipal({ photos: [fetchedPhoto] })
       const [note] = principal.manifest.notes
       const delivered = await predicate(principal)
       const named = { kind: 'note' as const, note_id: note.id }
@@ -220,25 +218,25 @@ describe('evidence scope', () => {
     })
 
     test('a pinned version counts once fetched, under its own evidence and digest', async () => {
-      const principal = sessionPrincipal({ versions: [pinned, unfetched] })
+      const principal = sessionPrincipal({ photos: [fetchedPhoto, unfetchedPhoto] })
       const delivered = await predicate(principal)
 
-      assert.isTrue(delivered(cite(pinned.evidenceId, pinned.versionId, 'c'.repeat(64))))
-      assert.isFalse(delivered(cite(pinned.evidenceId, pinned.versionId, 'd'.repeat(64))))
-      assert.isFalse(delivered(cite(unfetched.evidenceId, pinned.versionId, 'c'.repeat(64))))
-      assert.isFalse(delivered(cite(unfetched.evidenceId, unfetched.versionId, 'd'.repeat(64))))
+      assert.isTrue(delivered(cite(pinned.evidence_id, pinned.id, '1'.repeat(64))))
+      assert.isFalse(delivered(cite(pinned.evidence_id, pinned.id, '2'.repeat(64))))
+      assert.isFalse(delivered(cite(unfetched.evidence_id, pinned.id, '1'.repeat(64))))
+      assert.isFalse(delivered(cite(unfetched.evidence_id, unfetched.id, '2'.repeat(64))))
     })
 
     test('a fetched notice counts under its own evidence and digest', async () => {
-      const delivered = await predicate(sessionPrincipal({ versions: [pinned] }))
+      const delivered = await predicate(sessionPrincipal({ photos: [fetchedPhoto] }))
 
       assert.isTrue(delivered(cite(noticed.evidence_id, noticed.id, 'e'.repeat(64))))
-      assert.isFalse(delivered(cite(pinned.evidenceId, noticed.id, 'e'.repeat(64))))
-      assert.isFalse(delivered(cite(noticed.evidence_id, noticed.id, 'c'.repeat(64))))
+      assert.isFalse(delivered(cite(pinned.evidence_id, noticed.id, 'e'.repeat(64))))
+      assert.isFalse(delivered(cite(noticed.evidence_id, noticed.id, '1'.repeat(64))))
     })
 
     test("a lot of a group may cite only the notices sent to it, not a peer's", async () => {
-      const { group, lot, peer } = groupedLots({ versions: [pinned] })
+      const { group, lot, peer } = groupedLots({ photos: [fetchedPhoto] })
       const asLot = principalForLot(group, lot.subjectId)!
       const source = cite(noticed.evidence_id, noticed.id, 'e'.repeat(64))
 
