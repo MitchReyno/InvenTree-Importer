@@ -38,7 +38,8 @@ export interface PreparedGroupDelivery {
  * and in what order, what is pending for it, how a turn's live steering and `read_inbox` hand items
  * over and acknowledge them per lineage, and when it is owed a turn in a mode it acknowledged.
  * The group's own lineage comes first; each runnable lot's own lineage follows, so a released
- * lot's items move with it; a lot Match holds gives nothing until its `match` item ends the wait.
+ * lot's items move with it, except chat naming this session; a lot Match holds gives nothing until
+ * its `match` item ends the wait.
  */
 export async function deliveryLineages(
   client: PoolClient,

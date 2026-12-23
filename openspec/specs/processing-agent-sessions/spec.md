@@ -196,7 +196,7 @@ For `/7` work, an item for a lot that Match holds SHALL NOT wake the session on 
 
 - **GIVEN** a queued inbox item for a finished session whose provider conversation cannot be resumed (for example, a missing transcript or a sign-in failure)
 - **WHEN** the resume is attempted
-- **THEN** the item stays pending, the session shows a typed waiting-for-login or resume-unavailable state, and the operator can start a fresh session that receives the pending items.
+- **THEN** the item stays pending, the session shows a typed waiting-for-login or resume-unavailable state, and the operator can start a fresh session that receives the pending items, except a message that names the old session and was already given to it.
 
 #### Scenario: Chat for a held lot
 
@@ -380,7 +380,7 @@ A provider conversation created before the current admission policy SHALL NOT re
 
 - **GIVEN** a retained session without proof that its provider conversation began under the current admission policy
 - **WHEN** a resume is requested or scheduled
-- **THEN** no provider turn starts, history and pending inbox items remain available, and the operator can explicitly start a replacement conversation without losing pending input or duplicating accepted effects.
+- **THEN** no provider turn starts, history and pending inbox items remain available, and the operator can explicitly start a replacement conversation without losing pending input or duplicating accepted effects. A message that names the old session and was already given to it stays in that session's history.
 
 ### Requirement: Part description style delivered to sessions
 

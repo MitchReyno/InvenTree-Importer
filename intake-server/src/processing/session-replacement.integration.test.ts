@@ -4,7 +4,17 @@ import { assert, expect, test, describe } from 'vitest'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
-import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { transaction } from '#/db/database.ts'
+import { selectPendingLineages } from '#/agents/session/session-reads.repository.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { selectDeliverableAfter } from '#/agents/tools/inbox.repository.ts'
+import {
+  lockInboxBatch,
+  pendingSessionInbox,
+  readSessionInbox,
+  sessionInboxItem,
+  submitSessionInbox,
+} from '#/agents/tools/inbox.service.ts'
 
 useSystemClock()
 
@@ -123,6 +133,98 @@ describe('session-replacement', () => {
       }
     })
   }
+
+  test('a replacement of a session of its own is given only what the old one wasn’t', async () => {
+    const f = await processingFixture()
+    try {
+      const capture = await f.seedCapture()
+      const prior = await lotSession(f, capture, capture.packetA)
+      const config = { ...f.config, profileId: 'synthetic-session/1' as const }
+      const send = (text: string, attemptId: string) =>
+        submitSessionInbox(f.api.pool, {
+          binding: config,
+          batchId: capture.batch.id,
+          lineageId: prior.job,
+          actorId: f.identity.actor,
+          idempotencyKey: text,
+          kind: 'chat',
+          payload: { text },
+          attemptId,
+        })
+      const read = (attemptId: string) =>
+        transaction(f.runner.pool, async (client) => {
+          await lockInboxBatch(client, prior.job)
+          const pending = await pendingSessionInbox(client, prior.job, attemptId)
+          const steered = await selectDeliverableAfter(client, prior.job, attemptId, '0')
+          const { items } = await readSessionInbox(client, prior.job, attemptId, 0n)
+          return {
+            pending,
+            steered: steered.map((item) => item.id),
+            items: items.map((item) => item.id),
+          }
+        })
+      const citable = (attemptId: string, itemId: string) =>
+        transaction(f.runner.pool, async (client) =>
+          Boolean(await sessionInboxItem(client, prior.job, attemptId, itemId)),
+        )
+      const replace = async (attemptId: string, key: string) => {
+        await f.db.pool.query(
+          "UPDATE agent_session SET session_state='resume_unavailable' WHERE attempt_id=$1",
+          [attemptId],
+        )
+        const { rows } = await f.db.pool.query<{ revision: string }>(
+          'SELECT revision::text FROM processing_job WHERE id=$1',
+          [prior.job],
+        )
+        const receipt = (await replaceSession(
+          f.api.pool,
+          config,
+          capture.batch.id,
+          prior.job,
+          key,
+          {
+            expected_capture_revision: capture.batch.revision,
+            expected_revision: rows[0].revision,
+            attempt_id: attemptId,
+          },
+        )) as ProcessingReceiptDto
+        return receipt.attempt_ids[0]
+      }
+      const wake = async (attemptId: string) => {
+        await f.db.pool.query(
+          "UPDATE agent_session SET session_state='finished',turn_count=1 WHERE attempt_id=$1",
+          [attemptId],
+        )
+        const scanned = await selectPendingLineages(f.runner.pool, config, 10)
+        const scheduler = { getWorkflow: async () => undefined, enqueue: async () => undefined }
+        await wakePendingSessions(f.runner.pool, config, scheduler as never)
+        const { rows } = await f.db.pool.query<{ session_state: string }>(
+          'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+          [attemptId],
+        )
+        return { scanned: scanned.length, state: rows[0].session_state }
+      }
+
+      const given = (await send('Given', prior.attempt)).item_id
+      assert.deepEqual(await read(prior.attempt), { pending: 1, steered: [given], items: [given] })
+      const second = await replace(prior.attempt, 'first')
+
+      // The old session may have acted on it, so nothing gives, counts, cites or wakes for it.
+      assert.deepEqual(await read(second), { pending: 0, steered: [], items: [] })
+      assert.isTrue(await citable(prior.attempt, given))
+      assert.isFalse(await citable(second, given))
+      assert.deepEqual(await wake(second), { scanned: 0, state: 'finished' })
+
+      const unread = (await send('Unread', second)).item_id
+      const third = await replace(second, 'second')
+      assert.deepEqual(await wake(third), { scanned: 1, state: 'queued' })
+      assert.deepEqual(await read(third), { pending: 1, steered: [unread], items: [unread] })
+      assert.isTrue(await citable(third, unread))
+      assert.isFalse(await citable(second, unread))
+    } finally {
+      await f.dispose()
+    }
+  })
 
   test('replacement retains a successor identity pin and refuses stale identity work', async (t) => {
     const { formedBatch } = await import('#test/support/lot-pipeline.ts')

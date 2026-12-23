@@ -250,7 +250,7 @@ export function SessionChatPanel({
           {next.fresh && (
             <>
               {' '}
-              History and queued messages will be kept.{' '}
+              History is kept, and messages this session wasn’t given move to the new one.{' '}
               <Button
                 type="button"
                 onClick={startFresh}

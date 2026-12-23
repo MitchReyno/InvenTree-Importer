@@ -30,6 +30,8 @@ describe('handover.service', () => {
   const SEED = Number(process.env.HANDOVER_SEED ?? 459)
   const CASES = Number(process.env.HANDOVER_CASES ?? runs('intake/chat-handover'))
   const STEPS = 14
+  /** A sequence takes up to 45 seconds beside other database files. */
+  const TIMEOUT = 180_000
 
   type SessionTurn = Parameters<SessionDriver>[0]
   type Hooks = Parameters<typeof groupBatch>[0]
@@ -553,7 +555,7 @@ describe('handover.service', () => {
     const executed = executedTuples('intake/chat-handover', 'sequence')
     const reached = { moved: 0, movedInTurn: 0, renewed: 0, notDelivered: 0, unconfirmed: 0 }
     for (let seed = SEED; seed < SEED + CASES; seed += 1) {
-      test(`seed ${seed}`, async (t) => {
+      test(`seed ${seed}`, { timeout: TIMEOUT }, async (t) => {
         await runSequence(t, seed, reached)
         executed.add(seed, STEPS)
       })

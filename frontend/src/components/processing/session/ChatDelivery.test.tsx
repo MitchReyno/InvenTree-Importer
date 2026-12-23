@@ -21,7 +21,7 @@ test.each<[string, Extra, string]>([
   [
     'never given',
     { read: false, undelivered: 'not_delivered' },
-    'Not delivered: the session stopped reading this lot first',
+    'Not delivered: the session stopped or moved on first',
   ],
   [
     'given but not acknowledged',

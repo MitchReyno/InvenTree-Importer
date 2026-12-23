@@ -29,7 +29,7 @@ export function ChatDelivery({ entry, context }: { entry: Input; context: Histor
         <span>Start fresh moved this, unread; the new session will get it</span>
       )}
       {entry.undelivered === 'not_delivered' && (
-        <span>Not delivered: the session stopped reading this lot first</span>
+        <span>Not delivered: the session stopped or moved on first</span>
       )}
       {entry.undelivered === 'unconfirmed' && (
         <span>Not confirmed: the session was given this but stopped before saying it read it</span>

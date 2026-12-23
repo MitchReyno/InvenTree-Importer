@@ -1477,8 +1477,8 @@ export async function runSessionTurn(
       await deleteResume(client, attemptId)
       if (next === 'finished' && live) {
         if (current.group) {
-          // Only the group's own lineage and lots it still holds: a lot that left took its
-          // pending items to its next session, which acknowledges them itself.
+          // Only the group's own lineage and lots it still holds: a lot that left took its pending
+          // items, except chat naming this session, to its next one, which acknowledges them itself.
           const held = new Set([
             current.group.lineageId,
             ...(await memberWork(client, attemptId)).map((member) => member.jobId),

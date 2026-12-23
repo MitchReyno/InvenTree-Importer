@@ -224,7 +224,7 @@ test('offers explicit replacement for an incompatible conversation without losin
     screen.getByRole('textbox', { name: 'Message this session' }),
     'Keep my draft',
   )
-  expect(screen.getByText(/History and queued messages will be kept/)).toBeVisible()
+  expect(screen.getByText(/messages this session wasn’t given move to the new one/)).toBeVisible()
   expect(startFresh).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Start a fresh session' }))
   expect(startFresh).toHaveBeenCalledOnce()
