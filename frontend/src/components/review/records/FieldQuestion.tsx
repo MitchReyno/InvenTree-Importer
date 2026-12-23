@@ -10,6 +10,7 @@ import { QuestionLine } from '#/components/operator/QuestionLine'
 import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useBatchCommands } from '#/context'
+import { useReportDirty } from '#/navigation/useReportDirty'
 import type { AnsweredField, Asked } from '#/records/field-rows'
 import { space } from '#/theme/generated/tokens'
 import { useDraft } from './draft'
@@ -67,6 +68,10 @@ export function FieldQuestion({
   const expanded = shown !== null && (open || dirty)
 
   useEffect(() => onKept(field, dirty), [field, dirty, onKept])
+  // A choice being saved has nothing typed, but the save reloads Processing, so other answers wait.
+  const pending = busy || dirty
+  useEffect(() => report(pending), [pending, report])
+  useReportDirty(pending, report)
 
   const type = (text: string) => {
     setTyped(text)

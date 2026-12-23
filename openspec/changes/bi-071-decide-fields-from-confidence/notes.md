@@ -1248,6 +1248,15 @@ This was the seventh round to find a way to lose an identity answer, so the case
 
 **A seeded sequence test** (`identity-answer.sequence.test.tsx`, 30 seeds of 40 events in CI) checks the invariant through Examine itself, on the last of seven lots: opening, editing, sending, accepted and refused saves on either side of the reload, changed and closed questions, reloads and discards. Six earlier defects were put back one at a time and each failed it within five seeds: the lot not listed, a refusal dropping the answer, the group gone, the form gone with its questions, a send left unguarded, and edits after a refusal kept in the form.
 
+### PR-C: review round 9 (GPT-6.2 Sol, `ca4c9bdfd`)
+
+One blocking finding and one not, both fixed. Neither is about the identity answer, whose redesign the round reviewed.
+
+1. **Blocking: saving a choice could drop another field's typed answer.** A one-tap choice has nothing typed, so it was not reported while its save was out, and Examine let another answer be started that the reload then dropped. A field question is now reported as unsaved from the tap until the save is settled, which locks the others, as an identity answer already was.
+2. **Not blocking: the sequence test accepted saves the server would refuse,** those whose question had changed or closed. It now accepts only what the server's basis check could, and checks the MPN, lot and basis sent.
+
+**Every save made from Examine's fields** was checked for the same gap: a typed answer and an identity answer are reported through their saves already, and a choice was the only one that wasn't.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

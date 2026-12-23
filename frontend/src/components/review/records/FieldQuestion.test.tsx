@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { FieldQuestionDto } from '@invimport/contracts'
 import type { FieldAnswerCommand } from '#/capture/types'
 import { BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
+import { deferred } from '#/test/deferred'
 import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { render } from '#/test/render'
 import { FieldQuestion } from './FieldQuestion'
@@ -52,4 +53,36 @@ describe('FieldQuestion', () => {
     })
     await waitFor(() => expect(onKept).toHaveBeenLastCalledWith('packaging', false))
   })
+
+  it.each(['saved', 'refused'])(
+    'is reported unsaved while a choice is out, until it is %s',
+    async (end) => {
+      const user = userEvent.setup()
+      const reply = deferred<Awaited<ReturnType<FieldAnswerCommand>>>()
+      const report = vi.fn()
+      const options = [{ id: 'keep', label: 'Keep Reel' }]
+      render(
+        <BatchCommandsProvider value={batchCommands({ answerField: () => reply.promise })}>
+          <FieldQuestion
+            batch={identityBatch()}
+            field="packaging"
+            asked={{ field: 'packaging', line: 'question' }}
+            question={{
+              ...question,
+              step: { ...question.step, answer: { kind: 'choice', options, other: true } },
+            }}
+            disabled={false}
+            report={report}
+            onKept={vi.fn()}
+          />
+        </BatchCommandsProvider>,
+      )
+      await user.click(screen.getByRole('button', { name: 'Answer Packaging' }))
+      expect(report).toHaveBeenLastCalledWith(false)
+      await user.click(screen.getByRole('button', { name: 'Keep Reel' }))
+      expect(report).toHaveBeenLastCalledWith(true)
+      await act(async () => reply.resolve(end === 'saved' ? identityBatch() : false))
+      expect(report).toHaveBeenLastCalledWith(false)
+    },
+  )
 })

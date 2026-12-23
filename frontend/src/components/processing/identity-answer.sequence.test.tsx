@@ -18,7 +18,9 @@ import { ExamineView } from './ExamineView'
  *
  * What the batch around it does here is what `Batch.tsx` does: a save that is accepted reloads
  * Processing, before or after the form hears of it; a refused one does not; and Processing is
- * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`).
+ * never reloaded for news from elsewhere while something is unsaved (`retrySavedValues`). The
+ * server refuses an identity whose question closed or changed since (`checkFieldBasis`, called in
+ * intake-server `capture.service.ts`), so only a save it could accept is accepted here.
  */
 
 const lotId = IDENTITY_IDS.lot
@@ -136,7 +138,11 @@ async function run(seed: number, steps: number) {
   let asking: Asking = { fields: FIELDS, basis: 'a' }
   let mount = 0
   let guarded = false
-  let out: { change: Parameters<CaptureEdit>[0]; reply: ReturnType<typeof reply> } | null = null
+  let out: {
+    change: Parameters<CaptureEdit>[0]
+    basis?: string
+    reply: ReturnType<typeof reply>
+  } | null = null
   // What the operator has given and neither saved nor discarded.
   let answer: typeof AGENT | null = null
   let accepted = 0
@@ -145,9 +151,13 @@ async function run(seed: number, steps: number) {
     return deferred<Awaited<ReturnType<CaptureEdit>>>()
   }
 
-  const edit: CaptureEdit = (change) => {
+  const edit: CaptureEdit = (change, _revision, fieldBasis) => {
     expect(out, 'one save at a time').toBeNull()
-    out = { change, reply: reply() }
+    out = { change, basis: fieldBasis?.basis, reply: reply() }
+    if (change.kind === 'start_part') {
+      expect(change.spec?.manufacturer?.mpn, 'the MPN sent').toBe(answer!.mpn)
+      expect(fieldBasis?.lot_id, 'the lot answered').toBe(lotId)
+    }
     return out.reply.promise
   }
 
@@ -214,7 +224,10 @@ async function run(seed: number, steps: number) {
       },
     },
     accept: {
-      can: () => out !== null,
+      can: () =>
+        out !== null &&
+        (out.basis === undefined ||
+          (asking.fields.length > 0 && out.basis === asking.basis.repeat(64))),
       act: async () => {
         const { change, reply: sent } = out!
         out = null
