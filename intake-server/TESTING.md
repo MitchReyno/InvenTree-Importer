@@ -107,7 +107,7 @@ Give a value's producer and its readers the same clock.
 
 The root guide's [trigger table](../TESTING.md#where-an-integration-or-functional-test-is-required) is the rule, and `pnpm test:obligations` checks it. In this package:
 
-- A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does.
+- A file that runs SQL owes an integration test: a `*.repository.ts` file, a file that calls `.query(`, and a file that imports `queryDatabase`, `executeDatabaseQuery`, `transaction` or a helper the register lists from `src/db/`. A service that takes a client and only calls repository functions does not; the repository does. A repository owes no unit test.
 - A route module (`routes.ts`, `*-routes.ts`) owes an integration test that assembles the app. A file that imports the workflow SDK at run time owes an integration test.
 - A file that imports `node:child_process` or `node:worker_threads` at run time owes a functional test.
 - A process's main file (`main.ts`, `*-main.ts`) is an entry point once it is listed in `tooling/test-obligations/register.json` with the functional test that starts it by path. It then owes nothing else.

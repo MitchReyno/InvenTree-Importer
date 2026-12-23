@@ -31,6 +31,7 @@ const WORKFLOW_SDK = '@dbos-inc/dbos-sdk'
 const PROCESS_MODULES = ['child_process', 'worker_threads']
 
 const isRouteModule = (file) => /^(?:.+-)?routes\.ts$/.test(basename(file))
+const isRepository = (file) => file.endsWith('.repository.ts')
 
 /**
  * A file's static imports that load at run time: each `specifier` with the `names` it binds as
@@ -100,7 +101,7 @@ function intakeTriggers(file, text, helpers, resolve) {
   const loaded = runtimeImports(text, file).map((specifier) => specifier.replace(/^node:/, ''))
   const imports = (modules) => loaded.some((specifier) => modules.includes(specifier))
   const found = {
-    sql: file.endsWith('.repository.ts') || callsQuery(source) || importsHelper,
+    sql: isRepository(file) || callsQuery(source) || importsHelper,
     route: isRouteModule(file),
     workflow: imports([WORKFLOW_SDK]),
     process: imports(PROCESS_MODULES),
@@ -132,4 +133,12 @@ function triggerReader(root, name, register) {
   return { triggersOf }
 }
 
-module.exports = { OWED, UNMEASURED_TRIGGERS, triggerReader }
+/**
+ * Whether a file with logic owes its integration test alone: an intake-server repository, whose
+ * logic is its SQL. A unit test could only compare the statement's text.
+ */
+function owesOnlyIntegration(name, file) {
+  return name === 'intake-server' && isRepository(file)
+}
+
+module.exports = { OWED, UNMEASURED_TRIGGERS, owesOnlyIntegration, triggerReader }

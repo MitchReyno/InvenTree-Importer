@@ -922,6 +922,39 @@ test('a file that runs SQL is marked: a repository, a query on a client, or a qu
   assert.deepEqual(found['src/db/database.ts'], [])
 })
 
+test('a repository with logic owes an integration test alone, in the intake server only', (t) => {
+  const kindsOwed = (name) => {
+    const files = [`${name}/src/things.repository.ts`, `${name}/src/things.service.ts`]
+    const directory = repository(t, Object.fromEntries(files.map((file) => [file, QUERY])))
+    return packageObligations(directory, name, NO_REGISTER).owed.map(
+      ({ file, kind }) => `${file} ${kind}`,
+    )
+  }
+  assert.deepEqual(kindsOwed('intake-server'), [
+    'src/things.repository.ts integration-test',
+    'src/things.service.ts unit-test',
+    'src/things.service.ts integration-test',
+  ])
+  assert.deepEqual(kindsOwed('contracts'), [
+    'src/things.repository.ts unit-test',
+    'src/things.service.ts unit-test',
+  ])
+})
+
+test('a repository may still have a unit test, and a tested-by entry for one is refused', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const beside = 'intake-server/src/things.repository.test.ts'
+  const directory = repository(t, { [file]: QUERY, [beside]: "import './things.repository.ts'\n" })
+  const problems = (testedBy) =>
+    packageObligations(directory, 'intake-server', { ...NO_REGISTER, testedBy }).problems.map(
+      ({ rule, message }) => `${rule}: ${message}`,
+    )
+  assert.deepEqual(problems([]), [])
+  assert.deepEqual(problems([{ file, kind: 'unit-test', test: beside }]), [
+    'tested-by: a tested-by entry for a file that does not owe unit-test. Remove it',
+  ])
+})
+
 test('a helper the register lists marks the files that import it', (t) => {
   const found = triggers(
     t,
