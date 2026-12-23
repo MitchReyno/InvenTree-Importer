@@ -3,7 +3,7 @@ import { useSystemClock, withClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { connect as connectNet } from 'node:net'
@@ -63,6 +63,7 @@ exec sleep 600
     port: number,
     flag: string,
     coordinatorContainer?: string,
+    extraEnv: Record<string, string> = {},
   ) {
     const child = spawn(
       process.execPath,
@@ -77,7 +78,12 @@ exec sleep 600
       {
         detached: true,
         stdio: 'ignore',
-        env: { PATH: bin + ':' + process.env.PATH, STATUS_SOCKETS: sockets, [flag]: '1' },
+        env: {
+          PATH: bin + ':' + process.env.PATH,
+          STATUS_SOCKETS: sockets,
+          [flag]: '1',
+          ...extraEnv,
+        },
       },
     )
     own(killedGroup(child))
@@ -395,71 +401,79 @@ exec sleep 600
     },
   )
 
-  // A containerized coordinator whose pump never reports ready: each attempt records its pid.
+  // A containerized coordinator whose pump never reports ready: each attempt records its pid. With
+  // HOLD_FIRST_LANE the first one, the turn loop's, comes up and stays, so only the status loop retries.
   const STUCK_DOCKER = `#!/bin/sh
+if [ -n "$HOLD_FIRST_LANE" ] && mkdir "$STATUS_SOCKETS/first-lane" 2>/dev/null; then
+  echo ready >&2
+  exec sleep 600
+fi
 echo $$ > "$STATUS_SOCKETS/coordinator-pump.$$"
 exec sleep 600
 `
 
-  test(
-    'a coordinator pump that never starts is stopped each time the status loop gives up on it',
-    { timeout: 150000 },
-    async (t) => {
-      const root = await mkdtemp('/tmp/status-stuck-')
-      testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
-      await pairedCertificates(root)
-      const bin = join(root, 'bin')
-      const sockets = join(root, 'sockets')
-      await mkdir(bin)
-      await mkdir(sockets)
-      await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
-      await writeFile(join(bin, 'docker'), STUCK_DOCKER)
-      await chmod(join(bin, 'limactl'), 0o755)
-      await chmod(join(bin, 'docker'), 0o755)
-      const server = await startStatusService(
-        'claude',
-        claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
-        join(root, 'bench-guest'),
-        join(sockets, 'bench-claude-management.sock'),
-      )
-      assert.ok(server)
-      testCleanup(t).after(() => server.close())
-      startRelay(
-        (release) => testCleanup(t).after(release),
-        bin,
-        sockets,
-        await freePort(),
-        'INTAKE_VM_CLAUDE_SUBSCRIPTION',
-        'coordinator',
-      )
-
-      const pumps = async () => {
-        const { readdir } = await import('node:fs/promises')
-        const names = (await readdir(sockets)).filter((name) =>
-          name.startsWith('coordinator-pump.'),
+  for (const [loop, env] of [
+    ['turn', { INTAKE_VM_STATUS_FORWARDING: '0' }],
+    ['status', { HOLD_FIRST_LANE: '1' }],
+  ] as const) {
+    test(
+      `a coordinator pump that never starts is stopped and replaced by the ${loop} loop`,
+      { timeout: 60000 },
+      async (t) => {
+        const root = await mkdtemp('/tmp/status-stuck-')
+        testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
+        await pairedCertificates(root)
+        const bin = join(root, 'bin')
+        const sockets = join(root, 'sockets')
+        await mkdir(bin)
+        await mkdir(sockets)
+        await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
+        await writeFile(join(bin, 'docker'), STUCK_DOCKER)
+        await chmod(join(bin, 'limactl'), 0o755)
+        await chmod(join(bin, 'docker'), 0o755)
+        const server = await startStatusService(
+          'claude',
+          claudeStatusReader(new VersionStore(join(root, 'claude-versions', 'token'))),
+          join(root, 'bench-guest'),
+          join(sockets, 'bench-claude-management.sock'),
         )
-        return names.map((name) => Number(name.slice('coordinator-pump.'.length)))
-      }
-      const alive = (pid: number) => {
-        try {
-          process.kill(pid, 0)
-          return true
-        } catch {
-          return false
+        assert.ok(server)
+        testCleanup(t).after(() => server.close())
+        startRelay(
+          (release) => testCleanup(t).after(release),
+          bin,
+          sockets,
+          await freePort(),
+          'INTAKE_VM_CLAUDE_SUBSCRIPTION',
+          'coordinator',
+          env,
+        )
+
+        const pumps = async () => {
+          const names = (await readdir(sockets)).filter((name) =>
+            name.startsWith('coordinator-pump.'),
+          )
+          return names.map((name) => Number(name.slice('coordinator-pump.'.length)))
         }
-      }
-      // Two attempts each by the turn loop and the status loop, which both give up after 15 s.
-      let started: number[] = []
-      for (let i = 0; i < 120 && started.length < 4; i++) {
-        await delay(1000)
-        started = await pumps()
-      }
-      assert.ok(started.length >= 4, 'both loops retried')
-      // Only each loop's current attempt remains.
-      await delay(500)
-      assert.ok(started.filter(alive).length <= 2, `${started.filter(alive).length} pumps alive`)
-    },
-  )
+        const alive = (pid: number) => {
+          try {
+            process.kill(pid, 0)
+            return true
+          } catch {
+            return false
+          }
+        }
+        let started: number[] = []
+        for (let i = 0; i < 40 && started.length < 2; i++) {
+          await delay(1000)
+          started = await pumps()
+        }
+        assert.ok(started.length >= 2, `the ${loop} loop retried`)
+        await delay(500)
+        assert.strictEqual(started.filter(alive).length, 1, 'only the current attempt remains')
+      },
+    )
+  }
 
   const docker = (args: string[], input?: string) =>
     new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {

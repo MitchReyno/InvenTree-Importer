@@ -81,7 +81,7 @@ test('a peer that exits before ready fails with its last words', async (t) => {
 test('a peer that never says ready on a line of its own times out', async (t) => {
   const { child, closed } = peer(
     t,
-    says(['already\n', 'ready to go\n', 'x'.repeat(5000), 'ready\n']),
+    says(['already\n', ' ready\n', 'ready to go\n', 'x' + ' '.repeat(5000), 'ready\n']),
   )
   const failure = await startFailure(child, closed, { timeoutMs: 1500 })
   assert.equal(failure.reason, 'timeout')

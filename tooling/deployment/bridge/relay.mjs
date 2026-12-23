@@ -494,16 +494,31 @@ async function carryTurn(socket, selector, onClaimed) {
   }
   let exitTimer
   let guestExited = false
+  let abandoned = false
+  // A launcher that outlives its connection by this much is stopped, so the lane comes back.
+  const boundExit = () => {
+    if (guestExited || abandoned) {
+      return
+    }
+    clearTimeout(exitTimer)
+    const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
+    exitTimer = setTimeout(() => {
+      abandoned = true
+      void abandonGuest(child, exited, runId)
+    }, bound)
+  }
   socket.once('close', () => {
     stopGuest()
-    // A launcher that outlives its connection by this much is stopped, so the lane comes back.
-    if (!guestExited) {
-      const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
-      exitTimer = setTimeout(() => void abandonGuest(child, exited, runId), bound)
-    }
+    boundExit()
   })
   socket.once('end', () => socket.destroy())
-  const terminate = () => socket.destroy()
+  const terminate = () => {
+    socket.destroy()
+    // A connection that closed before the stop left the longer bound running.
+    if (exitTimer) {
+      boundExit()
+    }
+  }
   stopping.signal.addEventListener('abort', terminate, { once: true })
   try {
     socket.pipe(child.stdin)

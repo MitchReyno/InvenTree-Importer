@@ -699,12 +699,29 @@ test("SIGTERM ends the relay when a containerized coordinator's pump outlives it
   await exitsInTime(relayed)
 })
 
-/** Stops the relay and checks it exits well inside the 20 s a guest launcher may take. */
-async function exitsInTime(relayed) {
+test('SIGTERM shortens the wait for a launcher whose connection had already closed', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  const relayed = await relay(t, server.port, {
+    INTAKE_VM_STATUS_FORWARDING: '0',
+    FAKE_LIMACTL_LOG: commands.log,
+    FAKE_LANE: STUBBORN,
+  })
+  await until(() => server.open().length === 1, 'first connection')
+  await server.start(server.open()[0])
+  await until(async () => (await commands.read()).includes('bench-turn launch'), 'launch')
+  server.sockets[0].destroy()
+  // The relay asks for the run's stop as it sees the connection close.
+  await until(async () => (await commands.read()).includes('bench-turn stop'), 'connection closed')
+  await exitsInTime(relayed, 30_000)
+})
+
+/** Stops the relay and checks it exits, by default well inside a guest launcher's 20 s. */
+async function exitsInTime(relayed, boundMs = 12_000) {
   relayed.child.kill('SIGTERM')
   const code = await Promise.race([
     relayed.exited.then(([exitCode]) => exitCode),
-    delay(12_000, 'still running', { ref: false }),
+    delay(boundMs, 'still running', { ref: false }),
   ])
   assert.equal(code, 0)
 }

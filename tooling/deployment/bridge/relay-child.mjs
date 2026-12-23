@@ -88,8 +88,9 @@ export async function startFailure(child, closed, { timeoutMs, signal }) {
       const text = decoder.write(bytes)
       output = (output + text).slice(-MAX_OUTPUT_CHARS)
       const lines = (line + text).split('\n')
-      line = lines.pop().slice(-MAX_OUTPUT_CHARS)
-      if (lines.some((candidate) => candidate.trim() === 'ready')) {
+      // Its start is what is kept, so the end of an overlong line never reads as one of its own.
+      line = lines.pop().slice(0, MAX_OUTPUT_CHARS)
+      if (lines.some((candidate) => /^ready\r?$/.test(candidate))) {
         resolve(undefined)
       }
     }
