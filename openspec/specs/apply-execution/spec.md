@@ -546,11 +546,17 @@ Once InvenTree answers one of a `bench-effects-plan` run's effect reads or check
 - **WHEN** someone deletes the Part before the read that precedes that create
 - **THEN** neither that create nor any later write to the Part is sent, and the run settles `settled_incomplete`.
 
+#### Scenario: Parent of a new location deleted
+
+- **GIVEN** a run that is to make a location inside an existing one, with stock placed in it, and someone deletes the existing location
+- **WHEN** the read before that create answers the deleted-record 404
+- **THEN** neither the location nor its stock is ever sent, neither offers a resume, and the run's other writes can still be resumed.
+
 #### Scenario: Manufacturer Part deleted before its supplier
 
 - **GIVEN** a run that created a Part and its manufacturer Part, and someone deletes the manufacturer Part
 - **WHEN** the supplier Part that names it is next
-- **THEN** the supplier Part is never sent, and the stock on the Part still is.
+- **THEN** the supplier Part is never sent, and the stock on the Part can still be resumed.
 
 #### Scenario: One of two Parts deleted
 

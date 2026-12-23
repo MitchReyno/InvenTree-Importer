@@ -53,6 +53,10 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
   }
+  // The run names a photo's item only while that item's create is confirmed.
+  if (effect.kind === 'stock_attachment') {
+    return 'its stock item'
+  }
   return 'the Part'
 }
 
@@ -62,7 +66,10 @@ function deletedTarget(effect: SupportedEffectResultDto) {
     return 'the Part, or the manufacturer part it names,'
   }
   if (effect.kind === 'create_stock') {
-    return 'its Part or location'
+    return 'its Part, or a location it needs,'
+  }
+  if (effect.kind === 'create_location') {
+    return 'the location it was to go in'
   }
   return inspectionTarget(effect)
 }
@@ -101,7 +108,7 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
     return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
   }
   if (conflict === 'own_record_missing') {
-    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which InvenTree gave for this, was deleted. It isn’t sent again.`
+    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted. It isn’t sent again.`
   }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
 }

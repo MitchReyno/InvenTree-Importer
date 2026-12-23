@@ -32,6 +32,12 @@ const validState = {
   admin_password: '3'.repeat(24),
   initialized: true,
   tokens: null,
+  sign_in: {
+    client_id: '4'.repeat(40),
+    client_secret: '5'.repeat(64),
+    owner_password: '6'.repeat(24),
+    limited_password: '7'.repeat(24),
+  },
 }
 const tokens = {
   reader: `inv-${'r'.repeat(40)}-20261106`,
@@ -169,6 +175,9 @@ test('up starts the database first, then readies InvenTree with init run and rem
     assert(!serverEnv.includes('BENCH_INTAKE_IMAGE'))
     const initEnv = await readFile(join(h.stateDir, 'inventree-init.env'), 'utf8')
     assert.match(initEnv, new RegExp(`BENCH_INTAKE_IMAGE=${lib.IMAGE}`))
+    assert(initEnv.includes(`BENCH_INTAKE_CLIENT_SECRET=${state.sign_in.client_secret}\n`))
+    assert(initEnv.includes(`BENCH_INTAKE_REDIRECT_URIS=${lib.REDIRECT_URIS.join(' ')}\n`))
+    assert(!serverEnv.includes(state.sign_in.client_secret), 'only init gets the client secret')
     const argv = JSON.stringify(h.calls)
     for (const secret of [
       state.admin_password,
@@ -176,6 +185,9 @@ test('up starts the database first, then readies InvenTree with init run and rem
       state.secret_key,
       tokens.reader,
       tokens.writer,
+      state.sign_in.client_secret,
+      state.sign_in.owner_password,
+      state.sign_in.limited_password,
       serverState.admin,
     ]) {
       assert(!argv.includes(secret), 'no secret in docker argv')
@@ -650,6 +662,7 @@ async function readyInstance(h, overrides = {}) {
     image: lib.IMAGE,
     bootstrap_sha256: digest,
     migrations: 40,
+    redirect_uris: lib.REDIRECT_URIS.join(' '),
     ...overrides.stamp,
   }
   const innerQuery = h.ctx.query
@@ -730,6 +743,7 @@ test('init still runs when a token, the stamp, or the migration count does not m
     { tokens: 'throw' },
     { stampStatus: 1 },
     { stamp: { bootstrap_sha256: 'ab'.repeat(32) } },
+    { stamp: { redirect_uris: 'http://127.0.0.1:4330/elsewhere' } },
     { migrations: 39 },
   ]
   for (const overrides of cases) {
@@ -747,6 +761,47 @@ test('init still runs when a token, the stamp, or the migration count does not m
     } finally {
       await rm(h.root, { recursive: true })
     }
+  }
+})
+
+test('a state from before the sign-in client gets one, kept only once init has created it', async () => {
+  const h = await harness({ fail: ['up-init'] })
+  const file = join(h.stateDir, 'inventree-dev.json')
+  const { sign_in: _, ...older } = validState
+  try {
+    await writeFile(file, JSON.stringify({ ...older, tokens }), { mode: 0o600 })
+    await readyInstance(h)
+    await assert.rejects(lib.up(h.ctx), /inventree_init_failed/)
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).sign_in, undefined)
+
+    const retry = await harness()
+    try {
+      const retryFile = join(retry.stateDir, 'inventree-dev.json')
+      await writeFile(retryFile, JSON.stringify({ ...older, tokens }), { mode: 0o600 })
+      await readyInstance(retry)
+      await lib.up(retry.ctx)
+      assert.equal(ranInit(retry), true, 'a matching stamp does not skip creating the client')
+      const saved = JSON.parse(await readFile(retryFile, 'utf8'))
+      assert.match(saved.sign_in.client_id, /^[a-f0-9]{40}$/)
+      assert.deepEqual(saved.tokens, tokens)
+    } finally {
+      await rm(retry.root, { recursive: true })
+    }
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('a damaged sign-in client is refused', async () => {
+  const h = await harness()
+  try {
+    const damaged = { ...validState, sign_in: { ...validState.sign_in, client_secret: 'short' } }
+    await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(damaged), {
+      mode: 0o600,
+    })
+    await assert.rejects(lib.up(h.ctx), /invalid_inventree_dev_state/)
+  } finally {
+    await rm(h.root, { recursive: true })
   }
 })
 

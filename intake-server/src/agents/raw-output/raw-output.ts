@@ -53,8 +53,6 @@ export const RAW_OUTPUT_LIMITS = {
   workBytes: 16 * 1024 * 1024,
   /** The work backstop: finalization past it keeps what it has and is marked incomplete. */
   finalizeMs: 500,
-  /** The longest the final credential-store read may take. */
-  storeReadMs: 200,
   /** How long a caller waits for a pending capture once its result is latched. */
   waitMs: 500,
 } as const
@@ -94,15 +92,8 @@ export interface ChildOutputTap {
   endedEarly(): void
 }
 
-/** Where the record's text may come from, decided by the turn's credential route. */
-export type RawOutputRoute =
-  | { kind: 'text' }
-  | {
-      kind: 'claude_vm_subscription'
-      /** Reads the token version mounted for the turn at finalization, giving up after `timeoutMs`. */
-      readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>
-    }
-  | { kind: 'withheld' }
+/** Whether the record keeps text, decided by the turn's credential route. */
+export type RawOutputRoute = { kind: 'text' } | { kind: 'withheld' }
 
 /**
  * A turn's raw-output capture cutoff on the local process's monotonic `clock.now()` origin.
@@ -542,11 +533,6 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.withheld) {
       return this.withheldRecord()
     }
-    // Every line is walked after this, so each sees every token known by the end of the turn.
-    await this.learnFinalToken(started, stop, cutoff)
-    if (lost()) {
-      return undefined
-    }
 
     const overBackstop = () => clock.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
 
@@ -626,33 +612,6 @@ export class RawOutputRecorder implements ChildOutputTap {
       redactions: 0,
       incomplete: this.incomplete,
       withheld: 'credentials_unestablished',
-    }
-  }
-
-  /**
-   * The Claude VM route's second read of the token version mounted for the turn. A read that
-   * fails or is abandoned leaves the tokens already known and the patterns, and an incomplete
-   * record.
-   * TODO(#720): the mounted version never changes, so a token saved during the turn is not learned.
-   */
-  private async learnFinalToken(started: number, stop: AbortSignal, cutoff: RawOutputCutoff) {
-    const route = this.options.route
-    if (route.kind !== 'claude_vm_subscription') {
-      return false
-    }
-    const now = clock.now()
-    const remaining = Math.min(RAW_OUTPUT_LIMITS.finalizeMs - (now - started), cutoff - now)
-    const timeoutMs = Math.max(0, Math.min(RAW_OUTPUT_LIMITS.storeReadMs, remaining))
-    try {
-      const token = await route.readStore(timeoutMs, stop)
-      const known = this.redactor.knownForms().length
-      if (token) {
-        this.redactor.add([{ value: token, label: 'claude token' }])
-      }
-      return this.redactor.knownForms().length !== known
-    } catch {
-      this.incomplete = true
-      return false
     }
   }
 

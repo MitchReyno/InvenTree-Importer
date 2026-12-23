@@ -41,6 +41,7 @@ import { canonical } from '@invimport/contracts/json'
 import { migrateBefore, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
+import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -86,6 +87,13 @@ function effectsDeployment(options: {
   return undefined
 }
 
+function manualFakeBehaviour(options: { fourth?: boolean; fifthFake?: boolean }): FakeBehaviour {
+  if (options.fifthFake) {
+    return 'inventree-1.5.0-fifth'
+  }
+  return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
+}
+
 /**
  * The Processing profile a fixture's server runs, and its synthetic route: the bridge route,
  * which starts stage sessions without Match, unless the fixture serves Match.
@@ -111,6 +119,11 @@ export async function manualFixture(
      * Preparation encodes `bench-effects-plan/4` for it.
      */
     fourth?: boolean
+    /**
+     * With `fourth`: the fake also answers what `/5` sends, for tests that send it themselves. The
+     * deployment stays `/4`, since the database admits no `owned-fake-effects/5` deployment.
+     */
+    fifthFake?: boolean
     /**
      * Also serves synthetic Processing on the same disposable database, for connected journeys:
      * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
@@ -142,6 +155,9 @@ export async function manualFixture(
    */
   own?: Own,
 ) {
+  if (options.fifthFake && !options.fourth) {
+    throw new Error('fifth_fake_needs_fourth')
+  }
   if (options.sessions) {
     options = { ...options, match: true }
   }
@@ -179,7 +195,7 @@ export async function manualFixture(
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
   }
-  const fakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'owned-fake'
+  const fakeBehaviour = manualFakeBehaviour(options)
   // The 1.5.0 behaviour knows only its own tokens; the earlier fake accepts any.
   const writerToken = options.fourth ? FAKE_WRITER_TOKEN : 'owned-fake-token'
   const readerToken = options.fourth ? FAKE_READER_TOKEN : 'owned-fake-token'

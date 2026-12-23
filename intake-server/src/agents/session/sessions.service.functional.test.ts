@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, writeFile, readdir, unlink } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { validate, type SessionHistoryDto } from '@invimport/contracts'
+import { validate, type SessionFailureDto, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
@@ -634,7 +634,20 @@ describe('sessions', () => {
     },
   )
 
-  for (const mode of ['loose-policy', 'command-item', 'wrapped-call', 'server-request'] as const) {
+  const item = (type: string, server: string | null = null, tool: string | null = null) => ({
+    event: 'item',
+    type,
+    server,
+    tool,
+  })
+  for (const [mode, refusedTool] of [
+    ['loose-policy', undefined],
+    ['served-resource', undefined],
+    ['command-item', item('commandExecution')],
+    ['wrapped-call', item('unknown')],
+    ['resource-read', item('mcpToolCall', 'intake', 'read_mcp_resource')],
+    ['server-request', { ...item('item/tool/requestUserInput'), event: 'request' }],
+  ] as const) {
     test(`codex: ${mode} is refused`, { timeout: 60000 }, async () => {
       const h = await sessionHarness('codex')
       try {
@@ -645,6 +658,11 @@ describe('sessions', () => {
         const current = await h.state()
         assert.strictEqual(current.session_state, 'failed')
         assert.strictEqual(current.capability_sha256, null)
+        const stored = await h.fixture.db.pool.query<{ diagnostic: SessionFailureDto }>(
+          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+          [h.session.attempt],
+        )
+        assert.deepEqual(stored.rows[0].diagnostic.refused_tool, refusedTool)
       } finally {
         await h.dispose()
       }

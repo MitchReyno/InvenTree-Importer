@@ -4,6 +4,7 @@ import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import {
   classifyCredentialFailure,
   keepsRequestKey,
+  requestProblem,
   type CredentialFailure,
 } from './credential-failure'
 
@@ -80,5 +81,30 @@ describe('keepsRequestKey', () => {
     expect(keepsRequestKey(afterReceipt, true)).toBe(false)
     expect(keepsRequestKey({ kind: 'spent' }, true)).toBe(false)
     expect(keepsRequestKey({ kind: 'boundary' }, true)).toBe(false)
+  })
+})
+
+describe('requestProblem', () => {
+  test.each<[string, unknown, string]>([
+    [
+      'a refusal the worker names',
+      refusal('credential_vm_unreachable', 503),
+      'Couldn’t check. Couldn’t reach the agent VM. Check that it is running and paired, then try again.',
+    ],
+    [
+      'a write the gate refused',
+      new WritesBlocked('no_database'),
+      'Couldn’t check. Intake is running without its database, so sign-ins can’t be changed. Nothing was sent.',
+    ],
+    ['no answer', new TypeError('network_failed'), 'Couldn’t check. Try again.'],
+    // Neither says anything of the agent VM, so it is not blamed.
+    [
+      'a version no longer in use',
+      refusal('credential_changed', 409),
+      'Couldn’t check. Try again.',
+    ],
+    ['a request the API refused', refusal('invalid_request', 400), 'Couldn’t check. Try again.'],
+  ])('%s', (_, error, expected) => {
+    expect(requestProblem('Couldn’t check', error, 'sign-ins')).toBe(expected)
   })
 })

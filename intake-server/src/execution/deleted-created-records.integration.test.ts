@@ -3,6 +3,7 @@ import { assert, describe, expect, test } from 'vitest'
 import {
   CREATE_KINDS,
   createdPartPlan,
+  PARENT_LOCATION,
   deleteCreated,
   MISREAD,
   type CreateKind,
@@ -115,6 +116,29 @@ describe('deleted-created-records', () => {
   const before = (kind: CreateKind) => CREATE_KINDS[CREATE_KINDS.indexOf(kind) - 1]
 
   for (const version of VERSIONS) {
+    test(
+      `a /${version} location is not sent, nor stock for it, once its parent was deleted`,
+      { timeout: 120000 },
+      async () => {
+        const f = await partEffectsFixture(version)
+        try {
+          const run = await everyCreate(f)
+          await f.fixture.fake.deleteOwnRecord('location', PARENT_LOCATION)
+
+          assert.strictEqual((await f.apply(run.runId)).state, 'settled_incomplete')
+
+          assert.lengthOf(await writes(f), 0)
+          await assertNeverSent(f, run.runId, run.made.locationKey)
+          await assertNeverSent(f, run.runId, run.made.stockKey)
+          const open = await offer(f, run.runId, run.made.createKey)
+          assert.strictEqual(open.recovery_action, 'resume_effect')
+          await laterRun(f)
+        } finally {
+          await f.dispose()
+        }
+      },
+    )
+
     for (const kind of ON_NEW_PART) {
       test(
         `a /${version} ${kind} is not sent once its new Part was deleted`,

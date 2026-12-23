@@ -16,6 +16,9 @@ import type { PartEffects } from './part-effects.ts'
 
 type CatalogueModel = 'category' | 'parameter_template' | 'category_parameter' | 'company'
 
+/** The existing location a new one goes in. */
+export const PARENT_LOCATION = '43'
+
 export interface CreatedPart {
   /** The files sent to the Part, both of one image. */
   files: 'none' | 'part_image' | 'part_attachment' | 'both'
@@ -74,7 +77,7 @@ export async function createdPartPlan(
     version: evidence,
     prior: null,
   }
-  const location = { name: `${name} drawer`, description: '', parent: '43' }
+  const location = { name: `${name} drawer`, description: '', parent: PARENT_LOCATION }
   const company = { name: `${name} seller`, description: '', isManufacturer: false, logo: null }
   const drafts = { location: randomUUID(), company: randomUUID() }
   const locationKey = locationCreateKey(drafts.location)

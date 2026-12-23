@@ -28,7 +28,7 @@ describe('stage-effects-apply', () => {
   // where a recording is named.
 
   const PART_CALL = ['read', { kind: 'get_part', pk: EXISTING_PART }]
-  /** `fullPart` (inventory-fake.ts), of a Part with no image. */
+  /** `fullPart` (inventory-match-lists.ts), of a Part with no image. */
   const partFound: Exchange = {
     call: PART_CALL,
     reply: {
@@ -47,7 +47,7 @@ describe('stage-effects-apply', () => {
   }
   const partGone: Exchange = { call: PART_CALL, reply: caseNamed('part_read_deleted').response }
 
-  /** `matchList` (inventory-fake.ts): one complete page of the Part's rows. */
+  /** `matchList` (inventory-match-lists.ts): one complete page of the Part's rows. */
   function listed(
     kind: 'list_part_parameters' | 'list_part_attachments',
     rows: readonly unknown[],

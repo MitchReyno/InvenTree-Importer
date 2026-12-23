@@ -378,7 +378,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
             ) : stockItemDeleted(run, operation.operation_key) ? (
               `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
             ) : stockTargetDeleted(run, operation.operation_key) ? (
-              'Not added: its Part or location was deleted in InvenTree.'
+              'Not added: its Part, or a location it needs, was deleted in InvenTree.'
             ) : (
               'Not added yet'
             )}

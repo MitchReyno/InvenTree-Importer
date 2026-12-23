@@ -14,6 +14,7 @@ import {
 } from '#/components/ui'
 import { useAgentsPageDraft } from '#/context'
 import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
+import { NOT_CHECKED, READ_NOT_STARTED } from '#/components/agents/credential-failure'
 import { checkFailed } from '#/components/agents/provider-status'
 import type { KeyCardStatus, ProviderCardStatus } from '#/components/agents/useProviderStatus'
 import {
@@ -49,6 +50,8 @@ type Props = {
   keyStatus: KeyCardStatus
   /** Check again is running. */
   checking: boolean
+  /** Why the last Check again of the credential shown didn't run. */
+  checkProblem: string | null
   onCheckAgain: () => void
   /** The credential button of the sign-in method the card shows, with its dialog. */
   credential: ReactNode
@@ -70,6 +73,7 @@ export function ProviderCard({
   status,
   keyStatus,
   checking,
+  checkProblem,
   onCheckAgain,
   credential,
   catalogs,
@@ -100,7 +104,8 @@ export function ProviderCard({
     card.current?.querySelector<HTMLElement>(`button[aria-label="${helpLabel}"]`)?.focus()
   }, [failed, helpLabel])
   const list = catalogs[provider]
-  const listWarning = LIST_WARNING[list.state]
+  // TODO(#1321): a refusal hides the list's own warning.
+  const listWarning = list.refused ? READ_NOT_STARTED : LIST_WARNING[list.state]
   const read = listRead(list)
 
   return (
@@ -128,6 +133,9 @@ export function ProviderCard({
       </Head>
       {/* Always present, so the sign-in check's progress and outcome are announced as they change. */}
       <VisuallyHidden role="status">{byKey ? '' : status.announcement}</VisuallyHidden>
+      {/* A refusal's own regions, so neither repeats the other. A step's open list reads here too. */}
+      <VisuallyHidden role="status">{checkProblem && `${label}: ${checkProblem}`}</VisuallyHidden>
+      <VisuallyHidden role="status">{list.refused && `${label}: ${list.refused}`}</VisuallyHidden>
       <Body>
         <Field>
           <LabelRow>
@@ -190,6 +198,7 @@ export function ProviderCard({
                     checkedAt={byKey ? keyStatus.checkedAt : status.checkedAt}
                     refusedAt={byKey ? keyStatus.refusedAt : null}
                     failedAt={byKey ? null : status.failedAt}
+                    checkProblem={checkProblem}
                   />
                 </>
               }
@@ -222,6 +231,7 @@ export function ProviderCard({
             <FieldProblem
               keys={[`credentials.${provider}.subscription`, `credentials.${provider}.api_key`]}
             />
+            {checkProblem && <Warning>{NOT_CHECKED}</Warning>}
             {hold && (
               <Note>
                 {unconfirmed ? `New ${noun} · save not confirmed` : `New ${noun} · unsaved`}
@@ -260,16 +270,19 @@ export function ProviderCard({
               tone={read.warn ? 'warn' : undefined}
               detail={
                 read.offered && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    busy={read.busy}
-                    // Focusable while it reads, so the open help keeps its keyboard focus.
-                    aria-disabled={read.busy || undefined}
-                    onClick={() => onReadAgain(provider)}
-                  >
-                    {read.busy ? 'Reading…' : read.name}
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      busy={read.busy}
+                      // Focusable while it reads, so the open help keeps its keyboard focus.
+                      aria-disabled={read.busy || undefined}
+                      onClick={() => onReadAgain(provider)}
+                    >
+                      {read.busy ? 'Reading…' : read.name}
+                    </Button>
+                    {list.refused && <p>{list.refused}</p>}
+                  </>
                 )
               }
             />

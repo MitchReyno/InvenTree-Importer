@@ -48,6 +48,13 @@ describe('shared-vm-turn-end', () => {
   // (session-adapters.ts:684–705, codexTurnError). A Claude reader keeps only the status.
   const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
   const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
+  // A Codex refusal (requireCodexItem, session/codex-items.ts).
+  const refusedTool = {
+    event: 'item',
+    type: 'mcpToolCall',
+    server: 'intake',
+    tool: 'read_mcp_resource',
+  } as const
   // Claude's sign-in failure (session-adapters.ts:255–262).
   const login = { kind: 'authentication_failed', result: null, http_status: null }
   const forgedProviderError = { kind: 'API Error: secret', result: 'x', http_status: 7 }
@@ -65,6 +72,7 @@ describe('shared-vm-turn-end', () => {
       type: error.constructor.name,
       code: error.code,
       ...(error.providerError ? { provider_error: error.providerError } : {}),
+      ...(error.refusedTool ? { refused_tool: error.refusedTool } : {}),
       ...(error.cause instanceof NativeSessionError ? { cause: error.cause.code } : {}),
     }
   }
@@ -200,6 +208,13 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_tool_refused'),
       worker: { outcome: 'agent_tool_refused' },
       final: { failure: 'agent_tool_refused' },
+    },
+    {
+      name: 'a Codex tool refusal',
+      source: 'produced: requireCodexItem',
+      error: nse('agent_tool_refused', { refusedTool }),
+      worker: { outcome: 'agent_tool_refused', refused_tool: refusedTool },
+      final: { failure: 'agent_tool_refused', refused_tool: refusedTool },
     },
     {
       name: 'a policy refusal',
@@ -905,6 +920,19 @@ describe('shared-vm-turn-end', () => {
       code: 'agent_turn_failed',
       provider_error: codexRateLimitAsClaude,
     })
+  })
+
+  test('both receiving hops keep what a Codex turn was refused for', async (t) => {
+    const kept = {
+      type: 'NativeSessionError',
+      code: 'agent_tool_refused',
+      refused_tool: refusedTool,
+    }
+    const frame = { outcome: 'agent_tool_refused', refused_tool: refusedTool }
+    assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), kept)
+    const fixture = await bridgeFixture(t)
+    const final = { failure: 'agent_tool_refused', refused_tool: refusedTool }
+    assert.deepEqual(decoded(await coordinatorReadsFinal(fixture, final, 'codex')), kept)
   })
 
   /** The `turn_end_field_dropped` records `log` gains while `run` settles, without the envelope. */

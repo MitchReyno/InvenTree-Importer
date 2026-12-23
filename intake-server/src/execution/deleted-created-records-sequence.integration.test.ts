@@ -8,6 +8,7 @@ import { generator } from '#test/support/continuation.ts'
 import {
   CREATE_KINDS,
   createdPartPlan,
+  PARENT_LOCATION,
   deleteCreated,
   MISREAD,
   type CreateKind,
@@ -28,6 +29,7 @@ describe('deleted-created-records-sequence', () => {
   type Event =
     | { kind: 'fault'; value: string }
     | { kind: 'delete'; record: CreateKind }
+    | { kind: 'delete_parent' }
     | { kind: 'cancel' }
     | { kind: 'stop' }
     | { kind: 'crash' }
@@ -87,6 +89,8 @@ describe('deleted-created-records-sequence', () => {
     focused: boolean
     /** How many requests InvenTree had received when it deleted each record. */
     deletedAt: Map<CreateKind, number>
+    /** Whether the existing location the new one goes in is deleted. */
+    parentDeleted: boolean
     stopping: boolean
     final: Map<string, string>
     reached: Set<string>
@@ -139,6 +143,9 @@ describe('deleted-created-records-sequence', () => {
         }
       }
       await deleteCreated(f, step.record, pk)
+    } else if (step.kind === 'delete_parent') {
+      world.parentDeleted = true
+      await f.fixture.fake.deleteOwnRecord('location', PARENT_LOCATION)
     } else if (step.kind === 'stop') {
       world.stopping = true
     } else if (step.kind === 'cancel') {
@@ -152,6 +159,9 @@ describe('deleted-created-records-sequence', () => {
 
   /** A record a later create needs goes most often, since only that can put a write on nothing. */
   function deletion(random: Random): Event {
+    if (random.chance(0.15)) {
+      return { kind: 'delete_parent' }
+    }
     const needed = ['create_part', 'create_part', 'manufacturer', 'create_location'] as const
     return {
       kind: 'delete',
@@ -262,7 +272,9 @@ describe('deleted-created-records-sequence', () => {
       if (state.targetDeleted) {
         world.reached.add('barred')
         assert.ok(
-          kind && NEEDS[kind].some((needed) => world.deletedAt.has(needed)),
+          kind &&
+            (NEEDS[kind].some((needed) => world.deletedAt.has(needed)) ||
+              (world.parentDeleted && ['create_location', 'create_stock'].includes(kind))),
           `${state.kind} is barred only by a deleted record`,
         )
         assert.ok(!choices.some((choice) => choice.key === state.operationKey))
@@ -370,11 +382,15 @@ describe('deleted-created-records-sequence', () => {
       (state) => state.certainty === 'unknown' && state.remotePks.length === 1,
     )
     if (moved) {
-      // TODO(#1328): an unknown item whose location went was moved, so only deleting it settles it.
-      assert.strictEqual(moved.kind, 'create_stock')
-      assert.ok(world.deletedAt.has('create_location'))
-      log.push('drain: delete=create_stock')
-      await land(f, runId, { kind: 'delete', record: 'create_stock' }, world)
+      // TODO(#1328): a record InvenTree moved when its location went settles only once deleted.
+      const kind = world.keys.get(moved.operationKey)
+      assert.ok(
+        kind === 'create_location'
+          ? world.parentDeleted
+          : kind === 'create_stock' && world.deletedAt.has('create_location'),
+      )
+      log.push(`drain: delete=${kind}`)
+      await land(f, runId, { kind: 'delete', record: kind as CreateKind }, world)
       const check = await f.recover(runId, moved.operationKey, 'verify_effect')
       await f.apply(runId, { recoveryIds: [check] })
       states = await invariants(f, runId, world)
@@ -414,6 +430,7 @@ describe('deleted-created-records-sequence', () => {
         focus: FOCUSES[(seed - 1) % FOCUSES.length]!,
         focused: false,
         deletedAt: new Map(),
+        parentDeleted: false,
         stopping: false,
         final: new Map(),
         reached: new Set(),

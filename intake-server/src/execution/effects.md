@@ -115,7 +115,7 @@ A 404 whose body the journal didn't keep (over 64 KiB, as a file download can an
 By the rules in `effects/state-rules.ts`, `supportedStates` then marks two things:
 
 - **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends.
-- **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, and a stock line its location. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
+- **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, a stock line its location, and a new location its parent. A stock line is also marked when its new location is, since that location will never be made. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
 
 An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it.
 

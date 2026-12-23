@@ -800,7 +800,9 @@ describe('Added', () => {
       WORKSHOP,
     )
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Not added: its Part or location was deleted in InvenTree.')
+    expect(round).toHaveTextContent(
+      'Not added: its Part, or a location it needs, was deleted in InvenTree.',
+    )
     expect(within(round).queryByRole('button', { name: /resume/i })).toBeNull()
   })
 
@@ -1071,7 +1073,9 @@ describe('Added', () => {
     setup([settled])
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
-    expect(round).toHaveTextContent('Not added: its Part or location was deleted in InvenTree.')
+    expect(round).toHaveTextContent(
+      'Not added: its Part, or a location it needs, was deleted in InvenTree.',
+    )
     expect(round).not.toHaveTextContent('is ready')
     expect(round).not.toHaveTextContent('isn’t known yet')
     expect(round).not.toHaveTextContent('Not added yet')

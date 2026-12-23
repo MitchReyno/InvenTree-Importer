@@ -291,16 +291,18 @@ test('a create or upload deleted on its own names the record that went, with no 
   )
   expect(
     screen.getByText(
-      'No longer in InvenTree: record #9103, which InvenTree gave for this, was deleted. It isn’t sent again.',
+      'No longer in InvenTree: record #9103, which held this, was deleted. It isn’t sent again.',
     ),
   ).toBeVisible()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-test('an unsent effect that needs one of two records doesn’t claim to know which went', () => {
+test('an unsent effect names the record it needed, or both when either could have gone', () => {
   for (const [kind, needed] of [
     ['supplier', 'the Part, or the manufacturer part it names,'],
-    ['create_stock', 'its Part or location'],
+    ['create_stock', 'its Part, or a location it needs,'],
+    ['create_location', 'the location it was to go in'],
+    ['stock_attachment', 'its stock item'],
   ] as const) {
     const view = render(
       <EffectOutcome

@@ -1,5 +1,6 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
-import { notFound, ownRecordExists, partDeleted, type FakeBehaviour } from './inventree-1.5.0-fake.ts'
+import { ownRecordExists } from './inventree-1.5.0-fake.ts'
+import { FIRST_PKS, locationDeleted, missingPk, notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -17,15 +18,40 @@ const COMPANY_ROLES: Record<string, { is_manufacturer: boolean; is_supplier: boo
   '602': { is_manufacturer: false, is_supplier: true },
 }
 
-/** Created locations and companies start here; these PKs are served only from stored rows. */
-export const FIRST_RECORD_PK = 12001
+/**
+ * Names the detail reads give records no test seeded. The `/5` lists don't hold those records, so
+ * the `/5` creates refuse to say whether such a name is free.
+ */
+export const UNSEEDED_NAMES = {
+  category: ['Resistors', ...Object.values(CATEGORY_NAMES)],
+  template: ['Resistance', ...Object.values(TEMPLATE_NAMES)],
+  company: /^Company [1-9][0-9]*$/,
+}
+
+/** What a catalogue detail read answers for a record no test seeded. */
+export function unseededCatalogue(family: string, pk: string): Record<string, unknown> {
+  if (family === 'part/category') {
+    return { pk, name: CATEGORY_NAMES[pk] ?? 'Resistors', structural: false }
+  }
+  if (family === 'parameter/template') {
+    const name = TEMPLATE_NAMES[pk] ?? 'Resistance'
+    return { pk, name, model_type: 'part.part', enabled: true }
+  }
+  if (family === 'part/category/parameters') {
+    const link = CATEGORY_PARAMETERS[pk] ?? { category: '81', template: '201' }
+    return { pk, ...link, default_value: '' }
+  }
+  const roles = COMPANY_ROLES[pk] ?? { is_manufacturer: true, is_supplier: true }
+  return { pk, name: `Company ${pk}`, ...roles }
+}
 
 export async function initializeEffectsFake(pool: Pool) {
-  await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 8101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
-  CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 9101) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.part}) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.supported}) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
-  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
-  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);`)
+  CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.record}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
+  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_deleted_location(pk text PRIMARY KEY);`)
   await initializePartAttachmentFake(pool)
 }
 
@@ -53,6 +79,11 @@ export async function effectsFakeRequest(
     notFound(response, 'Part')
     return true
   }
+  const location = /^\/api\/stock\/location\/([1-9][0-9]*)\/$/.exec(path)
+  if (location && (await locationDeleted(pool, location[1]))) {
+    notFound(response, 'StockLocation')
+    return true
+  }
   if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
     return true
   }
@@ -73,22 +104,7 @@ export async function effectsFakeRequest(
       response.writeHead(503).end('{}')
       return true
     }
-    const body =
-      family === 'part/category'
-        ? { pk, name: CATEGORY_NAMES[pk] ?? 'Resistors', structural: false }
-        : family === 'parameter/template'
-          ? { pk, name: TEMPLATE_NAMES[pk] ?? 'Resistance', model_type: 'part.part', enabled: true }
-          : family === 'part/category/parameters'
-            ? {
-                pk,
-                ...(CATEGORY_PARAMETERS[pk] ?? { category: '81', template: '201' }),
-                default_value: '',
-              }
-            : {
-                pk,
-                name: `Company ${pk}`,
-                ...(COMPANY_ROLES[pk] ?? { is_manufacturer: true, is_supplier: true }),
-              }
+    const body = unseededCatalogue(family, pk)
     if (fault === 'mapping_incomplete' && family === 'parameter/template') {
       response.end(JSON.stringify({ pk, name: 'Resistance' }))
       return true
@@ -253,12 +269,11 @@ async function missingRelation(
   pool: Pool,
   { part, manufacturer_part: maker }: { part: string; manufacturer_part?: string | null },
 ) {
-  const refused = (pk: string) => [`Invalid pk "${pk}" - object does not exist.`]
   if (await partDeleted(pool, part)) {
-    return { part: refused(part) }
+    return { part: [missingPk(part)] }
   }
   if (maker && !(await ownRecordExists(pool, 'manufacturer', maker))) {
-    return { manufacturer_part: refused(maker) }
+    return { manufacturer_part: [missingPk(maker)] }
   }
   return null
 }
@@ -416,7 +431,7 @@ async function recordFakeRequest(
         family,
       ])
     ).rows[0]
-    if (!row && BigInt(created[2]) < BigInt(FIRST_RECORD_PK)) {
+    if (!row && BigInt(created[2]) < BigInt(FIRST_PKS.record)) {
       return false
     }
     if (!row) {

@@ -1,6 +1,6 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
-import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import { locationCreateKey, logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { stockAttachmentKey } from './fourth-effects-scope.ts'
 import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
@@ -111,7 +111,7 @@ export function writtenTo(
 
 /**
  * The record an effect's body names besides the one it is written to: a supplier Part's
- * manufacturer Part, or a stock line's location.
+ * manufacturer Part, a stock line's location, or a new location's parent.
  */
 function alsoNamed(
   plan: EffectsPlan,
@@ -125,6 +125,12 @@ function alsoNamed(
     )
     return madeBy(states, manufacturer?.operationKey)
   }
+  if (state.kind === 'create_location') {
+    const location = plan.locations?.find(
+      (item) => locationCreateKey(item.draftId) === state.operationKey,
+    )
+    return location?.spec.parent ? { model: 'StockLocation', pk: location.spec.parent } : null
+  }
   if (state.kind !== 'create_stock') {
     return null
   }
@@ -134,19 +140,33 @@ function alsoNamed(
     : madeBy(states, line?.locationOperationKey)
 }
 
-/** Marks each effect never sent that needs a record proven deleted. */
+/**
+ * Marks each effect never sent that needs a record proven deleted, and each stock line whose new
+ * location is so marked, since that location will never be made.
+ */
 export function withDeletedTargets(
   plan: EffectsPlan,
   states: SupportedState[],
   deleted: DeletedRecords,
 ) {
-  return states.map((state) => {
+  const marked = states.map((state) => {
     const waiting = state.certainty === 'none' && !state.conflict
     const needs = [writtenTo(plan, state, states), alsoNamed(plan, state, states)]
     return waiting && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state
   })
+  const neverMade = marked.flatMap((state) =>
+    state.kind === 'create_location' && state.targetDeleted ? state.operationKey : [],
+  )
+  const unplaced = plan.operations.flatMap((line) =>
+    line.locationOperationKey && neverMade.includes(line.locationOperationKey)
+      ? line.operationKey
+      : [],
+  )
+  return marked.map((state) =>
+    unplaced.includes(state.operationKey) ? { ...state, targetDeleted: true } : state,
+  )
 }
 
 /** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */

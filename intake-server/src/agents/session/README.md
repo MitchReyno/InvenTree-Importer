@@ -10,6 +10,7 @@ Before changing settlement, follow the [held-slot and fence rules](../ARCHITECTU
 
 - **Adapters** (`session/session-adapters.ts`, `session/session-admission.ts`): `/2` admits Codex 0.166.0 and Claude 2.1.319 under the maintained offline policy.
   Codex uses strict parsing, disabled code mode and skill instructions, read-only/never policy and per-turn effective-configuration/MCP checks before turn/start.
+  Admission also requires the intake server to be the only MCP server, with no resources capability, resources or templates. That is why [the item policy](codex-items.ts) allows Codex's own two resource listings, which no configuration removes; a reported `read_mcp_resource` call, a listing that names a server and every request Codex sends still end the turn.
   Claude checks the executable version and offers built-in tools only to guest tool sessions. Disable slash commands and advisor, use strict MCP configuration and empty setting sources, then verify settings, exact built-in agents and connected tools through initialize/mcp_status before input.
   At init require empty skills, commands and additional directories, default modes and exactly the qualified plugins. Subscription sessions may also report the `web-fetch` agent and `cc-plugin-telemetry` plugin only on 2.1.319.
   [Claude authentication](claude-auth.ts) uses bare mode only for API-key turns outside guest tool sessions. Reject any other key source than `ANTHROPIC_API_KEY` before tool calls on **all** API-key turns. Both providers retain runtime tool refusal and child reap ordering.

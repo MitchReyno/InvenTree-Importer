@@ -43,7 +43,7 @@ export interface TrailerRoute {
 
 /**
  * Whether the route may keep text: an API key, or a Claude subscription, whose token the guest
- * reads again at the end. Every other route keeps totals only.
+ * puts in the CLI's environment. Every other route keeps totals only.
  */
 function keepsText(route: TrailerRoute) {
   return route.authentication === 'api_key' || route.provider === 'claude'

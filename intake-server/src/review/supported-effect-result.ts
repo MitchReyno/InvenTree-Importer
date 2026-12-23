@@ -20,7 +20,7 @@ type ResultState = Pick<
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
- * an unsent effect whose Part or stock item is proven deleted; a `/3` effect
+ * an unsent effect that needs a record proven deleted; a `/3` effect
  * left unknown with no attributed record can only be inspected in InvenTree. An unknown `/4` link
  * offers whatever `linkRecovery` decides: a verification, its one resend or a settle.
  */

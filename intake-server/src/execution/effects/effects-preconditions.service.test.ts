@@ -1,4 +1,4 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun, LATER_RUN, recordsOf } from '#test/support/effects-run.ts'
 import { deletedReply, type Call, type Fields } from '#test/support/fake-inventory.ts'
@@ -34,6 +34,22 @@ describe('effects-preconditions.service', () => {
     const { made, state } = await run('get_location', { status: 404, body: {} }, undefined, 'all')
 
     assert.deepEqual([made, state], [[], 'settled_incomplete'])
+  })
+
+  test('a deleted parent rules out the new location and the stock placed in it', async () => {
+    const { plan, keys } = newRecordsPlan({ makes: 'all' })
+    const started = await effectsRun(plan, (call) =>
+      asked(call)?.kind === 'get_location' ? deletedReply('create_location') : undefined,
+    )
+    assert.strictEqual((await started.apply()).state, 'settled_incomplete')
+    for (const [key, ruledOut] of [
+      [keys.createLocation, true],
+      [keys.newStock, true],
+      [keys.createCompany, false],
+    ] as const) {
+      assert.strictEqual((await started.state(key)).targetDeleted, ruledOut)
+    }
+    await expect(started.recover(keys.createLocation, 'resume_effect')).rejects.toThrow()
   })
 
   test('a new Part needs its catalogue still as it was mapped', async () => {
