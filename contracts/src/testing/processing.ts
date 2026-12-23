@@ -160,6 +160,15 @@ export function processingProblem(
   if (shape) {
     return shape
   }
+  // Only a Part takes a Part attachment (`selectAttachment`, `media/edit.service.ts`), so its blocker needs a linked one.
+  const partless = read.jobs.find(
+    (job) =>
+      job.blocked_code === 'unsupported_processing_input' &&
+      !capture.lots.some((lot) => lot.id === job.subject_id && lot.part_subject_id !== null),
+  )
+  if (partless) {
+    return `job ${partless.id} is blocked by an attachment but its lot has no Part`
+  }
   // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.service.ts`).
   const unclaimed = read.jobs.find(
     (job) => job.state === 'unclaimed' && job.can_cancel !== !capture.archived,

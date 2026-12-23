@@ -982,7 +982,24 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
-  assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [blocked] }))
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [blocked] }),
+    /is blocked by an attachment but its lot has no Part/,
+  )
+  const partId = testId('3', 1)
+  // `start_part` adds the Part and links its lots in one edit.
+  const linked = nextCapture(
+    lots,
+    { events: 1, batch: 1, lots: { [lotA]: 1, [lotB]: 1 } },
+    (read) => ({
+      ...read,
+      parts: [{ id: partId, label: 'Shared', revision: '1', choice: { mode: 'unset' as const } }],
+      lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
+    }),
+  )
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked] }))
+  const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
+  assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [bare] }))
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
     /is unclaimed but blocked by media_not_ready/,

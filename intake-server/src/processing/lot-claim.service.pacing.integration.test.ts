@@ -71,6 +71,9 @@ describe('lot claim pacing', () => {
     const [first, second] = await researchJobs(fixture, batchId)
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
+    // The deadlines the spec sets; the waits below only bracket them.
+    assert.strictEqual(WORKER_CLAIM_PACING.quietMs, 20_000)
+    assert.strictEqual(WORKER_CLAIM_PACING.maxWaitMs, 60_000)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
 
     assert.strictEqual(await claim(fixture, pacing), 0)

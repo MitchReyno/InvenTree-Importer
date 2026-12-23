@@ -281,13 +281,10 @@ it.each([
 )
 
 it.each([
-  [
-    'unsupported_processing_input',
-    /set that attachment to Not chosen. The lot then joins the next session if it still has a photo or note/,
-  ],
+  ['unsupported_processing_input', /waits until that attachment is set to Not chosen in Review/],
   [
     'retained_evidence_required',
-    /add a photo and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
+    /add a photo in Capture and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
   ],
 ] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
   const part = {
