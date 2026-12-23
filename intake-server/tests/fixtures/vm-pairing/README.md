@@ -4,7 +4,7 @@
 
 **Include** — Fixture layout, trust boundary and regeneration command.
 
-**Exclude** — See [testing](../../TESTING.md) for tier rules and `tests/support/vm-pairing.ts` for the copy helper.
+**Exclude** — See [testing](../../../TESTING.md) for tier rules and `tests/support/vm-pairing.ts` for the copy helper.
 
 The private keys under `a/` and `b/` are test-only, self-signed throwaway credentials trusted nowhere outside local automated tests. They carry no access to any real host, service or environment.
 

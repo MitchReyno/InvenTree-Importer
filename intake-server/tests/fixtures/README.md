@@ -39,3 +39,7 @@ After the attempts it clears faults, lands every lost link and applies offered r
 ## Browser fixtures
 
 Use only an explicitly owned test sandbox and a free port. Avoid retained services and real credentials. Verify the fixture’s cleanup and process ownership before starting it. Scripted responses demonstrate rendering and interaction. Check real transactions separately.
+
+## VM pairing fixtures
+
+Pre-generated test-only mTLS pairings live under [vm-pairing](vm-pairing/README.md).
