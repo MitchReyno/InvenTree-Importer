@@ -9,7 +9,7 @@ const EPOCH = 'a1'.repeat(16)
 const OTHER_EPOCH = 'b2'.repeat(16)
 const VERSION = 'c3'.repeat(16)
 
-/** Observes a default over `stored`, and answers the values written, if any. */
+/** Observes a default over `stored`, checks it was offered as the first, and answers what replaced it. */
 async function observed(
   stored: ObservedDefault | undefined,
   fact: { epoch: string; generation: number },
@@ -17,11 +17,15 @@ async function observed(
   inserted = false,
 ) {
   const written: unknown[][] = []
+  const offered: unknown[][] = []
   const { pool } = fakePool([
     { match: /^(BEGIN|COMMIT|ROLLBACK)/, reply: () => [] },
     {
       match: 'INSERT INTO agent_credential_observed_default',
-      reply: () => ({ rows: [], rowCount: inserted ? 1 : 0 }),
+      reply: (values) => {
+        offered.push([...values])
+        return { rows: [], rowCount: inserted ? 1 : 0 }
+      },
     },
     { match: 'FOR UPDATE', reply: () => (stored ? [stored] : []) },
     {
@@ -33,6 +37,9 @@ async function observed(
     },
   ])
   await observeDefault(pool as unknown as Pool, KIND, { version_id: VERSION, ...fact }, order)
+  assert.deepEqual(offered, [
+    [KIND.provider, KIND.authentication, VERSION, fact.epoch, fact.generation, order],
+  ])
   return written
 }
 

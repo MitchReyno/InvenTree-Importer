@@ -51,8 +51,9 @@ function worker(
         outcome: 'checked',
         version_id: KEY,
         result,
-        checked_at: '2026-12-18T00:00:00.000Z',
-        saved_at: '2026-12-17T00:00:00.000Z',
+        // A missing key has no times (`api-key.ts`).
+        checked_at: result === 'missing' ? null : '2026-12-18T00:00:00.000Z',
+        saved_at: result === 'missing' ? null : '2026-12-17T00:00:00.000Z',
         ...answer,
       }) as WorkerCommandAnswer,
   }
@@ -73,8 +74,8 @@ describe('credential-status.service', () => {
       assert.deepEqual(seen.get('claude'), {
         state,
         version_id: KEY,
-        checked_at: '2026-12-18T00:00:00.000Z',
-        saved_at: '2026-12-17T00:00:00.000Z',
+        checked_at: result === 'missing' ? null : '2026-12-18T00:00:00.000Z',
+        saved_at: result === 'missing' ? null : '2026-12-17T00:00:00.000Z',
       })
     }
   })

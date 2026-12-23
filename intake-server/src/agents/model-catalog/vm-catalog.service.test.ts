@@ -168,8 +168,17 @@ describe('vm-catalog.service', () => {
       },
       { match: 'DELETE FROM agent_vm_model_catalog', reply: () => [] },
     ])
-    const reader = { source: 'cli', read } as CatalogReader
-    await readVersion(pool as unknown as Pool, KEY, reader, signal ?? new AbortController().signal)
+    const given = signal ?? new AbortController().signal
+    const asked: unknown[] = []
+    const reader = {
+      source: 'cli',
+      read: (...request: Parameters<CatalogReader['read']>) => {
+        asked.push(request)
+        return read(...request)
+      },
+    } as CatalogReader
+    await readVersion(pool as unknown as Pool, KEY, reader, given)
+    assert.deepEqual(asked, [[given, VERSION]])
     return { lists, failures }
   }
   const started = [KEY.provider, KEY.authentication, VERSION, '4', at(0)]
