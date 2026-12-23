@@ -233,27 +233,52 @@ describe('session-effort', () => {
     assert.deepEqual(reported.order, ['started'])
   })
 
-  test('a gated Codex turn reports the effort it sent, whatever recording its start then does', async (t) => {
-    const h = await harness(t)
-    await h.useMode('normal')
-    const { turn, reported } = sessionTurn(h)
-    turn.onStarted = async () => {
-      reported.order.push('started')
-      throw new Error('start_not_recorded')
-    }
-    const sent = { ...turn, sendGate: (send: () => Promise<void>) => send() }
-    await expect(
-      runCodexSession(h.host, codex('high'), sent, h.cwd, h.env, signal()),
-    ).rejects.toThrow(/start_not_recorded/)
-    assert.deepEqual(reported.efforts, ['high'])
+  // Each place a gated send can fail. Once the opening is written, every report is still made.
+  for (const [provider, run, selection, reports] of [
+    ['claude', runClaudeSession, claude, ['effort']],
+    ['codex', runCodexSession, codex, ['effort', 'started']],
+  ] as const) {
+    for (const [failing, expected] of [
+      ['gate_refused', []],
+      ['gate_commit_lost', reports],
+      ['effort', reports],
+      ...(provider === 'codex' ? ([['started', reports]] as const) : []),
+    ] as const) {
+      test(`${provider}: a gated turn whose ${failing} fails reports ${expected.join(' and ') || 'nothing'}`, async (t) => {
+        const h = await harness(t)
+        await h.useMode('normal')
+        const { turn, reported } = sessionTurn(h)
+        const { onEffortSent, onStarted } = turn
 
-    const refused = sessionTurn(h)
-    const held = { ...refused.turn, sendGate: () => Promise.reject(new Error('gate_refused')) }
-    await expect(
-      runCodexSession(h.host, codex('high'), held, h.cwd, h.env, signal()),
-    ).rejects.toThrow(/gate_refused/)
-    assert.deepEqual([refused.reported.efforts, refused.reported.order], [[], []])
-  })
+        const failAt = (step: string) => {
+          if (step === failing) {
+            throw new Error(`${step}_failed`)
+          }
+        }
+
+        const gated: SessionTurn = {
+          ...turn,
+          sendGate: async (send) => {
+            failAt('gate_refused')
+            await send()
+            failAt('gate_commit_lost')
+          },
+          onEffortSent: async (effort) => {
+            await onEffortSent(effort)
+            failAt('effort')
+          },
+          onStarted: async (started) => {
+            await onStarted(started)
+            failAt('started')
+          },
+        }
+        await expect(run(h.host, selection('high'), gated, h.cwd, h.env, signal())).rejects.toThrow(
+          `${failing}_failed`,
+        )
+        assert.deepEqual(reported.order, [...expected])
+      })
+    }
+  }
 
   test("an effort the model refuses is still sent as saved, and the provider's refusal ends the turn", async (t) => {
     const h = await harness(t)

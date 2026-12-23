@@ -393,8 +393,29 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 - Rounds 3 and 4 each found a fault in the gated send. The rule they share: what a host turn records must match what its CLI was sent. The gated path now has a test for each order of refusal and failure: gate refused, start not recorded, opening changed, Match changed.
 - Seeds 1 to 30 pass, and seed 3 fails when the server's hold is removed.
 
+### 2026-12-23T16:46:24+11:00: PR-B review round 5 (Codex gpt-6.2-sol, on `b930845b`)
+
+2 blocking, 6 non-blocking. The first run stopped early; the same session was resumed and opened every changed file.
+
+- **Blocking, both in the gated send.** If the gate's commit failed after the opening was written, neither CLI's effort was recorded, nor the Codex thread. A failed effort report also lost the Codex thread.
+- **The class, not the case.** Rounds 3, 4 and 5 each found a fault here, and round 4's per-case tests missed these two. The rule: once the opening is written, every report of it is made, whatever else fails; if it is not written, none is. Both adapters now send through one helper, `sendOpening`, which holds that rule. One table of tests fails every step of the send in turn on both providers; three of its cases fail on the old code.
+- **Sequence oracle.** After a removal it allowed refusals the server can't give. It now follows `publish`'s order of checks.
+- **Gaps regression.** It sealed a mode Match had not chosen. It now answers a real "Fill what's missing" question (`match.integration.test.ts`), and fails if the address check moves after the mode check.
+- **VM limits.** The VM harness did not set `guest`, so it had tested the host's limits. It does now, and a new case shows the VM's smaller line limit still applies.
+- **Lead fixture.** The scripted lead released its own photos as well as the tool server. In a host profile's place it no longer does.
+- **`worker.md`** names the shared local decoder as well as the dispatcher.
+- **Not fixed: #1234.** `read_inbox`'s description is wrong for a lot group. It predates this change and the VM profile shares it.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "sendGate" -- intake-server/src`: the VM coordinator is the one other sender. It has no such gap: its gate sends the turn to the guest, which starts the CLI only afterwards and is stopped if the gate fails.
+- The first failure is still the one thrown, so a refused gate and a stopped attempt settle as before. An ungated Codex turn still records its thread before it writes.
+- A report made after a failure cannot overwrite the turn's outcome: it runs inside the driver, and the runner settles the turn only once the driver has ended.
+  Neither recorder checks that the worker still owns the turn. That was already so for every start and effort report.
+
 ## Open items
 
+- **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").

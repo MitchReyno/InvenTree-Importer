@@ -18,7 +18,11 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { runSessionTurn, syntheticSessionDriver } from '#/agents/session/session-runner.service.ts'
+import {
+  runSessionTurn,
+  syntheticSessionDriver,
+  type SessionDriver,
+} from '#/agents/session/session-runner.service.ts'
 import sharp from 'sharp'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
@@ -403,9 +407,13 @@ function sessionDeps(
     config: fixture.config,
     host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
     toolUrl,
-    drivers: { [profileId]: syntheticSessionDriver },
+    drivers: { [profileId]: hostAgentProfile(profileId) ? hostStandIn : syntheticSessionDriver },
   }
 }
+
+/** The scripted driver in a host CLI's place: the tool server alone releases its photos. */
+const hostStandIn: SessionDriver = (turn, context) =>
+  syntheticSessionDriver(turn, { ...context, releaseView: undefined })
 
 /** Host images travel inline, as `src/agents/session/session-worker-main.ts` sets without a VM. */
 function deliveryOf(profileId: string) {

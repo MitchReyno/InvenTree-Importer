@@ -110,6 +110,7 @@ const TOOLS = {
   },
   read_inbox: {
     schema: 'SessionReadInboxArgs',
+    // TODO(#1234): wrong for a lot group, which acknowledges by `read_token`.
     description:
       'Read pending inbox items after a sequence. Passing a sequence acknowledges every item up to it.',
   },

@@ -63,6 +63,8 @@ describe('sessions', () => {
     const host = {
       codexExecutable: executable,
       claudeExecutable: executable,
+      // As the VM's guest sets them (`shared-vm/turns/native-turn.ts`).
+      ...(guestTools ? { guest: true, guestKey: { provider, key: 'synthetic-only' } } : {}),
       guestTools,
       stateRoot,
       env: {
@@ -205,6 +207,29 @@ describe('sessions', () => {
         assert.strictEqual(outcome, 'failed', JSON.stringify(await widened.events()))
       } finally {
         await widened.dispose()
+      }
+    },
+  )
+
+  test(
+    'claude: a VM tools session keeps its own, smaller line limit',
+    { timeout: 60000 },
+    async () => {
+      const harness = await sessionHarness('claude', { guestTools: true })
+      try {
+        const outcome = await runSessionTurn(
+          harness.deps('preview-echo', undefined, { toolProfile: true }),
+          harness.session.attempt,
+          new AbortController().signal,
+        )
+        assert.strictEqual(outcome, 'failed', JSON.stringify(await harness.events()))
+        const retained = await harness.fixture.db.pool.query(
+          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
+          [harness.session.attempt],
+        )
+        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
+      } finally {
+        await harness.dispose()
       }
     },
   )

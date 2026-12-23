@@ -270,10 +270,7 @@ export async function runClaudeSession(
 
     const send = () => fromChild(child.send(userMessage(turn.text)))
 
-    await (turn.sendGate ? turn.sendGate(send) : send())
-    if (selection.effort !== undefined) {
-      await turn.onEffortSent(selection.effort)
-    }
+    await sendOpening(turn.sendGate, send, [() => reportEffort(turn, selection)])
     while (true) {
       signal.throwIfAborted()
       const value = await fromChild(child.next())
@@ -624,24 +621,14 @@ export async function runCodexSession(
         }),
       )
 
-    const reportEffort = async () => {
-      if (selection.effort !== undefined) {
-        await turn.onEffortSent(selection.effort)
-      }
-    }
-
-    let turnStart: Awaited<ReturnType<typeof start>>
+    const reports = [() => reportEffort(turn, selection)]
     if (turn.sendGate) {
-      turnStart = await gated(turn.sendGate, start)
-      // The CLI has the effort now, whatever becomes of the report below.
-      await reportEffort()
-      // Only now: a turn the gate put back must not leave an empty thread to resume.
-      await turn.onStarted(started)
+      // Only once sent: a turn the gate put back must not leave an empty thread to resume.
+      reports.push(() => turn.onStarted(started))
     } else {
       await turn.onStarted(started)
-      turnStart = await start()
-      await reportEffort()
     }
+    const turnStart = await sendOpening(turn.sendGate, start, reports)
     let turnId: string
     try {
       const reply = await result(turnStart.replied)
@@ -728,12 +715,46 @@ export async function runCodexSession(
   }
 }
 
-/** Runs `send` through the gate and returns what it gave; a gate that sent nothing throws. */
-async function gated<T>(gate: NonNullable<SessionTurn['sendGate']>, send: () => Promise<T>) {
+async function reportEffort(turn: SessionTurn, selection: AgentSelectionDto) {
+  if (selection.effort !== undefined) {
+    await turn.onEffortSent(selection.effort)
+  }
+}
+
+/**
+ * Sends the opening, through the gate if there is one, and reports it. The CLI has it once the
+ * write succeeds, so every report is then made even if the gate's commit or another report fails.
+ * Throws the first failure.
+ */
+async function sendOpening<T>(
+  gate: SessionTurn['sendGate'],
+  send: () => Promise<T>,
+  reports: readonly (() => Promise<void>)[],
+) {
   let sent: { value: T } | undefined
-  await gate(async () => {
+  const failures: unknown[] = []
+
+  const attempt = async (step: () => Promise<void>) => {
+    try {
+      await step()
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+
+  const write = async () => {
     sent = { value: await send() }
-  })
+  }
+
+  await attempt(() => (gate ? gate(write) : write()))
+  if (sent) {
+    for (const report of reports) {
+      await attempt(report)
+    }
+  }
+  if (failures.length) {
+    throw failures[0]
+  }
   return sent!.value
 }
 

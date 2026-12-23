@@ -5,7 +5,7 @@ import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { labelledLot } from '#test/support/host-releases.ts'
 import { linkToLot, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { call, requeueLot, running, withClients } from '#test/support/stage-sessions.ts'
+import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import { citations, inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
 import { HOST_DROPPED_SECTIONS, HOST_TEXT_EDITS } from '#test/fixtures/host-stage-texts.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
@@ -191,33 +191,6 @@ describe('host-stage-profile', () => {
         }),
       })
       assert.strictEqual(reply.ok, true, JSON.stringify(reply))
-    })
-  })
-
-  test('an address outside the session’s mode is still refused as an address', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
-    const { fixture } = batch
-    const { lot } = await stageJob(batch, '16 mhz crystal', 'research')
-    // Fill what's missing, for a Part that lacks only parameters (`processing/match/outcome.ts`).
-    const attemptId = await requeueLot(
-      fixture,
-      batch.batchId,
-      lot.id,
-      'research',
-      { outcome: null, mode: { stage: 'research', mode: 'gaps', fields: ['parameters'] } },
-      [],
-    )
-    const { manifest } = await inputOf(fixture, attemptId)
-    const { note } = citations(manifest)
-    const token = await running(fixture, attemptId)
-    await withClients(async (open) => {
-      const client = await open(batch.deps.toolUrl, token)
-      const reply = await call(client, 'propose', {
-        proposal: researchOutput(lot.id, manifest, {
-          datasheet: { url: PAGE.url, pages: [1], sources: [note] },
-        }),
-      })
-      assert.strictEqual(reply.error, 'web_source_unavailable', JSON.stringify(reply))
     })
   })
 

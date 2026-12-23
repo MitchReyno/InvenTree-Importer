@@ -310,11 +310,17 @@ describe('host-releases-sequence', () => {
           if (!inScope || !after.has(version)) {
             assert.strictEqual(reply.error, 'source_not_delivered', shown)
           } else if (isStale) {
-            // Accepted only when the removal landed beside the call.
-            const stale = ['media_evidence_removed', 'stale'].includes(reply.error!)
-            // Released while the call ran: its check may have come first.
-            const early = !before.has(version) && reply.error === 'source_not_delivered'
-            assert.ok(stale || early || (!wasStale && reply.ok), shown)
+            // `publish` checks delivery, then the identity, then removed photos.
+            const allowed = ['stale']
+            if (!before.has(version) && !storedInTime) {
+              // Released while the call ran: its check may have come first.
+              allowed.push('source_not_delivered')
+            }
+            if (!wasStale) {
+              // The removal landed beside the call, on either side of each check.
+              allowed.push('media_evidence_removed', 'accepted')
+            }
+            assert.ok(allowed.includes(reply.ok ? 'accepted' : reply.error!), shown)
           } else if (before.has(version) || storedInTime) {
             assert.strictEqual(reply.ok, true, shown)
           } else {
