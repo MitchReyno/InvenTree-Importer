@@ -4,7 +4,7 @@ import { systemClock } from '#/time/clock.ts'
 import { useClock } from '#test/support/clocks.ts'
 import { scheduleCleanup } from './credential-cleanup.service.ts'
 
-describe('credential-cleanup', () => {
+describe('credential-cleanup.service', () => {
   test('a reconnect during a long pass queues one follow-up without overlap', async (t) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 })
     useClock(t, { ...systemClock, now: Date.now })
