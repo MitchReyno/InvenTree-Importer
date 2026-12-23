@@ -10,6 +10,7 @@ import type { Route } from '@invimport/test-kit/fake-pool'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/digest.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { sessionLotInputManifest, stageInputManifest } from '#/processing/session-input.ts'
@@ -313,6 +314,8 @@ export function fakeLotWork({
             })),
           ),
       },
+      // `insertHandovers`: the inbox here holds system notices alone, which name no session
+      { match: 'INSERT INTO public.agent_session_inbox_handover(', reply: () => [] },
       // `updateHandoverGeneration` and `updateHandoverAttempt`: messages Start fresh moved, kept
       // here with their lineage
       {
@@ -327,10 +330,13 @@ export function fakeLotWork({
         reply: ([lineage, generation, attempt]) =>
           moved(lineage, generation).map((row) => Object.assign(row, { to_attempt_id: attempt })),
       },
-      // `selectOutcomeBasis`: the second outcome has Research identify the lot
+      // `selectOutcomeBasis`
       {
         match: "::jsonb->'basis' AS basis",
-        reply: ([, revision]) => (revision === '2' ? [{ basis: { kind: 'identify' } }] : []),
+        reply: ([lot_id, revision]) =>
+          fake.find('processing_match_outcome', { lot_id, revision }).map(({ outcome_bytes }) => ({
+            basis: (JSON.parse(String(outcome_bytes)) as MatchOutcomeDto).basis,
+          })),
       },
       // `selectIsStageLineage`: a lot job's lineage reads `/7` inputs
       { match: /^SELECT .* AS stage$/s, reply: () => [{ stage: true }] },
@@ -356,12 +362,18 @@ export function fakeLotWork({
       row.state = 'failed'
     }
   }
-  /** The lot applied a mode from a `match` item it acknowledged in this attempt. */
+  /** The lot, identified again, applied the mode of a second outcome it acknowledged. */
   const applied = (lot: string, mode: SealedMatchDto['mode']) => {
+    fake.tables.processing_match_outcome!.push({
+      ...outcomeRow(outcomeRecord(lot, 2n, { kind: 'identify' }, IDENTIFY_MODES)),
+      generation: '2',
+      identity_revision: '2',
+    })
     Object.assign(fake.find('processing_match', { lot_id: lot })[0]!, {
       search_generation: '2',
       settled_generation: '2',
       outcome_revision: '2',
+      identity_revision: '2',
       state: 'identifying',
       waits: ['images'],
     })
@@ -371,7 +383,7 @@ export function fakeLotWork({
       lot_id: lot,
       outcome_revision: '2',
       generation: '2',
-      identity_revision: '1',
+      identity_revision: '2',
       mode,
       binding: UNBOUND,
       applied: true,

@@ -100,6 +100,34 @@
     "issue": 1101
   },
   {
+    "file": "intake-server/src/processing/stable-identity.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/read.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/questions/answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/jobs/jobs.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-attempts.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/sessions/session-replacement.service.test.ts",
+    "issue": 1101
+  },
+  {
     "file": "intake-server/src/processing/session-input.lot-manifest.test.ts",
     "issue": 1101
   },
@@ -173,6 +201,14 @@
   },
   {
     "file": "intake-server/src/processing/lot-claim.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/capture/capture.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/capture/capture.service.settings.test.ts",
     "issue": 1101
   }
 ]
