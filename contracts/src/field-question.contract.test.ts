@@ -184,9 +184,11 @@ describe('fieldQuestions', () => {
       assert.lengthOf(answer.options, 6)
       assert.isTrue(answer.other)
       assert.strictEqual(answer.options[0].label, 'Keep 1N4140')
-      assert.isTrue(
-        answer.options[1].detail!.startsWith('Medium, 1 source. Read from the reel label'),
-      )
+      // The value kept gives its reason as the others do.
+      for (const [index, level] of ['Low', 'Medium', 'Medium'].entries()) {
+        const detail = answer.options[index].detail!
+        assert.isTrue(detail.startsWith(`${level}, 1 source. Read from the reel label`), detail)
+      }
       assert.isAtMost(answer.options[1].detail!.length, 160)
       assert.isTrue(answer.options[1].detail!.endsWith('…'))
     }

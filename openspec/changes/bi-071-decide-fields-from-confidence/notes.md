@@ -1061,6 +1061,12 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 **Impact check.** `stockFactConfirm` has five readers. The stock record, `valueInForce`, `lotFields` and the field answer already handle a refused date code, and the typed-answer path still refuses such packaging. No other form draws question options in Review.
 
+### PR-B: review round 11 on `2628de3c4` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking; valid, fixed. **The kept MPN or manufacturer gave no reason**, though the other candidates did: `identityPlace` found the candidate behind the value but took only its place. It now takes its reason too.
+
+**Impact check.** This is round 10's second finding again, one layer down, so I checked every kind of option. Only an identity candidate has a reason in the records (design D5); a maker, a stock fact and its alternatives have a level and sources, which their options show. A field's `reason` is read only for an option's detail, which the question's basis covers.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

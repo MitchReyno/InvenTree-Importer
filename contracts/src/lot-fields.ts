@@ -471,12 +471,12 @@ function identityAlternatives(
   return out
 }
 
-/** Where an identity value came from, by the proposal Review shows for it: path and origin. */
+/** Where an identity value came from, by the proposal Review shows for it, and Examine's reason. */
 function identityPlace(
   context: LotContext,
   pick: IdentityPick,
   field: 'mpn' | 'manufacturer',
-): Pick<LotFieldValue, 'path' | 'origin'> {
+): Pick<LotFieldValue, 'path' | 'origin' | 'reason'> {
   const found = [...context.part.proposals.values()]
     .flat()
     .find((entry) => entry.proposal.id === pick.proposal_id)
@@ -506,9 +506,14 @@ function identityPlace(
     const given = candidate[field]
     return given !== undefined && similar(given, pick.value)
   })
-  return index >= 0
-    ? at('examine-identity/2:candidates[]', `/candidates/${index}`)
-    : { path: 'examine-identity/2:candidates[]' }
+  if (index < 0) {
+    return { path: 'examine-identity/2:candidates[]' }
+  }
+  const reason = examine!.candidates[index].reason
+  return {
+    ...at('examine-identity/2:candidates[]', `/candidates/${index}`),
+    ...(reason ? { reason } : {}),
+  }
 }
 
 /** The other part numbers Research's catalogue choice gave, when Review chose its MPN. */
