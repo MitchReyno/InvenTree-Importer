@@ -45,7 +45,7 @@ export type MatrixConflict = {
   /** What "Use <value>" sends back with the chosen alternative. */
   template: Parameter['template']
   categoryMapping: Parameter['category_mapping']
-  /** The parameter as read, sent as the base when it names a draft. */
+  /** The parameter as read, sent as the base. */
   read: Parameter
 }
 

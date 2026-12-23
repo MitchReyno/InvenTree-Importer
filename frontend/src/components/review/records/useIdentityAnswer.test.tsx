@@ -335,7 +335,7 @@ describe('useIdentityAnswer', () => {
       {
         kind: 'record',
         target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
-        operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT' },
+        operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT', base: null },
       },
       { lot_id: lotId, basis: identityBasis },
     )
