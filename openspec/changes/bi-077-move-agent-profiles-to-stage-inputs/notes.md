@@ -600,8 +600,22 @@ The written-lines rule found that unit tests ran 8 of the 39 lines this change w
 
 **Impact and adversarial pass.** The directories are registered before the worker, so the worker is stopped before its files go. `git grep -n -i "synthetic guest\|credential tunnel\|general relay"` outside `openspec/` finds only a test name that says there is no tunnel.
 
+### 2026-12-23T23:38:00+11:00: PR-C review round 2 (Codex gpt-6.2-sol, on `d6bf1465`)
+
+0 blocking, 4 non-blocking, all fixed. It also confirmed the round 1 fixes.
+
+- The new upgrade text offered a wipe without saying that it deletes every development batch. It now says so, links to the full steps and puts the dry run first.
+- The relay kept a check for a tool worker without a provider, which its first check now makes unreachable. Removed.
+- `qualification.md` left `INTAKE_VM_API_KEY_PROVIDER` out of the variables to clear, and told the reader to restore a management tunnel that no longer exists.
+- The relay's refusal test read its error output on `exit`, which can come before the last of it, and left a timer running. It waits for `close` with a bound.
+
+**VM runs on `d6bf1465`.** The seven named modes pass. The default mode failed once: the Codex key turn's guest did not connect within 15 s, on a host with a load average near 20. It then passed five times out of five at similar load. The coordinator's wait and the guest's start are as on `main`. The cause is not confirmed; filed as #1293.
+
+**Impact and adversarial pass.** `git grep -n "tool_worker_requires_selected_provider"` finds no reader of the removed code. Each relay test still passes, so no provider flag depended on it.
+
 ## Open items
 
+- **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
 - **#1276** (Medium): an undetermined identity can be published without the lot's observation set. In #1138's code.
 - **#1278** (Medium): `field-outcomes-sequence` fails when its random sequences publish no doubtful identity.

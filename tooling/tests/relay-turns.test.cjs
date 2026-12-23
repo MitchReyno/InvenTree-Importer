@@ -423,10 +423,8 @@ test('a relay with no provider route refuses to start and offers no lane', async
       INTAKE_VM_CLAUDE_SUBSCRIPTION: '',
       INTAKE_VM_BUILTIN_TOOLS: tools,
     })
-    const [code] = await Promise.race([
-      relayed.exited,
-      delay(10_000).then(() => assert.fail('the relay kept running')),
-    ])
+    // `close` comes after the last of its output, which `exit` may precede.
+    const [code] = await once(relayed.child, 'close', { signal: AbortSignal.timeout(10_000) })
     assert.notEqual(code, 0)
     assert.match(relayed.stderr(), /one provider route/)
     assert.equal(server.sockets.length, 0)

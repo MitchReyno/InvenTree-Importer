@@ -106,8 +106,6 @@ async function connectCoordinator(signal) {
 const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
 if (delivery !== 'inline' && delivery !== 'file') throw new Error('invalid_evidence_delivery')
 const tools = process.env.INTAKE_VM_BUILTIN_TOOLS === '1'
-if (tools && !(codex || subscription || key))
-  throw new Error('tool_worker_requires_selected_provider')
 /** The most slots a session limit can set (MAX_SESSION_SLOTS in agents/session/slots.service.ts). */
 const DEFAULT_RELAY_TURNS = 8
 const relayTurnsSetting = process.env.INTAKE_VM_RELAY_TURNS ?? String(DEFAULT_RELAY_TURNS)

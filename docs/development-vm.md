@@ -49,7 +49,7 @@ VM sessions can search the web through their provider and, while **Settings › 
 It keeps your pairing and sign-ins, and replaces the guest services on the current runner image. A pairing directory elsewhere can stay where it is: set `INTAKE_VM_PAIR` to it.
 
 **After updating the checkout**, run `pnpm vm:setup` again when the guest or keeper changed: it refreshes the runner and reinstalls the keeper.
-Before updating from a version that ran scripted agents in the VM, let their turns finish or run `pnpm dev:wipe-batches --write --yes`. Otherwise the worker refuses to start with `agent_reap_confirmation_required`, because no guest can answer for such a turn.
+Before updating from a version that ran scripted agents in the VM, let their turns finish. If one can't, [clear the batches](development.md#clearing-batches), which deletes every development batch with its history and photos: stop the app, and run it without `--write --yes` first to see what would go. Otherwise the worker refuses to start with `agent_reap_confirmation_required`, because no guest can answer for such a turn.
 
 ## Running the VM side yourself
 

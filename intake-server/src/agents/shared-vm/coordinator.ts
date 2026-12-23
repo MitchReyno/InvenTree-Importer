@@ -110,6 +110,7 @@ export interface TurnTiming {
 const TURN_TIMING: TurnTiming = {
   // A tool relay starts its provider tunnel, worker and paired supervisor for each new connection.
   toolWorkerPeerWaitMs: 45_000,
+  // TODO(#1293): a loaded VM can take longer to start a guest, which fails the turn.
   peerWaitMs: 15_000,
   // The connection wait, the CLI's 45 s admission and a margin.
   startupHoldMs: 120_000,
