@@ -76,10 +76,7 @@ function recoveryNote(run: ManualRunDto) {
   if (heldByRefusal(run)) {
     return 'InvenTree refused a value in this round, so nothing was created for it. The round stays open and holds this batch’s source, so a corrected value cannot be sent yet.'
   }
-  const checked = checksByImportReference(run)
-    ? 'each record is checked by its import reference first'
-    : 'each line below says how its result is checked'
-  return `InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again; ${checked}.`
+  return 'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.'
 }
 
 type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
@@ -100,6 +97,7 @@ const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) =>
 
 const STATES: Record<ManualRunDto['state'], string> = {
   queued: 'Approved, waiting to be queued',
+  // TODO(#1211): an inspection of an unfinished round is `running` too, so it and the strip say adding.
   running: 'Adding to InvenTree',
   stopping: 'Stopping',
   settled_complete: 'Added',
