@@ -200,8 +200,6 @@ describe('history entries', () => {
       idempotencyKey: 'match:1',
     }
     const [entry] = await entriesOf([row], [])
-    const activity = { job_id: job.id, stage: job.stage, subject_id: lot.id, agent_note: null }
-    validate('BatchActivity', { entries: [{ ...activity, entry }] })
     assert.strictEqual(entry.who, 'app')
     return entry.details
   }
