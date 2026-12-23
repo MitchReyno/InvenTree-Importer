@@ -30,7 +30,8 @@ interface Setup {
   moved?: string[]
   /** Research's identity work waits to be applied. */
   working?: boolean
-  /** What Research's match note was published under. */
+  /** A `match` notice of this outcome revision waits for the session. */
+  noticed?: string
   /** The keys the latest settled search had. */
   searched?: Buffer
 }
@@ -40,6 +41,7 @@ async function gate(
   { match, identity, outcome = CLEAR, binding = UNBOUND, stale = [], moved = [], ...setup }: Setup,
   stage: 'research' | 'images' = 'research',
   sealed?: SealedMatchDto,
+  work?: Parameters<typeof matchGate>[4],
 ) {
   const bytes = Buffer.from(canonicalRecord(outcome ?? {}))
   const { pool } = fakeTables(
@@ -63,6 +65,8 @@ async function gate(
           ...match,
         },
       ],
+      // The session has acknowledged no mode
+      processing_attempt_mode: [],
       processing_match_outcome: outcome
         ? [
             {
@@ -104,11 +108,32 @@ async function gate(
         match: 'SELECT keys_digest FROM public.processing_match_search',
         reply: () => [{ keys_digest: setup.searched ?? KEYS }],
       },
+      // `selectPendingMatchItems`
+      {
+        match: "c.change->>'lot_id'=$2",
+        reply: () =>
+          setup.noticed
+            ? [
+                {
+                  id: testId('6', 1),
+                  seq: '1',
+                  change: {
+                    kind: 'match',
+                    lot_id: LOT,
+                    to: setup.noticed,
+                    generation: '1',
+                    identity_revision: '1',
+                    mode: CLEAR.research,
+                  },
+                },
+              ]
+            : [],
+      },
       // `selectDoubtfulIdentityBatch`: Examine doubted nothing
       { match: "bool_or(value.v ? 'undetermined')", reply: () => [] },
     ],
   )
-  const answer = await matchGate(await pool.connect(), LOT, stage, sealed)
+  const answer = await matchGate(await pool.connect(), LOT, stage, sealed, work)
   return answer.allowed ? 'allowed' : answer.reason
 }
 
@@ -181,6 +206,35 @@ describe('gate.service', () => {
     assert.strictEqual(
       await gate({}, 'research', sealedMatchFor(null, 'research')),
       'outcome_changed',
+    )
+  })
+
+  test('a session behind the outcome goes on once a notice of it waits, if its binding may', async () => {
+    const work = { attemptId: testId('a', 1), lineageId: testId('e', 1) }
+    const later = (decision: 'clear' | 'new_part') =>
+      outcomeRecord(
+        LOT,
+        2n,
+        decision === 'clear' ? { kind: 'clear' } : { kind: 'decision', decision },
+        decisionModes('new_part', undefined),
+      )
+    const sealed = sealedMatchFor(CLEAR, 'research', UNBOUND)
+    const resume = (setup: Setup) => gate(setup, 'research', sealed, work)
+    // Match knows of the draft the lot is on now
+    const draft = { ...UNBOUND, part_subject_id: testId('f', 1) }
+    const drafted = { binding: draft, match: { binding: draft } }
+
+    assert.strictEqual(await resume({ outcome: later('clear') }), 'outcome_changed')
+    assert.strictEqual(await resume({ outcome: later('clear'), noticed: '1' }), 'outcome_changed')
+    assert.strictEqual(await resume({ outcome: later('clear'), noticed: '2' }), 'allowed')
+    // A New Part decision gives the lot a draft; no other outcome explains a new binding.
+    assert.strictEqual(
+      await resume({ outcome: later('new_part'), noticed: '2', ...drafted }),
+      'allowed',
+    )
+    assert.strictEqual(
+      await resume({ outcome: later('clear'), noticed: '2', ...drafted }),
+      'binding_changed',
     )
   })
 
