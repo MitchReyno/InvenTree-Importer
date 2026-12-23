@@ -227,7 +227,16 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
     },
     {
       match: 'SELECT 1 FROM public.agent_session s WHERE s.session_lineage_id=$1',
-      reply: ([id]) => find('agent_session', { session_lineage_id: id }),
+      reply: ([id]) => [
+        ...find('agent_session', { session_lineage_id: id }),
+        ...find('processing_job', { id }).filter(
+          (row) =>
+            row.state === 'unclaimed' ||
+            find('processing_attempt_lot', { job_id: id }).some(
+              (member) => groupOf(member.attempt_id).length > 0,
+            ),
+        ),
+      ],
     },
     {
       match: /INSERT INTO (public\.)?agent_session_inbox/,

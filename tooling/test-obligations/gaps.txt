@@ -514,7 +514,6 @@ intake-server/src/execution/supervisor.ts functional-test
 intake-server/src/execution/supervisor.ts unit-test
 intake-server/src/execution/writer-lock.repository.ts integration-test
 intake-server/src/header/active-sessions.repository.ts integration-test
-intake-server/src/header/active-sessions.service.ts unit-test
 intake-server/src/header/processing.service.ts unit-test
 intake-server/src/header/work.service.ts integration-test
 intake-server/src/header/work.service.ts unit-test
@@ -595,7 +594,6 @@ intake-server/src/processing/match/match.service.ts integration-test
 intake-server/src/processing/match/match.service.ts unit-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test
 intake-server/src/processing/match/questions.repository.ts integration-test
-intake-server/src/processing/match/queue.service.ts unit-test
 intake-server/src/processing/match/read.service.ts integration-test
 intake-server/src/processing/match/read.service.ts unit-test
 intake-server/src/processing/match/routes.ts integration-test
@@ -603,14 +601,12 @@ intake-server/src/processing/match/search.service.ts integration-test
 intake-server/src/processing/match/searches.repository.ts integration-test
 intake-server/src/processing/match/settle.service.ts integration-test
 intake-server/src/processing/match/stage-work.repository.ts integration-test
-intake-server/src/processing/match/start.service.ts unit-test
 intake-server/src/processing/match/ui-events-channel.ts integration-test
 intake-server/src/processing/match/validation.service.ts integration-test
 intake-server/src/processing/messages.repository.ts integration-test
 intake-server/src/processing/processing.service.ts integration-test
 intake-server/src/processing/processing.service.ts unit-test
 intake-server/src/processing/proposal-staleness.repository.ts integration-test
-intake-server/src/processing/questions/answered-questions.service.ts unit-test
 intake-server/src/processing/questions/answers.repository.ts integration-test
 intake-server/src/processing/questions/answers.service.ts integration-test
 intake-server/src/processing/questions/answers.service.ts unit-test

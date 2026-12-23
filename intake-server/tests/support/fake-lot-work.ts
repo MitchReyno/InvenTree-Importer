@@ -1,4 +1,5 @@
-import type { SealedMatchDto, SessionBriefDto } from '@invimport/contracts'
+import type { MatchOutcomeDto, SealedMatchDto, SessionBriefDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/digest.ts'
@@ -9,6 +10,7 @@ import { sessionLotInputManifest, stageInputManifest } from '#/processing/sessio
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { BATCH, fakeLotGroup, GROUP, LOTS, OWNER } from './fake-lot-group.ts'
 import type { Row } from './fake-tables.ts'
+import { UNBOUND } from './match-results.ts'
 import { manualInputFixture } from './processing-input.ts'
 
 export const PROFILE = 'shared-vm-agent/4' as const
@@ -19,7 +21,12 @@ export const SEALED: SealedMatchDto = {
 }
 
 /** A lot's Research input, built as `prepareSessionAttempt` builds one. */
-export function lotInput(lotId: string, stageInstructions?: string, match = SEALED) {
+export function lotInput(
+  lotId: string,
+  stageInstructions?: string,
+  match = SEALED,
+  pins: readonly string[] = [],
+) {
   const capture = manualInputFixture()
   capture.id = BATCH
   capture.lots[0]!.id = lotId
@@ -45,6 +52,7 @@ export function lotInput(lotId: string, stageInstructions?: string, match = SEAL
       web: { public_pages: false, prefer_datasheets: false },
       ...(stageInstructions ? { stageInstructions } : {}),
     },
+    pins,
   )
   const brief: SessionBriefDto = {
     schema_version: 'bench-intake-brief/1',
@@ -65,11 +73,44 @@ export function lotInput(lotId: string, stageInstructions?: string, match = SEAL
   )
 }
 
+const KEYS = sha256('keys')
+
+/** The row an outcome is kept as, decided by the lot's first search. */
+export function outcomeRow(outcome: MatchOutcomeDto): Row {
+  const bytes = Buffer.from(canonicalRecord(outcome))
+  return {
+    lot_id: outcome.lot_id,
+    revision: outcome.revision,
+    generation: '1',
+    outcome_bytes: bytes,
+    outcome_digest: sha256(bytes),
+    target_part_pk: null,
+    covered_bytes: Buffer.from('{}'),
+    question_id: null,
+    identity_revision: '1',
+    keys_digest: KEYS,
+    recorded_at: '2026-01-01 00:00:00+00',
+  }
+}
+
 /**
  * The lot group with what queueing its lots again reads: their inputs, what they finished and
  * the batch's instructions, of which there are none.
  */
-export function fakeLotWork() {
+export function fakeLotWork({
+  pins = [],
+  sealed: match = SEALED,
+  turns = '1',
+  own = [],
+}: {
+  /** The identities, and the Match state, every lot's input was sealed with. */
+  pins?: readonly string[]
+  sealed?: SealedMatchDto
+  /** How many turns the group's session has run. */
+  turns?: string
+  /** The proposals the group's lots published themselves. */
+  own?: readonly string[]
+} = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
   /** The jobs whose previous group failed too, with no Start fresh since. */
@@ -81,10 +122,27 @@ export function fakeLotWork() {
   const fake = fakeLotGroup(
     {
       processing_input: LOTS.map(({ input, lot }) => {
-        const { bytes, digest } = lotInput(lot, 'Prefer the datasheet.')
+        const { bytes, digest } = lotInput(lot, 'Prefer the datasheet.', match, pins)
         return { id: input, manifest_bytes: bytes, manifest_digest: digest }
       }),
       processing_attempt_mode: [],
+      processing_match_outcome: [],
+      processing_match: LOTS.map(({ lot }) => ({
+        lot_id: lot,
+        batch_id: BATCH,
+        search_generation: '1',
+        settled_generation: '1',
+        outcome_revision: '1',
+        state: 'clear',
+        waits: [],
+        identity_bytes: Buffer.from(
+          canonicalRecord({ kind: 'examine', proposal_id: testId('b', 1) }),
+        ),
+        binding: UNBOUND,
+        question_id: null,
+        updated_at: '2026-01-01 00:00:00+00',
+        identity_revision: '1',
+      })),
       capture_instruction: [],
       agent_settings: [],
     },
@@ -98,6 +156,48 @@ export function fakeLotWork() {
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
         reply: ([id]) => (failedBefore.has(id) ? [{}] : []),
+      },
+      // `lockStageJob`: a lot that left its attempt has no live work there
+      {
+        match: 'AS grouped,',
+        reply: ([, lot, stage]) =>
+          fake.find('processing_job', { subject_id: lot, stage }).map((row) => {
+            const id = row.current_attempt_id
+            const [member] = fake.find('processing_attempt_lot', { attempt_id: id, job_id: row.id })
+            const [input] = fake.find('processing_input', { id: member?.input_id })
+            const live = member?.state === 'active'
+            return {
+              job_id: row.id,
+              job_state: row.state,
+              attempt_id: id,
+              grouped: fake.find('processing_lot_group', { attempt_id: id }).length > 0,
+              attempt_state: live ? fake.stateOf('processing_attempt', id) : 'superseded',
+              manifest_bytes: input?.manifest_bytes ?? null,
+              manifest_digest: input?.manifest_digest ?? null,
+              turn_count: id ? turns : null,
+            }
+          }),
+      },
+      // `countOwnProposals`
+      {
+        match: 'AS own',
+        reply: ([ids]) => [{ own: (ids as string[]).filter((id) => own.includes(id)).length }],
+      },
+      // What `matchGate` asks of an identity with no amendments or doubts
+      {
+        match: 'FROM public.processing_identity_work w',
+        reply: () => [{ pending: false }],
+      },
+      { match: /\$1::uuid.*\$2::uuid\[\]/s, reply: () => [] },
+      { match: "bool_or(value.v ? 'undetermined')", reply: () => [] },
+      {
+        match: 'SELECT keys_digest FROM public.processing_match_search',
+        reply: () => [{ keys_digest: KEYS }],
+      },
+      // `selectBinding`
+      {
+        match: 'SELECT public.processing_match_binding($1)',
+        reply: () => [{ binding: UNBOUND }],
       },
       // `lockJobWithInput`
       {
