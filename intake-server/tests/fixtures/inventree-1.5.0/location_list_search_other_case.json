@@ -1,0 +1,73 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.5.0 (API 530, tooling/inventree-dev's image and bootstrap accounts, its own database) on 2026-12-23 UTC for #1140 and #1141. The origin is replaced by http://inventree.test; no tokens appear. The server holds five locations: a structural Bench with a Drawer 2, and a Store with a drawer 1 and another Drawer 2. The reply is whole. Drawer names in another case.",
+  "name": "location_list_search_other_case",
+  "request": {
+    "method": "GET",
+    "path": "/api/stock/location/?limit=50&offset=0&ordering=name&search=DRAWER",
+    "token": "reader"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 3,
+      "next": null,
+      "previous": null,
+      "results": [
+        {
+          "pk": 5,
+          "barcode_hash": "",
+          "name": "drawer 1",
+          "level": 1,
+          "description": "",
+          "parent": 3,
+          "pathstring": "Store/drawer 1",
+          "items": 0,
+          "sublocations": 0,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        },
+        {
+          "pk": 2,
+          "barcode_hash": "",
+          "name": "Drawer 2",
+          "level": 1,
+          "description": "Resistors",
+          "parent": 1,
+          "pathstring": "Bench/Drawer 2",
+          "items": 1,
+          "sublocations": 0,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        },
+        {
+          "pk": 4,
+          "barcode_hash": "",
+          "name": "Drawer 2",
+          "level": 1,
+          "description": "Capacitors",
+          "parent": 3,
+          "pathstring": "Store/Drawer 2",
+          "items": 0,
+          "sublocations": 0,
+          "owner": null,
+          "icon": "",
+          "custom_icon": null,
+          "structural": false,
+          "external": false,
+          "location_type": null,
+          "location_type_detail": null
+        }
+      ]
+    }
+  }
+}

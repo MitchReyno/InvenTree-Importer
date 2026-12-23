@@ -309,6 +309,12 @@
     "why": "every case calls startupOwner from the support module and asserts its release order and deadline handling"
   },
   {
+    "file": "tests/dev/mock-catalogue.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/mock-catalogue.ts",
+    "why": "cases seed the dev mock's Part as fake-main does and assert that a lot on it is prepared and applied, that Match's list then holds the stock, and that seeding again keeps the Part's image; the src modules only carry the journey"
+  },
+  {
     "file": "tests/dev/tooling.functional.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/scripts/dev-services.cjs",
@@ -385,6 +391,12 @@
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0",
     "why": "every case reads recorded /5 sequences through support/inventree-recordings.ts and asserts what the recorded server replied; no src module is used"
+  },
+  {
+    "file": "tests/inventory/inventree-1.5.0-pickers.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.5.0-pickers.ts",
+    "why": "cases replay the recorded location and supplier lists and reads against the fake's /4 and /5 behaviours and check its 404s, refusals and word splitting; catalogueReader and the transport only carry the searches"
   },
   {
     "file": "tests/inventory/inventree-1.5.0-recordings.test.ts",
