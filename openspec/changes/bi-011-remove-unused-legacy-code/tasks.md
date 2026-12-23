@@ -218,7 +218,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 - [x] 13.1 Derive, including every enclosing schema and the decoder's input validation.
 - [x] 13.2 RED tests.
 - [x] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
-- [x] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
+- [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection
 

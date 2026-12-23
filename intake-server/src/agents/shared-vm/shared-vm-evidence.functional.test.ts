@@ -172,7 +172,7 @@ describe('shared-vm-evidence', () => {
     }
   })
 
-  test('file delivery preserves refusals and refuses failed writes', async () => {
+  test('file delivery preserves refusals and refuses failed writes', async (t) => {
     const unused = async () => {
       throw new Error('write_failed')
     }
@@ -194,6 +194,10 @@ describe('shared-vm-evidence', () => {
       },
     })
     await expect(stageEvidence(1, body, unused, 'file', 'current')).rejects.toThrow(/write_failed/)
+    const dir = await mkdtemp(join(tmpdir(), 'bench-failed-write-'))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
+    const removed = async () => join(dir, 'removed')
+    await expect(stageEvidence(1, body, removed, 'file', 'current')).rejects.toThrow(/ENOENT/)
     const mismatched = body.replaceAll(sha256, '0'.repeat(64))
     await expect(stageEvidence(1, mismatched, unused, 'file', 'current')).rejects.toThrow(
       /invalid_evidence_file/,

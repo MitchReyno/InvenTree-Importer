@@ -38,3 +38,15 @@ export function evidenceRequest(
     // Other messages retain normal MCP error handling.
   }
 }
+
+/**
+ * Whether a request is a JSON-RPC batch. The tool server would answer one with several replies,
+ * whose images `evidenceRequest` can't match to their checks.
+ */
+export function isBatchRequest(body: string): boolean {
+  try {
+    return Array.isArray(JSON.parse(body))
+  } catch {
+    return false
+  }
+}

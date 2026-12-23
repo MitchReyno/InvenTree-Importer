@@ -70,6 +70,9 @@ describe('stage-evidence', () => {
       'page sizes instead of a digest': { pages: [{ page: 1, width: 1, height: 1 }] },
       'no digest': { delivered: { ...delivered, sha256: undefined } },
       "another image's digest": { delivered: { ...delivered, sha256: otherSha256 } },
+      'no width': { delivered: { ...delivered, width: undefined } },
+      'a negative height': { delivered: { ...delivered, height: -1 } },
+      'no scale': { delivered: { ...delivered, scale: undefined } },
       'another type': { delivered: { ...delivered, media_type: 'image/jpeg' } },
     }
     for (const [name, metadata] of Object.entries(refused)) {

@@ -42,6 +42,35 @@ describe('shared-vm-preview', () => {
     assert.strictEqual(forwarded, true)
   })
 
+  for (const delivery of ['file', 'inline'] as const) {
+    test(`a batched evidence fetch is refused before forwarding, for ${delivery} delivery`, async (t) => {
+      let forwarded = false
+      const proxy = await startMcpProxy(
+        async () => {
+          forwarded = true
+          return { status: 200, body: '[]' }
+        },
+        true,
+        delivery,
+      )
+      testCleanup(t).after(() => proxy.close())
+      const response = await fetch(proxy.toolUrl, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + proxy.capability },
+        body: JSON.stringify([
+          {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
+          },
+        ]),
+      })
+      assert.strictEqual(response.status, 400)
+      assert.strictEqual(forwarded, false)
+    })
+  }
+
   test('nested escapes in tool arguments are checked before forwarding', async (t) => {
     let forwarded = false
     const proxy = await startMcpProxy(

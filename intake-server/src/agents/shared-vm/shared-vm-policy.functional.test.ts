@@ -172,7 +172,6 @@ describe('shared-vm-policy', () => {
 
   describe('an evidence reply across a paired bridge', () => {
     const bytes = Buffer.from('preview')
-    const viewSeq = '7'
     const delivered = {
       page: 1,
       width: 1,
@@ -189,10 +188,12 @@ describe('shared-vm-policy', () => {
 
     /** One paired turn whose tool server gives `replies` in order to the agent's photo fetches. */
     async function fetchPhotos(t: TestHooks, replies: EvidenceReply[]) {
+      const evidence = randomUUID()
       const version = randomUUID()
       const waiting = [...replies]
-      const responses: { status: number; grants: number; staged?: Buffer }[] = []
-      let grants = 0
+      const responses: { status: number; released: string[]; staged?: Buffer }[] = []
+      const released: string[] = []
+      let views = 0
 
       async function toolServer(): Promise<TurnToolServer> {
         const encoder = httpServer((req, res) => {
@@ -209,11 +210,14 @@ describe('shared-vm-policy', () => {
                 result: {
                   structuredContent: {
                     ok: true,
-                    // A `/7` fetch names the view it recorded (handlers.service.ts,
-                    // `fetchEvidenceImage`), which the coordinator releases by.
-                    view_seq: viewSeq,
+                    pending_inbox: 0,
+                    // A `/7` fetch names the view it recorded, a new one each time
+                    // (handlers.service.ts, `finishEvidenceFetch`), which the coordinator
+                    // releases by.
+                    view_seq: String(++views),
                     source: {
                       kind: 'media_version',
+                      evidence_id: evidence,
                       version_id: version,
                       sha256: '0'.repeat(64),
                     },
@@ -232,8 +236,7 @@ describe('shared-vm-policy', () => {
         return {
           url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
           releaseView: (seq) => {
-            assert.strictEqual(seq, viewSeq)
-            grants++
+            released.push(String(seq))
           },
           close: async () => {
             encoder.close()
@@ -257,7 +260,7 @@ describe('shared-vm-policy', () => {
                     jsonrpc: '2.0',
                     id: 1,
                     method: 'tools/call',
-                    params: { name: 'fetch_evidence', arguments: {} },
+                    params: { name: 'fetch_evidence', arguments: { evidence_id: evidence } },
                   }),
                 })
                 const body = await response.text()
@@ -266,7 +269,7 @@ describe('shared-vm-policy', () => {
                     ? await readFile(JSON.parse(body).result.structuredContent.local_file.path)
                     : undefined
                 await proxy.flush()
-                responses.push({ status: response.status, grants, staged })
+                responses.push({ status: response.status, released: [...released], staged })
               }
             } finally {
               await proxy.close()
@@ -277,23 +280,22 @@ describe('shared-vm-policy', () => {
         toolServer,
       )
       const [turn] = await Promise.allSettled([paired, agent.promise])
-      return { turn, responses, grants }
+      return { turn, responses }
     }
 
     test(
       'one without its delivered digest is refused, and a later complete one is released',
       { timeout: 60000 },
       async (t) => {
-        const { turn, responses, grants } = await fetchPhotos(t, [
+        const { turn, responses } = await fetchPhotos(t, [
           { format: 'current' },
           { format: 'current', delivered },
         ])
         assert.deepEqual(responses, [
-          { status: 502, grants: 0, staged: undefined },
-          { status: 200, grants: 1, staged: bytes },
+          { status: 502, released: [], staged: undefined },
+          { status: 200, released: ['2'], staged: bytes },
         ])
         assert.strictEqual(turn.status === 'fulfilled' && turn.value.outcome, 'done')
-        assert.strictEqual(grants, 1)
       },
     )
 
@@ -301,9 +303,8 @@ describe('shared-vm-policy', () => {
       'one labelled legacy is refused with nothing released, even with its digest',
       { timeout: 60000 },
       async (t) => {
-        const { turn, responses, grants } = await fetchPhotos(t, [{ format: 'legacy', delivered }])
-        assert.deepEqual(responses, [{ status: 502, grants: 0, staged: undefined }])
-        assert.strictEqual(grants, 0)
+        const { turn, responses } = await fetchPhotos(t, [{ format: 'legacy', delivered }])
+        assert.deepEqual(responses, [{ status: 502, released: [], staged: undefined }])
         // The coordinator drops the guest of a turn sent a format it refuses.
         assert.strictEqual(turn.status === 'rejected' && turn.reason.name, 'AbortError')
       },

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isSessionDeliveredImage } from '@invimport/contracts'
 import { currentEvidenceFormat } from './evidence-release.ts'
 
 const extensions = new Map([
@@ -57,7 +58,11 @@ export async function stageEvidence(
   const bytes = Buffer.from(image.data, 'base64')
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const delivered = metadata.delivered
-  if (delivered?.sha256 !== sha256 || delivered.media_type !== image.mimeType) {
+  if (
+    !isSessionDeliveredImage(delivered) ||
+    delivered.sha256 !== sha256 ||
+    delivered.media_type !== image.mimeType
+  ) {
     throw new Error('invalid_evidence_file')
   }
   const path = join(await directory(), randomUUID() + '.' + extension)

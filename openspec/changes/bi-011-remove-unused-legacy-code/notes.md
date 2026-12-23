@@ -485,8 +485,13 @@ Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench
 - **Tests.** Dedicated and removed: "a guest updated before its host still stages an older host's deliveries". Mixed, moved to `current` with a delivered digest: repeated large files and failed writes. Rewritten: the paired bridge test, in two turns, because the coordinator ends the turn on a refused label. New: `stage-evidence.test.ts` and `lane-offers.test.ts`, which take two entries off `gaps.txt`; the offer case moved from `shared-vm-startup.test.ts`.
 - **RED.** On the old code a `legacy` reply crossed the paired bridge, was staged and earned a citation grant.
 - **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
-- **Core flows: `agent-turn`, `agent-web-tools`.** `shared-vm-policy.functional.test.ts` fetches a photo through the real coordinator, guest and proxy.
+- **Core flow: `agent-web-tools`.** Its registered `stage-profile-vm.functional.test.ts` already fetches a photo through the real tool server, coordinator and guest, and refuses one whose staging fails. The refused label is proved in `shared-vm-policy.functional.test.ts`.
 - **Pre-review pass.** Tried `legacy`, unknown, empty and missing labels at both ends; a current reply with no digest, page sizes only, another image's digest or another type; and earlier, current, later, zero and padded lane versions, and an unknown provider. Reintroduced each of six defects, and a unit test failed for each. Nothing further found.
+- **Round 1 (GPT-6.3 Astra, `9fa3e7da`): 3 blocking, 4 minor, all fixed here.**
+  - A JSON-RPC batch passed the guest proxy without any evidence check, so its image reached the agent unlabelled (it earned no citation). This predates the change. The proxy now refuses a batch before forwarding it; the agents' clients send single messages.
+  - The guest checked only the digest and type, though the spec refuses malformed rendition metadata. It now checks the delivered image against its contract schema, extracted unchanged from `SessionToolResult`.
+  - The paired test gave two views one number, and its fixture left out required fields. The failed-write test never reached the write. The flow evidence named an unregistered test. Task 13.4's late tick belongs to the sync-and-archive PR, so it is undone.
+- **Impact check on the round 1 fixes.** `startMcpProxy` has one production caller, `native-turn.ts`, for every guest. `isSessionDeliveredImage` has one reader; both fetch paths build `delivered` in `fetchEvidenceImage`, with a scale of at most 1 and PNG or JPEG only. The preview and tool-image staging have their own listed-image check and don't use this field. The generated contracts are unchanged.
 
 ## Open items
 
