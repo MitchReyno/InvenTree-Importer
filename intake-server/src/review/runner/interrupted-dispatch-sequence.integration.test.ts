@@ -12,6 +12,7 @@ import {
   chooseEffect,
   dispatchRows,
   guardHolder,
+  listedPass,
   readRun,
   selectedRecoveries,
   startedDispatch,
@@ -79,12 +80,19 @@ function work(
   dispatch: StartedDispatch,
   world: World,
   between: (call: string, events?: readonly Event[]) => Event | null,
+  finishPass: () => Promise<number>,
 ): DispatchWork {
   const pool = reachable(fixture.apply.pool, world)
   return {
     apply: async () => {
       world.launched.set(dispatch.workflowId, (world.launched.get(dispatch.workflowId) ?? 0) + 1)
       world.stopping = false
+      assert.strictEqual(await finishPass(), 0, 'the loop settles no claimed dispatch')
+      assert.strictEqual(
+        await guardHolder(fixture, dispatch.runId),
+        1,
+        'apply starts with its source',
+      )
       const checkpoint = async (phase: string, kind: string) => {
         const event = between(`${phase}/${kind}`)
         if (event === 'cancel') {
@@ -205,6 +213,8 @@ async function sequence(seed: number, reached: Set<string>) {
         }
         return event
       }
+      // The runner's loop lists the dispatch before its claim and decides it after.
+      const pass = await listedPass(fixture)
       const tooMany = `decided within ${ATTEMPTS} attempts`
       for (let attempt = 0; ; attempt += 1) {
         assert.ok(attempt < ATTEMPTS, tooMany)
@@ -215,12 +225,14 @@ async function sequence(seed: number, reached: Set<string>) {
           writer('ok'),
           runnerPool,
           () => false,
-          work(fixture, dispatch, world, between),
+          work(fixture, dispatch, world, between, pass.finish),
         ).then(
           ({ kind }) => kind,
           (error: Error) => {
-            if (error instanceof chai.AssertionError) {
-              throw error
+            for (const thrown of [error, error.cause]) {
+              if (thrown instanceof chai.AssertionError) {
+                throw thrown
+              }
             }
             assert.strictEqual(error.message, 'apply_interrupted_inspect_original_run')
             assert.ok(world.cutShort, 'a cancel ends a dispatch normally')
@@ -234,6 +246,7 @@ async function sequence(seed: number, reached: Set<string>) {
         }
         reached.add('settle_retried')
       }
+      await pass.finish()
       await fixture.fake.fault('')
       await invariants(fixture, runId, world, resends)
       const choices = await offers(fixture, runId)

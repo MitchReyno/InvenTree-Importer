@@ -352,6 +352,9 @@ describe('deleted-part-effects-sequence', () => {
     if (state.kind === 'part_image') {
       // Killed between its commit and its send, it never landed, and only its Part can say so.
       assert.ok(!world.deleted, 'part_image settles once its Part is gone')
+      const requests = await f.requests()
+      const own = world.writes.get(state.operationKey)!
+      assert.ok(!requests.some(own), 'an image that landed is confirmed')
       return
     }
     assert.ok(own, `${state.kind} settles or confirms once InvenTree answers`)
@@ -361,9 +364,9 @@ describe('deleted-part-effects-sequence', () => {
 
   /**
    * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
-   * the Part, was edited, or never got an update interrupted before its send. Deleting it then settles the effect, so only an unattributed effect can
-   * keep the run and its source blocked: an upload or create whose reply was lost, or which was
-   * interrupted before its result was kept.
+   * the Part, was edited, or never got an update interrupted before its send. Deleting it then
+   * settles the effect, so only an unattributed effect can keep the run and its source blocked: an
+   * upload or create whose reply was lost, or which was interrupted before its result was kept.
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
     await f.fixture.fake.fault('none')

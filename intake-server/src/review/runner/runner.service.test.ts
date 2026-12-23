@@ -307,6 +307,27 @@ describe('runner.service', () => {
     })
   })
 
+  test('a launched dispatch whose journal cannot be inspected is left to the operator', async (t) => {
+    const logs = captureLogs(t)
+    const { attempt, command, latest } = runner()
+    const apply = async () => {
+      command.payload_digest = Buffer.alloc(32)
+      throw new Error('child_killed')
+    }
+
+    await expect(attempt({ stopping: false, apply })).rejects.toThrow(
+      'apply_interrupted_inspect_original_run',
+    )
+    assert.deepInclude(latest(), {
+      state: 'interrupted',
+      safe_code: 'original_run_inspection_required',
+    })
+    assert.lengthOf(
+      logs.records.filter(({ event }) => event === 'manual_dispatch_settle_failed'),
+      1,
+    )
+  })
+
   describe('a verify-only runner', () => {
     test('serves nothing until its target has switched', async () => {
       const { attempt, latest } = runner({}, { verifyOnly: true })
