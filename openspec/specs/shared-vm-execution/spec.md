@@ -27,7 +27,7 @@ A personal deployment SHALL run its trusted services in host Compose and multipl
 
 ### Requirement: Scoped guest execution and tool access
 
-The guest SHALL provide a distinct working directory per session, shell, script execution, readable images and PDFs, and a clean browser profile. Only authenticated attempt-scoped bridge operations SHALL reach application data. The deployed network policy SHALL restrict private destinations and host mounts independently of provider configuration. A `shared-vm-agent/4` tool session's only network route SHALL be its turn's egress proxy, which allows the selected provider's hosts and, only when the attempt was sealed with public web access, public destinations. `shared-vm-agent/1` sessions keep their provider-only egress. Jobs running as the same guest user share a trust domain and may read files or credentials accessible to that user.
+The guest SHALL provide a distinct working directory per session, shell, script execution, readable images and PDFs, and a clean browser profile. Only authenticated attempt-scoped bridge operations SHALL reach application data. The deployed network policy SHALL restrict private destinations and host mounts independently of provider configuration. A `shared-vm-agent/4` tool session's only network route SHALL be its turn's egress proxy, which allows the selected provider's hosts and, only when the attempt was sealed with public web access, public destinations. Jobs running as the same guest user share a trust domain and may read files or credentials accessible to that user.
 
 #### Scenario: Research a component
 
@@ -192,7 +192,7 @@ Sessions run directly on the host (`native-agent/*`) SHALL keep no built-in tool
 
 #### Scenario: Host session
 
-- **GIVEN** a `native-agent/2` session
+- **GIVEN** a `native-agent/3` session
 - **WHEN** admission runs
 - **THEN** its effective config must have web search disabled and no built-in tools, or the session is refused
 

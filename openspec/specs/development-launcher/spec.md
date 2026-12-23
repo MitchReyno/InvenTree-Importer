@@ -8,7 +8,7 @@
 
 ### Requirement: Processing switches select the profile
 
-The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true), `INTAKE_RUN_AGENTS_IN_VM` (default false) and `INTAKE_VM_AGENT_TOOLS` (default true), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route (`local` or `bridge`). Every profile it can select runs agent sessions, and the session worker is the only processing worker it starts.
+The development launcher SHALL select the processing profile from `INTAKE_USE_MOCK_AI_AGENTS` (default true) and `INTAKE_RUN_AGENTS_IN_VM` (default false), and SHALL pass to the API and worker children only the resulting existing profile ID and the synthetic route `local`. Every profile it can select runs agent sessions and seals `bench-intake-input/7` stage inputs, and the session worker is the only processing worker it starts. Scripted agents run only on the host: mock agents with agents in the VM SHALL be refused with `scripted_vm_agents_unsupported`, and an `INTAKE_SYNTHETIC_ROUTE` other than `local` with `synthetic_route_mismatch`, before any setup, by every command that resolves these settings (`pnpm dev`, `pnpm codex:login` and `pnpm dev:wipe-batches`).
 
 #### Scenario: Profile table
 
@@ -16,13 +16,12 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 - **WHEN** the launcher resolves the profile
 - **THEN** it selects:
 
-| Mock agents | VM    | Other       | Profile                                     |
-| ----------- | ----- | ----------- | ------------------------------------------- |
-| true        | false |             | `synthetic-session/1` on the host           |
-| true        | true  |             | `synthetic-session/1` through the VM bridge |
-| false       | false |             | `native-agent/2`                            |
-| false       | true  | tools false | `shared-vm-agent/1`                         |
-| false       | true  | tools true  | `shared-vm-agent/4`                         |
+| Mock agents | VM    | Profile                                    |
+| ----------- | ----- | ------------------------------------------ |
+| true        | false | `synthetic-session/1` on the host          |
+| true        | true  | Refused (`scripted_vm_agents_unsupported`) |
+| false       | false | `native-agent/3`                           |
+| false       | true  | `shared-vm-agent/4`                        |
 
 #### Scenario: Defaults
 
@@ -32,19 +31,19 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: VM pairing required
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` with an explicit `INTAKE_VM_PORT` that is not a port from 1 to 65535
 - **WHEN** the launcher resolves the profile
 - **THEN** it refuses with `invalid_vm_launch_setting` before any setup, naming `INTAKE_VM_PORT`.
 
 #### Scenario: VM pairing defaults
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
+- **GIVEN** `INTAKE_USE_MOCK_AI_AGENTS=false` and `INTAKE_RUN_AGENTS_IN_VM=true` without `INTAKE_VM_PAIR` and `INTAKE_VM_PORT`
 - **WHEN** the launcher resolves the profile
 - **THEN** it uses the default pairing directory and port 14313 instead of refusing.
 
 #### Scenario: VM credential management
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` or the VM switch off
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
 - **WHEN** the UI process starts
 - **THEN** it proxies no `/personal-runner` path; credential changes go through the intake API.
 
@@ -56,9 +55,15 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: Unsupported combination
 
-- **GIVEN** each combination of mock agents, VM and VM tools
+- **GIVEN** each combination of mock agents and VM
 - **WHEN** `pnpm dev` validates the settings
-- **THEN** each one maps to a profile in the table and none is refused as unsupported.
+- **THEN** mock agents with VM on is refused with `scripted_vm_agents_unsupported`, naming `INTAKE_USE_MOCK_AI_AGENTS` and `INTAKE_RUN_AGENTS_IN_VM` and starting nothing, and each other combination maps to a profile in the table.
+
+#### Scenario: Bridge route requested
+
+- **GIVEN** `INTAKE_SYNTHETIC_ROUTE=bridge` in an env file or the shell
+- **WHEN** `pnpm dev` resolves its settings
+- **THEN** it refuses with `synthetic_route_mismatch`, naming the variable with the hint to use `local`, and starts nothing.
 
 #### Scenario: Drain then switch
 
@@ -68,13 +73,13 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: Switch before the drain completes
 
-- **GIVEN** mock agents off, VM on and VM tools on
+- **GIVEN** mock agents off and VM on
 - **WHEN** `pnpm dev` starts
 - **THEN** the children receive `shared-vm-agent/4`, and no start step sets, reads or waits on a drain.
 
 ### Requirement: Switch values and retired names
 
-Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`, `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS` and `INTAKE_VM_AGENT_DRAIN` SHALL be reported as unused, and `INTAKE_PERSONAL_MANAGEMENT` SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`. The replacement reported for `INTAKE_PROCESSING_PROFILE` SHALL name only switches that still exist.
+Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY`, `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS`, `INTAKE_VM_AGENT_DRAIN` and `INTAKE_VM_AGENT_TOOLS`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT`, `INTAKE_USE_AGENT_SESSIONS`, `INTAKE_VM_AGENT_DRAIN` and `INTAKE_VM_AGENT_TOOLS` SHALL be reported as unused, and `INTAKE_PERSONAL_MANAGEMENT` SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`. The replacement reported for `INTAKE_PROCESSING_PROFILE` SHALL name only switches that still exist.
 
 #### Scenario: Invalid switch value
 
@@ -93,6 +98,12 @@ Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and tre
 - **GIVEN** an env file that still sets `INTAKE_USE_AGENT_SESSIONS=false` or `INTAKE_VM_AGENT_DRAIN=true`
 - **WHEN** `pnpm dev` starts
 - **THEN** it refuses with `retired_development_setting`, names the variable as unused, and starts nothing, so the setting is never silently ignored.
+
+#### Scenario: VM tools switch left in an env file
+
+- **GIVEN** an env file that sets `INTAKE_VM_AGENT_TOOLS` to `true` or `false`
+- **WHEN** `pnpm dev`, `pnpm vm:setup` or `pnpm codex:login` starts
+- **THEN** it refuses with `retired_development_setting`, names `INTAKE_VM_AGENT_TOOLS` as unused, echoes no value and starts nothing.
 
 ### Requirement: VM launch settings are validated
 
@@ -118,23 +129,23 @@ The launcher SHALL accept an instance name matching `^[a-z0-9][a-z0-9-]*$`, an a
 
 ### Requirement: Launcher brings up the VM, tunnels and relays
 
-When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start one Claude and one Codex subscription relay on `INTAKE_VM_PORT`, with built-in tools exactly when `INTAKE_VM_AGENT_TOOLS` is true. It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
+When it manages the VM, the launcher SHALL, before the agent worker starts, boot the named Lima instance if it is not running (recording that this run booted it), and start four relays on `INTAKE_VM_PORT`, one per provider route: Claude subscription (`INTAKE_VM_CLAUDE_SUBSCRIPTION=1`), Codex subscription (`INTAKE_VM_CODEX_SUBSCRIPTION=1`), Claude API key and Codex API key (`INTAKE_VM_API_KEY_PROVIDER=claude` or `codex`). Each relay SHALL carry only its own route's flag and SHALL run with built-in tools (`INTAKE_VM_BUILTIN_TOOLS=1`). It SHALL NOT forward ports 14315 or 14317, and SHALL NOT open an SSH tunnel for credential management. The development UI SHALL NOT proxy `/personal-runner/claude` or `/personal-runner/codex`.
 
 #### Scenario: Stopped VM
 
 - **GIVEN** the named VM is stopped
 - **WHEN** `pnpm dev` starts with VM management
-- **THEN** it boots the VM, then starts both relays, and the app reports ready
+- **THEN** it boots the VM, then starts the four relays, and the app reports ready
 
-#### Scenario: Relays without tools
+#### Scenario: Relays always carry tools
 
-- **GIVEN** `INTAKE_VM_AGENT_TOOLS=false`
+- **GIVEN** real agents in the VM with VM management on, under any setting
 - **WHEN** the launcher starts the relays
-- **THEN** each relay runs with its provider's subscription flag and without the built-in tools flag
+- **THEN** each of the four relays runs with its own route's flag (a subscription flag or `INTAKE_VM_API_KEY_PROVIDER`, never both) and the built-in tools flag, and none runs without tools
 
 #### Scenario: Credential paths are not proxied
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` or the VM switch off
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) or the VM switch off
 - **WHEN** the UI process starts
 - **THEN** it does not proxy `/personal-runner/claude` or `/personal-runner/codex`
 
@@ -206,31 +217,31 @@ With agents in the VM, the development launcher SHALL default `INTAKE_VM_PORT` t
 
 #### Scenario: Explicit values win
 
-- **GIVEN** `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
+- **GIVEN** real agents in the VM (`INTAKE_USE_MOCK_AI_AGENTS=false`, `INTAKE_RUN_AGENTS_IN_VM=true`) with `INTAKE_VM_NAME=bench-agent-m1-local` and an explicit `INTAKE_VM_PAIR`
 - **WHEN** `pnpm dev` starts
 - **THEN** it uses those values, and the summary does not mark them as defaults
 
 #### Scenario: The worker gets the resolved pairing
 
-- **GIVEN** agents in the VM, scripted or real, managed or not, with `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` unset
+- **GIVEN** real agents in the VM, managed or not, with `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` unset
 - **WHEN** the agent worker starts
 - **THEN** its environment carries the default pairing directory and port 14313
 
 #### Scenario: Pairing follows the state directory
 
-- **GIVEN** `INTAKE_DEV_STATE` names another private directory and `INTAKE_VM_PAIR` is unset
+- **GIVEN** real agents in the VM, `INTAKE_DEV_STATE` naming another private directory and `INTAKE_VM_PAIR` unset
 - **WHEN** the launcher resolves the pairing directory
 - **THEN** it uses `vm-pair` inside that directory
 
 ### Requirement: VM management is on by default for real VM agents
 
-The launcher SHALL boot and stop the VM and its relays whenever real agents run in the VM, unless `INTAKE_VM_MANAGED` is false. `INTAKE_VM_MANAGED=true` with scripted agents or without agents in the VM SHALL be refused with `vm_launch_requires_real_vm_agents`. With management off, the launcher SHALL start nothing on the VM side, as before.
+The launcher SHALL boot and stop the VM and its relays whenever real agents run in the VM, unless `INTAKE_VM_MANAGED` is false. `INTAKE_VM_MANAGED=true` with scripted agents on the host or without agents in the VM SHALL be refused with `vm_launch_requires_real_vm_agents`; scripted agents in the VM are refused before this check (`scripted_vm_agents_unsupported`). With management off, the launcher SHALL start nothing on the VM side, as before.
 
 #### Scenario: Default on
 
 - **GIVEN** real agents in the VM and no `INTAKE_VM_MANAGED`
 - **WHEN** `pnpm dev` starts
-- **THEN** it boots the VM if needed and starts both relays
+- **THEN** it boots the VM if needed and starts its four relays
 
 #### Scenario: Opted out
 
@@ -242,11 +253,11 @@ The launcher SHALL boot and stop the VM and its relays whenever real agents run 
 
 - **GIVEN** scripted agents with `INTAKE_RUN_AGENTS_IN_VM=true` and no `INTAKE_VM_MANAGED`
 - **WHEN** `pnpm dev` starts
-- **THEN** it starts nothing on the VM side, as before
+- **THEN** it refuses with `scripted_vm_agents_unsupported` and starts nothing
 
 #### Scenario: Management asked for without real VM agents
 
-- **GIVEN** `INTAKE_VM_MANAGED=true` with scripted agents
+- **GIVEN** `INTAKE_VM_MANAGED=true` with scripted agents and the VM switch off
 - **WHEN** `pnpm dev` resolves its settings
 - **THEN** it refuses with `vm_launch_requires_real_vm_agents` before any setup
 
