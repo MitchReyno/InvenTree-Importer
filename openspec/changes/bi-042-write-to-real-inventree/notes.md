@@ -190,7 +190,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - \#1152 limits, deferred because fixing them is out of proportion to this change:
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
-  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. Review round 2 made a running check cancellable from the round, which reaches the same path.
+  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs.
   - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
   - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
   - While the database is down, the round keeps any earlier writer reason, or shows none.
@@ -949,9 +949,9 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 **2. Cancel on a waiting check (fixed).** A run that needs checking keeps `recovery_required` while its chosen check is queued, so the round offered no Cancel and called it "Needs checking".
 
 - **Server, in `manualRunSnapshot`:** a revoked queued dispatch shows `stopping` whatever the journal waits for, a check included. A queued or running check keeps `recovery_required`, so the UI can tell a revoked check from one chosen after an earlier cancellation. Once the runner settles a revoked check, the dispatch is finished and the check is offered again; chosen again, it records the current cancellation version, isn't revoked, and runs.
-- **UI (`RoundOutcome.tsx`, `Added.tsx`):** `activeCheck` is a run that needs checking whose dispatch is queued or running. It is cancellable and counts as activity. The heading says "Check queued, waiting for the writer check", "Check queued for the supervised runner" or "Checking results in InvenTree", the strip says "Checking now" for a running check, the waiting banner says the check starts, and the warning about unknown effects stays, on a revoked check too.
+- **UI (`RoundOutcome.tsx`, `Added.tsx`):** `activeCheck` is a run that needs checking whose dispatch is queued or running, which counts as activity. Only a queued check is cancellable (the coordinator's third pass). The heading says "Check queued, waiting for the writer check", "Check queued for the supervised runner" or "Checking results in InvenTree", the strip says "Checking now" for a running check, the waiting banner says the check starts, and the warning about unknown effects stays, on a revoked check too.
 - **Tests, red first:** four component tests (waiting, queued, running and revoked checks) and a control for a settled check offered again; a server test in `supported-effects.functional.test.ts` waits a check on the writer, cancels it, sees `stopping`, settles it, sees the check offered again, chooses it and runs it once (red on the old snapshot). Each of seven UI faults fails a component test.
-- **Decision:** a running check with a cancellation stays "Checking results in InvenTree", with Cancel still enabled, because nothing says the verification stops. A cancel after a check's claim can reach #1159's path; that issue already covers it.
+- **Decision:** a running check offers no Cancel: it is read-only and short, and nothing says a cancellation would stop it. A cancel sent while the check is queued can still land just after its claim, which is #1159's path.
 
 **3. A claim as the stop arrives (docs only).** The stop check runs inside the claim's transaction, just before the claim, so a stop that arrives after it lets the claim commit and launch. The comments in `runner-lifecycle.ts`, `dispatch-wait.ts` and `attemptManualDispatch`, design D9 and its failure behaviour, and `execution/ARCHITECTURE.md` now say so: a stop seen before the claim's transaction writes the claim means nothing is claimed; a claim already under way may commit, and the runner waits for that attempt to end before it exits. Round 1's notes above ("a stopping runner claims nothing") are dated history and are left as written.
 
@@ -964,6 +964,17 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 - `selectWorkflowDispatch` is a new joined read, listed in `table-ownership.json`.
 
 **Written lines.** Measured as the #632 notes describe (`pnpm coverage frontend intake-server`, then `node tooling/test-obligations/written-lines.cjs --coverage coverage`). Before: 83 of 105 (79.0%). The run's reported state and wait reason moved out of `manualRunSnapshot` into `review/run-state.ts` (`reportedRunState`, `dispatchWaiting`), with a unit test of each case, and a component control covers a round being added beside a queued check. After: 100 of 118 (84.7%). Still run only by database tests: `selectionRevoked` (`cancellation.service.ts`), `revokedDispatch` in `runs.service.ts`, and `exitOnceStopped`'s default `process.exit`; `runner.service.ts` and `run-commands.service.ts` have SQL triggers, so the rule leaves them out.
+
+### Coordinator's third pre-review pass (`b08676d1`), 2026-12-23T16:00+11:00
+
+**Checked:**
+- Every path's lock order against the documented one.
+- The dispatch re-read after the source release: only the runner changes a dispatch's state, and the switch only shares the rows.
+- A release that commits before a failed settle: the next pass repeats it safely.
+- `reportedRunState` against the rule it replaced.
+- The heading, strip and banner in each state.
+
+**Found:** Cancel was offered on a running check, which opened a UI path to #1159 on a check that is read-only, short and shows no sign of stopping when cancelled. Fixed: Cancel is offered on a check only while its dispatch is queued. A running check keeps "Checking results in InvenTree" and "Checking now", without the button. The component test was changed first and failed on the previous UI. D9, the #1159 risk, the spec scenario and the round 2 notes above now say so.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 

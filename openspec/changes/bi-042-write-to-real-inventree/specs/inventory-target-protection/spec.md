@@ -289,7 +289,7 @@ The writer token SHALL reach only the apply runner, through its private configur
 #### Scenario: Check cancelled while waiting for the writer
 
 - **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails
-- **WHEN** the operator cancels it, which the round offers while the check is queued or running
+- **WHEN** the operator cancels it, which the round offers only while the check is queued
 - **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
 - **AND** the run then needs checking again and offers the check again, which runs once chosen.
 

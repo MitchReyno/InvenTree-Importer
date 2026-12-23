@@ -260,7 +260,10 @@ function partStatus(
 
 /** One approval round: what it added, what is being checked, and its own recovery actions. */
 export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
-  const cancellable = ['queued', 'running', 'stopping'].includes(run.state) || activeCheck(run)
+  // Only a queued check: a running one is read-only and short, and a cancellation would not stop it.
+  const cancellable =
+    ['queued', 'running', 'stopping'].includes(run.state) ||
+    (activeCheck(run) && run.dispatch_state === 'queued')
   // A cancelled check stops before its journal is settled; what it left unknown still applies.
   const warned =
     run.state === 'recovery_required' ||

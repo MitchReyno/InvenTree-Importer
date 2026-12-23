@@ -362,13 +362,14 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  it('a running check says it is checking, not adding, and can be cancelled', () => {
+  it('a running check says it is checking, not adding, and offers no cancellation', () => {
     setup([check(7, { dispatch_state: 'running' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Checking results in InvenTree')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
     expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
-    expect(within(round).getByRole('button', { name: 'Request cancellation' })).toBeEnabled()
+    // A running check is read-only and short; a cancellation would not stop it.
+    expect(within(round).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('Checking now')
     expect(strip).not.toHaveTextContent('Adding now')
