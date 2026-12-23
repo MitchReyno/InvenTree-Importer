@@ -18,7 +18,7 @@ Evidence paths are listed in the [proposal](proposal.md#current-behavior-and-evi
 - Host sessions run under `native-agent/3` with no web, no built-in tools and `native_unverified` ([processing-agent-sessions delta](specs/processing-agent-sessions/spec.md), [shared-vm-execution delta](specs/shared-vm-execution/spec.md)).
 - Every route records a `/7` photo release after its handover, and only then.
 - `INTAKE_VM_AGENT_TOOLS` is refused as unused; relays always carry tools ([development-launcher delta](specs/development-launcher/spec.md)).
-- No compatibility for retained `/6` rows: the batches are removed ([AGENTS.md, Database contents](../../../AGENTS.md#database-contents)). No backfill, refusal path or dual-read is added.
+- No compatibility for retained `/6` rows: the batches are removed ([AGENTS.md, Database contents](../../../../AGENTS.md#database-contents)). No backfill, refusal path or dual-read is added.
 - Leave the `/6` pipeline and superseded profile code for BI-011, and keep edits in the files BI-079 and BI-031 task 9 will move local and small.
 
 ## Decisions by Mitch
@@ -220,7 +220,7 @@ Stop conditions: a documented run the PR cannot leave working, a register entry 
 
 ### D8. The wipe replaces any `/6` refusal
 
-When the cutover (PR-D) lands, the development databases' batches are removed with `pnpm dev:wipe-batches --write --yes`, which keeps configuration ([local development](../../../docs/development.md)). The command wipes the namespace the current settings select (`tooling/dev/wipe-batches.cjs` reads one app record), so it is run once per development namespace that holds batches, after removing `INTAKE_VM_AGENT_TOOLS` from the env file (the launcher, which loads the same settings, refuses it). No code refuses retained `/6` state: without the wipe, a retained `/6` lead's successors would still seal `/6` (refused as `unsupported_processing_profile` under `native-agent/3`, which is stage-only), and a retained `native-agent/2` or `shared-vm-agent/1` session would fail at claim or wait for a VM worker that no longer serves it.
+When the cutover (PR-D) lands, the development databases' batches are removed with `pnpm dev:wipe-batches --write --yes`, which keeps configuration ([local development](../../../../docs/development.md)). The command wipes the namespace the current settings select (`tooling/dev/wipe-batches.cjs` reads one app record), so it is run once per development namespace that holds batches, after removing `INTAKE_VM_AGENT_TOOLS` from the env file (the launcher, which loads the same settings, refuses it). No code refuses retained `/6` state: without the wipe, a retained `/6` lead's successors would still seal `/6` (refused as `unsupported_processing_profile` under `native-agent/3`, which is stage-only), and a retained `native-agent/2` or `shared-vm-agent/1` session would fail at claim or wait for a VM worker that no longer serves it.
 
 **Rows the wipe removes** (incompatible test rows, per AGENTS.md): every batch with a `processing_input` sealed `bench-intake-input/6`, or with an attempt or command sealed for `native-agent/2` or `shared-vm-agent/1`, or whose Examine lead sealed `/6`, with everything `dev:wipe-batches` removes for a batch (capture, media and stored files, Processing jobs, attempts, sessions, messages, proposals and questions, Review and apply history). The command removes every batch, so `/7` batches go too; that is the decision. It keeps agent settings, credentials, target and actor configuration. Test databases are disposable and need nothing.
 
@@ -275,7 +275,7 @@ No new table or column. The change adds rows and a new setter of an existing out
 
 1. runs `pnpm typecheck` (frontend and intake) and `pnpm test`;
 2. finds the integration and functional files to run with a named search: `git grep -l` over `intake-server`, `contracts`, `tooling` and `frontend/src` for every identifier, literal and environment name the PR changes (the PR's task names the search terms), and runs the integration and functional matches with `pnpm db:intake test:files <file>...` (tooling matches with `pnpm test:tooling`), never the full PostgreSQL or functional tier;
-3. records every failure in `notes.md` with its disposition (fixed in this PR, expected and changed, or a defect filed per [known issues](../../../docs/KNOWN_ISSUES.md)) before any further task.
+3. records every failure in `notes.md` with its disposition (fixed in this PR, expected and changed, or a defect filed per [known issues](../../../../docs/KNOWN_ISSUES.md)) before any further task.
 
 Only the test consequences that need a design decision are written into this plan: how a `/7` fixture or process gets a settled Match (D6, D7), which fixtures keep `/6` (D6), and the harness the paired VM tests need (D6, D7).
 
@@ -340,7 +340,7 @@ No new flow.
 - **BI-032 (Planned):** its `processing-agent-sessions` delta adds scenario "No relay for a route without tools or a subscription" ("no relay connected for a synthetic session's route") to "A turn without a free VM connection goes back to the queue". After PR-C no synthetic session has a VM route. Its owner drops or rewords the scenario. If BI-032 syncs first, this change's PR-Z removes it from the main spec when it syncs.
 - **BI-048 (Planned):** its ADDED "Second stage tool profile" makes new `/7` inputs seal `native-session-stage-tools/2`. This plan's host requirement says the host seals the current stage tool profile, so it holds in either order (D9).
 - **BI-040 (in implementation):** its host credential dialogs ("On the host profile they explain the environment variables") and the plain-turn launcher it changes read the host predicate and the plain route; `hostAgentProfile` keeps the first, and the plain route stays until BI-011's PR-F. Its merged smoke check ("two completed synthetic journals" in `check-journals.sh`) and `catalogRoute`'s synthetic guest route are removed by PR-C. Its owner must drop any open task that depends on a synthetic guest reading model lists or on the general relay; its notes record both as done work, and its open tasks name neither (searched on `main`, 2026-12-23).
-- **BI-010:** its blocker names `native-agent/2`; the same Codex surface applies to `native-agent/3`. [docs/openspec.md](../../../docs/openspec.md) gives no rule for editing another change's plan from this one, so PR-D, which retires `native-agent/2`, updates the blocker text (task 5.7).
+- **BI-010:** its blocker names `native-agent/2`; the same Codex surface applies to `native-agent/3`. [docs/openspec.md](../../../../docs/openspec.md) gives no rule for editing another change's plan from this one, so PR-D, which retires `native-agent/2`, updates the blocker text (task 5.7).
 
 ## Spec ordering
 

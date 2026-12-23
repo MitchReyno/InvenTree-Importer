@@ -8,8 +8,10 @@ import {
 import { Banner, Button, Link, Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
+import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { ParameterEditor, NewParameter } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
@@ -83,8 +85,8 @@ export function PartEditor({
         disabled={disabled}
         report={reportFor('name')}
         normalize={(value) => value.trim()}
-        onSave={(value, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_name', value } })
+        onSave={(value, base, send) =>
+          send({ kind: 'record', target, operation: { op: 'set_name', value, base } })
         }
         save={save}
         required
@@ -107,8 +109,12 @@ export function PartEditor({
         disabled={disabled}
         report={reportFor('tags')}
         normalize={(value) => tagList(value).join(', ')}
-        onSave={(value, send) =>
-          send({ kind: 'record', target, operation: { op: 'set_tags', tags: tagList(value) } })
+        onSave={(value, _base, send) =>
+          send({
+            kind: 'record',
+            target,
+            operation: { op: 'set_tags', tags: tagList(value), base: spec.tags },
+          })
         }
         save={save}
       />
@@ -216,12 +222,18 @@ function TextField({
   required?: boolean
   disabled: boolean
   report: (dirty: boolean) => void
-  /** The form the server stores; it is sent, and kept as the draft once accepted. */
+  /** The form the server stores, which is sent. */
   normalize?: (value: string) => string
-  onSave: (value: string, send: ReturnType<typeof useRecordSave>['send']) => ReturnType<Save>
+  /** Sends the value over `base`, the saved one it replaces. */
+  onSave: (
+    value: string,
+    base: string,
+    send: ReturnType<typeof useRecordSave>['send'],
+  ) => ReturnType<Save>
   save: Save
 }) {
-  const [value, setValue, dirty] = useDraft(saved, report)
+  const draft = useFieldDraft(saved, report, { normalize })
+  const { value, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   return (
     <>
@@ -231,22 +243,26 @@ function TextField({
           value={value}
           maxLength={maxLength}
           disabled={disabled || busy}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => draft.setValue(event.target.value)}
         />
       </Label>
       {hint && <Small>{hint}</Small>}
+      {changed && (
+        <FieldChanged
+          label={label}
+          now={saved || 'empty'}
+          disabled={disabled || busy}
+          onKeep={draft.keep}
+          onTake={draft.reset}
+        />
+      )}
       <SaveRow
         label={`Save ${label.toLowerCase()}`}
-        disabled={disabled || !dirty || (required && !value.trim())}
+        disabled={disabled || !draft.dirty || changed || (required && !value.trim())}
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={async () => {
-          const normalized = normalize(value)
-          if (await onSave(normalized, send)) {
-            setValue(normalized)
-          }
-        }}
+        onSave={() => void draft.save((next, base) => onSave(next, base, send))}
       />
     </>
   )
@@ -260,12 +276,25 @@ function droppedKeys(drop: readonly string[], prefix: 'pk:' | 'draft:') {
   return drop.flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length)] : []))
 }
 
+type Parameter = CapturePartSpecDto['parameters'][number]
+
 type CategoryDraft = {
   category: string
   mappings: Record<string, string>
-  drop: string[]
+  /** Each dropped parameter as the operator saw it, so a value saved since is not dropped unseen. */
+  drop: Record<string, Parameter>
   /** The category the move was started from, sent so a move saved meanwhile is not undone. */
   from?: CapturePartSpecDto['category']
+  /** The category this form last sent, whose answer may have been lost. */
+  sent?: CapturePartSpecDto['category']
+}
+
+const NO_MOVE: CategoryDraft = { category: '', mappings: {}, drop: {} }
+
+/** A copy of `record` without `key`. */
+function without<T>(record: Record<string, T>, key: string) {
+  const { [key]: _removed, ...rest } = record
+  return rest
 }
 
 /** A category change maps or drops each parameter in the new category; nothing is guessed. */
@@ -284,17 +313,36 @@ function CategoryField({
   disabled: boolean
   report: (dirty: boolean) => void
 }) {
-  const [draft, setDraft, , reset] = useDraft<CategoryDraft>(
-    { category: '', mappings: {}, drop: [] },
-    report,
+  const current = referenceKey(spec.category)
+
+  const isCurrent = (choice: string) =>
+    categoryChoices(batch).some(
+      (item) => item.value === choice && referenceKey(item.reference) === current,
+    )
+
+  const [draft, setDraft, , reset] = useDraft<CategoryDraft>(NO_MOVE, report, (value) =>
+    isCurrent(value.category),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const current = referenceKey(spec.category)
   // Observed categories and the batch's category drafts, so a Part can move into a draft.
   const categories = categoryChoices(batch).filter(
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
+  const from = draft.from ?? spec.category
+  const moved =
+    !busy &&
+    category !== undefined &&
+    savedUnseen(
+      settleDraft({ value: category.reference, base: from, sent: draft.sent }, spec.category),
+      spec.category,
+    )
+  const droppedChanged = busy
+    ? []
+    : spec.parameters.filter((parameter) => {
+        const read = draft.drop[referenceKey(parameter.template)] as Parameter | undefined
+        return read !== undefined && read.value !== parameter.value
+      })
 
   const templateLabel = (template: Template) =>
     specReferenceLabel(batch, template) ?? 'A template no longer in this batch'
@@ -309,7 +357,7 @@ function CategoryField({
     const mappings = spec.parameters.flatMap((parameter) => {
       const key = referenceKey(parameter.template)
       const link = linksFor(parameter.template).find((item) => item.value === draft.mappings[key])
-      if (!link || draft.drop.includes(key)) {
+      if (!link || key in draft.drop) {
         return []
       }
       const template = parameter.template
@@ -319,7 +367,12 @@ function CategoryField({
           : { template_draft_id: template.draft_id, category_mapping: link.reference },
       ]
     })
-    const droppedDrafts = droppedKeys(draft.drop, 'draft:')
+    const drops = spec.parameters.filter(
+      (parameter) => referenceKey(parameter.template) in draft.drop,
+    )
+    const dropped = drops.map((parameter) => referenceKey(parameter.template))
+    const droppedDrafts = droppedKeys(dropped, 'draft:')
+    setDraft({ ...draft, sent: category.reference })
     void send({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partId },
@@ -327,9 +380,10 @@ function CategoryField({
         op: 'set_category',
         reference: category.reference,
         parameter_mappings: mappings,
-        drop_parameters: droppedKeys(draft.drop, 'pk:'),
+        drop_parameters: droppedKeys(dropped, 'pk:'),
         ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
-        base: draft.from ?? spec.category,
+        base: spec.category,
+        base_dropped: drops,
       },
     })
   }
@@ -351,14 +405,25 @@ function CategoryField({
         value={draft.category}
         disabled={disabled || busy}
         onChange={(value) =>
-          setDraft({ category: value, mappings: {}, drop: [], from: draft.from ?? spec.category })
+          setDraft(
+            value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
+          )
         }
       />
+      {moved && (
+        <FieldChanged
+          label="Category"
+          now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
+          disabled={disabled || busy}
+          onKeep={() => setDraft({ ...draft, from: spec.category, sent: undefined })}
+          onTake={reset}
+        />
+      )}
       {category &&
         spec.parameters.map((parameter) => {
           const name = templateLabel(parameter.template)
           const key = referenceKey(parameter.template)
-          const dropped = draft.drop.includes(key)
+          const dropped = key in draft.drop
           return (
             <div key={key}>
               <ChoicePicker
@@ -385,19 +450,28 @@ function CategoryField({
                     setDraft({
                       ...draft,
                       drop: event.target.checked
-                        ? [...draft.drop, key]
-                        : draft.drop.filter((item) => item !== key),
+                        ? { ...draft.drop, [key]: parameter }
+                        : without(draft.drop, key),
                     })
                   }
                 />
                 Drop {name}
               </CheckboxLabel>
+              {droppedChanged.includes(parameter) && (
+                <FieldChanged
+                  label={name}
+                  now={parameter.value}
+                  disabled={disabled || busy}
+                  onKeep={() => setDraft({ ...draft, drop: { ...draft.drop, [key]: parameter } })}
+                  onTake={() => setDraft({ ...draft, drop: without(draft.drop, key) })}
+                />
+              )}
             </div>
           )
         })}
       <SaveRow
         label="Save category"
-        disabled={disabled || !category}
+        disabled={disabled || !category || moved || droppedChanged.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

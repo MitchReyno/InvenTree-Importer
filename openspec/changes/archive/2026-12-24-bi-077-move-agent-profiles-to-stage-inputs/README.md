@@ -2,23 +2,23 @@
 
 Make every agent profile seal `bench-intake-input/7` stage inputs, so no configuration can start a `/6` session. Mitch decided on 2026-12-21 to move everything to `/7` rather than keep the `/6` pipeline for the opt-in profiles.
 
-Status: planned. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided the three open questions below on 2026-12-22 (design A1 to A3, [notes](notes.md#decisions)). On 2026-12-23 he decided to retire the synthetic bridge instead of moving it to `/7` (design A4, D6), so the brief's "Synthetic bridge on `/7`" item below is superseded.
+Status: delivered. The [proposal](proposal.md), [design](design.md), [delta specs](specs/) and [tasks](tasks.md) take over from this brief, which keeps the discussion they come from. Mitch decided the three open questions below on 2026-12-22 (design A1 to A3, [notes](notes.md#decisions)). On 2026-12-23 he decided to retire the synthetic bridge instead of moving it to `/7` (design A4, D6), so the brief's "Synthetic bridge on `/7`" item below is superseded.
 
 ## Why
 
-`configuredInputVersion` (`intake-server/src/processing/stage-policy.service.ts`) seals `/7` only for `shared-vm-agent/4` and the local synthetic route. Three opt-in configurations still seal `/6` for new batches ([local development](../../../docs/development.md) lists the switches):
+`configuredInputVersion` (`intake-server/src/processing/stage-policy.service.ts`) seals `/7` only for `shared-vm-agent/4` and the local synthetic route. Three opt-in configurations still seal `/6` for new batches ([local development](../../../../docs/development.md) lists the switches):
 
-| Configuration                                                 | Profile today                        | Move                            |
-| ------------------------------------------------------------- | ------------------------------------ | ------------------------------- |
-| Real agents on the host (`INTAKE_USE_MOCK_AI_AGENTS=false`)   | `native-agent/2`                     | A host stage profile on `/7`    |
-| Mock agents in the VM (`INTAKE_RUN_AGENTS_IN_VM=true`)        | `synthetic-session/1`, bridge route  | The bridge route seals `/7`     |
-| Real agents in the VM without the tool worker (`INTAKE_VM_AGENT_TOOLS=false`) | `shared-vm-agent/1`             | Retired                         |
+| Configuration                                                                 | Profile today                       | Move                         |
+| ----------------------------------------------------------------------------- | ----------------------------------- | ---------------------------- |
+| Real agents on the host (`INTAKE_USE_MOCK_AI_AGENTS=false`)                   | `native-agent/2`                    | A host stage profile on `/7` |
+| Mock agents in the VM (`INTAKE_RUN_AGENTS_IN_VM=true`)                        | `synthetic-session/1`, bridge route | The bridge route seals `/7`  |
+| Real agents in the VM without the tool worker (`INTAKE_VM_AGENT_TOOLS=false`) | `shared-vm-agent/1`                 | Retired                      |
 
 While they remain, the known issues reached only through `/6` stay reachable ([#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386), [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411), [#412](https://github.com/MitchReyno/InvenTree-Importer/issues/412) and [#1043](https://github.com/MitchReyno/InvenTree-Importer/issues/1043)), every Processing change keeps a `/6` branch, and `bi-011-remove-unused-legacy-code` (BI-011) cannot remove the `/6` pipeline.
 
 ## Scope
 
-- **Host stage profile.** A new host profile replaces `native-agent/2` and seals `/7` with `native-session-stage-tools/1`. It needs, as `shared-vm-agent/4` has ([stage contracts](../../../intake-server/src/agents/stages.md#the-stage-profile-shared-vm-agent4)):
+- **Host stage profile.** A new host profile replaces `native-agent/2` and seals `/7` with `native-session-stage-tools/1`. It needs, as `shared-vm-agent/4` has ([stage contracts](../../../../intake-server/src/agents/stages.md#the-stage-profile-shared-vm-agent4)):
   - base instructions, stage instruction packs and stage guides in a new migration, with their digests in `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts`;
   - the stage tools on the host tool server, including `read_lot`, `read_batch`, `read_guide`, `read_vocabulary`, `propose` and the Images tools, with image decoding through the host's decoder owner;
   - no web access, as for host agents today (`webAccess` in `session-policy.ts`). `/7` already runs without web on the synthetic profile; Research on the host works from the brief, its sources and vocabulary only.

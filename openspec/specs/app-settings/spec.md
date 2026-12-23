@@ -907,7 +907,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 #### Scenario: Host profile API key
 
-- **GIVEN** the host profile `native-agent/2`
+- **GIVEN** the host profile `native-agent/3`
 - **WHEN** the operator opens Claude's API key dialog
 - **THEN** it explains that this profile reads the key from the worker environment, offers no key field, and stores nothing
 

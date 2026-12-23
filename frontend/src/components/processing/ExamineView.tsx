@@ -8,7 +8,13 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { evidenceDisplayNames } from '#/media/identity-labels'
-import { knownSources, operatorReading, readingSource } from '#/operator/value-evidence'
+import {
+  knownSources,
+  operatorReading,
+  readingLine,
+  readingName,
+  readingSource,
+} from '#/operator/value-evidence'
 import { examineRecords } from '#/processing/examine-fields'
 import { mediaKindsOf } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
@@ -50,12 +56,21 @@ function region(observation: Observation) {
     : `region ${r.x},${r.y} · ${r.width}×${r.height}`
 }
 
-// TODO(#1112): a reading with only text shows "No markings read".
-function readings(observation: Observation) {
-  const markings = observation.readings.markings.join(' · ') || 'No markings read'
+function withCount(words: string, observation: Observation) {
   return observation.visible_count === null
-    ? markings
-    : `${markings} · ${observation.visible_count} visible`
+    ? words
+    : `${words} · ${observation.visible_count} visible`
+}
+
+/** The reading in full, with how many were visible. */
+function readings(observation: Observation) {
+  return withCount(readingLine(observation.readings), observation)
+}
+
+/** The same with long text cut, for a crop's description and a lot's list of members. */
+function shortReadings(observation: Observation) {
+  const name = readingName(observation.readings) || readingLine(observation.readings)
+  return withCount(name, observation)
 }
 
 /** Each photo's file name and group, from the media snapshot when it has been read. */
@@ -226,7 +241,7 @@ export function ExamineView({
           { ...observation, region: observation.region },
           'thumbnail',
         )}
-        alt={`Region: ${readings(observation)}`}
+        alt={`Region: ${shortReadings(observation)}`}
         height={REGION_CHIP_HEIGHT.examine}
       />
     ) : null
@@ -447,7 +462,9 @@ export function ExamineView({
                   {plural(members.length, 'observation')}
                   {members.length > 0 &&
                     `: ${members
-                      .map((item) => names.get(item.evidence_version_id)?.name ?? readings(item))
+                      .map(
+                        (item) => names.get(item.evidence_version_id)?.name ?? shortReadings(item),
+                      )
                       .join(', ')}`}
                 </Muted>
                 <Pills>
@@ -574,6 +591,7 @@ const Reading = styled.span`
   /* Wraps below a wide chip rather than squeezing beside it. */
   flex: 1 1 14rem;
   min-width: 0;
+  overflow-wrap: anywhere;
   summary {
     ${type.small}
     color: ${color.muted};
@@ -606,6 +624,7 @@ const LotBlock = styled.section`
 `
 
 const LotHead = styled.div`
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

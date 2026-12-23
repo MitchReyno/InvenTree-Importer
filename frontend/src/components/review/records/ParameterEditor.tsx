@@ -1,7 +1,7 @@
 import {
   isDraftReference,
-  parameterNamesDraft,
   referenceKey,
+  sameValue,
   specReferenceLabel,
   type CaptureSnapshotDto,
   type CapturePartSpecDto,
@@ -9,7 +9,9 @@ import {
 import { linkChoices, templateChoices } from '#/records/catalogue-drafts'
 import { Button } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
-import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
+import { savedUnseen, settleDraft } from '#/records/field-draft'
+import { FieldChanged } from '#/components/capture/FieldChanged'
+import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -23,6 +25,8 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
+const trimmed = (value: string) => value.trim()
+
 const templateLabel = (batch: CaptureSnapshotDto, parameter: Parameter) =>
   specReferenceLabel(batch, parameter.template) ?? 'A template no longer in this batch'
 
@@ -35,13 +39,12 @@ export function parameterTarget(partId: string, template: Parameter['template'])
 
 /** One parameter on one Part: change its value or remove it. */
 export function ParameterEditor({ batch, partId, parameter, save, disabled, report }: Props) {
-  const [value, setValue, dirty, , baseValue] = useDraft(parameter.value, report)
+  const draft = useFieldDraft(parameter.value, report, { normalize: trimmed })
+  const { value, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const { saving } = useRecordSaving()
   const name = templateLabel(batch, parameter)
   const target = parameterTarget(partId, parameter.template)
-  // A parameter on a draft says what it was edited from, so a newer value is refused.
-  const drafted = parameterNamesDraft(parameter)
   return (
     <>
       <Label>
@@ -50,33 +53,39 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
           value={value}
           maxLength={256}
           disabled={disabled || busy}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => draft.setValue(event.target.value)}
         />
       </Label>
+      {changed && (
+        <FieldChanged
+          label={name}
+          now={parameter.value}
+          disabled={disabled || busy}
+          onKeep={draft.keep}
+          onTake={draft.reset}
+        />
+      )}
       <SaveRow
         label={`Save ${name}`}
-        disabled={disabled || !dirty || !value.trim()}
+        disabled={disabled || !draft.dirty || changed || !value.trim()}
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={async () => {
-          const trimmed = value.trim()
-          const saved = await send({
-            kind: 'record',
-            target,
-            operation: {
-              op: 'set_parameter',
-              template: parameter.template,
-              category_mapping: parameter.category_mapping,
-              value: trimmed,
-              ...(drafted ? { base: { ...parameter, value: baseValue } } : {}),
-            },
-          })
-          // Keep what the server stored, so the accepted value reads as saved.
-          if (saved) {
-            setValue(trimmed)
-          }
-        }}
+        onSave={() =>
+          void draft.save((next, base) =>
+            send({
+              kind: 'record',
+              target,
+              operation: {
+                op: 'set_parameter',
+                template: parameter.template,
+                category_mapping: parameter.category_mapping,
+                value: next,
+                base: { ...parameter, value: base },
+              },
+            }),
+          )
+        }
       >
         <Button
           size="sm"
@@ -86,11 +95,7 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
             void send({
               kind: 'record',
               target,
-              operation: {
-                op: 'remove_parameter',
-                // Leaving a draft says what was removed, so a newer value isn't removed unseen.
-                ...(drafted ? { base: parameter } : {}),
-              },
+              operation: { op: 'remove_parameter', base: parameter },
             })
           }
         >
@@ -101,7 +106,15 @@ export function ParameterEditor({ batch, partId, parameter, save, disabled, repo
   )
 }
 
-type NewDraft = { template: string; mapping: string; value: string }
+type NewDraft = {
+  template: string
+  mapping: string
+  value: string
+  /** The Part's parameter with this template, added since, that the operator chose to replace. */
+  over?: Parameter
+  /** The parameter this form last sent, whose answer may have been lost. */
+  sent?: Parameter
+}
 
 /**
  * Adds a parameter from a template the Part can use, observed or drafted, linked in the Part's
@@ -115,33 +128,56 @@ export function NewParameter({
   disabled,
   report,
 }: Omit<Props, 'parameter'> & { spec: CapturePartSpecDto }) {
+  /** The Part's parameter now for the draft's template, and the one the draft adds. */
+  const reach = ({ template: value, mapping: link, value: typed }: NewDraft) => {
+    const template = templateChoices(batch).find((item) => item.value === value)?.reference
+    const mapping =
+      template &&
+      linkChoices(batch, spec.category, template).find((item) => item.value === link)?.reference
+    const key = template && referenceKey(template)
+    return {
+      added: spec.parameters.find((item) => referenceKey(item.template) === key),
+      wanted: template && mapping && { template, category_mapping: mapping, value: trimmed(typed) },
+    }
+  }
+
   const [draft, setDraft, , reset] = useDraft<NewDraft>(
     { template: '', mapping: '', value: '' },
     report,
+    (value) => {
+      const { added, wanted } = reach(value)
+      return added !== undefined && wanted !== undefined && sameValue(added, wanted)
+    },
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const used = new Set(spec.parameters.map((item) => referenceKey(item.template)))
-  const templates = templateChoices(batch).filter((item) => !used.has(referenceKey(item.reference)))
+  const templates = templateChoices(batch).filter(
+    (item) => item.value === draft.template || !used.has(referenceKey(item.reference)),
+  )
   const template = templates.find((item) => item.value === draft.template)
   const mappings = template ? linkChoices(batch, spec.category, template.reference) : []
   const mapping = mappings.find((item) => item.value === draft.mapping)
+  const { added, wanted } = reach(draft)
+  const changed =
+    !busy &&
+    added !== undefined &&
+    savedUnseen(
+      settleDraft<Parameter | null>(
+        { value: wanted ?? null, base: draft.over ?? null, sent: draft.sent },
+        added,
+      ),
+      added,
+    )
 
   function add() {
-    if (!template || !mapping) {
+    if (!wanted) {
       return
     }
-    // A new parameter naming a draft says it was absent, so one added meanwhile is refused.
-    const drafted = isDraftReference(template.reference) || isDraftReference(mapping.reference)
+    setDraft({ ...draft, sent: wanted })
     void send({
       kind: 'record',
-      target: parameterTarget(partId, template.reference),
-      operation: {
-        op: 'set_parameter',
-        template: template.reference,
-        category_mapping: mapping.reference,
-        value: draft.value.trim(),
-        ...(drafted ? { base: null } : {}),
-      },
+      target: parameterTarget(partId, wanted.template),
+      operation: { op: 'set_parameter', ...wanted, base: added ?? null },
     })
   }
 
@@ -155,7 +191,7 @@ export function NewParameter({
         choices={templates.map(({ value, label }) => ({ value, label }))}
         value={draft.template}
         disabled={disabled || busy}
-        onChange={(value) => setDraft({ ...draft, template: value, mapping: '' })}
+        onChange={(value) => setDraft({ template: value, mapping: '', value: draft.value })}
       />
       {template && (
         <>
@@ -180,9 +216,18 @@ export function NewParameter({
           </Label>
         </>
       )}
+      {template && changed && (
+        <FieldChanged
+          label={template.label}
+          now={added.value}
+          disabled={disabled || busy}
+          onKeep={() => setDraft({ ...draft, over: added, sent: undefined })}
+          onTake={reset}
+        />
+      )}
       <SaveRow
         label="Add parameter"
-        disabled={disabled || !template || !mapping || !draft.value.trim()}
+        disabled={disabled || !template || !mapping || !draft.value.trim() || changed}
         busy={busy}
         problem={problem}
         retry={retry}

@@ -315,7 +315,7 @@ Impact check:
 
 ### Open items
 
-- Record operations that name no draft (`set_name`, `set_parameter` on observed templates and links, `set_sku`, ParameterMatrix's "Use <value>" on an observed link) still send no base, and `useRecordSave`'s "Load current values, keep this draft" resends a dirty draft without one: #630, a merged-code defect of the same class as PR-B's B1. The matrix carries `TODO(#630)`. Edits that choose or leave a draft send one (round 1).
+- Record operations that name no draft (`set_name`, `set_parameter` on observed templates and links, `set_sku`, ParameterMatrix's "Use <value>" on an observed link) still send no base, and `useRecordSave`'s "Load current values, keep this draft" resends a dirty draft without one: #630, a merged-code defect of the same class as PR-B's B1. Since fixed in PR 1347: every record edit sends its base. Edits that choose or leave a draft send one (round 1).
 - Draft offers and draft creation stay hidden until a deployment admits `catalogue_create`, which `/5` provisioning (PR-H, task 8) does; until then only tests and the owned-fake switch reach them (see Departures).
 - Template twins are found with JavaScript's `toUpperCase`. Where the database's `UPPER` maps a letter differently (full case mappings such as `ß`), a twin may be missed or found where InvenTree wouldn't; InvenTree's refusal at create time stays the last check. Task 5's preparation reads decide whether that needs more (design D4 "Within a batch").
 
@@ -332,7 +332,7 @@ Fixed in a new commit on `6e817c5f`.
 Minor findings, all fixed:
 
 - Leaving a draft needs a base, as choosing one does (`set_category`, `set_parameter`, `set_mpn`), and `remove_parameter` takes the parameter it removes as its base, required when it names a draft. Contract tests cover each.
-- ParameterMatrix's "Use <value>" sends the parameter it read when it names a draft, and targets a draft template by draft ID. The wider no-base problem is #630 (`TODO(#630)` at the call).
+- ParameterMatrix's "Use <value>" sends the parameter it read when it names a draft, and targets a draft template by draft ID. The wider no-base problem was #630, since fixed in PR 1347.
 - `map_template` from a template's record leaves out each Part in a draft category, shown checked and disabled with why.
 - A category offer is drafted under a parent the operator picks, starting at the Part's category, and the button says where.
 - Template keys compare in upper case, matching InvenTree's check; the limit is under Open items.

@@ -30,7 +30,7 @@ import {
 } from '#/records/stock-details'
 import { space, type } from '#/theme/generated/tokens'
 import { STOCK_DETAILS_UNAPPLIED } from '#/capture/stock-details-note'
-import { StockFieldChanged } from '#/components/capture/StockFieldChanged'
+import { FieldChanged } from '#/components/capture/FieldChanged'
 import { SaveRow, useRecordSave, type Save } from './draft'
 import { StockFieldUndecided } from './StockFieldUndecided'
 
@@ -135,7 +135,7 @@ export function StockDetailsEditor({ batch, lotId, save, disabled, unapplied, re
     const mode = modes[field]
     if (conflict) {
       return (
-        <StockFieldChanged
+        <FieldChanged
           label={label}
           now={conflict.now}
           disabled={off}

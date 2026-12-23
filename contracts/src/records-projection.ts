@@ -26,6 +26,8 @@ import {
   inheritsEstimate,
   lotEstimate,
   lotProposedValues,
+  parameterReadings,
+  usableParameters,
   partProposedValues,
   type ConfirmedValue,
   proposalsBySubject,
@@ -199,11 +201,16 @@ function specPk(reference: { pk: string } | { draft_id: string }) {
  * A field shows the step of a proposal it still matches. Retained proposals carry no reliable
  * order, so any match counts rather than only the last one read.
  */
-function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[], media: MediaKinds) {
+function originsFor(
+  spec: CapturePartSpecDto,
+  all: readonly Proposed[],
+  media: MediaKinds,
+  capture: CaptureSnapshotDto,
+) {
   // A stale or superseded proposal is credited only when no current one exists.
   const current = all.filter((entry) => entry.current)
   const proposals = current.length ? current : all
-  const each = proposals.map((entry) => originsFromOne(spec, entry, media))
+  const each = proposals.map((entry) => originsFromOne(spec, entry, media, capture))
 
   const first = (pick: (origins: ReturnType<typeof originsFromOne>) => Origin) =>
     each.map(pick).find((origin) => origin.kind === 'step') ?? OPERATOR
@@ -304,7 +311,12 @@ function originsFor(spec: CapturePartSpecDto, all: readonly Proposed[], media: M
 }
 
 /** Compares a spec's fields with one proposal. */
-function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, media: MediaKinds) {
+function originsFromOne(
+  spec: CapturePartSpecDto,
+  latest: Proposed | undefined,
+  media: MediaKinds,
+  capture: CaptureSnapshotDto,
+) {
   const none = () => OPERATOR
 
   if (!latest) {
@@ -414,20 +426,31 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
         catalogue?.description?.alternatives,
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
-      const item = catalogue?.parameters.find(
-        (candidate) => candidate.template?.pk === templatePk && candidate.value === parameterValue,
-      )
+      const usable = usableParameters(catalogue as unknown as CatalogueProposalDto, capture)
+      const item = parameterReadings(catalogue?.parameters ?? [], usable).find(
+        ({ parameter }) =>
+          parameter.template?.pk === templatePk && parameter.value === parameterValue,
+      )?.parameter
       const matched = when(item !== undefined, item, parameterValue, item?.alternatives)
       if (matched.kind !== 'step' || !item?.alternatives?.length) {
         return matched
       }
+      const different = item.alternatives.filter(
+        (other, at, all) =>
+          other.value !== parameterValue &&
+          all.findIndex((earlier) => earlier.value === other.value) === at,
+      )
       return {
         ...matched,
-        alternatives: item.alternatives.map((other) => ({
-          value: other.value,
-          ...(other.confidence ? { confidence: other.confidence } : {}),
-          ...(other.source_kind ? { source_kind: other.source_kind } : {}),
-        })),
+        ...(different.length
+          ? {
+              alternatives: different.slice(0, 4).map((other) => ({
+                value: other.value,
+                ...(other.confidence ? { confidence: other.confidence } : {}),
+                ...(other.source_kind ? { source_kind: other.source_kind } : {}),
+              })),
+            }
+          : {}),
         ...(item.chosen_because ? { chosen_because: item.chosen_because } : {}),
       }
     },
@@ -1008,6 +1031,7 @@ export function projectRecords({
         stageEffects,
       },
       mediaKinds,
+      capture,
     )
     const unsupported = existingPartUnsupported(
       entry?.proposal.value as ResearchV1Dto | undefined,
@@ -1193,6 +1217,7 @@ export function projectRecords({
           spec,
           [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
           mediaKinds,
+          capture,
         ),
         confirmed,
       )
@@ -1428,13 +1453,36 @@ export function projectRecords({
     const unsupported: Unsupported[] = []
     const offers: RecordDraftOfferDto[] = []
     // BI-006's shared catalogue rule, so every value that cannot enter a spec is shown.
-    for (const item of assessCatalogue(
+    const assessment = assessCatalogue(
       catalogue as unknown as CatalogueProposalDto,
       capture.target_context_id,
       capture.observations,
-    )) {
+    )
+
+    const parameterAt = (path: string) =>
+      path.startsWith('parameters.')
+        ? catalogue.parameters[Number(path.slice('parameters.'.length))]
+        : undefined
+
+    // A template with a reading the Part can take shows its other readings as that one's
+    // alternatives. With none, each different value is listed.
+    const taken = new Set(
+      assessment.flatMap((item) =>
+        item.status === 'applicable' ? (parameterAt(item.path)?.template?.pk ?? []) : [],
+      ),
+    )
+    const listed = new Set<string>()
+    for (const item of assessment) {
       if (item.status !== 'unsupported') {
         continue
+      }
+      const reading = parameterAt(item.path)
+      if (reading?.template) {
+        const key = JSON.stringify([reading.template.pk, reading.value])
+        if (taken.has(reading.template.pk) || listed.has(key)) {
+          continue
+        }
+        listed.add(key)
       }
       const companyDecision =
         (item.reason === 'new_manufacturer' || item.reason === 'new_supplier') &&
