@@ -578,3 +578,5 @@ Reviewed at `4f4eb5d6`, on round 4's fixes: one blocking finding, on wording, an
 4. **A category list's parent** is among the records that get 501 when not held.
 5. **Filtering by a company the run created** had no test. Both roles have one now.
 6. **`part_not_found`** changes only the detail read. The README points to `fake.deletePart`.
+
+The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open: #1329, a category under an unseeded parent reads as top level.

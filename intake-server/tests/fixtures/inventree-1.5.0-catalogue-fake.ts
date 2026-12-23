@@ -166,6 +166,7 @@ async function categoryPath(client: Client, pk: string): Promise<CategoryRow[]> 
 }
 
 /** The fields a category's own row and place in the tree set, in every recorded reply. */
+// TODO(#1329): a category whose parent isn't held reads as top level, with a path that omits it.
 function categoryFields(path: CategoryRow[]): Json {
   const own = path.at(-1)!
   return {
