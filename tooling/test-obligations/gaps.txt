@@ -579,7 +579,6 @@ intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts unit-test
 intake-server/src/processing/lanes.repository.ts integration-test
-intake-server/src/processing/lot-claim.service.ts unit-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
 intake-server/src/processing/match/answers.service.ts integration-test
 intake-server/src/processing/match/answers.service.ts unit-test

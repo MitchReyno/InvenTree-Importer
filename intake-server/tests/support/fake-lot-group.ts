@@ -1,6 +1,6 @@
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
-import { fakeTables, type Row, type Tables } from './fake-tables.ts'
+import { fakeTables, type Row, type Schema, type Tables } from './fake-tables.ts'
 
 export const BATCH = testId('b', 1)
 export const GROUP = { attempt: testId('a', 1), lineage: testId('e', 1) }
@@ -17,7 +17,11 @@ const LIVE = 'active'
  * A lot group running Research for three lots, over the Processing tables. The statements the
  * table store cannot run are answered from the same rows.
  */
-export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) {
+export function fakeLotGroup(
+  added: Tables = {},
+  routes: readonly Route[] = [],
+  written?: Schema['written'],
+) {
   const tables: Tables = {
     capture_batch: [{ id: BATCH, revision: '7', archived: false }],
     processing_job: LOTS.map(({ job, lot }) => ({
@@ -267,11 +271,15 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
         )
       : []
   const fake = fakeTables(tables, [...routes, ...known], {
+    ...(written ? { written } : {}),
     keys: {
       processing_attempt_lot: ['attempt_id', 'job_id'],
       processing_lot_group: ['attempt_id'],
       processing_proposal_stale: ['proposal_id'],
       processing_lane: ['actor_id'],
+      agent_session: ['attempt_id'],
+      outbox: ['command_id'],
+      ui_event: ['stream_id', 'sequence'],
     },
   })
   /** What each session was told, in order. */

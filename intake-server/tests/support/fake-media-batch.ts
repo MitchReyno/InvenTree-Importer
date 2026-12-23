@@ -450,6 +450,8 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
   return {
     ...fake,
     client: fake.pool as unknown as PoolClient,
+    /** The batch's own reads, for a fixture that keeps other tables too. */
+    reads: [...media, ...capture] as readonly Route[],
     binding: FAKE_BINDING,
     /** The rows written to `table`, by column. */
     written: (table: string) => insertsInto(fake.queries, table),

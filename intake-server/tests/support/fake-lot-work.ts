@@ -1,6 +1,7 @@
 import type { MatchOutcomeDto, SealedMatchDto, SessionBriefDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
+import type { Route } from '@invimport/test-kit/fake-pool'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { sha256 } from '#/digest.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
@@ -9,7 +10,7 @@ import { sealed } from '#/processing/model.ts'
 import { sessionLotInputManifest, stageInputManifest } from '#/processing/session-input.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { BATCH, fakeLotGroup, GROUP, LOTS, OWNER } from './fake-lot-group.ts'
-import type { Row } from './fake-tables.ts'
+import type { Row, Schema, Tables } from './fake-tables.ts'
 import { UNBOUND } from './match-results.ts'
 import { manualInputFixture } from './processing-input.ts'
 
@@ -102,6 +103,9 @@ export function fakeLotWork({
   sealed: match = SEALED,
   turns = '1',
   own = [],
+  tables = {},
+  routes = [],
+  written,
 }: {
   /** The identities, and the Match state, every lot's input was sealed with. */
   pins?: readonly string[]
@@ -110,6 +114,10 @@ export function fakeLotWork({
   turns?: string
   /** The proposals the group's lots published themselves. */
   own?: readonly string[]
+  /** Rows, and statements answered first, that a test needs besides. */
+  tables?: Tables
+  routes?: readonly Route[]
+  written?: Schema['written']
 } = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
@@ -145,8 +153,10 @@ export function fakeLotWork({
       })),
       capture_instruction: [],
       agent_settings: [],
+      ...tables,
     },
     [
+      ...routes,
       // `selectInForceLotProposal`
       {
         match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
@@ -290,6 +300,7 @@ export function fakeLotWork({
       // `selectSettings`: nothing is saved
       { match: 'from "agent_settings"', reply: () => [] },
     ],
+    written,
   )
   const config = {
     actorId: OWNER.actor_id,

@@ -1,0 +1,266 @@
+import {
+  MEDIA_INPUT_MAX_VERSIONS,
+  type SealedMatchDto,
+  type SessionInputDto,
+} from '@invimport/contracts'
+import { assert, describe, test, type TestContext } from 'vitest'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { outcomeRow } from '#test/support/fake-lot-work.ts'
+import { photoIds } from '#test/support/fake-media-batch.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { decisionModes, outcomeRecord } from './match/outcome.ts'
+
+useSystemClock()
+
+const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
+const lots = (groups: SessionInputDto[][]) =>
+  groups.map((group) => group.map((input) => input.subject_id))
+
+const modeOf = (input: SessionInputDto) =>
+  'match' in input ? (input.match as SealedMatchDto).mode : undefined
+
+/** The claim's world, failing the test if a pass recorded a failure nobody expected. */
+function world(t: TestContext, setup?: Parameters<typeof fakeLotClaim>[0]) {
+  const logs = captureLogs(t)
+  const fake = fakeLotClaim(setup)
+  const claim = async (change?: Parameters<typeof fake.claim>[0]) => {
+    const created = await fake.claim(change)
+    assert.deepEqual(logs.records, [])
+    return created
+  }
+  return { ...fake, claim }
+}
+
+// How a failed claim is retried and recorded is in `sweep-failures.test.ts`.
+describe('lot-claim.service', () => {
+  test('waiting lots share one new session, each with its own sealed input', async (t) => {
+    const { claim, find, groups, states, tables } = world(t)
+
+    assert.strictEqual(await claim(), 1)
+
+    const [group] = groups()
+    assert.deepEqual(lots([group!]), [[FIRST.lot, SECOND.lot, THIRD.lot]])
+    for (const input of group!) {
+      assert.deepInclude(input, {
+        group: { lot_ids: [FIRST.lot, SECOND.lot, THIRD.lot], lots_per_session: 5 },
+      })
+    }
+    assert.deepEqual(states(), ['queued', 'queued', 'queued'])
+    const attempt = tables.processing_job![0]!.current_attempt_id
+    assert.lengthOf(find('agent_session', { attempt_id: attempt }), 1)
+    assert.lengthOf(tables.outbox!, 1)
+    assert.lengthOf(tables.ui_event!, 1)
+    assert.strictEqual(await claim(), 0, 'nothing is left to claim')
+  })
+
+  test('a session takes no more lots than the stage allows, oldest first', async (t) => {
+    const { claim, groups } = world(t, { cap: 2 })
+
+    assert.strictEqual(await claim(), 2)
+    assert.deepEqual(lots(groups()), [[FIRST.lot, SECOND.lot], [THIRD.lot]])
+  })
+
+  describe('while lots are still arriving', () => {
+    test('only a full group goes', async (t) => {
+      const { claim, groups, state } = world(t, { cap: 2 })
+      state.recent = true
+
+      assert.strictEqual(await claim(), 1)
+      assert.deepEqual(lots(groups()), [[FIRST.lot, SECOND.lot]])
+    })
+
+    test('a lot that has waited long enough goes in what group there is', async (t) => {
+      const { claim, state, states } = world(t)
+      state.recent = true
+      state.waited.set(FIRST.job, 59_999)
+      assert.strictEqual(await claim(), 0)
+
+      state.waited.set(FIRST.job, 60_000)
+      assert.strictEqual(await claim(), 1)
+      assert.deepEqual(states(), ['queued', 'queued', 'queued'])
+    })
+
+    test('a lot held back does not end the wait for the others', async (t) => {
+      const { claim, find, state } = world(t)
+      state.recent = true
+      state.waited.set(FIRST.job, 60_000)
+      find('processing_match', { lot_id: FIRST.lot })[0]!.state = 'question'
+
+      assert.strictEqual(await claim(), 0)
+    })
+  })
+
+  test('nothing is claimed with no slot, no provider or another pass at work', async (t) => {
+    for (const change of [{ slots: 0 }, { provider: false }, { taken: true }]) {
+      const { claim, state, states } = world(t)
+      Object.assign(state, change)
+
+      assert.strictEqual(await claim(), 0, JSON.stringify(change))
+      assert.deepEqual(states(), ['unclaimed', 'unclaimed', 'unclaimed'])
+    }
+  })
+
+  test('a profile that seals the earlier input claims nothing', async (t) => {
+    const { claim } = world(t)
+
+    assert.strictEqual(
+      await claim({ profileId: 'synthetic-session/1', syntheticRoute: 'bridge' }),
+      0,
+    )
+  })
+
+  describe('a lot that cannot start yet waits, and the others go', () => {
+    test('when Match holds it or has never seen it', async (t) => {
+      const { claim, find, groups, tables } = world(t)
+      find('processing_match', { lot_id: FIRST.lot })[0]!.state = 'question'
+      tables.processing_match = tables.processing_match!.filter(
+        ({ lot_id }) => lot_id !== SECOND.lot,
+      )
+
+      await claim()
+      assert.deepEqual(lots(groups()), [[THIRD.lot]])
+    })
+
+    test('when it has nothing to read, or a Part attachment', async (t) => {
+      const { claim, groups, states } = world(t, {
+        batch: {
+          photos: [
+            { n: 1, lots: [THIRD.lot] },
+            { n: 2, lots: [SECOND.lot] },
+          ],
+          attachments: [
+            { subject: SECOND.lot, version: photoIds(2).original, destination: 'part_attachment' },
+          ],
+        },
+      })
+
+      await claim()
+      assert.deepEqual(lots(groups()), [[THIRD.lot]])
+      assert.deepEqual(states(), ['unclaimed', 'unclaimed', 'queued'])
+    })
+
+    test('when its photo is still being decoded', async (t) => {
+      const { claim, groups, states } = world(t, {
+        batch: {
+          photos: [
+            { n: 1, lots: [FIRST.lot], state: null },
+            { n: 2, lots: [SECOND.lot] },
+            { n: 3, lots: [THIRD.lot] },
+          ],
+        },
+      })
+
+      await claim()
+      assert.deepEqual(lots(groups()), [[SECOND.lot, THIRD.lot]])
+      assert.deepEqual(states(), ['unclaimed', 'queued', 'queued'])
+    })
+  })
+
+  test('a lot with more photos than one session can read fails, and leaves room for the rest', async (t) => {
+    const many = Array.from({ length: MEDIA_INPUT_MAX_VERSIONS + 1 }, (_, index) => index + 3)
+    const { claim, groups, states } = world(t, {
+      batch: {
+        photos: [
+          ...many.map((n) => ({ n, lots: [FIRST.lot] })),
+          { n: 1, lots: [SECOND.lot] },
+          { n: 2, lots: [THIRD.lot] },
+        ],
+      },
+    })
+
+    await claim()
+
+    assert.deepEqual(states(), ['failed', 'queued', 'queued'])
+    assert.deepEqual(lots(groups()), [[SECOND.lot, THIRD.lot]])
+  })
+
+  test('lots whose photos do not fit one session together go in two', async (t) => {
+    const photos = (from: number, count: number, lot: string) =>
+      Array.from({ length: count }, (_, index) => ({ n: from + index, lots: [lot] }))
+    const { claim, groups } = world(t, {
+      batch: {
+        photos: [
+          ...photos(1, MEDIA_INPUT_MAX_VERSIONS - 1, FIRST.lot),
+          ...photos(100, 2, SECOND.lot),
+          ...photos(200, 1, THIRD.lot),
+        ],
+      },
+    })
+
+    assert.strictEqual(await claim(), 2)
+    assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot], [SECOND.lot]])
+  })
+
+  test('a lot retired, or whose stage Match skips, ends instead', async (t) => {
+    const { claim, find, groups, states } = world(t, {
+      batch: {
+        photos: [{ n: 1, lots: LOTS.map(({ lot }) => lot) }],
+        retiredLots: [FIRST.lot],
+      },
+    })
+    const added = outcomeRecord(
+      SECOND.lot,
+      1n,
+      { kind: 'decision', decision: 'add_stock' },
+      decisionModes('add_stock', partCandidate()),
+    )
+    Object.assign(find('processing_match_outcome', { lot_id: SECOND.lot })[0]!, outcomeRow(added))
+
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['superseded', 'superseded', 'queued'])
+    assert.deepEqual(lots(groups()), [[THIRD.lot]])
+  })
+
+  describe('lots queued on different terms do not share a session', () => {
+    test('each keeps the step instructions it was queued with', async (t) => {
+      const { claim, groups, job } = world(t)
+      job(SECOND.job)!.step_instructions = 'Prefer the datasheet.'
+
+      assert.strictEqual(await claim(), 2)
+
+      const [plain, instructed] = groups()
+      assert.deepEqual(lots([plain!, instructed!]), [[FIRST.lot, THIRD.lot], [SECOND.lot]])
+      assert.notInclude(JSON.stringify(plain), 'Prefer the datasheet.')
+      assert.include(JSON.stringify(instructed), 'Prefer the datasheet.')
+    })
+
+    test('a retry keeps the mode it was working in while its decision stands', async (t) => {
+      const mode = { stage: 'research', mode: 'identify' }
+      const retried = (identity_revision: string) => ({
+        outcome: { revision: '1', basis: { kind: 'clear' } },
+        binding: UNBOUND,
+        identity_revision,
+        mode,
+      })
+      const { claim, groups, job } = world(t)
+      job(FIRST.job)!.retry_match = retried('1')
+      job(SECOND.job)!.retry_match = retried('2')
+
+      assert.strictEqual(await claim(), 2)
+
+      const [kept, fresh] = groups()
+      assert.deepEqual(lots([kept!, fresh!]), [[FIRST.lot], [SECOND.lot, THIRD.lot]])
+      assert.deepEqual(modeOf(kept![0]!), mode)
+      assert.deepEqual(modeOf(fresh![0]!), { stage: 'research', mode: 'full' })
+    })
+  })
+
+  test('a failed group’s unfinished lots go straight into a new one', async (t) => {
+    const { claim, fail, finished, groups, job, members, states, tables } = world(t)
+    for (const [index, { job: id }] of LOTS.entries()) {
+      Object.assign(job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })
+      Object.assign(tables.processing_attempt_lot![index]!, { state: 'active', ended_at: null })
+    }
+    fail()
+    finished.add(SECOND.lot)
+
+    assert.strictEqual(await claim(), 1)
+
+    assert.deepEqual(states(), ['queued', 'ready', 'queued'])
+    assert.deepEqual(members().slice(0, 3), ['failed', 'finished', 'failed'])
+    assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot]])
+  })
+})

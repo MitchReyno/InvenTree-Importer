@@ -1,0 +1,288 @@
+import { canonicalRecord } from '@invimport/contracts/json'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import {
+  claimLotGroups,
+  lotClaimRuns,
+  type LotClaimPacing,
+} from '#/processing/lot-claim.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { sha256 } from '#/digest.ts'
+import { matchResult } from './match-results.ts'
+import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
+import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
+import { fakeLotWork, outcomeRow, PROFILE } from './fake-lot-work.ts'
+import {
+  FAKE_BINDING,
+  FAKE_STREAM,
+  fakeMediaBatch,
+  type FakeMediaBatch,
+} from './fake-media-batch.ts'
+
+/** An identity the operator gave, which pins no proposal. */
+const IDENTITY = { kind: 'operator', revision: '4' }
+
+/** The lot's first search, which found nothing in the inventory. */
+function searchRow(lot: string) {
+  const request = Buffer.from(
+    canonicalRecord({
+      schema_version: 'bench-intake-match-request/1',
+      batch_id: BATCH,
+      lot_id: lot,
+      generation: '1',
+      keys: matchResult().keys,
+      identity: IDENTITY,
+      reason: 'operator',
+    }),
+  )
+  const result = Buffer.from(canonicalRecord(matchResult({ lot_id: lot, generation: '1' })))
+  return {
+    lot_id: lot,
+    generation: '1',
+    batch_id: BATCH,
+    request_bytes: request,
+    request_digest: sha256(request),
+    requested_at: '2026-01-01 00:00:00+00',
+    settlement: 'settled',
+    result_bytes: result,
+    result_digest: sha256(result),
+    settled_at: '2026-01-01 00:00:00+00',
+    attempts: 1,
+    keys_digest: null,
+    retry_after: null,
+  }
+}
+
+/** Three lots Match has cleared, each waiting for a group, oldest first. */
+export function fakeLotClaim({
+  cap = 5,
+  batch = {},
+}: {
+  /** Lots per session, for either stage. */
+  cap?: number
+  /** What the lots' batch holds, where it is not a photo for each. */
+  batch?: FakeMediaBatch
+} = {}) {
+  const state = {
+    /** Another pass holds the batch stage's claim. */
+    taken: false,
+    provider: true,
+    /** A lot joined the queue within the quiet period. */
+    recent: false,
+    /** How long each lot has waited, by its job; the first joined first. */
+    waited: new Map<unknown, number>(),
+    slots: 1,
+  }
+  const media = fakeMediaBatch({
+    photos: LOTS.map(({ lot }, index) => ({ n: index + 1, lots: [lot] })),
+    lots: LOTS.map(({ lot }) => lot),
+    ...batch,
+  })
+  const join = (attempt: unknown, job: unknown, input: unknown) => {
+    const order = work.tables.processing_attempt_lot!.length
+    work.tables.processing_attempt_lot!.push(
+      membership(String(attempt), String(job), String(input), order),
+    )
+    return []
+  }
+  const work = fakeLotWork({
+    // The trigger that gives a new attempt its first lot
+    written: (table, row) => {
+      if (table === 'processing_attempt') {
+        join(row.id, row.job_id, row.input_id)
+      }
+    },
+    tables: {
+      processing_match_search: LOTS.map(({ lot }) => searchRow(lot)),
+      command: [],
+      outbox: [],
+      agent_session_lineage: [],
+      ui_stream: [{ id: FAKE_STREAM, head: '7' }],
+      ui_event: [],
+      media_command_pin: [],
+      processing_match_outcome: LOTS.map(({ lot }) =>
+        outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),
+      ),
+    },
+    routes: [
+      // `selectUnclaimedBatchStages`
+      {
+        match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',
+        reply: () =>
+          work.find('processing_job', { state: 'unclaimed' }).length
+            ? [{ batch_id: BATCH, stage: 'research' }]
+            : [],
+      },
+      // `selectFailedGroups`
+      {
+        match: 'SELECT DISTINCT a.id AS attempt_id, a.batch_id',
+        reply: () =>
+          work
+            .find('processing_attempt', { state: 'failed' })
+            .filter(({ id }) =>
+              work
+                .find('processing_attempt_lot', { attempt_id: id, state: 'active' })
+                .some(({ job_id }) => work.job(job_id)!.current_attempt_id === id),
+            )
+            .map(({ id }) => ({ attempt_id: id, batch_id: BATCH })),
+      },
+      // `tryLockLotClaim`
+      { match: 'pg_try_advisory_xact_lock', reply: () => [{ free: !state.taken }] },
+      // `selectAnyUnclaimedJob` and `selectRecentlyUnclaimedJob`
+      {
+        match: "WHERE batch_id=$1 AND stage=$2 AND state='unclaimed' LIMIT 1",
+        reply: () => work.find('processing_job', { state: 'unclaimed' }),
+      },
+      { match: 'AND unclaimed_since > now()', reply: () => (state.recent ? [{}] : []) },
+      // `selectClaimableJobs`
+      {
+        match: 'AS waited_ms',
+        reply: () =>
+          work.find('processing_job', { state: 'unclaimed' }).map((row) => ({
+            ...row,
+            generation: row.queue_generation,
+            waited_ms: state.waited.get(row.id) ?? 0,
+          })),
+      },
+      // `selectSettings`: Claude is on for every step
+      {
+        match: 'FROM agent_provider_settings p',
+        reply: () => [
+          [
+            FAKE_BINDING.actorId,
+            FAKE_BINDING.targetId,
+            FAKE_BINDING.targetContextId,
+            '1',
+            'claude',
+            'subscription',
+            'claude-opus-5',
+            3,
+            cap,
+            cap,
+            state.provider ? 'claude' : null,
+            {},
+            {},
+            '',
+            '',
+            false,
+            'provisional',
+            ['quantity'],
+            false,
+            false,
+            '0',
+            [
+              {
+                provider: 'claude',
+                enabled: state.provider,
+                authentication: 'subscription',
+                default_model: 'claude-opus-5',
+                default_effort: null,
+              },
+            ],
+          ],
+        ],
+      },
+      // `selectLatestMemberInput`
+      {
+        match: 'SELECT m.input_id FROM public.processing_attempt_lot m',
+        reply: ([job]) => work.find('processing_attempt_lot', { job_id: job }),
+      },
+      // `lockUnclaimedJobs` and `selectNextAttemptNumber`
+      { match: /state='unclaimed'\s+ORDER BY id FOR UPDATE/, reply: () => [] },
+      {
+        match: 'SELECT (coalesce(max(number),0)+1)::text AS next',
+        reply: ([job]) => [
+          { next: String(work.find('processing_attempt', { job_id: job }).length + 1) },
+        ],
+      },
+      { match: 'SAVEPOINT group_media', reply: () => [] },
+      // The brief: nothing was asked, corrected or flagged in this batch
+      { match: 'FROM public.processing_question q', reply: () => [] },
+      {
+        match: 'SELECT id,label FROM public.media_evidence',
+        reply: ([, ids]) => (ids as string[]).map((id) => ({ id, label: 'Photo' })),
+      },
+      // `selectAttemptedJobs`, which the brief reads only to date the batch's questions
+      { match: 'inner join "processing_lot_work"', reply: () => [] },
+      // `selectOwnedCommand`, and its media binding and pins, which are new
+      {
+        match: 'SELECT 1 FROM public.command WHERE id=$1',
+        reply: ([id, actor_id, target_id, target_context_id]) =>
+          work.find('command', { id, actor_id, target_id, target_context_id }),
+      },
+      { match: /FROM public\.media_command_(binding|pin)/, reply: () => [] },
+      { match: /INSERT INTO public\.media_command_(binding|pin)/, reply: () => [] },
+      // `insertAttemptLot`, `insertSessionLineage` and `insertLotGroup`
+      {
+        match: 'INSERT INTO public.processing_attempt_lot(attempt_id,job_id,input_id)',
+        reply: ([attempt, job, input]) => join(attempt, job, input),
+      },
+      { match: 'INSERT INTO public.agent_session_lineage', reply: () => [] },
+      {
+        match: 'INSERT INTO public.processing_lot_group(',
+        reply: ([attempt_id, lineage_id, stage, lots_per_session]) => {
+          work.tables.processing_lot_group!.push({
+            attempt_id,
+            lineage_id,
+            stage,
+            lots_per_session,
+          })
+          return []
+        },
+      },
+      // The media locks, all held by the one transaction this fake has
+      {
+        match: 'pg_current_xact_id()',
+        reply: () => [{ transaction_id: '1', backend_pid: 1 }],
+      },
+      {
+        match: 'FROM unnest($1::oid[],$2::oid[]) expected(class_id,object_id)',
+        reply: ([ids]) => [{ held: String((ids as string[]).length) }],
+      },
+      { match: 'SELECT 1 FROM pg_catalog.pg_locks', reply: () => [{}] },
+      { match: 'pg_advisory_xact_lock', reply: () => [] },
+      ...media.reads,
+    ],
+  })
+  for (const row of work.tables.processing_match!) {
+    row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
+  }
+  for (const { job } of LOTS) {
+    work.leave(job, 'released')
+    Object.assign(work.job(job)!, {
+      state: 'unclaimed',
+      current_attempt_id: null,
+      unclaimed_since: 'now',
+      retry_match: null,
+      step_instructions: null,
+    })
+  }
+  const config = {
+    ...FAKE_BINDING,
+    channelSecret: 'c'.repeat(32),
+    profileId: PROFILE,
+  } as ProcessingConfig
+  const runs = lotClaimRuns()
+  const pacing: LotClaimPacing = {
+    quietMs: 20_000,
+    maxWaitMs: 60_000,
+    slotsToSpare: async () => state.slots,
+  }
+  /** One pass, with how many groups it made. */
+  const claim = (change: Partial<ProcessingConfig> = {}) =>
+    claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  /** The groups made since, each with its lots' sealed inputs in order. */
+  const groups = () =>
+    work.tables
+      .processing_lot_group!.filter(({ attempt_id }) => attempt_id !== GROUP.attempt)
+      .map(({ attempt_id }) =>
+        work.find('processing_attempt_lot', { attempt_id }).map(({ input_id }) => {
+          const [input] = work.find('processing_input', { id: input_id })
+          return decodeSessionInput(
+            input!.manifest_bytes as Buffer,
+            input!.manifest_digest as Buffer,
+          )
+        }),
+      )
+  const states = () => LOTS.map(({ job }) => work.job(job)!.state)
+  return { ...work, claim, groups, state, states }
+}
