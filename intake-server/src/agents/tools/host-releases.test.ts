@@ -38,7 +38,9 @@ describe('host-releases', () => {
     settle.get('2')!.reject(new Error('connection_lost'))
     await turn()
     assert.strictEqual(hold.over, true)
-    assert.strictEqual(holding('a').over, false)
+    const next = holding('a')
+    await turn()
+    assert.strictEqual(next.over, false)
   })
 
   test('several slow releases share one bound', async (t) => {

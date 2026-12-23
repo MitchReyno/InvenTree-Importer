@@ -2,6 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { linkToLot } from '#test/support/host-releases.ts'
+import { patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import { citations, inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
@@ -157,18 +159,30 @@ describe('host-stage-profile', () => {
   })
 
   test('a host session may give a PDF of the batch as its datasheet', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true, profileId: HOST })
+    let pdf: Awaited<ReturnType<typeof seedPages>> | undefined
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      images: true,
+      profileId: HOST,
+      beforeMatch: async (formed, batchId, store) => {
+        pdf = await seedPages(formed, store!, batchId, {
+          label: 'Datasheet',
+          mediaType: 'application/pdf',
+          pages: [await patternedPage(300, 400)],
+        })
+        await linkToLot(formed, batchId, pdf.evidence, '16 mhz crystal')
+      },
+    })
     const { fixture } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(fixture, research.attemptId)
     const { note } = citations(manifest)
-    const document = await fixture.db.pool.query<{ evidence_id: string; version_id: string }>(
-      'SELECT evidence_id, id AS version_id FROM media_version WHERE batch_id=$1',
-      [batch.batchId],
-    )
     await withClients(async (open) => {
       const client = await open(batch.deps.toolUrl, await running(fixture, research.attemptId))
-      const fetched = await call(client, 'fetch_evidence', { ...document.rows[0] })
+      const fetched = await call(client, 'fetch_evidence', {
+        evidence_id: pdf!.evidence,
+        version_id: pdf!.version,
+      })
       assert.ok(fetched.source, JSON.stringify(fetched))
       const reply = await call(client, 'propose', {
         proposal: researchOutput(research.lot.id, manifest, {

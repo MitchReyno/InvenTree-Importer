@@ -25,6 +25,8 @@ Set the following on the separate worker; do not load the original inventory env
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
 - Optional `INTAKE_CODEX_EXECUTABLE` and `INTAKE_CLAUDE_EXECUTABLE`; defaults are `codex` and `claude` on the worker PATH.
 - Optional `INTAKE_BLOB_ROOT` for authorized image content; absent storage is explicitly unavailable evidence.
+- `INTAKE_MEDIA_DECODER_IMAGE` with `INTAKE_MEDIA_DISPATCH_SOCKET`, the pinned decoder image and the [media dispatcher](../../../tooling/deployment/host-runner-media.compose.yaml)'s socket, for the image tools stage sessions use.
+  Without both, or without `INTAKE_BLOB_ROOT`, those tools refuse as `tool_unavailable` and an Images session can't inspect or preview its crops.
 - `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` only for the selected API-key route. API-key variables are omitted from subscription child environments.
 
 For Codex subscription, create the private `codex` directory beneath the state root and run `CODEX_HOME="$INTAKE_AGENT_STATE_ROOT/codex" codex login` as the worker user.

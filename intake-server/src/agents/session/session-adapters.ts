@@ -209,7 +209,7 @@ export async function runClaudeSession(
     childEnv,
     turnSignal,
     'lines',
-    host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    host.guestTools || !host.guest ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
     host.containerOomKills,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -429,7 +429,8 @@ export async function runCodexSession(
     childEnv,
     turnSignal,
     'lines',
-    DEFAULT_LIMITS,
+    // A VM tool session views its images by path; on the host they come back in the tool result.
+    host.guest ? DEFAULT_LIMITS : TOOL_SESSION_LIMITS,
     undefined,
     recorder && { tap: recorder, providerIsChild: true },
   )
@@ -462,7 +463,7 @@ export async function runCodexSession(
     return { replied }
   }
 
-  /** Routes one frame: a reply to its request, a notification to the queue. */
+  /** Routes one frame: a reply to its request; how the turn ended to the queue. */
   const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
@@ -478,12 +479,12 @@ export async function runCodexSession(
       }
       pending.delete(Number(message.id))
       resolve(message)
-    } else {
+    } else if (message.method === 'turn/completed' || message.method === 'error') {
       notifications.push(message)
     }
   }
 
-  /** The single reader: routes responses to their requests and keeps notifications in order. */
+  /** The single reader: routes each frame as it arrives, in order. */
   const pump = async () => {
     const value = await fromChild(child.next())
     if (value === undefined) {

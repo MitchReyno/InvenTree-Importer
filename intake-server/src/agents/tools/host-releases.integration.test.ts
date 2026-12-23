@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import sharp from 'sharp'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe, vi } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
@@ -9,7 +12,7 @@ import {
   cutReply,
   onResponse,
   post,
-  privatePhoto,
+  lotPhoto,
   releasedVersions,
   steeredReleases,
   type ToolReply,
@@ -20,16 +23,27 @@ useSystemClock()
 
 describe('host-releases', () => {
   /** A Research session with three photos of its own, on a server whose releases can be steered. */
-  async function researchSession(t: TestHooks, profileId: StageProfileId, releaseHoldMs?: number) {
-    const batch = await formedBatch(t, { stageInputs: true, images: true, profileId })
+  async function researchSession(
+    t: TestHooks,
+    profileId: StageProfileId,
+    { releaseHoldMs, bytes }: { releaseHoldMs?: number; bytes?: () => Promise<Buffer> } = {},
+  ) {
+    const photos: Awaited<ReturnType<typeof lotPhoto>>[] = []
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      images: true,
+      profileId,
+      beforeMatch: async (fixture, batchId, store) => {
+        for (const label of ['Bag 1', 'Box two', 'Reel three']) {
+          photos.push(
+            await lotPhoto(fixture, batchId, store!, '16 mhz crystal', label, await bytes?.()),
+          )
+        }
+      },
+    })
     const { fixture } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(fixture, research.attemptId)
-    const photos = [
-      await privatePhoto(batch, research.jobId, 'Bag'),
-      await privatePhoto(batch, research.jobId, 'Box'),
-      await privatePhoto(batch, research.jobId, 'Reel'),
-    ]
     const token = await running(fixture, research.attemptId)
     const releases = steeredReleases()
     const server = await startSessionToolServer({
@@ -136,22 +150,52 @@ describe('host-releases', () => {
     const { photos, releases, fetchCall, citing, send } = await researchSession(
       t,
       'native-agent/3',
-      300,
+      { releaseHoldMs: 1_000 },
     )
     releases.fates.push('held')
     const [slow] = await send(fetchCall(photos[0]))
     await vi.waitFor(() => assert.strictEqual(releases.held(), 1))
-    const waiting = send(citing(slow.source))
-    setTimeout(() => releases.letGo(), 30)
+    let answered = false
+    const waiting = send(citing(slow.source)).then((replies) => {
+      answered = true
+      return replies
+    })
+    await sleep(300)
+    assert.strictEqual(answered, false, 'the call did not wait')
+    releases.letGo()
     const [cited] = await waiting
     assert.strictEqual(cited.ok, true, JSON.stringify(cited))
 
     releases.fates.push('held')
     const [stuck] = await send(fetchCall(photos[1]))
     await vi.waitFor(() => assert.strictEqual(releases.held(), 1))
+    const asked = performance.now()
     const [refused] = await send(citing(stuck.source))
     assert.strictEqual(refused.error, 'source_not_delivered')
+    // A timer may fire up to a millisecond early.
+    assert.ok(performance.now() - asked >= 999, 'the call did not wait for the bound')
+    assert.strictEqual(releases.held(), 1)
     releases.letGo()
+  })
+
+  test('a reply whose image was withheld releases nothing', async (t) => {
+    // Seven of these fit the 8 MiB a host run may be sent inline; the eighth does not.
+    const noise = () =>
+      sharp(randomBytes(768 * 512 * 3), { raw: { width: 768, height: 512, channels: 3 } })
+        .png()
+        .toBuffer()
+    const { photos, releases, fetchCall, send } = await researchSession(t, 'native-agent/3', {
+      bytes: noise,
+    })
+    for (let sent = 0; sent < 7; sent += 1) {
+      const [fetched] = await send(fetchCall(photos[0]))
+      assert.ok(fetched.view_seq, JSON.stringify(fetched))
+    }
+    const [withheld] = await send(fetchCall(photos[1]))
+    assert.strictEqual(withheld.ok, true, JSON.stringify(withheld))
+    assert.strictEqual(withheld.view_seq, undefined)
+    assert.strictEqual(withheld.source, undefined)
+    assert.strictEqual(releases.attempts.length, 7)
   })
 
   test('a failed release leaves the photo uncitable; one that lost only its reply counts', async (t) => {

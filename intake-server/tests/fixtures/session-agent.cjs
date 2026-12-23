@@ -961,6 +961,30 @@ if (args[0] === 'app-server') {
         process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
         nestedStderr()
       }
+      // Codex reports a tool's result, an inline image included, in one `item/completed` line, cut
+      // only past 1 MiB (codex-rs/core `mcp_tool_call.rs`, rust-v0.166.0).
+      if (mode === 'image-echo') {
+        for (let n = 0; n < 3; n++) {
+          send({
+            method: 'item/completed',
+            params: {
+              threadId,
+              turnId,
+              item: {
+                type: 'mcpToolCall',
+                id: `call_${n}`,
+                server: 'intake',
+                tool: 'fetch_evidence',
+                status: 'completed',
+                arguments: {},
+                result: {
+                  content: [{ type: 'image', data: 'A'.repeat(900000), mimeType: 'image/jpeg' }],
+                },
+              },
+            },
+          })
+        }
+      }
       await work(() => deliveries.next(), frame.params.input[0].text)
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
     }

@@ -2,13 +2,16 @@
 import { randomUUID } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
-import type { SessionToolResultDto } from '@invimport/contracts'
+import assert from 'node:assert/strict'
+import type { CaptureSnapshotDto, SessionToolResultDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { photoWithNote, type formedBatch, type Fixture } from './lot-pipeline.ts'
-
-type Batch = Awaited<ReturnType<typeof formedBatch>>
+import { interruptRunningSessions } from '#/agents/session/session-runner.service.ts'
+import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
+import type { Fixture } from './lot-pipeline.ts'
+import { patternedPage } from './question-figures.ts'
+import { seedPhoto } from './sessions.ts'
+import { running } from './stage-sessions.ts'
 
 export interface ToolCall {
   name: string
@@ -85,6 +88,10 @@ export function steeredReleases() {
       }
       held.clear()
     },
+    /** The process died: a release that had not reached the database never will. */
+    lose() {
+      held.clear()
+    },
   }
 }
 
@@ -118,21 +125,53 @@ export function cutReply(response: ServerResponse, sent: 'none' | 'some') {
   }) as ServerResponse['end']
 }
 
-/** A photo only the named lot's session work may fetch, sent through its own evidence inbox. */
-export async function privatePhoto(batch: Batch, jobId: string, label: string) {
-  const { fixture, batchId, store } = batch
-  const added = await photoWithNote(fixture, batchId, label, label, store)
-  await transaction(fixture.writer.pool, (client) =>
-    appendSessionInbox(client, {
-      binding: fixture.config,
-      lineageId: jobId,
-      actorId: null,
-      idempotencyKey: randomUUID(),
-      kind: 'evidence',
-      payload: { evidence_id: added.evidence, version_id: added.version },
-    }),
+/** Links evidence to one lot of the batch, by the lot's label, as the operator does in Review. */
+export async function linkToLot(
+  fixture: Fixture,
+  batchId: string,
+  evidenceId: string,
+  lotLabel: string,
+) {
+  const batch = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+  const lot = batch.lots.find((item) => item.label === lotLabel)!
+  await fixture.db.pool.query(
+    `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+     VALUES($1,$2,$3,$4,true,1,$5)`,
+    [randomUUID(), batchId, evidenceId, lot.id, fixture.identity.actor],
   )
-  return { evidence_id: added.evidence, version_id: added.version }
+}
+
+/**
+ * A photo linked to one lot before its sessions are queued, so their sealed media scope holds it
+ * and the other lots' does not (`src/media/inputs.service.ts`). For `beforeMatch`.
+ */
+export async function lotPhoto(
+  fixture: Fixture,
+  batchId: string,
+  store: BlobStore,
+  lotLabel: string,
+  label: string,
+  bytes?: Buffer,
+) {
+  const content = bytes ?? (await patternedPage(64, 48, label.length))
+  await transaction(fixture.db.pool, (client) => store.publish(client, content))
+  const photo = await seedPhoto(fixture, batchId, { width: 64, height: 48 }, label, 0, {
+    original: content,
+    preview: content,
+  })
+  await linkToLot(fixture, batchId, photo.evidence, lotLabel)
+  return { evidence_id: photo.evidence, version_id: photo.version }
+}
+
+/**
+ * What a worker restart does to the attempt: the sweep of its replacement interrupts the session
+ * and revokes its capability (`interruptRunningSessions`), and the next claim issues another.
+ */
+export async function restartedSession(fixture: Fixture, attemptId: string) {
+  assert.deepStrictEqual(await interruptRunningSessions(fixture.runner.pool, fixture.config), [
+    attemptId,
+  ])
+  return running(fixture, attemptId)
 }
 
 /** The versions with a persisted release on the attempt, read from the database. */

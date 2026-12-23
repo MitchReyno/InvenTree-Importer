@@ -141,40 +141,30 @@ describe('sessions', () => {
     }
   }
 
-  test(
-    'claude: a VM tool session reads echoed image results, which a host session refuses',
-    { timeout: 60000 },
-    async () => {
-      // Two image-sized echoes: each over the 256 KiB line limit, and over 2 MiB together.
-      const guest = await sessionHarness('claude', { guestTools: true })
-      try {
-        const outcome = await runSessionTurn(
-          guest.deps('guest-image-echo'),
-          guest.session.attempt,
-          new AbortController().signal,
-        )
-        assert.strictEqual(outcome, 'finished', JSON.stringify(await guest.events()))
-      } finally {
-        await guest.dispose()
-      }
-      const host = await sessionHarness('claude')
-      try {
-        const outcome = await runSessionTurn(
-          host.deps('image-echo'),
-          host.session.attempt,
-          new AbortController().signal,
-        )
-        assert.strictEqual(outcome, 'failed')
-        const retained = await host.fixture.db.pool.query(
-          'SELECT diagnostic FROM agent_session_failure WHERE attempt_id=$1',
-          [host.session.attempt],
-        )
-        assert.strictEqual(retained.rows[0].diagnostic.code, 'agent_frame_capacity')
-      } finally {
-        await host.dispose()
-      }
-    },
-  )
+  // Each echo is over the 256 KiB line limit of a session without tools, and over 2 MiB together.
+  for (const [provider, guestTools] of [
+    ['claude', true],
+    ['claude', false],
+    ['codex', false],
+  ] as const) {
+    test(
+      `${provider}: a session ${guestTools ? 'with VM tools' : 'on the host'} reads echoed image results`,
+      { timeout: 60000 },
+      async () => {
+        const harness = await sessionHarness(provider, { guestTools })
+        try {
+          const outcome = await runSessionTurn(
+            harness.deps(guestTools ? 'guest-image-echo' : 'image-echo'),
+            harness.session.attempt,
+            new AbortController().signal,
+          )
+          assert.strictEqual(outcome, 'finished', JSON.stringify(await harness.events()))
+        } finally {
+          await harness.dispose()
+        }
+      },
+    )
+  }
 
   test(
     'claude: a guest tool session starts with exactly the guest tools and refuses another',

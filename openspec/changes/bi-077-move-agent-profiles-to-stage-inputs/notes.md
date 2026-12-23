@@ -290,8 +290,8 @@ The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked ag
 
 - **Order.** Task 2 asked for failing tests before the contract, policy and migration. Those three were written first, so the contract, config, admission, parity and seal tests were never seen failing. The D5b refusals, the release cases and the sequence test were: each failed for its expected reason before the code they cover existed.
 - **Task 2.0's run also included the wiring of 2.3 to 2.5**, not the contract literal alone. Of the 40 files its search finds, 21 integration files ran with one failure: `tests/agents/session-schema.integration.test.ts`, whose profile list and row count the plan expected to change (updated). All 19 functional files passed, apart from their cases that need a VM, which skipped.
-- **D5b's call site.** `refuseHostWebSources` runs first in `publish` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`: the listed-page check runs earlier than that function, so a host proposal would have got its refusal instead. It uses `proposalCitations`, as planned.
-- **A cited web page that isn't listed** needs no host case: the contract refuses it as `validation_failed` before any handler runs.
+- **D5b's call site.** `refuseHostWebSources` runs first in `publish` (`agents/tools/handlers.service.ts`), not inside `requireDeliveredSources`, so a host proposal with a web address gets this refusal whatever else is wrong with it. It uses `proposalCitations`, as planned.
+- **An unlisted page a value cites** is refused the same way, before the listed-page check (`refuseUnlistedValuePages`). What the contract itself refuses, as `validation_failed`, is an address outside the URL rules.
 - **`recordRelease` and `releaseHoldMs`** are options of the tool server for tests. Holding a real release at its commit would hold the session row's lock and block the very call under test, so the tests delay the write itself.
 - **Admission needed no code.** `src/agents/session/host-stage-sessions.functional.test.ts` runs a lead, a two-lot Research group and an Images session on each provider's adapter against the real tool server, then one whose CLI reports a tool the server never offered. Built-in web search on Codex is refused by `requireCodexSessionConfig`, which `session-admission.test.ts` already covers for host sessions.
 - **Migration number.** `main` took `0082` (#1155), so the host profile is `0083`. #1138 is open with `/4` pack changes and its own numbers; whichever merges second renumbers, and adds the host rows (task 2.8).
@@ -340,8 +340,27 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 
 0 blocking, 1 non-blocking: `agents/ARCHITECTURE.md`'s "Resumable sessions" didn't name `native-agent/3`. Fixed with a sentence, not in the heading, whose anchor BI-079's design links to. The reviewer ran only seven commands, so this round isn't counted as clean; round 2 names the files to open.
 
+### 2026-12-23T14:51:03+11:00: PR-B review round 2 (Codex gpt-6.2-sol, on `1a79471c`)
+
+1 blocking, 8 non-blocking. All but the last are fixed.
+
+- **Blocking: a host session failed on an ordinary photo.** Claude's CLI repeats each tool result in its output, so an inline image is one line over the 256 KiB limit of a session without VM tools, and the turn ended as `agent_frame_capacity`. `native-agent/2` had the same fault. The search for siblings found Codex failing the same way: its `mcpToolCall` item carries the result, and the adapter also kept every notification until the turn ended.
+  Host sessions on both providers now take the limits VM tool sessions had, and the Codex adapter keeps only the notifications it reads (`turn/completed` and `error`). Both cases were seen failing first.
+- **Tests.** The batch PDF was really a PNG; it is now a PDF with a decoded page. The host fixtures set inline delivery as the worker does, and a new case shows a reply whose image was withheld releases nothing. Photos reach one lot through a link in its sealed media scope, not an invented notice. A restart in the sequence test now interrupts the session, issues a new capability and loses unstarted releases.
+- **The hold's proof.** The sequence test passed with the server's hold removed. It now fails then: with a release still held, a call may not answer until the release is let go or the bound passes.
+- **Docs.** `worker.md` names the image tools' configuration, `stages.md` the right refusal (`tool_unavailable`), and the D5b entry above the right check order.
+- **Not fixed: #1171.** The shared formed-batch fixture settles weak-key lots as Match never would. It predates this change and most stage tests rest on it.
+
+**Impact and adversarial pass on the fixes.**
+
+- `git grep -n "new AgentChild\|TOOL_SESSION_LIMITS\|DEFAULT_LIMITS" -- intake-server/src`: the two session adapters are the only children given images. The three others (`codex-login.ts`, `cli-readers.ts`, `readers.ts`) read sign-in and model lists, and keep the defaults. So do sessions in the plain guest, which PR-D retires, and Codex in the VM, which views images by path.
+- The dropped notifications had no other reader: the turn's end reads `turn/completed` and `error`, item checks run as each frame arrives, and raw output is captured from the stream.
+- Larger limits let a runaway host CLI print up to 512 MiB in a turn before it is stopped, as in the VM. Nothing but captured raw output, which has its own cap, keeps it.
+- The sequence test passed seeds 1 to 24.
+
 ## Open items
 
+- **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
 - **Live host run** (task 5.8) needs Mitch's authorisation for provider use.
 - **Other changes' plans** (BI-011 PR-F, BI-034, BI-078's test list) need their owners' edits for the retired bridge (design "Effect on other changes"). Not edited here. BI-079 and BI-031 task 9 already carry theirs. BI-011's owner has been told to refuse every plain lane and remove the test-only `bridge` value.

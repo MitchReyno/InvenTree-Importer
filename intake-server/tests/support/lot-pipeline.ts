@@ -23,6 +23,7 @@ import sharp from 'sharp'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
+import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
@@ -59,6 +60,7 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
  * identified first, as PR-C's tests expect of a batch that needs no identification.
  */
 export async function settleClear(fixture: Fixture) {
+  // TODO(#1171): Match settles a request without a searchable key as `local_only`, not a remote search.
   const looked = driftMemory(systemClock)
   for (;;) {
     const scan = await requestDriftedSearches(fixture.api.pool, fixture.config, looked)
@@ -137,7 +139,7 @@ interface FormedBatchOptions {
   /** Runs after the batch is created and before its lead seals, such as to observe records. */
   beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
   /** Runs after the lead seals its identities and before Match queues successors. */
-  beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
+  beforeMatch?: (fixture: Fixture, batchId: string, store?: BlobStore) => Promise<void>
   /** Each stage's lots per session; one by default. */
   lotsPerSession?: { research: number; images: number }
   /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
@@ -334,6 +336,7 @@ async function openSealedBatch(
     config: fixture.config,
     store: undefined,
     statusIntervalMs: 0,
+    evidenceDelivery: deliveryOf(profileId),
     clock: systemClock,
   }
   server = await startSessionToolServer(serverOptions)
@@ -404,6 +407,11 @@ function sessionDeps(
   }
 }
 
+/** Host images travel inline, as `src/agents/session/session-worker-main.ts` sets without a VM. */
+function deliveryOf(profileId: string) {
+  return hostAgentProfile(profileId) ? ('inline' as const) : undefined
+}
+
 async function runLead(fixture: Fixture, options: FormedBatchOptions) {
   const stageInputs = options.stageInputs === true
   const images = options.images === true
@@ -431,6 +439,7 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
       config: fixture.config,
       store,
       statusIntervalMs: 0,
+      evidenceDelivery: deliveryOf(profileId),
       clock: systemClock,
     }
     server = await startSessionToolServer(serverOptions)
@@ -470,7 +479,7 @@ async function runLead(fixture: Fixture, options: FormedBatchOptions) {
     }
     // Under `/7` the lead's identities request Match searches, which the API settles.
     if (stageInputs) {
-      await options.beforeMatch?.(fixture, batchId)
+      await options.beforeMatch?.(fixture, batchId, store)
       if (identify) {
         await settleMatch(fixture)
       } else {

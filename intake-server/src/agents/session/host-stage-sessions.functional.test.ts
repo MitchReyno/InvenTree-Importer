@@ -35,7 +35,7 @@ describe('host-stage-sessions', () => {
 
   for (const provider of ['claude', 'codex'] as const) {
     test(
-      `${provider}: each host stage session is admitted with its own tools and no others`,
+      `${provider}: each host stage session runs with its own tools and no others, and reads its photos`,
       { timeout: 120_000 },
       async (t) => {
         const own = ownedResources(t)
@@ -60,7 +60,7 @@ describe('host-stage-sessions', () => {
         await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
 
         /** Runs one queued session on the host's own driver; its outcome and what its CLI logged. */
-        const turn = async (attemptId: string, mode: 'normal' | 'extra-tool') => {
+        const turn = async (attemptId: string, mode: 'image-echo' | 'extra-tool') => {
           const session = await fixture.db.pool.query<{ job: string }>(
             'SELECT job_id AS job FROM processing_attempt WHERE id=$1',
             [attemptId],
@@ -110,7 +110,7 @@ describe('host-stage-sessions', () => {
           [research.attemptId, STAGE_RESEARCH_SESSION_TOOLS],
           [images.attemptId, STAGE_IMAGES_SESSION_TOOLS],
         ] as const) {
-          const { outcome, events } = await turn(attemptId, 'normal')
+          const { outcome, events } = await turn(attemptId, 'image-echo')
           assert.strictEqual(outcome, 'finished', JSON.stringify(events))
           const listed = events.find((event) => event.event === 'tools-listed')
           assert.deepEqual([...(listed?.tools ?? [])].sort(), [...tools].sort())
