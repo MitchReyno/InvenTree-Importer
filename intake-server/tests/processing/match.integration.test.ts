@@ -980,8 +980,9 @@ describe('match', () => {
   })
 
   test('a host session filling only parameters is told a datasheet address is unavailable', async (t) => {
+    const own = ownedResources(t)
     const { fixture, reader } = await matchFixture(
-      t,
+      { after: own },
       {
         ...RES_0144,
         attachments: [{ pk: 4001, model_type: 'part', model_id: 144, comment: 'Datasheet' }],
@@ -1020,7 +1021,7 @@ describe('match', () => {
       statusIntervalMs: 0,
       evidenceDelivery: 'inline',
     })
-    testCleanup(t).after(() => server.close())
+    own(() => server.close())
     const { manifest } = await inputOf(fixture, research.attemptId)
     const { note } = citations(manifest)
     const token = await running(fixture, research.attemptId)

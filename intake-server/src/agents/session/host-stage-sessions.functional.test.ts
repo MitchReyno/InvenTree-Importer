@@ -38,9 +38,10 @@ describe('host-stage-sessions', () => {
   }
 
   /** Runs `act` while the fake CLI in `directory` holds its admission, then lets it go on. */
-  async function landDuring(directory: string, act: () => Promise<void>) {
+  async function landDuring(directory: string, act: () => Promise<void>, signal: AbortSignal) {
     await vi.waitFor(() => access(join(directory, 'admission-held')), { timeout: 20_000 })
     try {
+      signal.throwIfAborted()
       await act()
     } finally {
       await writeFile(join(directory, 'admit'), '')
@@ -92,7 +93,9 @@ describe('host-stage-sessions', () => {
           ...(duringAdmission ? { admission: { subtype: 'mcp_status', release: 'admit' } } : {}),
         }),
       )
-      const landed = duringAdmission && landDuring(directory, duringAdmission)
+      const landed =
+        duringAdmission &&
+        ownedTask(own, (signal) => landDuring(directory, duringAdmission, signal))
       const outcome = await ownedTask(own, (signal) =>
         runSessionTurn(
           {

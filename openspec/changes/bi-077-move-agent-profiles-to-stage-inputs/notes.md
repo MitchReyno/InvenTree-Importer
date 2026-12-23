@@ -429,6 +429,16 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 
 The merge met BI-078's bridge split: the coordinator's own release hold is gone, and both routes use `tools/release-hold.ts`.
 
+### 2026-12-23T17:32:39+11:00: PR-B review round 7 (Codex gpt-6.2-sol, on `d3486623`)
+
+Nothing new blocking, 3 non-blocking, all fixed. It passed both merge resolutions.
+
+- **Reported as blocking, already settled:** the output limits also apply to `native-agent/2`. Round 3 accepted that; the brief had left the exception out.
+- **Two test cleanups:** the change landed during admission is now owned and joined like the turn beside it, and the new Match test closes its server before its database goes.
+- **`session/README.md`** said Claude reports its start on a write. It does so on its init frame.
+
+**Search for siblings:** `git diff 9de56a61 -- intake-server | grep "^+.*testCleanup"` finds no other server or task this change adds that ends after its fixture.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
