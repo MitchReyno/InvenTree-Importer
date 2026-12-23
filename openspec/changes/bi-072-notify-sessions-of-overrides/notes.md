@@ -516,7 +516,7 @@ CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a 
 
 ## Open items
 
-- Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
+- Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
 
 - Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 

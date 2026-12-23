@@ -42233,6 +42233,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         } | null;
                     } | {
                         /** @constant */
@@ -42273,6 +42277,10 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
+                                authorship?: {
+                                    origin: "agent" | "operator";
+                                    operator_edited: boolean;
+                                };
                             }[];
                             selected_quantity: {
                                 /** @constant */
@@ -45019,6 +45027,34 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
+                        cited_observations?: {
+                            id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            readings: {
+                                markings: string[];
+                                text?: string;
+                                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                            };
+                        }[];
                     } | {
                         /** @constant */
                         kind: "question";
@@ -45209,6 +45245,23 @@ export interface components {
                         kind: "revision";
                         fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
                         reason: string;
+                        revision_source?: {
+                            /** @constant */
+                            kind: "operator";
+                            actor_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "session";
+                            stage: "examine" | "research" | "images";
+                            attempt_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "match";
+                        } | {
+                            /** @constant */
+                            kind: "app";
+                        };
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -45304,6 +45357,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         } | null;
                     } | {
                         /** @constant */
@@ -45344,6 +45401,10 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
+                                authorship?: {
+                                    origin: "agent" | "operator";
+                                    operator_edited: boolean;
+                                };
                             }[];
                             selected_quantity: {
                                 /** @constant */
@@ -48090,6 +48151,34 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
+                        cited_observations?: {
+                            id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            region: {
+                                /** @constant */
+                                kind: "pixels";
+                                x: number;
+                                y: number;
+                                width: number;
+                                height: number;
+                                source_width: number;
+                                source_height: number;
+                            } | {
+                                /** @constant */
+                                kind: "lines";
+                                from_line: number;
+                                to_line: number;
+                            };
+                            readings: {
+                                markings: string[];
+                                text?: string;
+                                /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                                confidence?: "high" | "medium" | "low";
+                            };
+                        }[];
                     } | {
                         /** @constant */
                         kind: "question";
@@ -48280,6 +48369,23 @@ export interface components {
                         kind: "revision";
                         fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
                         reason: string;
+                        revision_source?: {
+                            /** @constant */
+                            kind: "operator";
+                            actor_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "session";
+                            stage: "examine" | "research" | "images";
+                            attempt_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "match";
+                        } | {
+                            /** @constant */
+                            kind: "app";
+                        };
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: {
@@ -48509,6 +48615,10 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
+                        authorship?: {
+                            origin: "agent" | "operator";
+                            operator_edited: boolean;
+                        };
                     } | null;
                 } | {
                     /** @constant */
@@ -48549,6 +48659,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         }[];
                         selected_quantity: {
                             /** @constant */
@@ -51295,6 +51409,34 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
+                    cited_observations?: {
+                        id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        region: {
+                            /** @constant */
+                            kind: "pixels";
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                            source_width: number;
+                            source_height: number;
+                        } | {
+                            /** @constant */
+                            kind: "lines";
+                            from_line: number;
+                            to_line: number;
+                        };
+                        readings: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        };
+                    }[];
                 } | {
                     /** @constant */
                     kind: "question";
@@ -51485,6 +51627,23 @@ export interface components {
                     kind: "revision";
                     fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
                     reason: string;
+                    revision_source?: {
+                        /** @constant */
+                        kind: "operator";
+                        actor_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "session";
+                        stage: "examine" | "research" | "images";
+                        attempt_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                    } | {
+                        /** @constant */
+                        kind: "app";
+                    };
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -51580,6 +51739,10 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
+                        authorship?: {
+                            origin: "agent" | "operator";
+                            operator_edited: boolean;
+                        };
                     } | null;
                 } | {
                     /** @constant */
@@ -51620,6 +51783,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         }[];
                         selected_quantity: {
                             /** @constant */
@@ -54366,6 +54533,34 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
+                    cited_observations?: {
+                        id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        region: {
+                            /** @constant */
+                            kind: "pixels";
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                            source_width: number;
+                            source_height: number;
+                        } | {
+                            /** @constant */
+                            kind: "lines";
+                            from_line: number;
+                            to_line: number;
+                        };
+                        readings: {
+                            markings: string[];
+                            text?: string;
+                            /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                            source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                            /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                            confidence?: "high" | "medium" | "low";
+                        };
+                    }[];
                 } | {
                     /** @constant */
                     kind: "question";
@@ -54556,6 +54751,23 @@ export interface components {
                     kind: "revision";
                     fields: ("markings" | "identity" | "quantity" | "research" | "images")[];
                     reason: string;
+                    revision_source?: {
+                        /** @constant */
+                        kind: "operator";
+                        actor_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "session";
+                        stage: "examine" | "research" | "images";
+                        attempt_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                    } | {
+                        /** @constant */
+                        kind: "app";
+                    };
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: {

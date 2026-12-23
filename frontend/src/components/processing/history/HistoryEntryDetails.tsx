@@ -1,6 +1,7 @@
 import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
 import { Button, EventTime } from '#/components/ui'
 import { answerEffectsText } from '#/processing/question-summary'
+import { revisionWords } from '#/processing/revision-words'
 import { DetailLabel, Muted } from '#/components/processing/history-styles'
 import type { HistoryContext } from './HistoryLink'
 import { LotDetails } from '#/components/processing/LotDetails'
@@ -75,13 +76,7 @@ export function HistoryEntryDetails({
         </p>
       )
     case 'revision':
-      // TODO(#1129): word this from the item's source; Match and Examine send revisions too.
-      return (
-        <p>
-          The app told the session about your correction to {details.fields.join(', ')}:{' '}
-          {details.reason}
-        </p>
-      )
+      return <p>{revisionWords(details)}</p>
     case 'photo_view':
       return <PhotoViewDetails details={details} context={context} />
     case 'web_read':

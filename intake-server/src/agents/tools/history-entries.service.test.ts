@@ -180,4 +180,66 @@ describe('history entries', () => {
       effects: [{ kind: 'note', subject_id: lot.id }],
     })
   })
+
+  type RevisionItem = Extract<SessionInboxItemDto, { kind: 'revision' }>
+
+  async function revisionDetails(payload: RevisionItem['payload']) {
+    const item: RevisionItem = {
+      id: id(8),
+      seq: '1',
+      created_at: '2026-12-22T02:08:00.000Z',
+      kind: 'revision',
+      payload,
+    }
+    validate('SessionInboxItem', item)
+    const row: HistoryRow = {
+      stream: 'inbox',
+      jobId: job.id,
+      item,
+      actorId: null,
+      idempotencyKey: 'match:1',
+    }
+    const [entry] = await entriesOf([row], [])
+    const activity = { job_id: job.id, stage: job.stage, subject_id: lot.id, agent_note: null }
+    validate('BatchActivity', { entries: [{ ...activity, entry }] })
+    assert.strictEqual(entry.who, 'app')
+    return entry.details
+  }
+
+  const notice = { fields: ['identity' as const], reason: 'Match settled the lot.' }
+
+  test('a revision names its source, and each kind of change once in order', async () => {
+    const moved = { kind: 'observation' as const, lot_from: lot.id, lot_to: null }
+    const changes = [
+      { kind: 'match' as const, lot_id: lot.id, from: null, to: '1' },
+      { ...moved, observation_id: id(9) },
+      { ...moved, observation_id: id(10) },
+    ]
+    for (const source of [
+      { kind: 'operator' as const, actor_id: ACTOR },
+      { kind: 'session' as const, stage: 'examine' as const, attempt_id: ATTEMPT },
+      { kind: 'match' as const },
+      { kind: 'app' as const },
+    ]) {
+      assert.deepEqual(
+        await revisionDetails({
+          schema_version: 'bench-intake-revision/2',
+          ...notice,
+          changes,
+          source,
+          brief_revision: '4',
+        }),
+        {
+          kind: 'revision',
+          ...notice,
+          revision_source: source,
+          change_kinds: ['match', 'observation'],
+        },
+      )
+    }
+  })
+
+  test('a revision whose payload names no source leaves it out', async () => {
+    assert.deepEqual(await revisionDetails(notice), { kind: 'revision', ...notice })
+  })
 })

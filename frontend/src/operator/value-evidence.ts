@@ -68,7 +68,9 @@ export function operatorReading(
 }
 
 /** Who a reading comes from, the Examine step or the operator, and why it is as certain as it is. */
-export function readingSource(observation: Observation) {
+export function readingSource(
+  observation: Pick<Observation, 'origin' | 'operator_edited' | 'region' | 'readings'>,
+) {
   if (observation.origin === 'operator' || observation.operator_edited) {
     return {
       source: 'You',
@@ -111,17 +113,24 @@ export function readingWords(readings: Observation['readings']) {
   return readings.text ?? readings.markings.join(' · ')
 }
 
+/** An observation as a value's sources name it. */
+export function knownObservation(
+  observation: Pick<Observation, 'id' | 'revision' | 'region' | 'readings'>,
+): KnownSources['observations'][number] {
+  return {
+    id: observation.id,
+    revision: observation.revision,
+    words: readingWords(observation.readings),
+    // Only a region of a photo has a crop; a document's lines do not.
+    crop: observation.region.kind === 'pixels',
+  }
+}
+
 /** The batch's observations and notes, as a value's sources name them. */
 export function knownSources(batch: CaptureSnapshotDto): KnownSources {
   return {
     batchId: batch.id,
-    observations: (batch.evidence_observations ?? []).map((observation) => ({
-      id: observation.id,
-      revision: observation.revision,
-      words: readingWords(observation.readings),
-      // Only a region of a photo has a crop; a document's lines do not.
-      crop: observation.region.kind === 'pixels',
-    })),
+    observations: (batch.evidence_observations ?? []).map(knownObservation),
     notes: batch.notes.map((note) => ({ id: note.id, text: note.text })),
   }
 }

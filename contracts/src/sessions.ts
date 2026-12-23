@@ -30,6 +30,7 @@ import {
   ImagesV1,
   RetainedSessionProposal,
   ProposalStaleReason,
+  ProcessingReliance,
   WebPageSource,
   StartFreshEligibility,
   statusLine,
@@ -58,6 +59,7 @@ import {
   VOCABULARY_PAGE_MAX_ENTRIES,
 } from './brief.ts'
 import {
+  CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
   LeadBatchView,
@@ -563,6 +565,11 @@ export const RevisionChange = Type.Union([
   OverrideChange,
   ValueChange,
 ])
+type ChangeKind = Static<typeof RevisionChange>['kind']
+/** What a revision's changes are about, without their values. */
+export const RevisionChangeKind = Type.Union(
+  RevisionChange.anyOf.map((change) => Type.Literal(change.properties.kind.const as ChangeKind)),
+)
 /** Who made a revision's changes: the operator, a session, or the app's Match step. */
 export const RevisionSource = Type.Union([
   object({ kind: Type.Literal('operator'), actor_id: Id }),
@@ -953,6 +960,21 @@ const CurrentObservation = object({
   visible_count: Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
   status: Type.Union([Type.Literal('active'), Type.Literal('suggested')]),
   lot_id: Type.Union([Id, Type.Null()]),
+  /** Who made the observation, and whether the operator edited it. Absent before read level 4. */
+  authorship: Type.Optional(
+    object({
+      origin: CaptureEvidenceObservation.properties.origin,
+      operator_edited: Type.Boolean(),
+    }),
+  ),
+})
+
+/** An observation a proposal relies on, as the batch holds it now. */
+const CitedObservation = object({
+  id: Id,
+  revision: Revision,
+  region: EvidenceRegion,
+  readings: EvidenceReadings,
 })
 
 /**
@@ -1007,6 +1029,10 @@ export const SessionHistoryDetails = Type.Union([
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
       object({ state: Type.Literal('stale'), reason: ProposalStaleReason }),
     ]),
+    /** The observations it relies on that are still in the batch. Absent before read level 4. */
+    cited_observations: Type.Optional(
+      Type.Array(CitedObservation, { maxItems: ProcessingReliance.properties.sources.maxItems }),
+    ),
   }),
   object({
     kind: Type.Literal('question'),
@@ -1055,6 +1081,16 @@ export const SessionHistoryDetails = Type.Union([
     kind: Type.Literal('revision'),
     fields: ProcessingFields,
     reason: Type.String({ minLength: 1, maxLength: 2048 }),
+    /** Who made the changes; absent when the item names no source, and before read level 4. */
+    revision_source: Type.Optional(RevisionSource),
+    /** The kinds of change it names, each once, in the item's order. */
+    change_kinds: Type.Optional(
+      Type.Array(RevisionChangeKind, {
+        minItems: 1,
+        maxItems: RevisionChange.anyOf.length,
+        uniqueItems: true,
+      }),
+    ),
   }),
 ])
 
@@ -1307,6 +1343,7 @@ export type SessionProposeImagesArgsDto = Static<typeof SessionProposeImagesArgs
 export type SessionToolImageDto = Static<typeof SessionToolImage>
 export type SessionRevisionV2Dto = Static<typeof SessionRevisionV2>
 export type RevisionChangeDto = Static<typeof RevisionChange>
+export type RevisionChangeKindDto = Static<typeof RevisionChangeKind>
 export type RevisionSourceDto = Static<typeof RevisionSource>
 export type SessionToolErrorDto = Static<typeof SessionToolError>
 export type SessionToolResultDto = Static<typeof SessionToolResult>

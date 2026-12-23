@@ -1,7 +1,7 @@
 import styled from 'styled-components'
 import type { SessionHistoryDetailsDto } from '@invimport/contracts'
 import { PhotoStage, SourceChip } from '#/components/ui'
-import { evidenceWords } from '#/operator/value-evidence'
+import { operatorReading, readingSource, readingWords } from '#/operator/value-evidence'
 import { ReadingMark } from '#/components/operator/ReadingMark'
 import { observationCrop } from '#/media/types'
 import { space } from '#/theme/generated/tokens'
@@ -12,6 +12,9 @@ type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']
 >
 
+/** A server from before read level 4 names no author, and its entries read as Examine's. */
+const BEFORE_AUTHORSHIP = { origin: 'agent' as const, operator_edited: false }
+
 /** An observation's crop, its reading with the source chip, and how many were visible. */
 export function ObservationReading({
   observation,
@@ -20,8 +23,9 @@ export function ObservationReading({
   observation: CurrentObservation
   batchId: string
 }) {
-  const said = evidenceWords(observation.readings)
-  const reading = observation.readings.text ?? observation.readings.markings.join(' · ')
+  const authored = { ...(observation.authorship ?? BEFORE_AUTHORSHIP), ...observation }
+  const { source, certainty, tone, why } = readingSource(authored)
+  const reading = readingWords(observation.readings)
   return (
     <Observation>
       <EntryCrop>
@@ -34,17 +38,16 @@ export function ObservationReading({
       </EntryCrop>
       <span>
         {reading}{' '}
-        {/* TODO(#1106): a corrected reading still reads Examine; history has no origin. */}
         <ReadingMark
           readings={observation.readings}
-          operator={false}
+          operator={operatorReading(authored)}
           chip={
             <SourceChip
-              source={said.kind ? `Examine · ${said.kind}` : 'Examine'}
-              certainty={said.certainty ?? 'Read from the photo'}
-              tone={said.tone}
+              source={source}
+              certainty={certainty}
+              tone={tone}
               value={reading}
-              why="What the agent read in this region."
+              why={why}
             />
           }
         />

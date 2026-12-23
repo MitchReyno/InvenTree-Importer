@@ -123,7 +123,12 @@ async function observationsById(client: PoolClient, batchId: string, ids: Set<st
     return new Map<string, Omit<CurrentObservation, 'evidence_id'>>()
   }
   const rows = await observationsWithLot(client, batchId, ids)
-  return new Map(rows.rows.map((row) => [row.id, row]))
+  return new Map(
+    rows.rows.map(({ origin, operator_edited, ...row }) => [
+      row.id,
+      { ...row, authorship: { origin, operator_edited } },
+    ]),
+  )
 }
 
 /** Every evidence version of the batch with its item's label and whether the item is removed. */
@@ -559,6 +564,18 @@ function valueObservations(proposal: RetainedSessionProposalDto) {
   )
 }
 
+/** The observations a proposal relies on that the batch still has, as it holds them now. */
+function citedObservations(resolved: Resolved, proposal: RetainedSessionProposalDto) {
+  const cited = new Set(
+    proposal.relies_on.sources.flatMap((source) =>
+      source.kind === 'evidence_observation' ? [source.evidence_observation_id] : [],
+    ),
+  )
+  return (resolved.context.capture.evidence_observations ?? [])
+    .filter((observation) => cited.has(observation.id))
+    .map(({ id, revision, region, readings }) => ({ id, revision, region, readings }))
+}
+
 /** A value's observation: its photo page and its region on the map, or a gone link. */
 function observationLinks(resolved: Resolved, id: string): SessionHistoryLinkDto[] {
   const current = currentObservation(resolved, id)
@@ -639,7 +656,13 @@ function proposalEntry(resolved: Resolved, item: OutboxOf<'proposal'>): Built {
       ...sourceLinks(resolved, proposal.value),
       ...questions,
     ],
-    details: { kind: 'proposal', proposal_id: proposal.id, proposal: proposal.value, currentness },
+    details: {
+      kind: 'proposal',
+      proposal_id: proposal.id,
+      proposal: proposal.value,
+      currentness,
+      cited_observations: citedObservations(resolved, proposal.value),
+    },
   }
 }
 
@@ -795,6 +818,21 @@ function evidenceEntry(
   }
 }
 
+/** What a revision told the session. The earlier payload names no source and no changes. */
+function revisionDetails(payload: InboxOf<'revision'>['payload']): SessionHistoryDetailsDto {
+  return {
+    kind: 'revision',
+    fields: payload.fields,
+    reason: payload.reason,
+    ...('source' in payload
+      ? {
+          revision_source: payload.source,
+          change_kinds: [...new Set(payload.changes.map((change) => change.kind))],
+        }
+      : {}),
+  }
+}
+
 function outboxEntry(resolved: Resolved, item: SessionOutboxItemDto): Built {
   switch (item.kind) {
     case 'status':
@@ -855,7 +893,7 @@ function inboxEntry(
         who: 'app',
         summary: oneLine(`Revision: ${item.payload.reason}`),
         links: [],
-        details: { kind: 'revision', fields: item.payload.fields, reason: item.payload.reason },
+        details: revisionDetails(item.payload),
       }
   }
 }
