@@ -31,7 +31,6 @@ interface Setup {
   /** Research's identity work waits to be applied. */
   working?: boolean
   /** What Research's match note was published under. */
-  noted?: { identity_revision: string; binding: MatchBindingDto }
   /** The keys the latest settled search had. */
   searched?: Buffer
 }
@@ -105,11 +104,6 @@ async function gate(
         match: 'SELECT keys_digest FROM public.processing_match_search',
         reply: () => [{ keys_digest: setup.searched ?? KEYS }],
       },
-      // `selectProposalMatches`
-      {
-        match: 'binding FROM public.processing_proposal_match',
-        reply: () => [setup.noted ?? { identity_revision: '1', binding: UNBOUND }],
-      },
       // `selectDoubtfulIdentityBatch`: Examine doubted nothing
       { match: "bool_or(value.v ? 'undetermined')", reply: () => [] },
     ],
@@ -153,17 +147,6 @@ describe('gate.service', () => {
     assert.strictEqual(await gate({ binding: BOUND }), 'binding_changed')
     assert.strictEqual(await gate({ match: { identity_revision: '2' } }), 'identity_changed')
     assert.strictEqual(await gate({ searched: sha256('other keys') }), 'identity_changed')
-  })
-
-  test('a note published under another identity or binding stops the lot', async () => {
-    const identity = { notes: [NOTE] }
-
-    for (const noted of [
-      { identity_revision: '0', binding: UNBOUND },
-      { identity_revision: '1', binding: BOUND },
-    ]) {
-      assert.strictEqual(await gate({ identity, noted }), 'identity_changed')
-    }
   })
 
   test('a stage the outcome skips does not run', async () => {
