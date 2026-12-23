@@ -5,10 +5,8 @@ x-planning:
   type: Improvement
   priority: High
   size: XL
-  decision: Planned
+  decision: Done
   conditions: BI-035 (`route-frontend-through-intake-api`) is Done. None otherwise.
-  evidence: Planned — proposal, specs, design and tasks are drafted; no
-    implementation yet.
   prerequisites:
     - bi-035-route-frontend-through-intake-api
   intent: Settings › Agents saves each control as it changes and each credential
@@ -23,5 +21,12 @@ x-planning:
     models for a setup token in place of the built-in list. API keys move from
     the worker environment into the agent VM, and an app-wide strip warns when
     no provider, or the default provider, can run agents.
+  delivery:
+    mergedImplementation: "#1135"
+    acceptance: The last feature PR; the earlier ones are named in notes.md. Every
+      credential route was checked, saved and used for turns on the real agent
+      VM, refused keys were refused, and a running Codex turn survived a sign-in
+      swap. The Claude token swap and the rest of the model list check are left
+      to issue 1200.
   id: BI-040
   previousName: save-agent-settings-together

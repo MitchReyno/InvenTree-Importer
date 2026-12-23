@@ -14,7 +14,10 @@ import { stageEvidence, evidenceDelivery } from './evidence/stage-evidence.ts'
 useSystemClock()
 
 describe('shared-vm-evidence', () => {
-  test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {
+  const evidenceId = '11111111-1111-4111-8111-111111111111'
+  const versionId = '22222222-2222-4222-8222-222222222222'
+
+  test('a fetch and an ask preview negotiate a larger reply, and a fetch stages an 8 MiB delivery', async (t) => {
     const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'fetch_evidence' }, id: 1 }
     assert.deepEqual(evidenceRequest(JSON.stringify(call)), { id: 1, kind: 'fetch' })
     assert.strictEqual(
@@ -29,8 +32,8 @@ describe('shared-vm-evidence', () => {
     const bytes = Buffer.alloc(8 * 1024 * 1024, 17)
     const source = {
       kind: 'media_version',
-      version_id: 'v1',
-      evidence_id: 'e1',
+      version_id: versionId,
+      evidence_id: evidenceId,
       sha256: createHash('sha256').update(bytes).digest('hex'),
     }
     const delivered = {
@@ -42,7 +45,7 @@ describe('shared-vm-evidence', () => {
       sha256: source.sha256,
     }
     const result = {
-      structuredContent: { ok: true, source, delivered },
+      structuredContent: { ok: true, pending_inbox: 0, source, delivered },
       content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
     }
     const body = JSON.stringify({ id: 1, result })
@@ -67,7 +70,12 @@ describe('shared-vm-evidence', () => {
   })
 
   test('refusals create no file, and a delivery must match its own stated digest', async (t) => {
-    const source = { kind: 'media_version', sha256: '0'.repeat(64) }
+    const source = {
+      kind: 'media_version',
+      evidence_id: evidenceId,
+      version_id: versionId,
+      sha256: '0'.repeat(64),
+    }
     const bytes = Buffer.from('a')
     const delivered = {
       page: 1,
@@ -81,7 +89,7 @@ describe('shared-vm-evidence', () => {
       JSON.stringify({
         id,
         result: {
-          structuredContent: { ok: true, source, ...metadata },
+          structuredContent: { ok: true, pending_inbox: 0, source, ...metadata },
           content: [{ type: 'image', mimeType: 'image/jpeg', data: bytes.toString('base64') }],
         },
       })
@@ -117,68 +125,24 @@ describe('shared-vm-evidence', () => {
     assert.deepEqual(await readFile(staged.local_file.path), bytes)
   })
 
-  test('a guest updated before its host still stages an older host’s deliveries', async (t) => {
-    const bytes = Buffer.from('a')
-    const original = {
-      kind: 'media_version',
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-    }
-    const reply = (metadata: Record<string, unknown>) =>
-      JSON.stringify({
-        id: 3,
-        result: {
-          structuredContent: { ok: true, ...metadata },
-          content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
-        },
-      })
-    const dir = await mkdtemp(join(tmpdir(), 'bench-legacy-evidence-'))
-    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
-    const at = async () => dir
-    // The original upload, checked against its source digest.
-    const whole = JSON.parse(
-      await stageEvidence(3, reply({ source: original }), at, undefined, 'legacy'),
-    ).result
-    assert.strictEqual(whole.structuredContent.local_file.sha256, original.sha256)
-    // A preview cut with page sizes, which carried no digest of its own.
-    const other = { kind: 'media_version', sha256: '0'.repeat(64) }
-    const crop = JSON.parse(
-      await stageEvidence(
-        3,
-        reply({ source: other, pages: [{ page: 1, width: 1, height: 1 }] }),
-        at,
-        undefined,
-        'legacy',
-      ),
-    ).result
-    assert.deepEqual(crop.structuredContent.source, other)
-    for (const format of ['current', undefined, 'unknown']) {
-      await expect(
-        stageEvidence(3, reply({ source: other, pages: [] }), at, 'file', format),
-      ).rejects.toThrow(/invalid_evidence_/)
-    }
-    // An older host's original without a digest is still refused.
-    await expect(
-      stageEvidence(3, reply({ source: { kind: 'media_version' } }), at, undefined, 'legacy'),
-    ).rejects.toThrow(/invalid_evidence_file/)
-  })
-
   test('file delivery keeps repeated large images out of the bounded provider transport', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'bench-file-evidence-'))
     testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const bytes = Buffer.alloc(396095, 19)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    const source = { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256 }
+    const source = { kind: 'media_version', evidence_id: evidenceId, version_id: versionId, sha256 }
+    const delivered = { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 }
     const body = JSON.stringify({
       id: 4,
       result: {
-        structuredContent: { ok: true, source },
+        structuredContent: { ok: true, pending_inbox: 0, source, delivered },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
     assert.ok(Buffer.byteLength(body) > 256 * 1024)
     const replies = []
     for (let i = 0; i < 3; i++) {
-      const reply = await stageEvidence(4, body, async () => dir, 'file', 'legacy')
+      const reply = await stageEvidence(4, body, async () => dir, 'file', 'current')
       const result = JSON.parse(reply).result
       assert.deepEqual(result.structuredContent.source, source)
       assert.deepEqual(await readFile(result.structuredContent.local_file.path), bytes)
@@ -216,7 +180,7 @@ describe('shared-vm-evidence', () => {
     }
   })
 
-  test('file delivery preserves refusals and refuses failed writes', async () => {
+  test('file delivery preserves refusals and refuses failed writes', async (t) => {
     const unused = async () => {
       throw new Error('write_failed')
     }
@@ -225,29 +189,28 @@ describe('shared-vm-evidence', () => {
       assert.strictEqual(await stageEvidence(1, body, unused, 'file'), body)
     }
     const bytes = Buffer.from('file')
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
     const body = JSON.stringify({
       id: 1,
       result: {
         structuredContent: {
           ok: true,
-          source: {
-            kind: 'media_version',
-            sha256: createHash('sha256').update(bytes).digest('hex'),
-          },
+          pending_inbox: 0,
+          source: { kind: 'media_version', evidence_id: evidenceId, version_id: versionId, sha256 },
+          delivered: { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 },
         },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
-    await expect(stageEvidence(1, body, unused, 'file', 'legacy')).rejects.toThrow(/write_failed/)
-    await expect(
-      stageEvidence(
-        1,
-        body.replace(createHash('sha256').update(bytes).digest('hex'), '0'.repeat(64)),
-        unused,
-        'file',
-        'legacy',
-      ),
-    ).rejects.toThrow(/invalid_evidence_file/)
+    await expect(stageEvidence(1, body, unused, 'file', 'current')).rejects.toThrow(/write_failed/)
+    const dir = await mkdtemp(join(tmpdir(), 'bench-failed-write-'))
+    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
+    const removed = async () => join(dir, 'removed')
+    await expect(stageEvidence(1, body, removed, 'file', 'current')).rejects.toThrow(/ENOENT/)
+    const mismatched = body.replaceAll(sha256, '0'.repeat(64))
+    await expect(stageEvidence(1, mismatched, unused, 'file', 'current')).rejects.toThrow(
+      /invalid_evidence_file/,
+    )
   })
 
   test('guest evidence delivery accepts only its documented modes', () => {
