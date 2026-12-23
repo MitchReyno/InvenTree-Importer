@@ -14,7 +14,6 @@ import { appendEvent } from '#/db/authority.ts'
 import { fail } from '#/processing/model.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
-import { selectItemInSession } from './session-spans.repository.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
 import {
   jobMembership,
@@ -58,7 +57,10 @@ export interface InboxSubmission {
   payload: InboxEntry['payload']
   /** True for a browser whose write contract this server doesn't support: replay only. */
   receiptOnly?: boolean
-  /** The session the item is for, which must read the lot's lineage now (`readsLot`). */
+  /**
+   * The session a chat message is for, which must read the lot's lineage now (`readsLot`). It is
+   * stored on the item, so no other session is given it unless Start fresh moves it there.
+   */
   attemptId?: string
 }
 
@@ -118,10 +120,7 @@ export async function appendSessionInbox(
       existing[0].kind === submission.kind &&
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
-    // A send that names its session replays only to that session's item.
-    const sameSession =
-      !submission.attemptId ||
-      (await inSession(client, submission.lineageId, submission.attemptId, existing[0].createdAt))
+    const sameSession = existing[0].expectedAttemptId === (submission.attemptId ?? null)
     if (!same || !sameSession) {
       // An outdated tab gets only an exact receipt; anything else tells it to reload.
       fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
@@ -131,7 +130,6 @@ export async function appendSessionInbox(
   if (submission.receiptOnly) {
     fail('update_required', 409)
   }
-  // TODO(#459): the named session is checked here but not stored, so delivery follows the lot.
   const refusal = await inboxRefusal(
     client,
     submission.lineageId,
@@ -172,6 +170,7 @@ export async function appendSessionInbox(
       payload: submission.payload,
       idempotencyKey: submission.idempotencyKey,
       actorId: submission.actorId,
+      expectedAttemptId: submission.attemptId ?? null,
     })
   }
   if (publish) {
@@ -188,7 +187,10 @@ export async function lockInboxBatch(client: PoolClient, lineageId: string) {
   await lockLineageBatch(client, lineageId)
 }
 
-/** Records group instruction items as given to their session, so an ungroup can't withdraw them. */
+/**
+ * Records items as given to their session: a group's instruction, so an ungroup can't withdraw it,
+ * and a message naming its session, so Start fresh can't give it to a second one.
+ */
 export async function releaseInboxItems(client: PoolClient, itemIds: readonly string[]) {
   if (!itemIds.length) {
     return
@@ -253,9 +255,10 @@ export async function ackedSeq(client: PoolClient, lineageId: string) {
   return rows[0]?.ackedSeq ?? 0n
 }
 
-/** Items after the acknowledged cursor; they stay pending until a later cursor passes them. */
-export async function pendingSessionInbox(client: PoolClient, lineageId: string) {
-  const rows = await selectPendingCount(client, lineageId, await ackedSeq(client, lineageId))
+/** Session `reader`'s items after the acknowledged cursor; they stay pending until a later cursor passes them. */
+export async function pendingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
   return Number(rows[0]?.pending ?? 0)
 }
 
@@ -272,6 +275,8 @@ export type InboxAcknowledgement = 'unchanged' | 'cursor' | 'modes'
 export async function acknowledgeSessionInbox(
   client: PoolClient,
   lineageId: string,
+  /** The session acknowledging. */
+  reader: string,
   upTo: bigint,
 ): Promise<InboxAcknowledgement> {
   const newest = await selectLastSeq(client, lineageId)
@@ -295,6 +300,7 @@ export async function acknowledgeSessionInbox(
     fromSeq: previous,
     toSeq: acknowledge,
     ackedAt,
+    attemptId: reader,
   })
   // A `match` item's mode applies in the commit that acknowledges it.
   const modes = await applyAcknowledgedModes(client, lineageId, previous, acknowledge)
@@ -307,10 +313,15 @@ export async function acknowledgeSessionInbox(
  * be told.
  * The caller holds the batch's share lock (`lockInboxBatch`), as the items returned are given.
  */
-export async function readSessionInbox(client: PoolClient, lineageId: string, afterSeq: bigint) {
-  const acknowledged = await acknowledgeSessionInbox(client, lineageId, afterSeq)
+export async function readSessionInbox(
+  client: PoolClient,
+  lineageId: string,
+  reader: string,
+  afterSeq: bigint,
+) {
+  const acknowledged = await acknowledgeSessionInbox(client, lineageId, reader, afterSeq)
   const acked = await ackedSeq(client, lineageId)
-  const rows = await selectDeliverableItems(client, lineageId, acked, INBOX_READ_LIMIT)
+  const rows = await selectDeliverableItems(client, lineageId, reader, acked, INBOX_READ_LIMIT)
   await releaseInboxItems(
     client,
     rows.map((row) => row.id),
@@ -328,8 +339,13 @@ export async function readSessionInbox(client: PoolClient, lineageId: string, af
   return { items, acknowledged }
 }
 
-export async function sessionInboxItem(client: PoolClient, lineageId: string, itemId: string) {
-  const rows = await selectInboxItem(client, lineageId, itemId)
+export async function sessionInboxItem(
+  client: PoolClient,
+  lineageId: string,
+  reader: string,
+  itemId: string,
+) {
+  const rows = await selectInboxItem(client, lineageId, reader, itemId)
   return rows[0]
 }
 
@@ -363,10 +379,4 @@ async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
   const row = rows[0]
 
   return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
-}
-
-/** Whether the lot's own item, created at `createdAt`, belongs to session `attemptId`. */
-async function inSession(client: PoolClient, jobId: string, attemptId: string, createdAt: Date) {
-  const rows = await selectItemInSession(client, jobId, attemptId, createdAt)
-  return rows.rows[0].held
 }

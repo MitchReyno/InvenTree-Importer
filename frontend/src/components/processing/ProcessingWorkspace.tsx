@@ -12,7 +12,7 @@ import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, pendingSendKey } from '#/processing/pending-sends'
+import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -997,7 +997,7 @@ export function ProcessingWorkspace({
     if (sessionJobId) {
       // The drawer's draft, and one typed before its session was pinned.
       new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
-        clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId, attempt)}`),
+        clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
       )
     }
     drawerRestore?.disarm()

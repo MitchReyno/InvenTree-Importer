@@ -241,6 +241,7 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
           payload: value,
           idempotency_key: key,
           actor_id: null,
+          expected_attempt_id: null,
           created_at: '2026-01-01 00:00:00+00',
         })
         return []

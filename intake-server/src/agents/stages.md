@@ -108,7 +108,7 @@ They grant no citation and record nothing. Each `/7` stage gets its own, as "Sta
 
 During an active turn a group may acknowledge a hold or departure notice while earlier drawer chat stays unread. Both delivery paths record controls through `processing_group_control_cursor`. A parked group still needs a runnable member to wake.
 
-A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30).
+A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30), except chat that names a session, which [stays with that session](tools/README.md).
 The group's lineage carries only group items: `lot_left`, `match_hold` and chat sent to the session. Batch instructions reach the conversation once per lot.
 
 - **Capability** (`tools/capability.service.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
@@ -153,7 +153,7 @@ The item is a system relay with no actor, because the runner and writer roles th
 The session supervisor also relays any live session's missing latest instructions on every pass (`deliverMissingInstructions`), so an instruction saved while delivery failed still arrives; it share-locks the batches in id order before reading their latest instructions, so a save in progress is waited for and Pause all, which locks in the same order, cannot deadlock with it.
 A running session reads it as it works and a queued one when it starts; a waiting, finished or interrupted one has an unread item, so the wake sweep resumes it to apply it.
 
-A `/7` session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions for `/7` lineages, and ungrouping withdraws any such item not yet given to a `/7` session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release` and stays).
+A `/7` session gets only the batch's and live groups' instructions, as its brief lists them: the relay skips a retired (ungrouped) group's instructions for `/7` lineages, and ungrouping withdraws any such item not yet given to a `/7` session (an item returned by `read_inbox` or handed to the provider is recorded in `agent_session_inbox_release`, as chat that names a session is, and stays).
 A withdrawn item stays in the inbox, recorded in `agent_session_inbox_withdrawal` (migration `0039`), and every reader of pending items skips it, so it is never delivered and wakes nothing.
 Sessions of earlier inputs keep every group's latest instruction.
 

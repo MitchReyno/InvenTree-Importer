@@ -69,10 +69,7 @@ export async function groupPendingInbox(
   }
   let pending = 0
   for (const lane of deliveryLanes(lineages)) {
-    const [row] = await selectLanePendingCount(
-      client,
-      await laneFilter(client, group.lineageId, lane),
-    )
+    const [row] = await selectLanePendingCount(client, await laneFilter(client, group, lane))
     pending += row.total
   }
   return pending
@@ -116,7 +113,7 @@ export async function resumeOwed(
 ) {
   const pending = group
     ? await groupNeedsWake(client, group, prepared)
-    : (await pendingSessionInbox(client, lineageId)) > 0
+    : (await pendingSessionInbox(client, lineageId, attemptId)) > 0
   return pending || (await turnOwed(client, attemptId, group, prepared))
 }
 
@@ -145,14 +142,14 @@ export async function resumeWithdrawn(
     !openingOwed &&
     (group
       ? (await groupPendingInbox(client, group, false, prepared)) === 0
-      : await withdrawnOnly(client, session.jobId)) &&
+      : await withdrawnOnly(client, session.jobId, session.attemptId)) &&
     !(await turnOwed(client, session.attemptId, group, prepared))
   )
 }
 
-/** Whether every item above the lineage's cursor was withdrawn, and there is at least one. */
-async function withdrawnOnly(client: PoolClient, lineageId: string) {
-  const rows = await selectWithdrawnOnly(client, lineageId)
+/** Whether every item above the cursor for this session was withdrawn, and there is at least one. */
+async function withdrawnOnly(client: PoolClient, lineageId: string, attemptId: string) {
+  const rows = await selectWithdrawnOnly(client, lineageId, attemptId)
   return rows.rows[0]?.withdrawn === true
 }
 
@@ -163,16 +160,21 @@ function deliveryLanes(lineages: readonly string[]) {
   return lineages.length === 1 ? [CONTROLS] : [CONTROLS, ...lineages]
 }
 
+/** The group session reading its lanes. */
+type GroupReader = Pick<LotGroup, 'attemptId' | 'lineageId'>
+
 /** The lane's read, with the cursor a lot lane's items are counted from. */
 async function laneFilter(
   client: PoolClient,
-  groupId: string,
+  group: GroupReader,
   lane: string,
   lastGiven?: bigint,
 ): Promise<LaneFilter> {
+  const groupId = group.lineageId
   const controls = lane === CONTROLS
   const lineageId = controls ? groupId : lane
   return {
+    reader: group.attemptId,
     groupId,
     lineageId,
     controls,
@@ -184,26 +186,28 @@ async function laneFilter(
 
 async function nextItems(
   client: PoolClient,
-  groupId: string,
+  group: GroupReader,
   lane: string,
   limit: number,
   lastGiven?: bigint,
 ) {
-  return selectLaneItems(client, await laneFilter(client, groupId, lane, lastGiven), limit)
+  return selectLaneItems(client, await laneFilter(client, group, lane, lastGiven), limit)
 }
 
 export async function acknowledgeGroupLane(
   client: PoolClient,
-  groupId: string,
+  group: GroupReader,
   lane: string,
   upTo: bigint,
   holdsLot: boolean,
 ): Promise<InboxAcknowledgement> {
   if (lane === CONTROLS) {
-    const result = await upsertGroupLaneCursor(client, groupId, upTo.toString())
+    const result = await upsertGroupLaneCursor(client, group.lineageId, upTo.toString())
     return result.rowCount ? 'cursor' : 'unchanged'
   }
-  return lane === groupId || holdsLot ? acknowledgeSessionInbox(client, lane, upTo) : 'unchanged'
+  return lane === group.lineageId || holdsLot
+    ? acknowledgeSessionInbox(client, lane, group.attemptId, upTo)
+    : 'unchanged'
 }
 
 export class GroupDeliveries {
@@ -260,7 +264,7 @@ export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries:
     await lockLineageBatch(client, group.lineageId)
     const lineages = await deliveryLineages(client, group, true)
     for (const lane of deliveryLanes(lineages)) {
-      const [row] = await nextItems(client, group.lineageId, lane, 1, deliveries.lastGiven(lane))
+      const [row] = await nextItems(client, group, lane, 1, deliveries.lastGiven(lane))
       if (!row) {
         continue
       }
@@ -353,7 +357,7 @@ function decodeReadToken(text: string, attemptId: string, key: string): GroupRea
  */
 export async function readGroupInbox(
   client: PoolClient,
-  group: { attemptId: string; lineageId: string },
+  group: GroupReader,
   lineages: readonly string[],
   lots: ReadonlyMap<string, string>,
   readToken: string | undefined,
@@ -367,7 +371,7 @@ export async function readGroupInbox(
     for (const [lineageId, seq] of Object.entries(token.given)) {
       const lane = await acknowledgeGroupLane(
         client,
-        group.lineageId,
+        group,
         lineageId,
         BigInt(seq),
         lots.has(lineageId),
@@ -383,12 +387,7 @@ export async function readGroupInbox(
     if (items.length >= INBOX_READ_LIMIT) {
       break
     }
-    const rows = await nextItems(
-      client,
-      group.lineageId,
-      lineageId,
-      INBOX_READ_LIMIT - items.length,
-    )
+    const rows = await nextItems(client, group, lineageId, INBOX_READ_LIMIT - items.length)
     await releaseInboxItems(
       client,
       rows.map((row) => row.id),

@@ -13,6 +13,8 @@ import { continuationFor } from '@invimport/contracts/testing'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
 export const H = {
+  otherJob: '30000000-0000-4000-8000-000000000033',
+  otherLot: '20000000-0000-4000-8000-000000000022',
   batch: '10000000-0000-4000-8000-000000000001',
   lot: '20000000-0000-4000-8000-000000000002',
   job: '30000000-0000-4000-8000-000000000003',

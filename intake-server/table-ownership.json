@@ -18,6 +18,7 @@
         "agent_session_cursor",
         "agent_session_failure",
         "agent_session_inbox",
+        "agent_session_inbox_handover",
         "agent_session_inbox_release",
         "agent_session_inbox_withdrawal",
         "agent_session_outbox",
@@ -261,6 +262,11 @@
     "executor_origin_listener": {
       "migration": "0065_effects_cutover.sql",
       "reads": [],
+      "writes": []
+    },
+    "inbox_item_reads": {
+      "migration": "0091_named_session_chat.sql",
+      "reads": ["agent_session_inbox_handover"],
       "writes": []
     },
     "processing_match_binding": {
@@ -517,32 +523,32 @@
         "owner": "agents",
         "file": "src/agents/tools/inbox.repository.ts",
         "name": "deliverableInboxItem",
-        "fingerprint": "15e155e7068e5d94"
+        "fingerprint": "b88abf4f6de82b73"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "129e42e8906f2bf4",
+          "fingerprint": "0ff55691e6f5e13c",
           "count": 1
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectDeliverableItems",
-          "fingerprint": "a856a04162b10a99",
-          "count": 1
-        },
-        {
-          "file": "src/agents/tools/inbox.repository.ts",
-          "function": "selectDeliverableAfter",
-          "fingerprint": "db87a5ebdc0e997a",
+          "fingerprint": "1471dfa4266eb474",
           "count": 1
         },
         {
           "file": "src/agents/tools/inbox.repository.ts",
           "function": "selectPendingCount",
-          "fingerprint": "eede0f68a0ed67ae",
+          "fingerprint": "16949ba109ef817d",
+          "count": 1
+        },
+        {
+          "file": "src/agents/tools/inbox.repository.ts",
+          "function": "selectDeliverableAfter",
+          "fingerprint": "3139e5d27a49476e",
           "count": 1
         }
       ]
@@ -582,13 +588,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "64860ca446df2426",
-          "count": 1
-        },
-        {
-          "file": "src/agents/tools/session-spans.repository.ts",
-          "function": "selectItemInSession",
-          "fingerprint": "78fcfcb9327047e1",
+          "fingerprint": "ae77ff131c6093d0",
           "count": 1
         }
       ]
@@ -668,7 +668,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingLineages",
-          "fingerprint": "129e42e8906f2bf4",
+          "fingerprint": "0ff55691e6f5e13c",
           "count": 1
         }
       ]
@@ -1323,7 +1323,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "64860ca446df2426",
+          "fingerprint": "ae77ff131c6093d0",
           "count": 1
         }
       ]
@@ -1534,7 +1534,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "129e42e8906f2bf4",
+      "fingerprint": "0ff55691e6f5e13c",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1727,7 +1727,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "e5880d81e472a7b9",
+      "fingerprint": "82cc8fbbfe2aa4f2",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1735,6 +1735,7 @@
         "agent_session": "agents",
         "agent_session_cursor": "agents",
         "agent_session_inbox": "agents",
+        "agent_session_inbox_handover": "agents",
         "agent_session_inbox_withdrawal": "agents",
         "capture_batch": "capture",
         "command": "db",
@@ -1907,11 +1908,12 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "64860ca446df2426",
+      "fingerprint": "ae77ff131c6093d0",
       "count": 1,
       "access": "read",
       "tables": {
         "agent_session_inbox": "agents",
+        "agent_session_inbox_handover": "agents",
         "agent_session_inbox_release": "agents",
         "agent_session_inbox_withdrawal": "agents",
         "agent_session_outbox": "agents",
@@ -1921,7 +1923,22 @@
         "processing_lot_group": "processing",
         "processing_proposal": "processing"
       },
-      "reason": "Reads one page of a job's inbox and outbox rows across the sessions its lot shared, placing each lot item in the session it was sent to, so the history page orders both streams together."
+      "reason": "Reads one page of a job's inbox and outbox rows across the sessions its lot shared, placing each lot item in the session it was sent to and those it was moved to, so the history page orders both streams together."
+    },
+    {
+      "file": "src/agents/tools/history.repository.ts",
+      "fingerprint": "ced8efbd40655c42",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_transition": "processing"
+      },
+      "reason": "Reads every lot of one session with its sealed input and how the lot's session before it ended, so a page read through any lot opens with the same briefs."
     },
     {
       "file": "src/agents/tools/inbox.repository.ts",
@@ -2274,6 +2291,20 @@
       "access": "read",
       "tables": { "agent_session": "agents", "processing_attempt_lot": "processing" },
       "reason": "Reads how many earlier attempts with a session each job took part in, joining its memberships to their sessions, so the session history counts what the snapshot shows."
+    },
+    {
+      "file": "src/processing/attempts/attempt-lots.repository.ts",
+      "fingerprint": "ddc9a7c4b3cf476f",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads which session reads each lot's messages now, or the queue entry it waits in, from the lot, its attempt and that session's state together."
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",

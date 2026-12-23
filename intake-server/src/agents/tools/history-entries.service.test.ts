@@ -125,6 +125,7 @@ describe('history entries', () => {
       jobs: new Map([[job.id, job]]),
       capture,
       ackedSeq: new Map([[job.id, 2n]]),
+      viewer: null,
     }
     const batch = batchRows(questions)
     const client = await batch.pool.connect()

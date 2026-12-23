@@ -46245,6 +46245,33 @@
                         "read": {
                           "type": "boolean"
                         },
+                        "undelivered": {
+                          "anyOf": [
+                            {
+                              "const": "not_delivered",
+                              "type": "string"
+                            },
+                            {
+                              "const": "unconfirmed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "moved_from": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        "moved_to": {
+                          "anyOf": [
+                            {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "details": {
                           "anyOf": [
                             {
@@ -49952,6 +49979,33 @@
                     "read": {
                       "type": "boolean"
                     },
+                    "undelivered": {
+                      "anyOf": [
+                        {
+                          "const": "not_delivered",
+                          "type": "string"
+                        },
+                        {
+                          "const": "unconfirmed",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "moved_from": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "moved_to": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "details": {
                       "anyOf": [
                         {
@@ -51163,6 +51217,98 @@
                   "minimum": 0,
                   "maximum": 100000,
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "lot_briefs": {
+            "minItems": 2,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "job_id",
+                "lot_id",
+                "sections"
+              ],
+              "properties": {
+                "job_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "lot_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "sections": {
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "count"
+                    ],
+                    "properties": {
+                      "name": {
+                        "anyOf": [
+                          {
+                            "const": "batch",
+                            "type": "string"
+                          },
+                          {
+                            "const": "human",
+                            "type": "string"
+                          },
+                          {
+                            "const": "asked",
+                            "type": "string"
+                          },
+                          {
+                            "const": "evidence",
+                            "type": "string"
+                          },
+                          {
+                            "const": "match",
+                            "type": "string"
+                          },
+                          {
+                            "const": "observations",
+                            "type": "string"
+                          },
+                          {
+                            "const": "lots",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parts",
+                            "type": "string"
+                          },
+                          {
+                            "const": "identity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "vocabulary",
+                            "type": "string"
+                          },
+                          {
+                            "const": "keep_out",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "count": {
+                        "minimum": 0,
+                        "maximum": 100000,
+                        "type": "integer"
+                      }
+                    }
+                  }
                 }
               }
             }

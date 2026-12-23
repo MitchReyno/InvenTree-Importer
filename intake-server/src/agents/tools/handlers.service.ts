@@ -647,7 +647,14 @@ async function requireDeliveredSources(
         refuse('source_not_delivered', 'A relied-on source was not delivered to this session.')
       }
     } else if (source.kind === 'inbox_item') {
-      if (!(await sessionInboxItem(client, principal.lineageId!, source.inbox_item_id))) {
+      if (
+        !(await sessionInboxItem(
+          client,
+          principal.lineageId!,
+          principal.attemptId,
+          source.inbox_item_id,
+        ))
+      ) {
         refuse('source_not_delivered', 'A relied-on inbox item does not belong to this session.')
       }
     } else if (source.kind === 'proposal') {
@@ -1859,7 +1866,7 @@ export function sessionTools(context: SessionToolContext) {
           ]
           const known = await Promise.all(
             replyLineages.map((lineageId) =>
-              sessionInboxItem(client, lineageId, reply.inbox_item_id),
+              sessionInboxItem(client, lineageId, principal.attemptId, reply.inbox_item_id),
             ),
           )
           if (!known.some(Boolean)) {
@@ -1919,7 +1926,12 @@ export function sessionTools(context: SessionToolContext) {
             }
             return ok(client, principal, { items: grouped.items, read_token: grouped.readToken })
           }
-          const read = await readSessionInbox(client, principal.lineageId!, BigInt(after_seq))
+          const read = await readSessionInbox(
+            client,
+            principal.lineageId!,
+            principal.attemptId,
+            BigInt(after_seq),
+          )
           // An open drawer or session page shows which inputs the session has read; an applied
           // `match` mode changed Processing state too.
           if (read.acknowledged !== 'unchanged') {

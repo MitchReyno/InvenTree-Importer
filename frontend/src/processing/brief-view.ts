@@ -87,9 +87,10 @@ function plural(count: number, one: string, many = `${one}s`) {
 
 /**
  * The collapsed line of a brief: what the session started from, with the counts its brief was
- * sealed with. They describe the brief at the start, not the batch now.
+ * sealed with. They describe the brief at the start, not the batch now. Briefs of several lots
+ * say how many; one lot's brief among them starts with its `lot` instead.
  */
-export function briefRefSummary(ref: SessionHistoryBriefRefDto) {
+export function briefRefSummary(ref: SessionHistoryBriefRefDto, lot?: string) {
   const count = (name: SessionHistoryBriefRefDto['sections'][number]['name']) =>
     ref.sections.find((section) => section.name === name)?.count ?? 0
 
@@ -102,7 +103,9 @@ export function briefRefSummary(ref: SessionHistoryBriefRefDto) {
     asked > 0 ? `${plural(asked, 'question')} already asked` : null,
   ]
   const from = ref.stage === 'examine' ? 'the batch' : 'Examine’s findings'
-  return ['Brief at start', from, ...parts.filter((part) => part !== null)].join(' · ')
+  const start = lot === undefined ? ['Brief at start', from] : [lot]
+  const lots = ref.lot_briefs ? [plural(ref.lot_briefs.length, 'lot')] : []
+  return [...start, ...lots, ...parts.filter((part) => part !== null)].join(' · ')
 }
 
 /**
@@ -160,7 +163,7 @@ export function regionWords(region: Region) {
   return `${region.width}×${region.height} px at ${region.x}, ${region.y}`
 }
 
-/** The id of a brief's summary, the control that opens it. */
-export function briefSummaryId(attemptId: string) {
-  return `brief-summary:${attemptId}`
+/** The id of a brief card's summary, the control that opens it. */
+export function briefSummaryId(brief: string) {
+  return `brief-summary:${brief}`
 }

@@ -120,6 +120,66 @@ A running session SHALL be able to read pending items with read_inbox. Where the
 - **WHEN** the session is resumed
 - **THEN** the answer is delivered again with the same item ID, and the operator still sees exactly one answer.
 
+### Requirement: A message stays with the session it names
+
+An operator chat message that names a session SHALL be given only to that session, or to the replacement an operator's explicit Start fresh creates for it. In the transaction that replaces the session, Start fresh SHALL move the messages sent to it through that lot which it hasn't been given. For a lot that waits to be claimed again, the session that claims it is the replacement, also when the lot is queued again while it waits. A message SHALL move at most once per Start fresh, however often the request is repeated or replayed.
+
+A message the session was given but never acknowledged SHALL NOT move, because the session may have acted on it. When a session stops reading a lot any other way, such as release, failure, regrouping or an automatic requeue, its unread messages SHALL stay in its history as not delivered. No later session is given them. A message that names no session SHALL wait on the lot for whichever session reads it next.
+
+The histories of both sessions SHALL show where Start fresh moved a message. A history SHALL show a message as read only once the session it belongs to has acknowledged it.
+
+#### Scenario: The lot leaves the session
+
+- **GIVEN** an unread message sent to session A through a lot
+- **WHEN** the lot is released from A and another session claims it
+- **THEN** the new session isn't given the message, and A's history shows it as not delivered.
+
+#### Scenario: Start fresh with an unread message
+
+- **GIVEN** an unread message sent to session A through a lot, and never given to A
+- **WHEN** the operator presses Start fresh on that lot
+- **THEN** the replacement is given the message once, A's history shows that it moved, and the replacement's history shows where it came from.
+
+#### Scenario: Start fresh after an uncertain delivery
+
+- **GIVEN** a message given to session A, which stopped before acknowledging it
+- **WHEN** the operator presses Start fresh
+- **THEN** the replacement isn't given the message, and A's history shows that it was given but not confirmed.
+
+#### Scenario: Start fresh on one lot of a group
+
+- **GIVEN** a group session with an unread message sent through lot A and another through lot B
+- **WHEN** the operator presses Start fresh on lot A
+- **THEN** only lot A's message moves. Lot B's stays with the group session, which is given it while it holds lot B.
+
+#### Scenario: The restarted lot ends before a session claims it
+
+- **GIVEN** a message Start fresh moved, whose lot is cancelled or fails before any session claims it
+- **WHEN** the operator opens the replaced session's history
+- **THEN** the message shows as not delivered. Pressing Start fresh again on a lot that failed moves it to the next replacement.
+
+#### Scenario: Retry after the session was replaced
+
+- **GIVEN** a message accepted for session A with idempotency key K, and A since replaced by B
+- **WHEN** the browser retries with key K
+- **THEN** the original receipt is returned if the retry names A, and the key is refused as reused if it names B.
+
+### Requirement: A group session reads the same through each of its lots
+
+A history read for one session of several lots SHALL show the same opening, entries and undelivered messages whichever lot it is read through. The opening SHALL label each lot's own brief, and give a reason the session started only where it holds for every lot. An unconfirmed send SHALL stay reachable through every lot of its session, and Retry SHALL repeat it with its original lot, session, text and key.
+
+#### Scenario: Lots with different inputs and histories
+
+- **GIVEN** a group of a lot whose last session failed and a lot that has a different brief and no failed session
+- **WHEN** the operator opens the group's session through either lot
+- **THEN** both pages list both lots' briefs, and neither says the session started after a failure.
+
+#### Scenario: Retry through another lot
+
+- **GIVEN** a send through lot A of a group session that was not confirmed
+- **WHEN** the operator opens the same session through lot B and presses Retry
+- **THEN** the send is repeated through lot A with the same key, and is saved at most once.
+
 ### Requirement: Resume idle sessions for pending input
 
 When a waiting, paused or finished session has a pending inbox item, the system SHALL schedule a resume of that session's provider conversation with the queued items, within the concurrency limit.

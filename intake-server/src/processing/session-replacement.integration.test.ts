@@ -64,6 +64,16 @@ describe('session-replacement', () => {
           kind: 'chat',
           payload: { text: 'Keep this input' },
         })
+        const named = await submitSessionInbox(f.api.pool, {
+          binding: config,
+          batchId: capture.batch.id,
+          lineageId: prior.job,
+          actorId: f.identity.actor,
+          idempotencyKey: 'named',
+          kind: 'chat',
+          payload: { text: 'For the session shown' },
+          attemptId: prior.attempt,
+        })
         const result = await replaceSession(
           f.api.pool,
           config,
@@ -90,13 +100,24 @@ describe('session-replacement', () => {
         assert.strictEqual(history.rowCount, 2)
         assert.ok(history.rows.every((row) => row.native_session_id === null))
         const pending = await f.db.pool.query(
-          'SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1',
+          'SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 ORDER BY seq',
           [prior.job],
         )
         assert.deepEqual(
           pending.rows.map((row) => row.id),
-          [message.item_id],
+          [message.item_id, named.item_id],
         )
+        // Only the message that names the old session is moved; the other waits for any session.
+        const moved = await f.db.pool.query(
+          'SELECT item_id, from_attempt_id, to_attempt_id FROM agent_session_inbox_handover',
+        )
+        assert.deepEqual(moved.rows, [
+          {
+            item_id: named.item_id,
+            from_attempt_id: prior.attempt,
+            to_attempt_id: receipt.attempt_ids[0],
+          },
+        ])
       } finally {
         await f.dispose()
       }

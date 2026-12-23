@@ -18,6 +18,13 @@ import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { testCleanup } from '@invimport/test-kit'
+import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
+import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
+import { UNPACED } from '#test/support/claim-pacing.ts'
+import { recordingScheduler, scriptedRunner } from '#test/support/continuation.ts'
+import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
 
 useSystemClock()
 
@@ -527,5 +534,77 @@ describe('session-history-brief', () => {
     )
     const page = await history(fixture, batchId, row.job_id)
     assert.ok(page.briefs!.some((item) => item.attempt_id === attemptId))
+  })
+
+  test('a session of several lots opens the same through each, with every lot’s own brief', async (t) => {
+    const batch = await groupBatch(t, { research: 3, images: 3 })
+    const { fixture, batchId, deps } = batch
+    const lotOf = async (jobId: string) =>
+      (await stageJobs(fixture, batchId, 'research')).find((job) => job.job_id === jobId)!
+    const claim = () => claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), UNPACED)
+    const [first, second] = await stageJobs(fixture, batchId, 'research')
+
+    // A note about one lot alone gives it an input the others don't share.
+    const noted = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
+      change: { kind: 'note', subject_id: first.lot_id, text: 'From the top drawer.' },
+    })
+    assert.strictEqual(noted.status, 200, JSON.stringify(noted.value))
+    // That lot starts again after a session of its own failed; the other only leaves its group.
+    await requeueLot(fixture, batchId, first.job_id)
+    await claim()
+    const alone = (await lotOf(first.job_id)).attempt_id!
+    const runner = await scriptedRunner(deps)
+    testCleanup(t).after(() => runner.dispose())
+    await wakePendingSessions(fixture.runner.pool, fixture.config, recordingScheduler().scheduler)
+    const settled = await runner.claim(alone, async () => {
+      throw new NativeSessionError('agent_input_invalid')
+    })
+    assert.strictEqual(settled, 'failed')
+    await requeueLot(fixture, batchId, first.job_id)
+    await requeueLot(fixture, batchId, second.job_id)
+    await claim()
+    const shared = (await lotOf(first.job_id)).attempt_id!
+    assert.strictEqual((await lotOf(second.job_id)).attempt_id, shared)
+
+    const opening = async (jobId: string) => {
+      const response = await fixture.http(
+        `/batches/${batchId}/processing/${jobId}/history?attempt_id=${shared}`,
+      )
+      assert.strictEqual(response.status, 200, JSON.stringify(response.value))
+      const { session, briefs } = response.value as SessionHistoryDto
+      const header = session.attempts.find(({ id }) => id === shared)!
+      return { because: header.started_because, briefs }
+    }
+    const through = await opening(first.job_id)
+    assert.deepEqual(await opening(second.job_id), through)
+    assert.isNull(through.because, 'the lots’ sessions before this one ended differently')
+
+    const [ref] = through.briefs!
+    const lots = ref.lot_briefs!
+    assert.sameMembers(
+      lots.map((item) => item.job_id),
+      [first.job_id, second.job_id],
+    )
+    assert.notDeepEqual(lots[0].sections, lots[1].sections)
+    for (const item of lots) {
+      const { brief } = await readBrief(fixture, batchId, item.job_id, shared)
+      assert.strictEqual(brief.lot_id, item.lot_id)
+      assert.deepEqual(brief.sections, item.sections)
+    }
+    const count = (sections: typeof ref.sections, name: string) =>
+      sections.find((section) => section.name === name)?.count ?? 0
+    for (const { name, count: total } of ref.sections) {
+      assert.strictEqual(
+        total,
+        lots.reduce((sum, item) => sum + count(item.sections, name), 0),
+        name,
+      )
+    }
+
+    // Read by itself, a lot still says how it came to start again.
+    const own = await history(fixture, batchId, first.job_id)
+    const header = own.session.attempts.find(({ id }) => id === shared)
+    assert.strictEqual(header?.started_because, 'after_failure')
   })
 })
