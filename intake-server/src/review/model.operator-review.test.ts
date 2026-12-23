@@ -264,8 +264,14 @@ describe('operator-review-model', () => {
     const inherited = materialize(capture, [lotB.id], new Map(), withPredecessor)
     assert.ok(!inherited.warnings.some((value) => value.code === 'no_supporting_evidence'))
 
-    const linkedMedia = materialize(capture, [lotB.id], new Map([[lotB.id, 'ab'.repeat(32)]]))
-    assert.ok(!linkedMedia.warnings.some((value) => value.code === 'no_supporting_evidence'))
+    const digests = new Map([[lotB.id, 'ab'.repeat(32)]])
+    const withMedia = (subjects: string[]) =>
+      materialize(capture, [lotB.id], digests, undefined, new Set(subjects)).warnings.some(
+        (value) => value.code === 'no_supporting_evidence',
+      )
+    assert.ok(!withMedia([lotB.id]))
+    // A cleared attachment leaves retained inputs, but no media that supports the lot.
+    assert.ok(withMedia([]))
   })
 
   test('a duplicate existing-Part choice warns only while the other proposal has an active lot', () => {
