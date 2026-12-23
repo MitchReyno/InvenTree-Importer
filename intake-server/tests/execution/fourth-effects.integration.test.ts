@@ -733,6 +733,31 @@ describe('fourth-effects', () => {
     }
   })
 
+  test('a settle whose scan reply is lost records nothing, and settles when chosen again', async () => {
+    const f = await fourthEffectsFixture()
+    try {
+      const { runId, key } = await settleOffered(f)
+      await f.fixture.fake.fault('scan_lost')
+      const lost = await f.recover(runId, key, 'settle_without_link')
+      const stopped = await f.apply(runId, { recoveryIds: [lost] })
+      await f.fixture.fake.fault('')
+      assert.strictEqual(stopped.state, 'recovery_required', JSON.stringify(stopped))
+      const link = await stateOf(f, runId, key)
+      // Still the earlier scan's finding, so nothing needs checking before the settle.
+      assert.deepEqual(
+        [link.certainty, link.conflict, link.verification],
+        ['unknown', null, 'missing_or_changed'],
+      )
+      assert.strictEqual((await offer(f, runId, link)).recovery_action, 'settle_without_link')
+      const again = await f.recover(runId, key, 'settle_without_link')
+      const settled = await f.apply(runId, { recoveryIds: [again] })
+      assert.strictEqual(settled.state, 'settled_incomplete', JSON.stringify(settled))
+      assert.strictEqual((await stateOf(f, runId, key)).conflict, 'link_not_attributed')
+    } finally {
+      await f.dispose()
+    }
+  })
+
   test('a key on another item at settle records attribution_conflict', async () => {
     const f = await fourthEffectsFixture()
     try {

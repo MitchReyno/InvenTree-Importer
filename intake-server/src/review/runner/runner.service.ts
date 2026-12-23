@@ -37,7 +37,7 @@ import { selectedLinks } from '#/execution/effects/effects-recovery.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
-import { stillOffered } from './dispatch-offer.ts'
+import { journalOffers, selectionOffered, type DispatchSelection } from './dispatch-offer.ts'
 import {
   isWriterWait,
   waitReason,
@@ -311,11 +311,16 @@ async function neverRuns(
   if (await selectionRevoked(client, row.run_id, recoveryIds)) {
     return DISPATCH_CANCELLED
   }
-  const links = isEffectsPlan(authority.plan)
-    ? await selectedLinks(client, row.run_id, authority.plan, recoveryIds)
-    : 'other'
-  const journal = await snapshot(client, row.run_id)
-  return stillOffered({ verificationOnly, links }, journal.state) ? null : DISPATCH_NOT_OFFERED
+  let selection: DispatchSelection = 'other'
+  if (verificationOnly) {
+    selection = 'checks'
+  } else if (isEffectsPlan(authority.plan)) {
+    selection = await selectedLinks(client, row.run_id, authority.plan, recoveryIds)
+  }
+  // The journal is read only when it decides: a cancellation waits for this lock.
+  const offered =
+    selectionOffered(selection) ?? journalOffers((await snapshot(client, row.run_id)).state)
+  return offered ? null : DISPATCH_NOT_OFFERED
 }
 
 function payloadRunId(payload: unknown) {

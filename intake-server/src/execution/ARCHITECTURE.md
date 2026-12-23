@@ -133,10 +133,10 @@ The runner's loop settles every revoked, unclaimed dispatch each pass (`settleRe
 
 A revoked dispatch is settled `finished` with `dispatch_cancelled`, nothing is sent, and the source is released with apply's own role through `settleRun`, which releases it only where the journal is safely settled. Until then the run shows `stopping`, with no writer reason, also when the revoked dispatch is a check on a run that needs checking; once it settles, the check is offered again.
 
-An attempt either claims a queued dispatch, leaves it waiting, or settles it; none stays queued with nothing to deliver it again.
-Before the writer check's outcome is used, it settles a dispatch whose run no longer offers what it asks for (`stillOffered` in `review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
+An attempt claims a queued dispatch, leaves it waiting or settles it; only the permanent refusals below leave one queued with nothing to deliver it again.
+Before the writer check's outcome is used, it settles a dispatch that may no longer run (`review/runner/dispatch-offer.ts`) as `finished` with `dispatch_not_offered`, releasing the source the same way.
 A check may always run. A barcode link's `resend_link` or `settle_without_link` may run while `linkRecovery` still offers it. Anything else may not run while a result is unknown or once the run is complete.
-Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and proves nothing without a readable server.
+Both link choices wait for the writer like any other dispatch: a settle sends no write, but its scan uses the write token and settles nothing without a readable server.
 
 The runner and the web's start, cancel and recover each take a per-run advisory lock (`lockRunDispatchDecision`) first and hold it through the decision or the claim, so a cancellation lands wholly before the decision or after the claim.
 Every path that takes two of these locks takes them in this order: the dispatch-decision lock, the target, the source guard, the capture and batch, the run row, the dispatch row, then the stream head; the runner releases the source of a dispatch that will never run, in apply's own transaction, before it locks the dispatch row.

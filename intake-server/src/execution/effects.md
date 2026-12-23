@@ -147,7 +147,7 @@ It also takes whether the stock line is attributed, confirmed with one PK (`depe
 A read-back newer than the latest link that found no owner offers `resend_link` while the resend is unused, no item read stopped it, the stock line is attributed and nothing else is unknown.
 An inspection of the stock line as changed or unreadable doesn't withdraw it, because the resend's own item read sees what the item holds now, and `settle_without_link` otherwise; after an item read that stopped a resend, a newer read-back that finds no owner offers `settle_without_link`.
 Anything else offers `verify_effect`. Review's offer, recovery selection, the runner's claim, the journal's authorisation of the resend and apply's settle all call it on a fresh read.
-`settle_without_link` sends no write. Apply scans the key once more and then works `linkRecovery` out again from the journal: a scan naming the item confirms the link, one naming another item records `attribution_conflict`, and an unreadable or lost scan leaves the link unknown.
+`settle_without_link` sends no write. Apply scans the key once more and then works `linkRecovery` out again from the journal: a scan naming the item confirms the link, one naming another item records `attribution_conflict`, and an unreadable or lost scan leaves the link unknown. An unreadable one is recorded, so `verify_effect` is offered next; a lost one records nothing, so the settle is offered again.
 Only a scan finding no owner, with the settle still offered, records `link_not_attributed` against that scan, so the stock stays confirmed, its attachments are never sent and the run can settle incomplete.
 A lost link may still land after that scan; the Added view says the item was not linked and asks the operator to check its barcode.
 

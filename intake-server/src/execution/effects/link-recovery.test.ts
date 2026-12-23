@@ -1,6 +1,12 @@
 import { assert, describe, test } from 'vitest'
 import { supportedState } from '#test/support/effects-run-plan.ts'
-import { linkRecovery, linkSelection, type LinkFacts } from './link-recovery.ts'
+import type { SupportedState } from './effects-state.service.ts'
+import {
+  linkChoicesOffered,
+  linkRecovery,
+  onlyLinkChoices,
+  type LinkFacts,
+} from './link-recovery.ts'
 
 describe('link-recovery', () => {
   const STOCK = 'stock-line'
@@ -10,87 +16,102 @@ describe('link-recovery', () => {
     kind: 'create_stock',
     certainty: 'confirmed',
     remotePks: ['7101'],
+    createIntentId: 'stock-create',
   })
 
-  /** A read-back at `sequence`; the link itself was sent at 10. */
-  const readBack = (
-    sequence: number,
-    outcome: NonNullable<LinkFacts['receipt']>['outcome'] = 'missing_or_changed',
-  ) => ({ sequence, intentId: `read-back-${sequence}`, outcome })
+  type Outcome = NonNullable<LinkFacts['receipt']>['outcome']
 
-  /** A run whose link was sent, its reply lost, and its read-back found no owner. */
-  function lostLink(facts: Partial<LinkFacts> = {}, line = stock) {
+  /** The scan after a link, journalled at `sequence`. */
+  const scanned = (sequence: number, outcome: Outcome = 'missing_or_changed') => ({
+    receipt: { sequence, intentId: `scan-${sequence}`, outcome },
+  })
+
+  /**
+   * A run whose journal reads: the key scanned (1), the stock created (2), the item read (3) and
+   * the link sent (4), its reply lost. `facts` add what follows, and `settled` how it ended.
+   */
+  function run(facts: Partial<LinkFacts> = {}, settled: Partial<SupportedState> = {}) {
+    const linkFacts = {
+      resent: false,
+      latestLink: 4,
+      resendBlocked: null,
+      stockKey: STOCK,
+      receipt: null,
+      ...facts,
+    }
     const link = supportedState({
       operationKey: LINK,
       kind: 'link_stock_barcode',
       certainty: 'unknown',
       remotePks: ['7101'],
-      linkFacts: {
-        resent: false,
-        latestLink: 10,
-        resendBlocked: null,
-        stockKey: STOCK,
-        receipt: readBack(12),
-        ...facts,
-      },
+      createIntentId: 'link-create',
+      verification: linkFacts.receipt?.outcome ?? null,
+      linkFacts,
+      ...settled,
     })
-    return { link, states: [line, link] }
+    return { link, states: [stock, link] }
   }
 
-  test('a lost link offers its one resend, then the settle, and a check while neither is proven safe', () => {
+  /** The operator's resend read the item (6) and sent its link (7). */
+  const RESENT = { resent: true, latestLink: 7 }
+  /** The resend's item read (6) showed another barcode, so it sent nothing. */
+  const STOPPED = { resendBlocked: 6 }
+
+  const lost = run(scanned(5))
+  const lostAgain = run({ ...RESENT, ...scanned(8) })
+  const linked = run({ ...RESENT, ...scanned(8, 'matches') }, { certainty: 'confirmed' })
+  /** The settle's own scan (9) found no owner, so the link was recorded as not attributed. */
+  const settled = run(
+    { ...RESENT, ...scanned(9) },
+    { certainty: 'none', conflict: 'link_not_attributed' },
+  )
+
+  test('a lost link offers its one resend, then the settle, and a check until a scan finds no owner', () => {
     const cases = [
-      [{}, 'resend_link'],
-      [{ resent: true }, 'settle_without_link'],
-      [{ receipt: null }, 'verify_effect'],
-      [{ receipt: readBack(12, 'unavailable') }, 'verify_effect'],
-      // The read-back is of an earlier send.
-      [{ resent: true, latestLink: 14 }, 'verify_effect'],
-      // An item read stopped the resend, before and after a newer read-back.
-      [{ resendBlocked: 14 }, 'verify_effect'],
-      [{ resendBlocked: 14, receipt: readBack(16) }, 'settle_without_link'],
+      ['no scan yet', run(), 'verify_effect'],
+      ['an unreadable scan', run(scanned(5, 'unavailable')), 'verify_effect'],
+      ['no owner', lost, 'resend_link'],
+      ['resent, its scan lost', run({ ...RESENT, ...scanned(5) }), 'verify_effect'],
+      ['resent, no owner', lostAgain, 'settle_without_link'],
+      ['a stopped resend', run({ ...STOPPED, ...scanned(5) }), 'verify_effect'],
+      [
+        'a stopped resend, then no owner',
+        run({ ...STOPPED, ...scanned(7) }),
+        'settle_without_link',
+      ],
     ] as const
-    for (const [facts, offered] of cases) {
-      const { link, states } = lostLink(facts)
-      assert.strictEqual(linkRecovery(link, states), offered, JSON.stringify(facts))
+    for (const [name, { link, states }, offered] of cases) {
+      assert.strictEqual(linkRecovery(link, states), offered, name)
     }
   })
 
-  test('a link whose result is known offers nothing', () => {
-    const { link, states } = lostLink()
-    assert.strictEqual(linkRecovery({ ...link, certainty: 'confirmed' }, states), null)
-    assert.strictEqual(linkRecovery({ ...link, conflict: 'link_not_attributed' }, states), null)
-    assert.strictEqual(linkRecovery(stock, states), null)
+  test('a link whose result is known, and a stock line, offer nothing', () => {
+    for (const { link, states } of [linked, settled]) {
+      assert.strictEqual(linkRecovery(link, states), null)
+    }
+    assert.strictEqual(linkRecovery(stock, lost.states), null)
   })
 
-  test('a selected resend or settle is offered only while the run offers that same one', () => {
-    const lost = lostLink().states
-    const resent = lostLink({ resent: true }).states
-    const landed = [stock, { ...lostLink().link, certainty: 'confirmed' as const }]
+  test('only a resend or a settle is a link choice', () => {
+    const chosen = (kind: string) => onlyLinkChoices([{ operationKey: LINK, kind }])
+    assert.ok(chosen('resend_link'))
+    assert.ok(chosen('settle_without_link'))
+    assert.ok(!chosen('verify_effect'))
+    assert.ok(!chosen('resume_effect'))
+    assert.ok(!onlyLinkChoices([]))
+  })
+
+  // An earlier apply child may record what it was doing after the operator has chosen again.
+  test('a link choice is offered until the journal moves on from it', () => {
     const resend = [{ operationKey: LINK, kind: 'resend_link' }]
+    assert.ok(linkChoicesOffered(resend, lost.states))
+    assert.ok(!linkChoicesOffered(resend, lostAgain.states))
+    assert.ok(!linkChoicesOffered(resend, linked.states))
+
     const settle = [{ operationKey: LINK, kind: 'settle_without_link' }]
-    assert.strictEqual(linkSelection(resend, lost), 'offered')
-    assert.strictEqual(linkSelection(settle, resent), 'offered')
-    assert.strictEqual(linkSelection(resend, resent), 'withdrawn')
-    assert.strictEqual(linkSelection(settle, lost), 'withdrawn')
-    assert.strictEqual(linkSelection(resend, landed), 'withdrawn')
-    // A check is the run's offer here, but it is not a link recovery that writes or settles.
-    assert.strictEqual(linkSelection(settle, lostLink({ receipt: null }).states), 'withdrawn')
-  })
-
-  test('one selection the run doesn’t offer withdraws them all', () => {
-    const { states } = lostLink()
-    const resend = { operationKey: LINK, kind: 'resend_link' }
-    const elsewhere = { operationKey: 'another-link', kind: 'resend_link' }
-    assert.strictEqual(linkSelection([resend, elsewhere], states), 'withdrawn')
-  })
-
-  test('a start, a check, a resume, or any of them beside a link is not a link selection', () => {
-    const { states } = lostLink()
-    const resend = { operationKey: LINK, kind: 'resend_link' }
-    assert.strictEqual(linkSelection([], states), 'other')
-    for (const kind of ['verify_effect', 'resume_effect']) {
-      assert.strictEqual(linkSelection([{ operationKey: LINK, kind }], states), 'other')
-      assert.strictEqual(linkSelection([resend, { operationKey: STOCK, kind }], states), 'other')
-    }
+    const unreadable = run({ ...RESENT, ...scanned(9, 'unavailable') })
+    assert.ok(linkChoicesOffered(settle, lostAgain.states))
+    assert.ok(!linkChoicesOffered(settle, unreadable.states))
+    assert.ok(!linkChoicesOffered(settle, settled.states))
   })
 })

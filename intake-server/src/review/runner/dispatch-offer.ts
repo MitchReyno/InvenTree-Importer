@@ -1,25 +1,21 @@
 import type { StockSnapshot } from '#/execution/authority.service.ts'
-import type { LinkSelection } from '#/execution/effects/link-recovery.ts'
+import type { LinkSelection } from '#/execution/effects/effects-recovery.service.ts'
 
-/** What a queued dispatch asks for: a start selects nothing, so it is neither. */
-export interface DispatchSelection {
-  /** Every selection only checks what the run already sent. */
-  verificationOnly: boolean
-  links: LinkSelection
-}
+/** What a queued dispatch asks for: only checks, only its links' choices, or anything else. */
+export type DispatchSelection = 'checks' | LinkSelection
 
 /**
- * Whether the run, as its journal now stands, still offers what a queued dispatch asks for. One it
- * no longer offers can never do anything, so the runner settles it rather than leaving it queued.
+ * Whether a queued dispatch may still run, by its selection alone; `null` leaves it to the run's
+ * journal (`journalOffers`). One that may not can never do anything, so the runner settles it.
  */
-export function stillOffered(selection: DispatchSelection, journal: StockSnapshot['state']) {
-  if (selection.verificationOnly) {
-    return true
+export function selectionOffered(selection: DispatchSelection) {
+  if (selection === 'other') {
+    return null
   }
-  // A link recovery is for a link whose result is unknown, so its run always needs checking.
-  if (selection.links !== 'other') {
-    return selection.links === 'offered'
-  }
-  // Nothing else may be sent while a result is unknown, and a complete run has nothing to send.
+  return selection !== 'withdrawn'
+}
+
+/** Nothing new may be sent while a result is unknown, and a complete run has nothing to send. */
+export function journalOffers(journal: StockSnapshot['state']) {
   return journal !== 'recovery_required' && journal !== 'settled_complete'
 }

@@ -6,7 +6,7 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { resumable } from './state-rules.ts'
-import { linkRecovery, linkSelection, type LinkSelection } from './link-recovery.ts'
+import { linkChoicesOffered, linkRecovery, onlyLinkChoices } from './link-recovery.ts'
 import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
 import { selectOtherSourceRuns } from '#/execution/runs.repository.ts'
@@ -70,7 +70,12 @@ export async function supportedVerificationOnly(client: PoolClient, runId: strin
   return selected.length === ids.length && selected.every((row) => row.kind === 'verify_effect')
 }
 
-/** What a dispatch's selected recoveries are to the run's links now (`linkSelection`). */
+/**
+ * Whether a dispatch asks only for its run's links to be resent or settled, and whether the run
+ * still offers that. Anything `other` is known from its kinds alone, with no state read.
+ */
+export type LinkSelection = 'offered' | 'withdrawn' | 'other'
+
 export async function selectedLinks(
   client: PoolClient,
   runId: string,
@@ -78,8 +83,9 @@ export async function selectedLinks(
   ids: string[],
 ): Promise<LinkSelection> {
   const selected = ids.length ? await selectSupportedRecoveryKinds(client, runId, ids) : []
-  if (selected.length !== ids.length) {
+  if (selected.length !== ids.length || !onlyLinkChoices(selected)) {
     return 'other'
   }
-  return linkSelection(selected, await supportedStates(client, runId, plan))
+  const states = await supportedStates(client, runId, plan)
+  return linkChoicesOffered(selected, states) ? 'offered' : 'withdrawn'
 }

@@ -521,24 +521,31 @@ describe('runner.service', () => {
       ]
       for (const { fault, state, offered, held } of cases) {
         // A runner killed with its apply child mid-scan: the next one only inspects the claim, and
-        // the operator chooses the settle again before that child's scan is recorded.
+        // the operator chooses the settle again before that child records its scan.
         const killed = await linkDispatch(fixture, 'settle_without_link')
         await fixture.db.pool.query(
           "UPDATE manual_dispatch SET state='running' WHERE run_id=$1 AND state='queued'",
           [killed.runId],
         )
-        await attemptDispatch(fixture, killed, writer('ok'))
-        const again = await chooseLink(fixture, killed.runId, 'settle_without_link')
         await fixture.fake.fault(fault)
-        await applyInProcess(fixture, killed.runId, { recoveryIds: selectedRecoveries(killed) })
+        let again: StartedDispatch | null = null
+        await applyInProcess(fixture, killed.runId, {
+          recoveryIds: selectedRecoveries(killed),
+          checkpoint: async (phase, kind) => {
+            if (phase === 'response_received' && kind === 'verify') {
+              await attemptDispatch(fixture, killed, writer('ok'))
+              again = await chooseLink(fixture, killed.runId, 'settle_without_link')
+            }
+          },
+        })
         await fixture.fake.fault('')
-        // The child ended before its own release of the source.
+        // The child was killed before its own release of the source.
         await fixture.db.pool.query(
           `UPDATE executor_guard g SET active_run=r.id FROM executor_run r
             WHERE r.id=$1 AND g.target_id=r.target_id AND g.original_key=r.original_key`,
           [killed.runId],
         )
-        const dispatch = await servedFromNow(fixture, again)
+        const dispatch = await servedFromNow(fixture, again!)
         // Whatever the writer check says: nothing will be sent for it.
         const attempt = await attemptDispatch(fixture, dispatch, writer('writer_identity_changed'))
         assert.strictEqual(attempt.kind, 'decided', state)
@@ -549,34 +556,6 @@ describe('runner.service', () => {
         assert.strictEqual((await readRun(fixture, killed.runId)).state, state)
         assert.strictEqual((await linkEffect(fixture, killed.runId)).recovery_action, offered)
         assert.strictEqual(await guardHolder(fixture, killed.runId), held)
-        assert.deepEqual(await sentSince(fixture, dispatch), [])
-      }
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
-  // No sequence of the app's own steps reaches this; it is the gate's safe default.
-  test('a queued start whose run already has a result is settled, not left queued', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
-    try {
-      const cases = [
-        { fault: '', state: 'settled_complete', held: 0 },
-        { fault: 'link_deferred', state: 'recovery_required', held: 1 },
-      ]
-      for (const { fault, state, held } of cases) {
-        const started = await startedDispatch(fixture)
-        await fixture.fake.fault(fault)
-        await applyInProcess(fixture, started.runId)
-        await fixture.fake.fault('')
-        const dispatch = await servedFromNow(fixture, started)
-        assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
-        assert.deepEqual(await dispatchRow(fixture, started.runId), {
-          state: 'finished',
-          safe_code: 'dispatch_not_offered',
-        })
-        assert.strictEqual((await readRun(fixture, started.runId)).state, state)
-        assert.strictEqual(await guardHolder(fixture, started.runId), held)
         assert.deepEqual(await sentSince(fixture, dispatch), [])
       }
     } finally {

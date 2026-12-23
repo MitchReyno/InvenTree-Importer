@@ -1307,7 +1307,7 @@ The written-lines figure is now 102 of 121 (84.3%).
 
 | Queued dispatch | Before | Reachable | Now |
 | --- | --- | --- | --- |
-| Link resend or settle the run still offers | Stuck | Yes: #1172 | Claimed, applied once |
+| Link resend or settle the run still offers | Stuck | Yes: #1172 | Claimed once the writer check passes; apply then decides from its own read or scan |
 | Link resend or settle no longer offered | Stuck, or claimed and did nothing on a `settled_incomplete` run | Only if a killed runner's apply child records a reply after the next runner settled its dispatch and the operator chose again | `dispatch_not_offered` |
 | Start, with a result unknown or the run complete | Stuck | No: a start needs an untouched run with no dispatch | `dispatch_not_offered` |
 | `resume_effect`, a stock resume or an attachment repair, with a result unknown or the run complete | Stuck | No in normal use: none is offered then, and the run offers nothing new while its dispatch is queued | `dispatch_not_offered` |
@@ -1316,7 +1316,7 @@ The written-lines figure is now 102 of 121 (84.3%).
 A check is claimed in every state, as before. A verify-only runner's refusal, the target-switch rules and the permanent refusals, which fail the workflow, are unchanged.
 
 **Decisions:**
-- A settle waits for the writer check too. It sends no write, but it runs in the writer process, its scan uses the write token, and an unreadable scan spends the choice. A waiting one can be cancelled.
+- A settle waits for the writer check too. It sends no write, but it runs in the writer process, its scan uses the write token, and a lost or unreadable scan settles nothing, so the operator would have to choose again. A waiting one can be cancelled.
 - `finished`, not `interrupted`: an `interrupted` dispatch reports a settled run as needing checks, and this one sent nothing.
 - The reason is decided once, before the source is released. Deciding again under the row lock could settle a dispatch whose source was never released.
 
@@ -1330,7 +1330,7 @@ A check is claimed in every state, as before. A verify-only runner's refusal, th
 - Lock order: the source is still released in apply's own transaction between the decision lock and the row lock. The new reads take no lock.
 - The runner loop's sweep reads dispatches the same way, so a cancelled run's dispatch that is no longer offered is settled there too.
 - A dispatch already `running` when delivered again is settled for inspection, as before.
-- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (\#1159, now reachable from these two choices). After it, the run settles and its source is free. The link was sent at most once each time.
+- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (\#1159, now reachable from these two choices). After it, with the scan answered, the run settles and its source is free. The link was sent at most once each time.
 - Sent requests: a resend reads the item, links it and scans the key; a settle scans the key.
 
 **Tests.** The three integration tests of the claim decision failed before the fix; the cancelled case already passed. The functional tests, and the link choices added to the runner's seeded sequence, are left to CI.
@@ -1342,3 +1342,33 @@ The coordinator read the rule (`stillOffered`, `linkSelection`), both callers of
 It checked that no offered recovery can be settled as `dispatch_not_offered`. An attachment repair is offered only while its attachment is `none`, so the run isn't complete. A repair and a `resume_effect` are both refused while a result is unknown.
 
 No findings.
+
+### Review round 1 (#1172 fix, reviewed `415bf3cd..503e8454`), 2026-12-23T17:05+11:00
+
+Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. Its two blocking and two low findings are fixed.
+
+**1. Scenarios that promised too much (blocking).** The resend and settle scenarios promised a send, or an unlinked settle, on the writer check alone. A lost link can land first, and a scan can be lost or unreadable. Each now states its conditions. The same check of the other text found:
+- the third scenario said "a recovery its run no longer offers", but a check always runs. It now names the two link choices, and says when the source stays held;
+- design D9 and `ARCHITECTURE.md` said no dispatch stays queued with nothing to deliver it again. A permanent refusal still leaves one so, and both now say it;
+- the table above said a link choice is "applied once", and the text said the source is free after any cancel past the last request. Both now state the condition.
+
+**2. States the journal can't hold (blocking).** `effects-recovery.service.test.ts` chose a check for a Part create that was never sent. The check is now of a confirmed create, the resume is of a location never sent, and a test asserts the run offers both. The other new fixtures, read the same way:
+- `link-recovery.test.ts`: a link with a recorded conflict was still `unknown`, a confirmed one had a scan that found no owner, and sent effects had no create. Its selections mixed kinds, or named two links, which one request can't save. It is rewritten on one journal, in order.
+- `dispatch-offer.test.ts`: paired selections with states they can't meet. The split in finding 3 removed the pairs.
+- `runner.service.integration.test.ts`: the test of a queued start whose run already has a result is removed, since no sequence reaches it. `journalOffers` has the rule in a unit test, and no database test covers that refusal. In the late-scan test, the operator now chooses again while the child's scan is in flight, as it would happen.
+- `manual-dispatch.ts`: `linkDispatch` and `chooseLink` go through the app's API and apply, and assert the offer they choose. No change.
+
+**3. Repeated reads under the lock (low).** Each attempt at a start or recovery of an effects plan loaded the run's states twice. `selectedLinks` now tells a link choice from its kinds before it loads any state, and the journal's snapshot is read only when neither a check nor a link choice decides. The rule is two pure functions, `selectionOffered` and `journalOffers`.
+
+**4. Lost and unreadable settle scans (low).** The design said both offer `verify_effect`. A lost reply records nothing, so the settle is offered again. The design's table and `effects.md` now separate them. No test covered a lost one: the fake gains `scan_lost`, `fourth-effects.integration.test.ts` a test beside the unreadable case, and the `/4` sequence test the fault.
+
+**Searches:**
+- `git grep -n "stillOffered\|linkSelection\|LinkSelection"`: the two modules, the runner, their tests, design D9 and its state table, `ARCHITECTURE.md` and the entries above, which keep the earlier names as history.
+- `git grep -n "scan_unreadable"`: the fake, its README, its own test, and the three integration tests that set it.
+- `git grep -n "unreadable or lost\|Unreadable, or lost"`: the design's table and `effects.md`.
+
+**Impact check:**
+- `neverRuns` gives the same answer as before for every selection and journal state: a check always runs, a link choice follows its offer, and anything else follows the journal.
+- A check no longer reads the journal before its claim, so a journal whose retained bytes are corrupt now fails in the check itself rather than before it.
+- The lock order, the release before the row lock and the settle are unchanged. Both callers of `readDispatch` use the same path.
+- `scan_lost` changes no existing fault. Adding it to the sequence test's list changes what its seeds generate.
