@@ -11,12 +11,16 @@ x-planning:
   priority: Medium
   # One refactor PR moving the limits, peers and three guest services, with new unit tests on loopback sockets (smaller option, Mitch, 2026-12-23).
   size: M
-  decision: Proposed
+  decision: Done
   prerequisites: []
-  conditions: PR-A (peers and services) can start now; BI-011 PR-A has
-    merged (#1144). Turn admission, turn lanes and turn running are out of
-    scope until BI-034 PR-C2 and BI-077's bridge retirement PR have landed.
+  conditions: None. Turn admission, turn lanes and turn running were out of
+    scope; issue 1190 stays open for them.
   intent: Split the shared-VM session bridge closure (`startSessionBridge`)
     so the limits, peer bookkeeping and the status, catalogue and command
     services are each their own unit owning named state passed explicitly,
     without changing behaviour.
+  delivery:
+    mergedImplementation: "#1213"
+    acceptance: The only feature PR. Every moved body matched the original, the
+      service functional suites passed unchanged, and each service has a unit
+      test.

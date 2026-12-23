@@ -212,7 +212,7 @@ describe('shared-vm-policy', () => {
                     ok: true,
                     pending_inbox: 0,
                     // A `/7` fetch names the view it recorded, a new one each time
-                    // (handlers.service.ts, `finishEvidenceFetch`), which the coordinator
+                    // (image-delivery.service.ts, `finishEvidenceFetch`), which the coordinator
                     // releases by.
                     view_seq: String(++views),
                     source: {

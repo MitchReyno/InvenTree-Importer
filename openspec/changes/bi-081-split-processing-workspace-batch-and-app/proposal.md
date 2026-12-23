@@ -26,7 +26,7 @@ Each file keeps its role: the Processing page, the batch page and the app shell.
   - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) (in progress; tasks 5 to 9 open): PR-B3 to PR-B5 and PR-C change Processing reads, command gates, chat sends and status lines in these files. This change starts after them.
   - [`bi-040-save-agent-settings-together`](../archive/2026-12-23-bi-040-save-agent-settings-together/) adds the readiness strip to `App.tsx`'s alert block (its implementation tasks are done; live checks remain). [`load-inventory-details-on-demand`](../load-inventory-details-on-demand/) task 6 measures splitting the Settings, Agents and Batch route chunks in `App.tsx`. [`speed-up-page-component-tests`](../speed-up-page-component-tests/) moves page tests; its remaining work is archival.
   - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) PR-E stops the frontend reading `/6` and touches the Processing › Inventory drawer and `Batch.tsx`'s routing. PR-A and PR-B of this change coordinate with it; whichever lands second rebases. The old-link redirect (`legacySubject`) stays in `Batch.tsx`, untouched.
-  - Siblings: [`bi-078-split-session-bridge-by-service`](../bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/).
+  - Siblings: [`bi-078-split-session-bridge-by-service`](../archive/2026-12-23-bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/).
 
 ## Current behavior and evidence
 
