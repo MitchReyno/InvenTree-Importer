@@ -1,0 +1,257 @@
+## ADDED Requirements
+
+### Requirement: Access mode is explicit
+
+The server SHALL run in either development-key mode or sign-in mode, chosen by configuration at startup and reported by bootstrap. Development-key mode SHALL be the default. With incomplete sign-in configuration the server SHALL report `setup_required`. A failed sign-in, check or configuration MUST NOT fall back to development-key mode.
+
+#### Scenario: Incomplete sign-in configuration
+
+- **GIVEN** sign-in mode without a client secret, and a valid development key
+- **WHEN** bootstrap is read
+- **THEN** it reports `setup_required`, and workspace routes are refused.
+
+### Requirement: Sign in with InvenTree
+
+In sign-in mode the operator SHALL sign in through the configured InvenTree's OpenID Connect provider, using the authorization code flow with PKCE. Bench Intake MUST NOT ask for or receive an InvenTree password. Each attempt SHALL be single-use, belong to the browser that started it and expire after 10 minutes. A session SHALL be created only when state, nonce, issuer, audience and signature are all valid.
+
+#### Scenario: Successful sign-in
+
+- **GIVEN** the configured owner, signed out
+- **WHEN** they choose **Sign in with InvenTree** and sign in there
+- **THEN** they return to the page they asked for, with a new session.
+
+#### Scenario: Forged or repeated callback
+
+- **GIVEN** a callback with an unknown, expired or already used state, or one started in another browser
+- **WHEN** it reaches the server
+- **THEN** no session is created, and the page offers to start again without showing protocol details.
+
+#### Scenario: Token for another client
+
+- **GIVEN** an ID token with a wrong issuer, audience, nonce or signature
+- **WHEN** the callback is processed
+- **THEN** no session is created.
+
+### Requirement: Only the configured owner may sign in
+
+The server SHALL create a session only when the ID token's subject, the user InvenTree reports for the new access token and the configured owner are the same user. The binding SHALL include the issuer and target context. It MUST NOT be decided by username, display name or email.
+
+#### Scenario: Another InvenTree user
+
+- **GIVEN** a valid InvenTree user who is not the configured owner
+- **WHEN** they complete sign-in
+- **THEN** they are refused with `access_denied`, no session is created, and no workspace data is returned.
+
+#### Scenario: Owner changed in configuration
+
+- **GIVEN** a bound owner with an open session
+- **WHEN** the server restarts with another InvenTree user configured as owner
+- **THEN** the earlier session no longer gives access, and the new owner can sign in and reach the same batches.
+
+#### Scenario: Renamed owner
+
+- **GIVEN** an owner whose InvenTree username has changed
+- **WHEN** they sign in
+- **THEN** they reach the same batches as before.
+
+### Requirement: Permissions checked before workspace data
+
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+
+#### Scenario: Signed out
+
+- **GIVEN** a server in sign-in mode and no session
+- **WHEN** each registered workspace route is requested, including media
+- **THEN** each is refused with HTTP 401 `sign_in_required` and returns no workspace data.
+
+#### Scenario: One permission missing
+
+- **GIVEN** an owner with every needed permission except `stock` `change`, on a server whose approvals can write
+- **WHEN** they sign in
+- **THEN** access is refused, and no batch, media or setting is returned.
+
+#### Scenario: Scope missing
+
+- **GIVEN** an owner with every needed permission, and a token granted without a needed scope
+- **WHEN** access is checked
+- **THEN** it is not granted.
+
+### Requirement: Access refusals name their cause
+
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. `access_denied` SHALL be used only when InvenTree's answer shows that something is missing. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+
+#### Scenario: Missing permissions page
+
+- **GIVEN** a signed-in owner without a needed permission
+- **WHEN** the app loads
+- **THEN** it says "Your InvenTree account does not have the permissions required to use Bench Intake", lists the missing permissions, suggests asking the InvenTree administrator, and offers to check again or sign out.
+
+#### Scenario: InvenTree unreachable at sign-in
+
+- **GIVEN** an InvenTree that can't be reached
+- **WHEN** the app loads with a session that has no recent check
+- **THEN** it says access couldn't be checked and offers to try again, without saying a permission is missing.
+
+### Requirement: Access is rechecked while a session is open
+
+In sign-in mode a granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, the last granted check SHALL remain usable for at most 15 minutes after it was made, except for approval. A denied check SHALL take effect at once. Losing access MUST NOT delete saved work, approvals or results.
+
+#### Scenario: Permission removed during use
+
+- **GIVEN** an open session whose owner loses a needed permission
+- **WHEN** they use the app more than 60 seconds after the last check
+- **THEN** access is refused with `access_denied`, and their saved batches are unchanged.
+
+#### Scenario: Short InvenTree outage
+
+- **GIVEN** a granted check made 5 minutes ago and an InvenTree that has stopped
+- **WHEN** the owner saves an edit
+- **THEN** the edit is saved.
+
+#### Scenario: Long InvenTree outage
+
+- **GIVEN** a granted check made 16 minutes ago and an InvenTree that has stopped
+- **WHEN** the owner opens a batch
+- **THEN** the request is refused with `access_unverified`.
+
+### Requirement: Sessions expire and can be ended
+
+A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-out, or when the configured owner changes. Its cookie SHALL be unreadable by page scripts, and SHALL be sent only over HTTPS when the app is served over HTTPS. Signing in SHALL always create a new session. Signing out SHALL end the session even when InvenTree can't be reached.
+
+#### Scenario: Sign-out during an outage
+
+- **GIVEN** a signed-in owner and an InvenTree that has stopped
+- **WHEN** they sign out
+- **THEN** the old cookie no longer gives access, and the page says they may still be signed in to InvenTree.
+
+#### Scenario: Server restart
+
+- **GIVEN** a signed-in owner
+- **WHEN** the server restarts with the same configuration
+- **THEN** they are still signed in.
+
+### Requirement: An expired session keeps unsaved edits
+
+When a session ends while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in without leaving the page. It MUST NOT resend a command by itself after sign-in.
+
+#### Scenario: Session expires during an edit
+
+- **GIVEN** an unsaved lot edit and a session that has just expired
+- **WHEN** the owner saves, signs in from the offered tab and returns
+- **THEN** the edit is still there and saves when they choose to save again.
+
+### Requirement: Signing out clears the browser
+
+Signing out SHALL remove workspace data held by the app in memory and in browser storage, in every open tab of that browser.
+
+#### Scenario: Shared computer
+
+- **GIVEN** a signed-in owner with two tabs open
+- **WHEN** they sign out in one
+- **THEN** both show the sign-in page, and session storage holds no workspace reads.
+
+### Requirement: Sign-in secrets stay on the server
+
+InvenTree tokens, the client secret, authorization codes and session identifiers MUST NOT appear in API response bodies, page addresses made by the app after sign-in, browser storage or logs. Stored tokens SHALL be encrypted with a key kept outside the database and its backups. The session identifier SHALL reach the browser only in its cookie.
+
+#### Scenario: Logs after a sign-in
+
+- **GIVEN** a completed sign-in, a failed one and a sign-out
+- **WHEN** the server logs and the database are inspected
+- **THEN** they contain no usable code, token, client secret or session identifier.
+
+### Requirement: The return address comes from a fixed list
+
+The address InvenTree returns to after sign-in SHALL be chosen only from the public origins configured on the server. A request MUST NOT be able to supply another address, before or after sign-in.
+
+#### Scenario: Sign-in through the tailnet gateway
+
+- **GIVEN** the tailnet origin is configured
+- **WHEN** the owner signs in there
+- **THEN** they return to the tailnet origin.
+
+#### Scenario: Forged return address
+
+- **GIVEN** a sign-in request naming an origin that isn't configured, or an outside page to open afterwards
+- **WHEN** it is processed
+- **THEN** that address is never used.
+
+## MODIFIED Requirements
+
+### Requirement: Access development-key bootstrap
+
+In development-key mode, bootstrap SHALL report the single-operator development-key mode with its server-configured actor, target and context, `mutation_enabled: false` and `permission_gate: not_checked`. It MUST NOT return the key, contact the target or claim a verified session or permissions.
+
+#### Scenario: Configured development key
+
+- **GIVEN** the server is started with a development API key and credential reference
+- **WHEN** the browser reads bootstrap
+- **THEN** it receives `configured`, the stable server-configured IDs and a 64-hex-character CSRF token, and the response body does not contain the key.
+
+#### Scenario: Missing key or reference
+
+- **GIVEN** no API key, or the default `unconfigured` reference
+- **WHEN** bootstrap is read
+- **THEN** it returns `setup_required` with `csrf_token: null`, and no login or target request is attempted.
+
+#### Scenario: Fixed development descriptor
+
+- **GIVEN** any server configuration in development-key mode
+- **WHEN** bootstrap is read
+- **THEN** it reports `mode: development-key`, the banner "Single-operator development mode — not a verified human session", and `status: configured` only when a nonempty key and a credential reference other than `unconfigured` are supplied.
+
+#### Scenario: Masthead mode badge
+
+- **GIVEN** the application shell is open in development-key mode
+- **WHEN** the masthead renders
+- **THEN** it shows a "Dev mode" pill beside the wordmark, as a button whose accessible name says it opens developer tools, and activating it opens the Dev mode popover.
+
+### Requirement: Access server-configured attribution
+
+The actor, target and target-context IDs SHALL come only from server configuration (`INTAKE_ACTOR_ID`, `INTAKE_TARGET_ID`, `INTAKE_TARGET_CONTEXT_ID`, with stable development placeholders), and SHALL remain stable across web restarts. Requests MUST NOT be able to choose an actor, target, context, origin or credential, and in development-key mode the CSRF token SHALL be regenerated at every server start. In sign-in mode the actor SHALL be the configured operator bound to the signed-in InvenTree user, so records made in either mode stay with that operator.
+
+#### Scenario: Web restart
+
+- **GIVEN** a web entry point started twice with the same development-key configuration
+- **WHEN** bootstrap is read after each start
+- **THEN** both report the same actor, target and context IDs, and the CSRF tokens differ.
+
+#### Scenario: Browser-supplied actor
+
+- **GIVEN** a command body carrying an unexpected `actor` property
+- **WHEN** it reaches the API
+- **THEN** strict validation rejects it with HTTP 400 rather than attributing the command to that actor.
+
+#### Scenario: Batches kept when sign-in is turned on
+
+- **GIVEN** batches made in development-key mode
+- **WHEN** the server restarts in sign-in mode with the same actor and the owner signs in
+- **THEN** the same batches are listed.
+
+### Requirement: Access command authorization
+
+Every request other than GET, HEAD or OPTIONS SHALL require a configured server, the exact configured Origin and the current CSRF token in `X-Intake-CSRF`, or be refused with HTTP 403 `access_denied`. The current token is the per-start token in development-key mode, and the signed-in session's own token in sign-in mode. Domain commands SHALL also require a payload-bound UUID `Idempotency-Key`.
+
+#### Scenario: Valid command token
+
+- **GIVEN** a server in development-key mode, the CSRF token from bootstrap and the exact Origin
+- **WHEN** a command is posted
+- **THEN** it reaches its route; the same request with a different 64-hex token, without Origin or after a server restart is refused with 403.
+
+#### Scenario: Replayed idempotency key
+
+- **GIVEN** a committed command under one idempotency key
+- **WHEN** the same key is sent with reordered properties, and again with a changed value
+- **THEN** the first replay returns the original result and the second fails with `payload_conflict`.
+
+#### Scenario: Missing idempotency key
+
+- **GIVEN** a valid Origin and CSRF token
+- **WHEN** a Capture command is posted without an `Idempotency-Key`
+- **THEN** it is refused with `idempotency_key_required` (HTTP 400).
+
+#### Scenario: Another session's token
+
+- **GIVEN** two sessions in sign-in mode
+- **WHEN** a command carries one session's cookie and the other's CSRF token
+- **THEN** it is refused with 403 `access_denied`.

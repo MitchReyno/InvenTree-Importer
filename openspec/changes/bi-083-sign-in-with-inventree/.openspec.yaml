@@ -1,0 +1,20 @@
+schema: bench-intake
+created: 2026-12-24
+x-planning:
+  id: BI-083
+  allocation:
+    request: e4da18ac-d623-41bb-97ee-dbc25de5acea
+    runId: "51341433979"
+  type: Feature
+  priority: Unassessed
+  size: L
+  decision: Proposed
+  prerequisites:
+    - bi-042-write-to-real-inventree
+  conditions: PM-1 to PM-5 in the proposal await Mitch, each before the task it
+    names. Task 1 must prove the experimental OAuth2/OIDC provider of InvenTree
+    1.5.0 before any application code.
+  intent: Bench Intake does not know who is using it, although approvals can now
+    write to a designated InvenTree. The operator signs in with their InvenTree
+    account, and the server checks its permissions before returning workspace
+    data and again before each approval. Takes over T11 from the baseline plan.
