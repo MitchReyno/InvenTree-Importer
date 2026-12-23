@@ -4,16 +4,23 @@ import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { sequenceNamed } from '../support/inventree-recordings.ts'
 import { storedParameter } from './effects-fake.ts'
+import { locationKnown } from './inventree-1.5.0-owned-writes.ts'
+import { changeParameter } from './inventree-1.5.0-parameters.ts'
 import {
   FIFTH_ATTACHMENT_FILE,
   FIFTH_ROUTES,
   fifthFakeRequest,
   fifthUpload,
+  fifthUploadFields,
   fifthUploadRefusal,
   initializeFifthFake,
 } from './inventree-1.5.0-fifth-fake.ts'
 import {
+  answer,
+  lockRecords,
+  lostReply,
   notFound,
+  notFoundAnswer,
   objectBody,
   partDeleted,
   recorded,
@@ -22,11 +29,15 @@ import {
   reply,
   routed,
   unmodelled,
+  unmodelledAnswer,
   without,
+  type Answer,
+  type Client,
   type Json,
   type Route,
 } from './inventree-1.5.0-shared.ts'
 import {
+  lockTags,
   patchedStockDetails,
   patchStockTags,
   sentTags,
@@ -232,6 +243,7 @@ export async function takeFromItem(pool: Pool, item: string) {
  */
 export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
+    await lockRecords(client)
     await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
@@ -250,6 +262,7 @@ export async function deleteItem(pool: Pool, item: string) {
  */
 export async function deletePart(pool: Pool, part: string) {
   await transaction(pool, async (client) => {
+    await lockRecords(client)
     if (await partDeleted(client, part)) {
       return
     }
@@ -380,8 +393,8 @@ function stockRead(row: StockRow, tags: string[] | null): Json {
 }
 
 /** The item with its stored `/5` details; `/4` stores none. */
-async function detailed(pool: Pool, row: StockRow, fifth: boolean): Promise<StockRow> {
-  return fifth ? { ...row, ...(await storedStockDetails(pool, row.pk)) } : row
+async function detailed(client: Client, row: StockRow, fifth: boolean): Promise<StockRow> {
+  return fifth ? { ...row, ...(await storedStockDetails(client, row.pk)) } : row
 }
 
 function barcodeInstance(row: StockRow): Json {
@@ -430,8 +443,8 @@ function pythonText(value: unknown, key = ''): unknown {
   return value
 }
 
-async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
-  const result = await pool.query(
+async function stockRow(client: Client, pk: string): Promise<StockRow | undefined> {
+  const result = await client.query(
     'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk = $1',
     [pk],
   )
@@ -447,8 +460,7 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `key_taken`: before a scan or link of a free key, another item takes the key;
  * - `link_lost`: the link is stored and its reply lost;
  * - `link_deferred`: the link's reply is lost and it commits only when a test commits it;
- * - `attachment_drop`: the upload is stored and its reply lost; `attachment_drop_<model_type>`
- *   loses only that model's, such as `attachment_drop_manufacturerpart`;
+ * - `attachment_drop`: the upload is stored and its reply lost;
  * - `attachment_wrong_bytes`: a download serves other bytes than were uploaded;
  * - `attachment_redirect`: a download answers a redirect to another host;
  * - `attachment_large_404`: a download answers 404 with a page over 64 KiB. Not recorded, and not
@@ -459,11 +471,13 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  *   (`detailReadFault` answers the Part's, with the `part_read_*` faults).
  *
  * Faults for the `/5` steps, beside `catalogueFakeRequest`'s and the effects fake's:
+ * - `attachment_drop_<model_type>`: as `attachment_drop`, for that model's uploads only;
  * - `stock_tags_lost`: a tags `PATCH` is stored and its reply lost;
  * - `stock_tags_deferred`: its reply is lost and it commits only when a test commits it;
  * - `stock_tags_partial`: a tags read leaves out the last tag;
  * - `parameter_changes_after_read`: the next parameter detail read answers the stored value, and
- *   someone edits it before any later read. The fault then clears itself.
+ *   someone changes it, to another value its template takes, before any later read. The fault then
+ *   clears itself. A parameter with no such value gets 501 and the fault stays.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -481,6 +495,12 @@ export async function inventreeFakeRequest(
   const fifthRoute = fifth && routed(FIFTH_ROUTES, request.method, path)
   if (!recordedRoute && !fifthRoute && !routed(OWNED_FAKE_ROUTES, request.method, path)) {
     unmodelled(response, 'route')
+    return true
+  }
+  const pks = path.split('/').filter((segment) => /^[1-9][0-9]*$/.test(segment))
+  if (fifth && !pks.every(relatedPk)) {
+    // Beyond any PK the database holds.
+    unmodelled(response, 'record_pk')
     return true
   }
   const token = /^Token (\S+)$/.exec(String(request.headers.authorization ?? ''))?.[1]
@@ -617,23 +637,25 @@ export async function inventreeFakeRequest(
 }
 
 /** What a detail read can answer that says nothing about whether its record exists. */
-const UNPROVING_READS: Record<string, (request: IncomingMessage, response: ServerResponse) => void> =
-  {
-    /** `sequence_invalid_token.json`: the 401 for an unknown token. */
-    unauthorized: (_request, response) => reply(response, 401, INVALID_TOKEN),
-    /** DRF's 403 (`PermissionDenied`, rest_framework/exceptions.py; not recorded). */
-    forbidden: (_request, response) =>
-      reply(response, 403, { detail: 'You do not have permission to perform this action.' }),
-    unavailable: (_request, response) => reply(response, 503, {}),
-    /** The connection drops, as a timed-out read ends for the executor. */
-    lost: (_request, response) => void response.destroy(),
-    /** `sequence_deleted_attachment_file.json`: the media proxy's own empty 404. */
-    proxy_missing: (_request, response) => mediaReply(response, MEDIA_MISSING),
-    /** `stock_read_deleted.json`: a 404 naming a model neither read asks for. */
-    other_model: (_request, response) => notFound(response, 'StockItem'),
-    /** `legacy_stock_attachment_route.json`: the unknown-route 404. */
-    unknown_route: unknownRoute,
-  }
+const UNPROVING_READS: Record<
+  string,
+  (request: IncomingMessage, response: ServerResponse) => void
+> = {
+  /** `sequence_invalid_token.json`: the 401 for an unknown token. */
+  unauthorized: (_request, response) => reply(response, 401, INVALID_TOKEN),
+  /** DRF's 403 (`PermissionDenied`, rest_framework/exceptions.py; not recorded). */
+  forbidden: (_request, response) =>
+    reply(response, 403, { detail: 'You do not have permission to perform this action.' }),
+  unavailable: (_request, response) => reply(response, 503, {}),
+  /** The connection drops, as a timed-out read ends for the executor. */
+  lost: (_request, response) => void response.destroy(),
+  /** `sequence_deleted_attachment_file.json`: the media proxy's own empty 404. */
+  proxy_missing: (_request, response) => mediaReply(response, MEDIA_MISSING),
+  /** `stock_read_deleted.json`: a 404 naming a model neither read asks for. */
+  other_model: (_request, response) => notFound(response, 'StockItem'),
+  /** `legacy_stock_attachment_route.json`: the unknown-route 404. */
+  unknown_route: unknownRoute,
+}
 
 /**
  * Faults, in either behaviour, that replace a detail read's answer with one of `UNPROVING_READS`:
@@ -713,48 +735,57 @@ async function stockCreate(
     unmodelled(response, details.unmodelled)
     return
   }
-  const partGone = await partDeleted(pool, part)
-  if (partGone && 'refused' in details) {
-    unmodelled(response, 'stock_part_and_details_refused')
+  if (fifth && (!sentTags(tags) || !storableQuantity(quantity))) {
+    unmodelled(response, 'stock_create_values')
     return
   }
-  if (partGone) {
-    reply(response, 400, { part: 'Valid part must be supplied' })
-    return
-  }
-  if ('refused' in details) {
-    reply(response, 400, details.refused)
-    return
-  }
-  const create = async () => {
-    const created = await insertStock(pool, requestId, part, location, quantity)
-    if (fifth) {
-      await storeStockDetails(pool, created.pk, details.stored, false)
+  const outcome = await transaction(pool, async (client): Promise<Answer> => {
+    await lockRecords(client)
+    const partGone = await partDeleted(client, part)
+    if (partGone && 'refused' in details) {
+      return unmodelledAnswer('stock_part_and_details_refused')
     }
-    return detailed(pool, created, fifth)
-  }
-  const row = await create()
-  if (fault === 'drop_response') {
+    if (partGone) {
+      return { status: 400, body: { part: 'Valid part must be supplied' } }
+    }
+    if ('refused' in details) {
+      return { status: 400, body: details.refused }
+    }
+    if (fifth && location !== null && !(await locationKnown(client, location))) {
+      return unmodelledAnswer('stock_location_missing')
+    }
+    const rows: Json[] = []
+    for (let count = fault === 'stock_two_rows' ? 2 : 1; count > 0; count -= 1) {
+      const created = await insertStock(client, requestId, part, location, quantity)
+      if (fifth) {
+        await storeStockDetails(client, created.pk, details.stored, false)
+      }
+      const row = await detailed(client, created, fifth)
+      rows.push({ ...STOCK_CREATE_ROW, ...stockFields(row), tags })
+    }
+    return { status: 201, body: rows }
+  })
+  if (fault === 'drop_response' && outcome.status === 201) {
     response.destroy()
     return
   }
-  const rows = [{ ...STOCK_CREATE_ROW, ...stockFields(row), tags }]
-  if (fault === 'stock_two_rows') {
-    const second = await create()
-    rows.push({ ...STOCK_CREATE_ROW, ...stockFields(second), tags })
-  }
-  reply(response, 201, rows)
+  answer(response, outcome)
+}
+
+/** `StockItem.quantity` (stock/models.py): 15 digits, five of them decimal. Zero is unrecorded. */
+function storableQuantity(quantity: string) {
+  return /^[0-9]{1,10}(\.[0-9]{1,5})?$/.test(quantity) && Number(quantity) > 0
 }
 
 /** A created item: no barcode field is stored, and its key hash starts empty. */
 async function insertStock(
-  pool: Pool,
+  client: Client,
   requestId: string,
   part: string,
   location: string | null,
   quantity: string,
 ) {
-  const stored = await pool.query(
+  const stored = await client.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
      VALUES ($1, $2, $3, $4, '')
      RETURNING pk, part, location, quantity, barcode_hash`,
@@ -799,50 +830,60 @@ async function stockPatch(
   bytes: Buffer,
   fault: string,
 ) {
-  const row = await stockRow(pool, pk)
-  if (!row) {
-    notFound(response, 'StockItem')
-    return
-  }
   const body = objectBody(bytes)
-  if (!body || !['', '?tags=true'].includes(url.search)) {
-    unmodelled(response, 'stock_patch_request')
-    return
-  }
-  if (Object.keys(body).join(',') === 'tags') {
-    const sent = sentTags(body.tags)
-    const deferred = fault === 'stock_tags_deferred'
-    const tags = sent && (await patchStockTags(pool, pk, sent, deferred))
-    if (!tags) {
-      unmodelled(response, 'stock_patch_tags')
+  const tagsAlone = body !== null && Object.keys(body).join(',') === 'tags'
+  const deferred = tagsAlone && fault === 'stock_tags_deferred'
+  const outcome = await transaction(pool, async (client): Promise<Answer> => {
+    // Before the row, as a held-back update takes them, so the two never wait on each other.
+    await lockTags(client)
+    await client.query('SELECT 1 FROM fake_stock WHERE pk = $1 FOR UPDATE', [pk])
+    const row = await stockRow(client, pk)
+    if (!row) {
+      return notFoundAnswer('StockItem')
+    }
+    if (!body || !['', '?tags=true'].includes(url.search)) {
+      return unmodelledAnswer('stock_patch_request')
+    }
+    if (tagsAlone) {
+      const sent = sentTags(body.tags)
+      const tags = sent && (await patchStockTags(client, pk, sent, deferred))
+      return tags
+        ? { status: 200, body: stockRead(await detailed(client, row, true), tags) }
+        : unmodelledAnswer('stock_patch_tags')
+    }
+    const details = url.search === '' ? patchedStockDetails(body) : null
+    if (!details) {
+      return unmodelledAnswer('stock_patch_details')
+    }
+    await storeStockDetails(client, pk, details, true)
+    return { status: 200, body: stockRead(await detailed(client, row, true), null) }
+  })
+  if (tagsAlone && outcome.status === 200) {
+    const lost =
+      lostReply(response, fault, 'stock_tags_lost') ||
+      lostReply(response, fault, 'stock_tags_deferred')
+    if (lost) {
       return
     }
-    if (deferred || fault === 'stock_tags_lost') {
-      response.destroy()
-      return
-    }
-    reply(response, 200, stockRead(await detailed(pool, row, true), tags))
-    return
   }
-  const details = url.search === '' ? patchedStockDetails(body) : null
-  if (!details) {
-    unmodelled(response, 'stock_patch_details')
-    return
-  }
-  await storeStockDetails(pool, pk, details, true)
-  reply(response, 200, stockRead(await detailed(pool, row, true), null))
+  answer(response, outcome)
 }
 
 /** Answers a parameter's stored value, then changes it as someone editing it would. */
 async function parameterReadThenChanged(pool: Pool, response: ServerResponse, pk: string) {
-  const row = await storedParameter(pool, pk)
-  if (!row) {
-    notFound(response, 'Parameter')
-    return true
-  }
-  await changeOwnRecord(pool, 'parameter', pk)
-  await pool.query("UPDATE fake_control SET fault = 'none' WHERE id = 1")
-  reply(response, 200, row)
+  const outcome = await transaction(pool, async (client): Promise<Answer> => {
+    await lockRecords(client)
+    const row = await storedParameter(client, pk)
+    if (!row) {
+      return notFoundAnswer('Parameter')
+    }
+    if (!(await changeParameter(client, pk))) {
+      return unmodelledAnswer('parameter_change')
+    }
+    await client.query("UPDATE fake_control SET fault = 'none' WHERE id = 1")
+    return { status: 200, body: row }
+  })
+  answer(response, outcome)
   return true
 }
 
@@ -1083,6 +1124,10 @@ async function attachmentUpload(
     unmodelled(response, 'attachment_multipart')
     return
   }
+  if (fifth && !fifthUploadFields(value)) {
+    unmodelled(response, 'attachment_fields')
+    return
+  }
   const dotted = value.modelType.includes('.')
   const oversized = value.bytes.length > MAX_UPLOAD_BYTES
   if (dotted && oversized) {
@@ -1096,32 +1141,45 @@ async function attachmentUpload(
     })
     return
   }
-  const refusal = fifth ? await fifthUploadRefusal(pool, value) : null
-  if (refusal && 'refused' in refusal && oversized) {
-    unmodelled(response, 'attachment_model_and_oversized')
-    return
+  const outcome = await transaction(pool, async (client): Promise<Answer> => {
+    await lockRecords(client)
+    const refusal = fifth ? await fifthUploadRefusal(client, value) : null
+    if (refusal?.status === 400 && oversized) {
+      return unmodelledAnswer('attachment_model_and_oversized')
+    }
+    if (refusal) {
+      return refusal
+    }
+    if (!fifth && !ATTACHMENT_MODELS.has(value.modelType)) {
+      return unmodelledAnswer('attachment_model_type')
+    }
+    if (oversized) {
+      return { status: 400, body: OVER_UPLOAD_LIMIT }
+    }
+    if (value.modelType === 'stockitem' && !(await stockRow(client, value.modelId))) {
+      return unmodelledAnswer('attachment_item_missing')
+    }
+    const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    const body = { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags }
+    return { status: 201, body }
+  })
+  if (outcome.status === 201) {
+    const lost =
+      lostReply(response, fault, 'attachment_drop') ||
+      lostReply(response, fault, `attachment_drop_${value.modelType}`)
+    if (lost) {
+      return
+    }
   }
-  if (refusal && 'refused' in refusal) {
-    reply(response, 400, refusal.refused)
-    return
-  }
-  if (refusal) {
-    unmodelled(response, refusal.unmodelled)
-    return
-  }
-  if (!fifth && !ATTACHMENT_MODELS.has(value.modelType)) {
-    unmodelled(response, 'attachment_model_type')
-    return
-  }
-  if (oversized) {
-    reply(response, 400, OVER_UPLOAD_LIMIT)
-    return
-  }
-  if (value.modelType === 'stockitem' && !(await stockRow(pool, value.modelId))) {
-    unmodelled(response, 'attachment_item_missing')
-    return
-  }
-  const stored = await pool.query(
+  answer(response, outcome)
+}
+
+async function insertAttachment(
+  client: Client,
+  value: ReturnType<typeof parseAttachmentMultipart>,
+  requestId: string,
+) {
+  const stored = await client.query(
     `INSERT INTO fake_part_attachment
        (request_id, part, filename, comment, media_type, bytes, model_type)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1136,12 +1194,7 @@ async function attachmentUpload(
       value.modelType,
     ],
   )
-  if (fault === 'attachment_drop' || fault === `attachment_drop_${value.modelType}`) {
-    response.destroy()
-    return
-  }
-  const created = attachmentMetadata(stored.rows[0] as AttachmentRow)
-  reply(response, 201, { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags })
+  return stored.rows[0] as AttachmentRow
 }
 
 async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) {

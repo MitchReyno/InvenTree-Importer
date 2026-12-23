@@ -17,7 +17,56 @@ export function followsInventree(behaviour: FakeBehaviour) {
   return behaviour !== 'owned-fake'
 }
 
+/**
+ * The faults only the `/5` behaviour has, each naming the write whose reply it loses. The write is
+ * stored first: `lostReply` runs after its transaction commits, so a refused request answers as
+ * it would without the fault.
+ */
+export const LOST_REPLY_FAULTS = [
+  'category_create_lost',
+  'template_create_lost',
+  'category_link_lost',
+  'manufacturer_create_lost',
+  'manufacturer_part_create_lost',
+  'supplier_part_create_lost',
+  'parameter_update_lost',
+  'stock_tags_lost',
+  'attachment_drop_part',
+  'attachment_drop_stockitem',
+  'attachment_drop_manufacturerpart',
+  'attachment_drop_supplierpart',
+  'attachment_drop_company',
+] as const
+
+const FIFTH_FAULTS = new Set<string>([
+  ...LOST_REPLY_FAULTS,
+  'stock_tags_deferred',
+  'stock_tags_partial',
+  'parameter_changes_after_read',
+])
+
+/** The fault a behaviour answers under: the earlier ones ignore those only `/5` has. */
+export function knownFault(behaviour: FakeBehaviour, fault: string) {
+  return behaviour !== 'inventree-1.5.0-fifth' && FIFTH_FAULTS.has(fault) ? 'none' : fault
+}
+
+/** Loses a stored write's reply under its fault. Call it only once the write has committed. */
+export function lostReply(response: ServerResponse, fault: string, name: string) {
+  if (fault !== name) {
+    return false
+  }
+  response.destroy()
+  return true
+}
+
 export type Json = Record<string, unknown>
+export type Client = { query: Pool['query'] }
+
+/** A reply decided inside a transaction and sent once it has ended. */
+export interface Answer {
+  status: number
+  body: unknown
+}
 
 /**
  * A recorded reply body from the task 1 fixtures. Replies are built from these rather than
@@ -49,7 +98,23 @@ export function reply(response: ServerResponse, status: number, body: unknown) {
  * for these routes, so a test can't come to rely on a guessed answer.
  */
 export function unmodelled(response: ServerResponse, reason: string) {
-  reply(response, 501, { fake_unmodelled: reason })
+  answer(response, unmodelledAnswer(reason))
+}
+
+export function unmodelledAnswer(reason: string): Answer {
+  return { status: 501, body: { fake_unmodelled: reason } }
+}
+
+export function answer(response: ServerResponse, { status, body }: Answer) {
+  reply(response, status, body)
+}
+
+/**
+ * Serialises the creates and deletes that check other records first, so what a check found still
+ * holds when its write commits.
+ */
+export async function lockRecords(client: Client) {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-records', 0))")
 }
 
 export function objectBody(bytes: Buffer): Json | null {
@@ -78,16 +143,24 @@ export function relatedPk(value: unknown): string | null {
   return typeof text === 'string' && /^[1-9][0-9]{0,17}$/.test(text) ? text : null
 }
 
+/** `docs/InvenTree API.yaml`: the largest `model_id` of an `Attachment` or `Parameter`. */
+const MAX_MODEL_ID = 2147483647
+
+export function modelId(value: unknown): string | null {
+  const pk = relatedPk(value)
+  return pk !== null && Number(pk) <= MAX_MODEL_ID ? pk : null
+}
+
 /**
  * Text InvenTree stores as sent. Blank or padded text, markup it may strip and control characters
- * other than a line break are unrecorded.
+ * other than a line break are unrecorded. Half a surrogate pair can't be stored at all.
  */
 export function plainText(value: unknown): value is string {
   return (
     typeof value === 'string' &&
     value !== '' &&
     value === value.trim() &&
-    !/[<>&]|[^\P{Cc}\n]/u.test(value)
+    !/[<>&]|\p{Cs}|[^\P{Cc}\n]/u.test(value)
   )
 }
 
@@ -116,12 +189,16 @@ const NOT_FOUND = {
  * A `PATCH` looks its record up as a read does (`RetrieveUpdateDestroyAPI`'s `get_object`).
  */
 export function notFound(response: ServerResponse, model: keyof typeof NOT_FOUND) {
-  reply(response, 404, NOT_FOUND[model])
+  answer(response, notFoundAnswer(model))
+}
+
+export function notFoundAnswer(model: keyof typeof NOT_FOUND): Answer {
+  return { status: 404, body: NOT_FOUND[model] }
 }
 
 /** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
-export async function partDeleted(pool: { query: Pool['query'] }, pk: string) {
-  return (await pool.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
+export async function partDeleted(client: Client, pk: string) {
+  return (await client.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
 }
 
 export interface Route {
@@ -136,8 +213,9 @@ export function routed(routes: Route[], method: string | undefined, path: string
 /**
  * A page's links. `manufacturer_part_list_for_part_paged.json` and
  * `supplier_part_list_for_part_paged.json` record `next`: the request's own URL with its
- * parameters sorted by name. `previous`, which drops an offset of 0, follows the same code
- * (`LimitOffsetPagination`, rest_framework/pagination.py; not recorded).
+ * parameters sorted by name. `previous`, which drops an offset of 0, follows the same code (not
+ * recorded; `LimitOffsetPagination.get_previous_link`, rest_framework/pagination.py in DRF 3.17.1,
+ * which 1.5.0's requirements.txt pins).
  */
 export function pageLinks(
   request: IncomingMessage,

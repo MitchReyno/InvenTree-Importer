@@ -268,14 +268,14 @@ The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-0
 - category and template create, category-parameter link create and manufacturer create, with each kind's uniqueness rule and refusal wording from D4's table;
 - template units refused as `Invalid physical unit`, and units on a checkbox refused;
 - `PATCH` stock with `?tags=true`, replacing the whole set and keeping an existing tag's spelling in any case;
-- read with `?tags=true`, in the server's order;
-- stock details in the create: an unknown status answered as 10, a price rounded to six places and returned as a number, an unoffered currency refused;
+- read with `?tags=true`, ordered by name, which matches the one pair recorded;
+- stock details in the create: an unknown status answered as 10, a price rounded to six places and returned as a number (zero included, read from 1.5.0's source), an unoffered currency refused;
 - a `PATCH` of all six stock details at once, with values InvenTree keeps as sent, which is all task 1 recorded;
-- parameter update;
+- parameter update, for values the template takes (choices, checkboxes and `ohm` read from 1.5.0's source);
 - the category, template and company list reads with D4's filters, and the manufacturer and supplier part lists with `count` and `next`;
 - manufacturer part, supplier part and company attachments; category and location attachments refused.
 
-A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed answer. The behaviour is `inventree-1.5.0-fifth`, a superset of `/4`'s, and `/4`'s refuses `/5` requests. `intake-server/tests/fixtures/README.md` describes its seeds, faults and limits.
+A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed answer. The behaviour is `inventree-1.5.0-fifth`. It answers the routes `/4` uses too, but refuses writes there that `/4`'s stores unchecked. `/4`'s behaviour refuses the routes only `/5` has. `intake-server/tests/fixtures/README.md` describes its seeds, faults and limits.
 
 ## State, authority and failure behavior
 

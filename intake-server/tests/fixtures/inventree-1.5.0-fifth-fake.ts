@@ -5,29 +5,31 @@ import {
   catalogueFakeRequest,
   companyHeld,
   initializeCatalogueFake,
-  templateRow,
-  type TemplateRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
+import { multipartFields } from './effects-fake.ts'
+import { COMPANY_PARTS, type CompanyPartFamily } from './inventree-1.5.0-owned-writes.ts'
 import {
-  hasFields,
+  modelId,
+  notFound,
   objectBody,
   partDeleted,
   plainName,
-  relatedPk,
   reply,
   routed,
   unmodelled,
-  type Json,
+  unmodelledAnswer,
+  type Answer,
+  type Client,
   type Route,
 } from './inventree-1.5.0-shared.ts'
 import { initializeStockDetails } from './inventree-1.5.0-stock-details.ts'
 import { FIFTH_FILES, parseAttachmentMultipart } from './part-attachment-fake.ts'
 
 // What `/5` adds to the InvenTree 1.5.0 behaviour outside stock items: its routes, the parts a
-// company makes or sells, parameter values and attachments on the new kinds of record.
+// company makes or sells, and attachments on the new kinds of record.
 
-/** `docs/InvenTree API.yaml`: `Parameter.data`. */
-const MAX_PARAMETER_LENGTH = 500
+/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
+const MAX_COMMENT_LENGTH = 250
 
 /** The types of file `/5` attaches, by the extension Caddy would serve each under. */
 const FILE_TYPES: Record<string, string> = {
@@ -66,10 +68,9 @@ export async function initializeFifthFake(pool: Pool) {
   await initializeCatalogueFake(pool)
   const created = (family: string, code: string) => `
     SELECT made.pk, (made.body->>'part')::bigint, made.body->>'${code}',
-           (made.body->>'${family}')::bigint,
-           COALESCE(company.name, 'Company ' || (made.body->>'${family}'))
+           company.pk, company.name
     FROM fake_supported made
-    LEFT JOIN fake_known_company company ON company.pk = (made.body->>'${family}')::bigint
+    JOIN fake_known_company company ON company.pk = (made.body->>'${family}')::bigint
     WHERE made.family = '${family}'`
   await pool.query(
     `CREATE OR REPLACE VIEW fake_listed_manufacturer_part AS
@@ -79,33 +80,6 @@ export async function initializeFifthFake(pool: Pool) {
        SELECT pk, part, sku, supplier, supplier_name FROM fake_match_supplier_part
        UNION ALL ${created('supplier', 'SKU')};`,
   )
-}
-
-const COMPANY_PARTS = {
-  manufacturer: { list: 'fake_listed_manufacturer_part', code: 'mpn', field: 'MPN' },
-  supplier: { list: 'fake_listed_supplier_part', code: 'sku', field: 'SKU' },
-} as const
-type CompanyPartFamily = keyof typeof COMPANY_PARTS
-
-/**
- * A manufacturer or supplier part create keeps the owned fake's reply. A repeat of an existing
- * one, or one on a deleted Part, is unrecorded.
- */
-async function companyPartRefusal(pool: Pool, family: CompanyPartFamily, body: Json | null) {
-  const { list, code, field } = COMPANY_PARTS[family]
-  const part = relatedPk(body?.part)
-  const company = relatedPk(body?.[family])
-  if (!part || !company) {
-    return `${family}_part_create_values`
-  }
-  if (await partDeleted(pool, part)) {
-    return `${family}_part_on_deleted_part`
-  }
-  const twin = await pool.query(
-    `SELECT 1 FROM ${list} WHERE part = $1 AND ${family} = $2 AND ${code} = $3`,
-    [part, company, body![field]],
-  )
-  return twin.rowCount ? `${family}_part_repeated` : null
 }
 
 /** A seeded company part's detail: its list row without the details a list asks for. */
@@ -138,61 +112,46 @@ async function companyPartDetail(
   return true
 }
 
+/** The writes the owned fake's older handlers store, by the form each body takes. */
+const OWNED_WRITES: (Route & { body: 'json' | 'form' | 'either' })[] = [
+  {
+    method: 'POST',
+    path: /^\/api\/(part|parameter|company\/part\/manufacturer|company\/part|stock\/location)\/$/,
+    body: 'json',
+  },
+  { method: 'POST', path: /^\/api\/company\/$/, body: 'either' },
+  { method: 'PATCH', path: /^\/api\/part\/[1-9][0-9]*\/$/, body: 'form' },
+  { method: 'PATCH', path: /^\/api\/parameter\/[1-9][0-9]*\/$/, body: 'json' },
+]
+
 /**
- * Whether a template plainly takes a value. The refusal of one it doesn't take is unrecorded, and
- * so is whether a unit converts, so any value starting with a number passes a template with units.
+ * Whether an older handler could parse this write. `checkOwnedWrite` then judges its fields. Only
+ * a Part create has a query: `?tags=true` (`sequence_part_tag_writes.json`).
  */
-function valueTaken(template: TemplateRow, data: string) {
-  if (template.checkbox) {
-    return /^(true|false)$/i.test(data)
+function ownedWriteParses(request: IncomingMessage, url: URL, bytes: Buffer) {
+  const write = OWNED_WRITES.find((route) => routed([route], request.method, url.pathname))
+  if (!write) {
+    return true
   }
-  if (template.choices !== '') {
-    return template.choices
-      .split(',')
-      .map((choice) => choice.trim())
-      .includes(data)
+  const tagsQuery = url.pathname === '/api/part/' && url.search === '?tags=true'
+  if (url.search !== '' && !tagsQuery) {
+    return false
   }
-  return template.units === '' || /^[+-]?[0-9]/.test(data)
+  const contentType = String(request.headers['content-type'] ?? '')
+  const form = contentType.startsWith('multipart/form-data')
+  if (form !== (write.body === 'form') && write.body !== 'either') {
+    return false
+  }
+  return form ? formParses(contentType, bytes) : objectBody(bytes) !== null
 }
 
-async function templateTakes(pool: Pool, template: string | null, data: unknown) {
-  const row = template === null ? undefined : await templateRow(pool, template)
-  return !row || (typeof data === 'string' && valueTaken(row, data))
-}
-
-/** `sequence_parameter_update.json` sent the value alone. */
-async function parameterPatchRefusal(pool: Pool, pk: string, body: Json | null) {
-  if (!body || !hasFields(body, ['data']) || !plainName(body.data, MAX_PARAMETER_LENGTH)) {
-    return 'parameter_update_fields'
+function formParses(contentType: string, bytes: Buffer) {
+  try {
+    multipartFields(contentType, bytes)
+    return true
+  } catch {
+    return false
   }
-  const held = await pool.query(
-    `SELECT template::text FROM fake_match_parameter WHERE pk = $1
-     UNION ALL
-     SELECT body->>'template' FROM fake_supported WHERE pk = $1 AND family = 'parameter'`,
-    [pk],
-  )
-  const template = (held.rows[0]?.template ?? null) as string | null
-  return (await templateTakes(pool, template, body.data)) ? null : 'parameter_value'
-}
-
-/** Why a request the owned fake would answer isn't one the recordings cover, or null. */
-async function ownedRouteRefusal(pool: Pool, method: string, path: string, bytes: Buffer) {
-  if (method === 'POST' && path === '/api/company/part/manufacturer/') {
-    return companyPartRefusal(pool, 'manufacturer', objectBody(bytes))
-  }
-  if (method === 'POST' && path === '/api/company/part/') {
-    return companyPartRefusal(pool, 'supplier', objectBody(bytes))
-  }
-  if (method === 'POST' && path === '/api/parameter/') {
-    const body = objectBody(bytes)
-    const taken = await templateTakes(pool, relatedPk(body?.template), body?.data)
-    return taken ? null : 'parameter_value'
-  }
-  const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
-  if (method === 'PATCH' && parameter) {
-    return parameterPatchRefusal(pool, parameter[1]!, objectBody(bytes))
-  }
-  return null
 }
 
 /** Answers a `/5` request outside stock items; false leaves it to the `/4` behaviour. */
@@ -222,9 +181,14 @@ export async function fifthFakeRequest(
     unmodelled(response, 'attachment_list_model')
     return true
   }
-  const refusal = await ownedRouteRefusal(pool, request.method ?? '', url.pathname, bytes)
-  if (refusal) {
-    unmodelled(response, refusal)
+  const partUpdate = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(url.pathname)
+  if (request.method === 'PATCH' && partUpdate && (await partDeleted(pool, partUpdate[1]!))) {
+    // Before the body is judged, as `get_object` runs before validation.
+    notFound(response, 'Part')
+    return true
+  }
+  if (!ownedWriteParses(request, url, bytes)) {
+    unmodelled(response, 'write_body')
     return true
   }
   return false
@@ -241,49 +205,56 @@ export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
   }
 }
 
-async function companyPartHeld(pool: Pool, family: CompanyPartFamily, pk: string) {
-  const found = await pool.query(`SELECT 1 FROM ${COMPANY_PARTS[family].list} WHERE pk = $1`, [pk])
-  return Boolean(found.rowCount)
-}
-
-async function attachmentTargetHeld(pool: Pool, modelType: string, pk: string) {
-  if (relatedPk(pk) === null) {
+async function attachmentTargetHeld(client: Client, modelType: string, pk: string) {
+  if (modelType === 'company') {
+    return companyHeld(client, pk)
+  }
+  const family = { manufacturerpart: 'manufacturer', supplierpart: 'supplier' }[modelType]
+  if (family === undefined) {
     return false
   }
-  if (modelType === 'manufacturerpart') {
-    return companyPartHeld(pool, 'manufacturer', pk)
-  }
-  if (modelType === 'supplierpart') {
-    return companyPartHeld(pool, 'supplier', pk)
-  }
-  return modelType === 'company' && companyHeld(pool, pk)
+  const { list } = COMPANY_PARTS[family as CompanyPartFamily]
+  return Boolean((await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])).rowCount)
+}
+
+/** Whether an attachment of this record, seeded or uploaded, has the file name already. */
+async function fileNameTaken(client: Client, { modelType, modelId: pk, filename }: Upload) {
+  const taken = await client.query(
+    `SELECT 1 FROM fake_part_attachment WHERE model_type = $1 AND part = $2::text AND filename = $3
+     UNION ALL
+     SELECT 1 FROM fake_match_attachment
+     WHERE model_type = $1 AND model_id::text = $2::text
+       AND regexp_replace(attachment, '^.*/', '') = $3`,
+    [modelType, pk, filename],
+  )
+  return Boolean(taken.rowCount)
+}
+
+/** Whether an upload's fields are ones the recordings or `docs/InvenTree API.yaml` cover. */
+export function fifthUploadFields({ modelId: pk, comment, filename, mediaType, bytes }: Upload) {
+  const extension = filename.split('.').at(-1)!
+  return (
+    FILE_TYPES[extension] === mediaType &&
+    bytes.length > 0 &&
+    modelId(pk) !== null &&
+    plainName(comment, MAX_COMMENT_LENGTH)
+  )
 }
 
 /**
- * Checks an upload the `/4` behaviour doesn't take by itself. `*_attachment_upload.json` record
- * manufacturer parts, supplier parts, companies and Parts; categories and locations are refused.
- * InvenTree's storage renames a file whose name is taken, and refuses an empty one, in ways the
- * recordings don't show. Returns the refused body, why it isn't modelled, or null to store it.
+ * Checks an upload's record and file name inside the transaction that stores it. The
+ * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
+ * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
+ * taken in a way the recordings don't show. Null stores the upload.
  */
-export async function fifthUploadRefusal(
-  pool: Pool,
-  upload: Upload,
-): Promise<{ refused: Json } | { unmodelled: string } | null> {
-  const { modelType, modelId, filename } = upload
-  const extension = filename.split('.').at(-1)!
-  if (FILE_TYPES[extension] !== upload.mediaType || upload.bytes.length === 0) {
-    return { unmodelled: 'attachment_file' }
-  }
+export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
+  const { modelType, modelId: pk } = upload
   if (REFUSED_ATTACHMENT_MODELS.has(modelType)) {
-    return { refused: { model_type: [`"${modelType}" is not a valid choice.`] } }
+    return { status: 400, body: { model_type: [`"${modelType}" is not a valid choice.`] } }
   }
-  const held = ['part', 'stockitem'].includes(modelType)
-  if (!held && !(await attachmentTargetHeld(pool, modelType, modelId))) {
-    return { unmodelled: 'attachment_target' }
+  const anyRecord = ['part', 'stockitem'].includes(modelType)
+  if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
+    return unmodelledAnswer('attachment_target')
   }
-  const taken = await pool.query(
-    'SELECT 1 FROM fake_part_attachment WHERE model_type = $1 AND part = $2 AND filename = $3',
-    [modelType, modelId, filename],
-  )
-  return taken.rowCount ? { unmodelled: 'attachment_name_taken' } : null
+  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
 }

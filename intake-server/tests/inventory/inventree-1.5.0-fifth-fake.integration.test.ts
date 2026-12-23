@@ -3,6 +3,11 @@ import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
+import {
+  knownFault,
+  LOST_REPLY_FAULTS,
+  type FakeBehaviour,
+} from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { caseNamed, sequenceNamed, type RecordedStep } from '#test/support/inventree-recordings.ts'
@@ -205,6 +210,20 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   }
 
+  /** A Part create as the app sends it. */
+  async function createPart(body: Json = {}) {
+    const part = {
+      name: `Part ${randomUUID()}`,
+      category: '81',
+      tags: [],
+      copy_category_parameters: false,
+      ...body,
+    }
+    const created = await send('POST', '/api/part/?tags=true', part)
+    assert.strictEqual(created.status, 201, JSON.stringify(created.body))
+    return { ...part, pk: Number((created.body as Json).pk) }
+  }
+
   test('category creates, refusals and lists replay the recordings', async () => {
     const pks: Pks = {}
     for (const name of [
@@ -390,12 +409,16 @@ describe('inventree-1.5.0-fifth-fake', () => {
   test('a price is rounded to six places, and an exact half is refused', async () => {
     const priceOf = async (purchase_price: string) => {
       const item = await createItem({ purchase_price })
-      return ((await send('GET', `/api/stock/${item}/`)).body as Json).purchase_price
+      const row = (await send('GET', `/api/stock/${item}/`)).body as Json
+      assert.strictEqual(row.purchase_price_currency, 'USD')
+      return row.purchase_price
     }
     assert.strictEqual(await priceOf('0.1234564'), 0.123456)
     assert.strictEqual(await priceOf('0.12345651'), 0.123457)
     assert.strictEqual(await priceOf('9.9999999'), 10)
     assert.strictEqual(await priceOf('12.50'), 12.5)
+    assert.strictEqual(await priceOf('0'), 0)
+    assert.strictEqual(await priceOf('0.00'), 0)
     await refuses([['POST', '/api/stock/', { ...STOCK_BODY, purchase_price: '0.1234565' }]])
   })
 
@@ -463,15 +486,17 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   test('a parameter PATCH replays the recording', async () => {
     await fake.seedMatch({
-      parameters: [{ pk: 3003, model_type: 'part', model_id: 13, template: 164, data: '5%' }],
+      parameters: [{ pk: 3003, model_type: 'part', model_id: 13, template: 3164, data: '5%' }],
     })
+    await fake.seedCatalogue({ templates: [{ pk: 3164, name: 'Tolerance 3164' }] })
+    const pks = { 3: 3003, 164: 3164 }
     for (const step of sequenceNamed('sequence_parameter_update').steps) {
-      const reply = await sendRecorded(step, { 3: 3003 })
+      const reply = await sendRecorded(step, pks)
       assert.strictEqual(reply.status, step.response.status)
-      // The numeric form and the updating user are left out, as nothing in `/5` reads them.
+      // Both are recorded, but the fake can't work them out for other values and users.
       assert.deepEqual(
         reply.body,
-        without(withPks(step.response.body, { 3: 3003 }), ['data_numeric', 'updated_by']),
+        without(withPks(step.response.body, pks), ['data_numeric', 'updated_by']),
       )
     }
   })
@@ -656,17 +681,47 @@ describe('inventree-1.5.0-fifth-fake', () => {
       manufacturerParts: [
         { pk: 3307, part: 13, mpn: 'ATT-2', manufacturer: 7, manufacturer_name: 'Refused' },
       ],
+      attachments: [
+        {
+          pk: 3308,
+          model_type: 'manufacturerpart',
+          model_id: 3307,
+          attachment: '/media/attachments/manufacturerpart/3307/seeded.pdf',
+        },
+        {
+          pk: 3309,
+          model_type: 'part',
+          model_id: 3310,
+          attachment: '/media/attachments/part/3310/seeded.pdf',
+        },
+      ],
     })
-    const attach = (modelType: string, modelId: string, filename: string, file = 'x') =>
+    const attach = (
+      modelType: string,
+      modelId: string,
+      filename: string,
+      file = 'x',
+      comment = 'Datasheet',
+    ) =>
       sendAttachment(
-        { model_type: modelType, model_id: modelId, comment: 'Datasheet' },
+        { model_type: modelType, model_id: modelId, comment },
         filename,
         'application/pdf',
         Buffer.from(file),
       )
     assert.strictEqual((await attach('manufacturerpart', '3307', 'datasheet.pdf')).status, 201)
-    for (const [modelType, modelId, filename, file] of [
+    // The seeded name is free on another record, and a comment may be 250 characters.
+    const longest = 'c'.repeat(250)
+    assert.strictEqual((await attach('part', '3311', 'seeded.pdf', 'x', longest)).status, 201)
+    for (const [modelType, modelId, filename, file, comment] of [
       ['manufacturerpart', '3307', 'datasheet.pdf'],
+      ['manufacturerpart', '3307', 'seeded.pdf'],
+      ['part', '3310', 'seeded.pdf'],
+      ['part', '3310', 'comment.pdf', 'x', 'c'.repeat(251)],
+      ['part', '3310', 'comment.pdf', 'x', ''],
+      ['part', '0', 'other.pdf'],
+      ['part', 'x', 'other.pdf'],
+      ['part', '2147483648', 'other.pdf'],
       ['manufacturerpart', '3307', 'empty.pdf', ''],
       ['manufacturerpart', '3307', 'spaced name.pdf'],
       ['manufacturerpart', '99999', 'other.pdf'],
@@ -676,7 +731,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['partcategory', '1', 'empty.pdf', ''],
       ['partcategory', '1', 'large.pdf', 'x'.repeat(10 * 1024 * 1024 + 1)],
     ] as const) {
-      const reply = await attach(modelType, modelId, filename, file)
+      const reply = await attach(modelType, modelId, filename, file, comment)
       assert.strictEqual(reply.status, 501, `${modelType} ${modelId} ${filename}`)
       assert.ok(reply.body.fake_unmodelled)
     }
@@ -751,11 +806,17 @@ describe('inventree-1.5.0-fifth-fake', () => {
       create({ status: 60 }),
       create({ status: '10' }),
       create({ status: 0 }),
-      create({ purchase_price: '0' }),
       create({ purchase_price: 1.5 }),
       create({ purchase_price: '-1' }),
       create({ purchase_price_currency: 'AUD' }),
       create({ purchase_price: '1', purchase_price_currency: 'aud' }),
+      create({ purchase_price: '1', purchase_price_currency: null }),
+      create({ notes: 'n'.repeat(50_001) }),
+      create({ batch: 'two\nlines' }),
+      create({ quantity: '0' }),
+      create({ quantity: '1.000001' }),
+      create({ tags: ['a', 'A'] }),
+      create({ location: 12999 }),
       create({ batch: '' }),
       create({ packaging: ' padded' }),
       create({ notes: '<b>bold</b>' }),
@@ -769,6 +830,8 @@ describe('inventree-1.5.0-fifth-fake', () => {
       patch({ batch: 'B' }, ''),
       patch({ ...patchAll, status: 51 }, ''),
       patch({ ...patchAll, purchase_price: '0.1234567' }, ''),
+      patch({ ...patchAll, notes: 'n'.repeat(50_001) }, ''),
+      patch({ ...patchAll, purchase_price_currency: null }, ''),
       patch(patchAll),
 
       ['PATCH', '/api/parameter/3502/', { data: 'Industrial' }],
@@ -776,7 +839,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ['PATCH', '/api/parameter/3502/', { data: '' }],
     ])
     // A Part's tag shares the server's tag names, but only stock tags were recorded.
-    await send('POST', '/api/part/', { name: 'Tagged', category: '81', tags: ['Part-Tag'] })
+    await createPart({ tags: ['Part-Tag'] })
     await refuses([patch({ tags: ['PART-TAG'] })])
     assert.deepEqual(await tagsOf(item), [])
     assert.strictEqual(
@@ -786,9 +849,13 @@ describe('inventree-1.5.0-fifth-fake', () => {
   })
 
   test('a repeated manufacturer or supplier part is refused rather than guessed', async () => {
-    const body = { part: 13, manufacturer: 7, MPN: `TWIN-${randomUUID()}` }
+    await fake.seedMatch({ parts: [{ pk: 3550, name: 'Twinned' }] })
+    await fake.seedCatalogue({
+      companies: [{ pk: 3551, name: 'Twinned', is_manufacturer: true, is_supplier: true }],
+    })
+    const body = { part: 3550, manufacturer: 3551, MPN: `TWIN-${randomUUID()}` }
     assert.strictEqual((await send('POST', '/api/company/part/manufacturer/', body)).status, 201)
-    const sku = { part: 13, supplier: 9, SKU: `TWIN-${randomUUID()}` }
+    const sku = { part: 3550, supplier: 3551, SKU: `TWIN-${randomUUID()}` }
     assert.strictEqual((await send('POST', '/api/company/part/', sku)).status, 201)
     await refuses([
       ['POST', '/api/company/part/manufacturer/', body],
@@ -796,90 +863,494 @@ describe('inventree-1.5.0-fifth-fake', () => {
     ])
   })
 
-  test('faults: a lost catalogue create or link is stored once', async () => {
-    await fake.seedMatch({ categories: [{ pk: 3601, name: 'Lost parent' }] })
-    await fake.seedCatalogue({ templates: [{ pk: 3602, name: 'Lost linked' }] })
-    const count = async (path: string) => ((await send('GET', path)).body as Json).count
-    for (const [fault, path, body, list] of [
-      [
-        'category_create_lost',
-        '/api/part/category/',
-        { name: 'Lost', parent: 3601 },
-        '/api/part/category/?parent=3601&name=Lost&limit=100',
-      ],
-      [
-        'template_create_lost',
-        '/api/parameter/template/',
-        { name: 'Lost template' },
-        '/api/parameter/template/?name=Lost%20template&limit=100',
-      ],
-      [
-        'category_link_lost',
-        '/api/part/category/parameters/',
-        { category: 3601, template: 3602 },
-        '/api/part/category/parameters/?category=3601&limit=100',
-      ],
-      [
-        'manufacturer_create_lost',
-        '/api/company/',
-        { name: 'Lost maker', is_manufacturer: true, is_supplier: false },
-        '/api/company/?name=Lost%20maker&limit=100',
-      ],
-    ] as const) {
-      assert.strictEqual(await count(list), 0, fault)
-      await lost(fault, () => send('POST', path, body))
-      assert.strictEqual(await count(list), 1, fault)
-      assert.strictEqual((await send('POST', path, body)).status, 400, fault)
-    }
-  })
+  interface LostCase {
+    write: () => Promise<Reply>
+    /** What the fake then holds that the write made. */
+    stored: () => Promise<unknown>
+    held: unknown
+    /** A request on the same route that stores nothing, and the status it gets. */
+    refused: () => Promise<Reply>
+    refusal: number
+  }
 
-  test('faults: a lost manufacturer or supplier part, parameter update or attachment is stored', async () => {
-    const part = 3701
+  /** One case for each fault that stores a write and loses its reply. */
+  async function lostCases(): Promise<Record<(typeof LOST_REPLY_FAULTS)[number], LostCase>> {
     await fake.seedMatch({
-      parts: [{ pk: part, name: 'Existing' }],
-      parameters: [{ pk: 3702, model_type: 'part', model_id: part, template: 201, data: 'old' }],
-    })
-    for (const [fault, path, body] of [
-      [
-        'manufacturer_part_create_lost',
-        '/api/company/part/manufacturer/',
-        { part, manufacturer: 7, MPN: 'LOST' },
+      parts: [{ pk: 3700, name: 'Lost Part' }],
+      categories: [
+        { pk: 3701, name: 'Lost parent' },
+        { pk: 3702, name: 'Held', parent: 3701 },
       ],
-      ['supplier_part_create_lost', '/api/company/part/', { part, supplier: 9, SKU: 'LOST' }],
-    ] as const) {
-      await lost(fault, () => send('POST', path, body))
-      const listed = await send('GET', `${path}?part=${part}&limit=100`)
-      assert.strictEqual((listed.body as Json).count, 1, fault)
+      categoryParameters: [{ pk: 3703, category: 3701, template: 3705 }],
+      parameters: [{ pk: 3706, model_type: 'part', model_id: 3700, template: 3704, data: 'old' }],
+      manufacturerParts: [
+        { pk: 3707, part: 3700, mpn: 'M', manufacturer: 3708, manufacturer_name: 'Held maker' },
+      ],
+      supplierParts: [
+        { pk: 3709, part: 3700, sku: 'S', supplier: 3710, supplier_name: 'Held supplier' },
+      ],
+    })
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 3704, name: 'Lost linked' },
+        { pk: 3705, name: 'Held linked' },
+      ],
+      companies: [
+        { pk: 3708, name: 'Held maker', is_manufacturer: true, is_supplier: false },
+        { pk: 3710, name: 'Held supplier', is_manufacturer: false, is_supplier: true },
+      ],
+    })
+    const item = await createItem()
+    const count = async (path: string) => ((await send('GET', path)).body as Json).count
+    const create = (path: string, list: string, body: Json, refused: Json, refusal: number) => ({
+      write: () => send('POST', path, body),
+      stored: () => count(`${list}&limit=100`),
+      held: 1,
+      refused: () => send('POST', path, refused),
+      refusal,
+    })
+    const attachment = (model_type: string, pk: number): LostCase => {
+      const upload = (id: number, filename: string) =>
+        sendAttachment(
+          { model_type, model_id: String(id), comment: 'Datasheet' },
+          filename,
+          'application/pdf',
+          Buffer.from('x'),
+        )
+      return {
+        write: () => upload(pk, 'lost.pdf'),
+        stored: async () => {
+          const rows = await db.pool.query(
+            'SELECT filename FROM fake_part_attachment WHERE model_type = $1 AND part = $2',
+            [model_type, String(pk)],
+          )
+          return rows.rows.map((row) => row.filename)
+        },
+        held: ['lost.pdf'],
+        refused: () => upload(2147483648, 'refused.pdf'),
+        refusal: 501,
+      }
     }
-    await lost('parameter_update_lost', () =>
-      send('PATCH', '/api/parameter/3702/', { data: 'new' }),
-    )
-    assert.strictEqual(((await send('GET', '/api/parameter/3702/')).body as Json).data, 'new')
+    const categories = '/api/part/category/'
+    const templates = '/api/parameter/template/'
+    const links = '/api/part/category/parameters/'
+    const makers = '/api/company/part/manufacturer/'
+    const suppliers = '/api/company/part/'
+    const manufacturer = { is_manufacturer: true, is_supplier: false }
+    return {
+      category_create_lost: create(
+        categories,
+        `${categories}?parent=3701&name=Lost`,
+        { name: 'Lost', parent: 3701 },
+        { name: 'Held', parent: 3701 },
+        400,
+      ),
+      template_create_lost: create(
+        templates,
+        `${templates}?name=Lost%20template`,
+        { name: 'Lost template' },
+        { name: 'Held linked' },
+        400,
+      ),
+      category_link_lost: {
+        ...create(
+          links,
+          `${links}?category=3702`,
+          { category: 3702, template: 3704 },
+          { category: 3701, template: 3705 },
+          400,
+        ),
+        // The list also holds the parent category's own link.
+        held: 2,
+      },
+      manufacturer_create_lost: create(
+        '/api/company/',
+        '/api/company/?name=Lost%20maker',
+        { name: 'Lost maker', ...manufacturer },
+        { name: 'Held supplier', ...manufacturer },
+        400,
+      ),
+      manufacturer_part_create_lost: create(
+        makers,
+        `${makers}?MPN=LOST-M`,
+        { part: 3700, manufacturer: 3708, MPN: 'LOST-M' },
+        { part: 3700, manufacturer: 3710, MPN: 'LOST-M' },
+        501,
+      ),
+      supplier_part_create_lost: create(
+        suppliers,
+        `${suppliers}?SKU=LOST-S`,
+        { part: 3700, supplier: 3710, SKU: 'LOST-S' },
+        { part: 3700, supplier: 3708, SKU: 'LOST-S' },
+        501,
+      ),
+      parameter_update_lost: {
+        write: () => send('PATCH', '/api/parameter/3706/', { data: 'new' }),
+        stored: async () => ((await send('GET', '/api/parameter/3706/')).body as Json).data,
+        held: 'new',
+        refused: () => send('PATCH', '/api/parameter/99999/', { data: 'new' }),
+        refusal: 404,
+      },
+      stock_tags_lost: {
+        write: () => send('PATCH', `/api/stock/${item}/?tags=true`, { tags: ['lost-tag'] }),
+        stored: () => tagsOf(item),
+        held: ['lost-tag'],
+        refused: () => send('PATCH', '/api/stock/99999/?tags=true', { tags: ['lost-tag'] }),
+        refusal: 404,
+      },
+      attachment_drop_part: attachment('part', 3700),
+      attachment_drop_stockitem: attachment('stockitem', item),
+      attachment_drop_manufacturerpart: attachment('manufacturerpart', 3707),
+      attachment_drop_supplierpart: attachment('supplierpart', 3709),
+      attachment_drop_company: attachment('company', 3710),
+    }
+  }
 
-    const maker = await send('GET', `/api/company/part/manufacturer/?part=${part}&limit=1`)
-    const target = String((maker.body as { results: Json[] }).results[0]!.pk)
-    const attach = (filename: string) =>
+  test('faults: a lost reply follows a stored write, and never a refused one', async () => {
+    const cases = await lostCases()
+    for (const fault of LOST_REPLY_FAULTS) {
+      const { write, stored, held, refused, refusal } = cases[fault]
+      const answered = await refused()
+      assert.strictEqual(answered.status, refusal, fault)
+      await fake.fault(fault)
+      assert.deepEqual(await refused(), answered, fault)
+      await lost(fault, write)
+      assert.deepEqual(await stored(), held, fault)
+    }
+    await fake.fault('stock_tags_deferred')
+    assert.strictEqual((await cases.stock_tags_lost.refused()).status, 404)
+    // A fault for one kind of record leaves another's upload alone, and `attachment_drop` doesn't.
+    const upload = (filename: string) =>
       sendAttachment(
-        { model_type: 'manufacturerpart', model_id: target, comment: 'Datasheet' },
+        { model_type: 'company', model_id: '3710', comment: 'Archive' },
         filename,
         'application/pdf',
         Buffer.from('x'),
       )
-    await lost('attachment_drop_manufacturerpart', () => attach('one.pdf'))
-    await lost('attachment_drop', () => attach('two.pdf'))
-    // A fault for another model leaves this upload's reply alone.
-    await fake.fault('attachment_drop_company')
-    assert.strictEqual((await attach('three.pdf')).status, 201)
-    await fake.fault('none')
-    const stored = await db.pool.query(
-      `SELECT filename FROM fake_part_attachment
-       WHERE model_type = 'manufacturerpart' AND part = $1 ORDER BY pk`,
-      [target],
+    await fake.fault('attachment_drop_part')
+    assert.strictEqual((await upload('kept.pdf')).status, 201)
+    await lost('attachment_drop', () => upload('dropped.pdf'))
+  })
+
+  test('faults: the earlier behaviours answer as without a fault only /5 has', async () => {
+    for (const behaviour of ['owned-fake', 'inventree-1.5.0'] as const) {
+      const other = await isolatedDatabase({ migrate: false })
+      const earlier = await inventoryFake(
+        other.pool,
+        0,
+        false,
+        false,
+        true,
+        true,
+        '127.0.0.1',
+        behaviour,
+      )
+      const faults = [
+        ...LOST_REPLY_FAULTS,
+        'stock_tags_deferred',
+        'stock_tags_partial',
+        'parameter_changes_after_read',
+      ]
+      const headers = { authorization: `Token ${FAKE_WRITER_TOKEN}` }
+      const boundary = `bench-${randomUUID()}`
+      const upload = [
+        ['model_type', 'part'],
+        ['model_id', '13'],
+        ['comment', 'Datasheet'],
+      ].map(
+        ([name, value]) =>
+          `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+      )
+      const file = `--${boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="bench-a.pdf"\r\nContent-Type: application/pdf\r\n\r\nx\r\n--${boundary}--\r\n`
+      try {
+        await earlier.seedMatch({
+          parameters: [
+            { pk: 1, model_type: 'part', model_id: 13, template: 201, data: 'unchanged' },
+          ],
+        })
+        for (const fault of faults) {
+          await earlier.fault(fault)
+          for (const [path, status, init] of [
+            ['/api/parameter/1/', 200, { method: 'PATCH', body: '{"data":"unchanged"}' }],
+            ['/api/company/part/manufacturer/', 201, { method: 'POST', body: '{"MPN":"M"}' }],
+            ['/api/company/part/', 201, { method: 'POST', body: '{"SKU":"S"}' }],
+            [
+              '/api/company/',
+              201,
+              { method: 'POST', body: '{"name":"M","is_manufacturer":true,"is_supplier":false}' },
+            ],
+            ['/api/attachment/', 201, { method: 'POST', body: `${upload.join('')}${file}` }],
+          ] as const) {
+            const form = path === '/api/attachment/'
+            const type = form ? `multipart/form-data; boundary=${boundary}` : 'application/json'
+            const response = await fetch(`${earlier.origin}${path}`, {
+              ...init,
+              headers: { ...headers, 'content-type': type },
+            })
+            await response.body?.cancel()
+            assert.strictEqual(response.status, status, `${behaviour} ${fault} ${path}`)
+          }
+          for (let read = 0; read < 2; read += 1) {
+            const response = await fetch(`${earlier.origin}/api/parameter/1/`, { headers })
+            assert.strictEqual(((await response.json()) as Json).data, 'unchanged', fault)
+          }
+        }
+      } finally {
+        await earlier.close()
+        await other.dispose()
+      }
+    }
+  })
+
+  test('a fault both /4 and /5 have is not hidden from /4', () => {
+    const behaviours: FakeBehaviour[] = ['owned-fake', 'inventree-1.5.0', 'inventree-1.5.0-fifth']
+    for (const behaviour of behaviours) {
+      assert.strictEqual(knownFault(behaviour, 'attachment_drop'), 'attachment_drop')
+    }
+  })
+
+  test('writes the older handlers store are limited to recorded and app shapes', async () => {
+    await fake.seedMatch({
+      parts: [
+        { pk: 3940, name: 'Checked' },
+        { pk: 3941, name: 'Other checked' },
+      ],
+      manufacturerParts: [
+        { pk: 3942, part: 3941, mpn: 'O', manufacturer: 3943, manufacturer_name: 'Checked maker' },
+      ],
+      parameters: [
+        { pk: 3950, model_type: 'part', model_id: 3941, template: 3946, data: '1' },
+        { pk: 3951, model_type: 'part', model_id: 3941, template: 99999, data: 'x' },
+      ],
+    })
+    await fake.seedCatalogue({
+      companies: [
+        { pk: 3943, name: 'Checked maker', is_manufacturer: true, is_supplier: false },
+        { pk: 3944, name: 'Checked supplier', is_manufacturer: false, is_supplier: true },
+      ],
+      templates: [
+        { pk: 3945, name: 'Checked plain' },
+        { pk: 3946, name: 'Checked ohms', units: 'ohm' },
+        { pk: 3947, name: 'Checked flag', checkbox: true },
+        { pk: 3948, name: 'Checked grade', choices: 'Commercial, Military' },
+        { pk: 3949, name: 'Checked volts', units: 'V' },
+      ],
+    })
+    const part = (body: Json) => {
+      const sent = {
+        name: 'New checked',
+        category: '81',
+        tags: [],
+        copy_category_parameters: false,
+        ...body,
+      }
+      return ['POST', '/api/part/', sent] as const
+    }
+    const maker = (body: Json) =>
+      [
+        'POST',
+        '/api/company/part/manufacturer/',
+        { part: 3940, manufacturer: 3943, MPN: 'M', ...body },
+      ] as const
+    const supplier = (body: Json) =>
+      ['POST', '/api/company/part/', { part: 3940, supplier: 3944, SKU: 'S', ...body }] as const
+    const parameter = (body: Json) =>
+      [
+        'POST',
+        '/api/parameter/',
+        { model_type: 'part', model_id: 3940, template: 3945, data: '5%', ...body },
+      ] as const
+    const company = (body: Json) => {
+      const sent = { name: 'New checked', description: '', is_supplier: true, ...body }
+      return ['POST', '/api/company/', { is_manufacturer: false, ...sent }] as const
+    }
+    const location = (body: Json) =>
+      [
+        'POST',
+        '/api/stock/location/',
+        { name: 'New checked', description: '', parent: null, ...body },
+      ] as const
+    const rows = async () => {
+      const counted = await db.pool.query(
+        `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_supported)
+              + (SELECT count(*) FROM fake_record) + (SELECT count(*) FROM fake_company) AS n`,
+      )
+      return Number(counted.rows[0].n)
+    }
+    const before = await rows()
+    await refuses([
+      part({ copy_category_parameters: true }),
+      part({ keywords: 'x' }),
+      part({ component: false }),
+      part({ name: 'x'.repeat(101) }),
+      part({ description: 'x'.repeat(251) }),
+      part({ category: 14999 }),
+      part({ tags: ['a', 'A'] }),
+      part({ name: '\ud800' }),
+      part({ name: 'CHECKED' }),
+      ['POST', '/api/part/?tags=false', part({})[2]],
+      ['POST', '/api/part/', []],
+      maker({ MPN: 'x'.repeat(101) }),
+      maker({ MPN: null }),
+      maker({ manufacturer: 3944 }),
+      maker({ manufacturer: 99999 }),
+      maker({ part: 99999 }),
+      maker({ link: 'https://example.invalid' }),
+      ['POST', '/api/company/part/manufacturer/', { part: 3940, manufacturer: 3943 }],
+      supplier({ SKU: 'x'.repeat(101) }),
+      supplier({ supplier: 3943 }),
+      supplier({ manufacturer_part: 3942 }),
+      supplier({ manufacturer_part: null }),
+      ['POST', '/api/company/part/', { part: 3940, supplier: 3944 }],
+      parameter({ template: 99999 }),
+      parameter({ data: '' }),
+      parameter({ data: 'x'.repeat(501) }),
+      parameter({ model_id: 2147483648 }),
+      parameter({ model_type: 'company' }),
+      parameter({ note: 'x' }),
+      parameter({ template: 3946, data: '1 V' }),
+      parameter({ template: 3946, data: '1 bananas' }),
+      parameter({ template: 3947, data: 'true' }),
+      parameter({ template: 3948, data: 'Industrial' }),
+      parameter({ template: 3949, data: '1' }),
+      // A second value for the template on one Part.
+      parameter({ model_id: 3941, template: 3946, data: '2' }),
+      ['PATCH', '/api/parameter/3950/', { data: '1 bananas' }],
+      ['PATCH', '/api/parameter/3951/', { data: 'y' }],
+      company({ is_supplier: false, is_manufacturer: true }),
+      company({ email: 'x@example.invalid' }),
+      company({ name: 'x'.repeat(101) }),
+      company({ description: 'x'.repeat(501) }),
+      company({ name: 'Company 5' }),
+      ['POST', '/api/company/', { name: 'New checked', is_manufacturer: true }],
+      location({ parent: 12999 }),
+      location({ name: '' }),
+      location({ structural: true }),
+      ['PATCH', '/api/part/3940/', { image: 'x' }],
+      ['POST', '/api/part/category/?tags=true', { name: 'Queried' }],
+      ['POST', '/api/company/?tags=true', company({})[2]],
+      [
+        'POST',
+        '/api/company/?tags=true',
+        { name: 'Queried', is_manufacturer: true, is_supplier: false },
+      ],
+      ['PATCH', '/api/parameter/3950/?tags=true', { data: '2' }],
+      ['PATCH', '/api/parameter/99999999999999999999/', { data: '2' }],
+      ['PATCH', '/api/stock/99999999999999999999/', { tags: ['a'] }],
+      ['GET', '/api/company/part/99999999999999999999/'],
+    ])
+    assert.strictEqual(await rows(), before)
+    // Valid controls: the same requests with nothing wrong, up to each limit.
+    for (const [method, path, body] of [
+      part({ description: 'x'.repeat(250), tags: ['checked-tag'] }),
+      maker({ MPN: 'x'.repeat(100) }),
+      supplier({ SKU: 'x'.repeat(100) }),
+      parameter({ data: 'x'.repeat(500) }),
+      parameter({ template: 3946, data: '4.7' }),
+      parameter({ template: 3947, data: 'True' }),
+      parameter({ template: 3948, data: 'Military' }),
+      company({ is_manufacturer: true }),
+      location({}),
+    ]) {
+      const reply = await send(method, path, body)
+      assert.strictEqual(reply.status, 201, `${path} ${JSON.stringify(reply.body)}`)
+    }
+    const linked = await send('POST', '/api/company/part/manufacturer/', maker({ MPN: 'L' })[2])
+    const pk = (linked.body as Json).pk
+    const reply = await send('POST', '/api/company/part/', supplier({ manufacturer_part: pk })[2])
+    assert.strictEqual(reply.status, 201)
+    const update = await send('PATCH', '/api/parameter/3950/', { data: '10 ohm' })
+    assert.strictEqual(update.status, 200)
+    // A deleted Part is missing whatever its update sends.
+    await fake.deletePart('3941')
+    const gone = await send('PATCH', '/api/part/3941/', { image: 'x' })
+    assert.deepEqual(gone, caseNamed('part_read_deleted').response)
+  })
+
+  test('a list describes the Part the run created', async () => {
+    await fake.seedCatalogue({
+      companies: [{ pk: 3960, name: 'Describer', is_manufacturer: true, is_supplier: true }],
+    })
+    const { pk: part, name } = await createPart()
+    const described = { pk: part, name, IPN: '', description: '', image: null, active: true }
+    for (const [path, body] of [
+      ['/api/company/part/manufacturer/', { manufacturer: 3960, MPN: 'D' }],
+      ['/api/company/part/', { supplier: 3960, SKU: 'D' }],
+    ] as const) {
+      assert.strictEqual((await send('POST', path, { ...body, part })).status, 201)
+      const listed = await send('GET', `${path}?part=${part}&part_detail=true&limit=100`)
+      const [row] = (listed.body as { results: Json[] }).results
+      assert.deepEqual(row!.part_detail, described, path)
+    }
+    await fake.seedMatch({
+      manufacturerParts: [
+        { pk: 3961, part: 99999, mpn: 'U', manufacturer: 3960, manufacturer_name: 'Describer' },
+      ],
+    })
+    await refuses([
+      ['GET', '/api/company/part/manufacturer/?part=99999&part_detail=true&limit=100'],
+    ])
+  })
+
+  test('two requests for one unique record store it once', async () => {
+    await fake.seedMatch({ parts: [{ pk: 3970, name: 'Raced' }] })
+    await fake.seedCatalogue({
+      companies: [{ pk: 3971, name: 'Raced', is_manufacturer: true, is_supplier: true }],
+      templates: [{ pk: 3972, name: 'Raced' }],
+    })
+    const upload = () =>
+      sendAttachment(
+        { model_type: 'company', model_id: '3971', comment: 'Archive' },
+        'raced.pdf',
+        'application/pdf',
+        Buffer.from('x'),
+      )
+    const post = (path: string, body: Json) => () => send('POST', path, body)
+    for (let round = 0; round < 5; round += 1) {
+      const name = `Raced ${round}`
+      const code = `RACED-${round}`
+      const maker = post('/api/company/', { name, is_manufacturer: true, is_supplier: false })
+      const supplier = (named: string) =>
+        post('/api/company/', {
+          name: named,
+          description: '',
+          is_supplier: true,
+          is_manufacturer: false,
+        })
+      const part = { part: 3970, manufacturer: 3971, MPN: code }
+      const parameter = { model_type: 'part', model_id: 3970 + round, template: 3972, data: 'x' }
+      const twice = (request: () => Promise<Reply>) => [request, request]
+      for (const [requests, refusal] of [
+        [[maker, supplier(name)], 400],
+        [twice(supplier(`${name} sold`)), 400],
+        [twice(post('/api/company/part/manufacturer/', part)), 501],
+        [twice(post('/api/company/part/', { part: 3970, supplier: 3971, SKU: code })), 501],
+        [twice(post('/api/parameter/', parameter)), 501],
+        ...(round === 0 ? [[twice(upload), 501] as const] : []),
+      ] as const) {
+        const replies = await Promise.all(requests.map((request) => request()))
+        const statuses = replies.map((reply) => reply.status).sort()
+        assert.deepEqual(statuses, [201, refusal], JSON.stringify(replies))
+      }
+    }
+  })
+
+  test('a stock create whose details fail to store leaves no item', async () => {
+    const before = (await fake.items()).length
+    await db.pool.query(
+      'ALTER TABLE fake_stock_detail ADD CONSTRAINT refused CHECK (false) NOT VALID',
     )
-    assert.deepEqual(
-      stored.rows.map((row) => row.filename),
-      ['one.pdf', 'two.pdf', 'three.pdf'],
-    )
+    try {
+      const failed = await fetch(`${fake.origin}/api/stock/`, {
+        method: 'POST',
+        headers: { authorization: `Token ${FAKE_WRITER_TOKEN}` },
+        body: JSON.stringify({ ...STOCK_BODY, status: 50 }),
+      })
+      assert.strictEqual(failed.status, 500)
+    } finally {
+      await db.pool.query('ALTER TABLE fake_stock_detail DROP CONSTRAINT refused')
+    }
+    assert.strictEqual((await fake.items()).length, before)
   })
 
   test('faults: a tags update can be lost, land late or never, and read back in part', async () => {
@@ -910,8 +1381,9 @@ describe('inventree-1.5.0-fifth-fake', () => {
 
   test('faults: a parameter changes once between two reads', async () => {
     await fake.seedMatch({
-      parameters: [{ pk: 3801, model_type: 'part', model_id: 13, template: 201, data: 'first' }],
+      parameters: [{ pk: 3801, model_type: 'part', model_id: 13, template: 3800, data: 'first' }],
     })
+    await fake.seedCatalogue({ templates: [{ pk: 3800, name: 'Changing 3800' }] })
     const read = async () => ((await send('GET', '/api/parameter/3801/')).body as Json).data
     await fake.fault('parameter_changes_after_read')
     assert.strictEqual(await read(), 'first')
@@ -919,6 +1391,56 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await send('PATCH', '/api/parameter/3801/', { data: 'planned' })
     assert.strictEqual(await read(), 'planned')
     assert.strictEqual(await read(), 'planned')
+  })
+
+  test('faults: a parameter changes only to another value its template takes', async () => {
+    await fake.seedCatalogue({
+      templates: [
+        { pk: 3820, name: 'Changing flag', checkbox: true },
+        { pk: 3821, name: 'Changing grade', choices: 'Commercial, Military' },
+        { pk: 3822, name: 'Changing ohms', units: 'ohm' },
+        { pk: 3823, name: 'Changing text' },
+        { pk: 3824, name: 'One grade', choices: 'Commercial' },
+      ],
+    })
+    const seeds = [
+      [3830, 3820, 'True', 'False'],
+      [3831, 3821, 'Commercial', 'Military'],
+      [3832, 3822, '1', '2'],
+      [3833, 3823, 'edited', 'edited again'],
+    ] as const
+    const seeded = (pk: number, template: number, data: string) => ({
+      pk,
+      model_type: 'part',
+      model_id: 3840,
+      template,
+      data,
+    })
+    await fake.seedMatch({
+      parameters: [
+        ...seeds.map(([pk, template, data]) => seeded(pk, template, data)),
+        seeded(3834, 3824, 'Commercial'),
+        seeded(3835, 99999, 'x'),
+      ],
+    })
+    const read = async (pk: number) =>
+      ((await send('GET', `/api/parameter/${pk}/`)).body as Json).data
+    for (const [pk, , before, after] of seeds) {
+      await fake.fault('parameter_changes_after_read')
+      assert.deepEqual([await read(pk), await read(pk)], [before, after])
+      await fake.changeOwnRecord('parameter', String(pk))
+      assert.strictEqual(await read(pk), before)
+    }
+    await fake.fault('parameter_changes_after_read')
+    await refuses([
+      ['GET', '/api/parameter/3834/'],
+      ['GET', '/api/parameter/3835/'],
+    ])
+    await fake.fault('none')
+    assert.strictEqual(await read(3834), 'Commercial')
+    await expect(fake.changeOwnRecord('parameter', '3834')).rejects.toThrow(
+      'fake_unmodelled_parameter_change',
+    )
   })
 
   test('faults: the /5 lists and stored catalogue records can be unavailable', async () => {

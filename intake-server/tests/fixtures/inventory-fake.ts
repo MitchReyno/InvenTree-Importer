@@ -14,7 +14,16 @@ import {
   ownRecordExists,
 } from './inventree-1.5.0-fake.ts'
 import { seedCatalogue, type CatalogueRecords } from './inventree-1.5.0-catalogue-fake.ts'
-import { followsInventree, pageLinks, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import { checkOwnedWrite } from './inventree-1.5.0-owned-writes.ts'
+import { editParameter } from './inventree-1.5.0-parameters.ts'
+import {
+  answer,
+  followsInventree,
+  knownFault,
+  pageLinks,
+  unmodelledAnswer,
+  type FakeBehaviour,
+} from './inventree-1.5.0-shared.ts'
 import { commitDeferredTags, dropDeferredTags, holdTag } from './inventree-1.5.0-stock-details.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -72,8 +81,8 @@ export async function inventoryFake(
             [request.method, request.url, bytes],
           )
         ).rows[0]
-        const fault = (await client.query('SELECT fault FROM fake_control WHERE id=1')).rows[0]
-          .fault
+        const control = await client.query('SELECT fault FROM fake_control WHERE id=1')
+        const fault = knownFault(behaviour, control.rows[0].fault)
         let stock
         const ownedFakeStock =
           !inventree && request.method === 'POST' && request.url === '/api/stock/'
@@ -97,12 +106,24 @@ export async function inventoryFake(
       if (answered) {
         return
       }
-      if (request.method === 'GET' && (await matchFakeRequest(pool, request, response, fault, fifth))) {
+      if (
+        request.method === 'GET' &&
+        (await matchFakeRequest(pool, request, response, fault, fifth))
+      ) {
         return
       }
       if (
         effects &&
-        (await effectsFakeRequest(pool, request, response, bytes, fault, row.id, behaviour))
+        (await effectsFakeRequest(
+          pool,
+          request,
+          response,
+          bytes,
+          fault,
+          row.id,
+          behaviour,
+          fifth ? checkOwnedWrite : null,
+        ))
       ) {
         return
       }
@@ -287,6 +308,10 @@ export async function inventoryFake(
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {
+      if (fifth && model === 'parameter') {
+        await editParameter(pool, pk)
+        return
+      }
       await changeOwnRecord(pool, model, pk)
     },
     async ownRecordExists(model: 'attachment' | 'parameter', pk: string) {
@@ -522,6 +547,9 @@ const UNDEFINED_TABLE = '42P01'
 
 class FakeBadRequest extends Error {}
 
+/** A `/5` list naming a Part the fake doesn't hold, which InvenTree would describe. */
+class FakePartUnseeded extends Error {}
+
 interface MatchPage {
   sql: string
   values: unknown[]
@@ -575,15 +603,30 @@ function briefPart(row: Record<string, unknown> | undefined) {
   }
 }
 
-async function partsByPk(pool: Pool, pks: unknown[]) {
+/**
+ * A created Part's row for `briefPart`. `manufacturer_part_list_for_part_paged.json`: a Part made
+ * without an IPN or description has them empty.
+ */
+const CREATED_PART_ROW = `
+  SELECT pk, body->>'name' AS name, COALESCE(body->>'IPN', '') AS ipn,
+         COALESCE(body->>'description', '') AS description, body->>'image' AS image,
+         true AS active
+  FROM fake_part WHERE pk = ANY($1::bigint[])`
+
+async function partsByPk(pool: Pool, pks: unknown[], fifth: boolean) {
   if (pks.length === 0) {
     return new Map<string, Record<string, unknown>>()
   }
   const result = await pool.query('SELECT * FROM fake_match_part WHERE pk = ANY($1::bigint[])', [
     pks,
   ])
-  const rows = result.rows as Record<string, unknown>[]
-  return new Map(rows.map((row) => [String(row.pk), row]))
+  const created = fifth ? (await pool.query(CREATED_PART_ROW, [pks])).rows : []
+  const rows = [...created, ...result.rows] as Record<string, unknown>[]
+  const parts = new Map(rows.map((row) => [String(row.pk), row]))
+  if (fifth && pks.some((pk) => !parts.has(String(pk)))) {
+    throw new FakePartUnseeded()
+  }
+  return parts
 }
 
 function partSearch(query: URLSearchParams): MatchPage {
@@ -699,6 +742,7 @@ async function matchRows(
   path: string,
   query: URLSearchParams,
   rows: Record<string, unknown>[],
+  fifth: boolean,
 ) {
   if (path === '/api/part/') {
     return rows.map(fullPart)
@@ -708,6 +752,7 @@ async function matchRows(
     ? await partsByPk(
         pool,
         rows.map((row) => row.part),
+        fifth,
       )
     : new Map()
   const detail = (row: Record<string, unknown>) =>
@@ -852,7 +897,7 @@ async function matchList(
     rows = []
   }
   rows = [...rows, ...(await createdListRows(pool, path, query, fifth))]
-  const listed = await matchRows(pool, path, query, rows)
+  const listed = await matchRows(pool, path, query, rows, fifth)
   // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
   const results =
     fault === 'list_wrong_model' && Array.isArray(listed)
@@ -938,6 +983,10 @@ async function matchFakeRequest(
       ? await matchList(pool, request, url, fault, fifth)
       : await matchRecord(pool, request.url ?? '/')
   } catch (error) {
+    if (error instanceof FakePartUnseeded) {
+      answer(response, unmodelledAnswer('part_detail_unseeded'))
+      return true
+    }
     if (!(error instanceof FakeBadRequest)) {
       throw error
     }

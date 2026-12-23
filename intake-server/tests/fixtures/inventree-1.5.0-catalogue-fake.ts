@@ -1,9 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { FIRST_RECORD_PK, multipartFields, UNSEEDED_NAMES } from './effects-fake.ts'
+import { UNSEEDED_NAMES } from './effects-fake.ts'
 import {
   hasFields,
+  lockRecords,
+  lostReply,
   objectBody,
   pageLinks,
   plainName,
@@ -14,6 +16,7 @@ import {
   textLength,
   unmodelled,
   without,
+  type Client,
   type Json,
   type Route,
 } from './inventree-1.5.0-shared.ts'
@@ -21,8 +24,6 @@ import {
 // Category, parameter template, category-template link and company requests of `/5`, answered from
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links
 // through `fake.seedMatch`, templates and companies through `fake.seedCatalogue`.
-
-type Client = { query: Pool['query'] }
 
 /** Records these creates make start here, and are served only from stored rows. */
 export const FIRST_CATALOGUE_PK = 14001
@@ -39,7 +40,7 @@ const TEMPLATE_CHECKBOX_UNITS = recorded('template_create_checkbox_with_units')
 const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
 const COMPANY_CREATED = recorded('manufacturer_create')
-const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
+export const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** `company_list_by_name.json`'s row, without the counts of the company's parts. */
 const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
   'parts_supplied',
@@ -148,13 +149,6 @@ export async function seedCatalogue(pool: Pool, records: CatalogueRecords) {
 
 type Outcome = { created: Json } | { refused: Json } | { unmodelled: string }
 
-/** Serialises catalogue creates, so a uniqueness check holds until its insert commits. */
-async function lockCatalogue(client: Client) {
-  await client.query(
-    "SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-catalogue', 0))",
-  )
-}
-
 async function nextPk(client: Client) {
   const result = await client.query("SELECT nextval('fake_catalogue_pk') AS pk")
   return result.rows[0].pk as string
@@ -169,16 +163,14 @@ async function create(
   run: (client: Client) => Promise<Outcome>,
 ) {
   const outcome = await transaction(pool, async (client) => {
-    await lockCatalogue(client)
+    await lockRecords(client)
     return run(client)
   })
   if ('unmodelled' in outcome) {
     unmodelled(response, outcome.unmodelled)
-  } else if (fault === lostFault) {
-    response.destroy()
   } else if ('refused' in outcome) {
     reply(response, 400, outcome.refused)
-  } else {
+  } else if (!lostReply(response, fault, lostFault)) {
     reply(response, 201, outcome.created)
   }
 }
@@ -399,7 +391,7 @@ function companyFields(row: CompanyRow): Json {
  * name and email are unique together, in the same case and whatever the roles. A create sends no
  * email, so only a company without one clashes.
  */
-async function companyNameTaken(client: Client, name: string) {
+export async function companyNameTaken(client: Client, name: string) {
   const twin = await client.query(
     "SELECT 1 FROM fake_known_company WHERE name = $1 AND email = ''",
     [name],
@@ -436,31 +428,23 @@ async function createManufacturer(client: Client, body: Json): Promise<Outcome> 
 }
 
 /**
- * A company create. The `/3` supplier create, which also sends a description and perhaps a logo,
- * keeps the owned fake's answer once its name is free: returns false for it.
+ * A manufacturer create, which names a company and its two roles. Returns false for any other
+ * company create: `checkOwnedWrite` decides whether the owned fake may store it.
  */
 async function companyCreate(
   pool: Pool,
-  request: IncomingMessage,
   response: ServerResponse,
   bytes: Buffer,
   fault: string,
 ): Promise<boolean> {
-  const contentType = String(request.headers['content-type'] ?? '')
-  const body: Json | null = contentType.startsWith('multipart/form-data')
-    ? multipartFields(contentType, bytes).fields
-    : objectBody(bytes)
-  if (body && hasFields(body, ['name', 'is_manufacturer', 'is_supplier'])) {
-    await create(pool, response, fault, 'manufacturer_create_lost', (client) =>
-      createManufacturer(client, body),
-    )
-    return true
+  const body = objectBody(bytes)
+  if (!body || !hasFields(body, ['name', 'is_manufacturer', 'is_supplier'])) {
+    return false
   }
-  if (await companyNameTaken(pool, String(body?.name))) {
-    reply(response, 400, COMPANY_DUPLICATE)
-    return true
-  }
-  return false
+  await create(pool, response, fault, 'manufacturer_create_lost', (client) =>
+    createManufacturer(client, body),
+  )
+  return true
 }
 
 /** A list's paging, when its query holds only recorded parameters. An offset pages as DRF does. */
@@ -548,8 +532,8 @@ async function categoryList(
 /**
  * `template_list_by_name*.json`: `name` matches the whole name in the same case.
  * `template_search_other_case.json`: `search` ignores case. The recording searched for a whole
- * name. A search also finds names that hold each of its words (`SearchFilter`,
- * rest_framework/filters.py), so one that would find any other name is refused.
+ * name. A search also finds names that hold each of its words (`SearchFilter.filter_queryset`,
+ * rest_framework/filters.py in DRF 3.17.1), so one that would find any other name is refused.
  */
 async function templateList(
   pool: Pool,
@@ -560,7 +544,7 @@ async function templateList(
   const page = listQuery(url, ['name', 'search'])
   const name = page?.query.get('name') ?? null
   const search = page?.query.get('search') ?? null
-  // Quotes and commas change how a search is split into words.
+  // Quotes and commas change how a search is split into words (`search_smart_split`).
   if (!page || (name === null) === (search === null) || /["',]/.test(search ?? '')) {
     unmodelled(response, 'template_list_query')
     return
@@ -669,10 +653,25 @@ async function catalogueDetail(
   return false
 }
 
-/** Whether a company can take an attachment: one held here, or one the owned fake answers for. */
-export async function companyHeld(pool: Pool, pk: string) {
-  const held = await pool.query('SELECT 1 FROM fake_known_company WHERE pk = $1', [pk])
-  return Boolean(held.rowCount) || BigInt(pk) < BigInt(FIRST_RECORD_PK)
+export async function companyHeld(client: Client, pk: string) {
+  const held = await client.query('SELECT 1 FROM fake_known_company WHERE pk = $1', [pk])
+  return Boolean(held.rowCount)
+}
+
+export async function companyWithRole(
+  client: Client,
+  pk: string,
+  role: 'manufacturer' | 'supplier',
+) {
+  const held = await client.query(`SELECT 1 FROM fake_known_company WHERE pk = $1 AND is_${role}`, [
+    pk,
+  ])
+  return Boolean(held.rowCount)
+}
+
+/** Whether a category is held, or is one the owned fake answers for unseeded. */
+export async function categoryKnown(client: Client, pk: string) {
+  return BigInt(pk) < BigInt(FIRST_CATALOGUE_PK) || (await categoryPath(client, pk)).length > 0
 }
 
 /**
@@ -712,13 +711,17 @@ export async function catalogueFakeRequest(
       'POST /api/part/category/parameters/': ['category_link_lost', createLink],
     }
   const known = creates[route]
+  if ((known || route === 'POST /api/company/') && url.search !== '') {
+    unmodelled(response, 'catalogue_create_query')
+    return true
+  }
   if (known) {
     const [lostFault, run] = known
     await create(pool, response, fault, lostFault, (client) => run(client, objectBody(bytes)))
     return true
   }
   if (route === 'POST /api/company/') {
-    return companyCreate(pool, request, response, bytes, fault)
+    return companyCreate(pool, response, bytes, fault)
   }
   return false
 }

@@ -1,10 +1,16 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
 import {
+  answer,
   followsInventree,
+  lostReply,
   notFound,
   partDeleted,
+  type Answer,
+  type Client,
   type FakeBehaviour,
+  type Json,
 } from './inventree-1.5.0-shared.ts'
+import { transaction } from '#/db/database.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -32,6 +38,47 @@ export const UNSEEDED_NAMES = {
   company: /^Company [1-9][0-9]*$/,
 }
 
+/** A write these handlers would store, as they parsed it. */
+export interface OwnedWrite {
+  kind:
+    | 'part'
+    | 'parameter'
+    | 'manufacturer'
+    | 'supplier'
+    | 'location'
+    | 'company'
+    | 'part_image'
+    | 'parameter_update'
+  /** The body's fields; a form's as sent, all text. */
+  body: Json
+  /** Only a form has one: the file, or null without it. */
+  image?: Buffer | null
+  /** The record an update names. */
+  pk?: string
+}
+
+/** Decides a write inside the transaction that stores it: the answer to send instead, or null. */
+export type WriteCheck = (client: Client, write: OwnedWrite) => Promise<Answer | null>
+
+/** Stores a write the check allows, in one transaction with it; else answers and returns null. */
+async function checkedStore<T>(
+  pool: Pool,
+  response: ServerResponse,
+  check: WriteCheck | null,
+  write: OwnedWrite,
+  store: (client: Client) => Promise<T>,
+): Promise<{ stored: T } | null> {
+  const outcome = await transaction<{ refused: Answer } | { stored: T }>(pool, async (client) => {
+    const refused = check && (await check(client, write))
+    return refused ? { refused } : { stored: await store(client) }
+  })
+  if ('refused' in outcome) {
+    answer(response, outcome.refused)
+    return null
+  }
+  return outcome
+}
+
 /** Created locations and companies start here; these PKs are served only from stored rows. */
 export const FIRST_RECORD_PK = 12001
 
@@ -53,6 +100,8 @@ export async function effectsFakeRequest(
   fault: string,
   requestId: string,
   behaviour: FakeBehaviour = 'owned-fake',
+  /** `/5` checks every write before it is stored; the earlier behaviours store what they get. */
+  check: WriteCheck | null = null,
 ): Promise<boolean> {
   if (await partAttachmentFakeRequest(pool, request, response, bytes, fault, requestId)) {
     return true
@@ -68,10 +117,10 @@ export async function effectsFakeRequest(
     notFound(response, 'Part')
     return true
   }
-  if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
+  if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId, check)) {
     return true
   }
-  if (await updateFakeRequest(pool, request, response, path, bytes, fault)) {
+  if (await updateFakeRequest(pool, request, response, path, bytes, fault, check)) {
     return true
   }
   const catalogue =
@@ -167,20 +216,26 @@ export async function effectsFakeRequest(
     // `parameter_create.json`: 1.5.0 reads a parameter's model back as its dotted content type.
     const dotted = followsInventree(behaviour) && family === 'parameter'
     const body = dotted ? { ...sent, model_type: 'part.part' } : sent
-    const row =
-      family === 'part'
-        ? (
-            await pool.query('INSERT INTO fake_part(request_id,body) VALUES($1,$2) RETURNING pk', [
+    const created = await checkedStore(
+      pool,
+      response,
+      check,
+      { kind: family, body: requested },
+      (client) =>
+        family === 'part'
+          ? client.query('INSERT INTO fake_part(request_id,body) VALUES($1,$2) RETURNING pk', [
               requestId,
               body,
             ])
-          ).rows[0]
-        : (
-            await pool.query(
+          : client.query(
               'INSERT INTO fake_supported(family,request_id,body) VALUES($1,$2,$3) RETURNING pk',
               [family, requestId, body],
-            )
-          ).rows[0]
+            ),
+    )
+    if (!created) {
+      return true
+    }
+    const row = created.stored.rows[0]
     if (fault === 'fail_parameter_after_part' && family === 'part') {
       await pool.query("UPDATE fake_control SET fault='parameter_read_unavailable' WHERE id=1")
     }
@@ -193,8 +248,7 @@ export async function effectsFakeRequest(
       return true
     }
     // `manufacturer_part_create_lost` and `supplier_part_create_lost`.
-    if (fault === `${family}_part_create_lost`) {
-      response.destroy()
+    if (lostReply(response, fault, `${family}_part_create_lost`)) {
       return true
     }
     response.statusCode = 201
@@ -253,12 +307,12 @@ export async function effectsFakeRequest(
 }
 
 /** A Match-seeded parameter row in InvenTree's generic parameter shape. */
-async function seededParameter(pool: Pool, pk: string) {
-  const exists = await pool.query("SELECT to_regclass('public.fake_match_parameter') AS relation")
+async function seededParameter(client: Client, pk: string) {
+  const exists = await client.query("SELECT to_regclass('public.fake_match_parameter') AS relation")
   if (!exists.rows[0].relation) {
     return null
   }
-  const row = (await pool.query('SELECT * FROM fake_match_parameter WHERE pk=$1', [pk])).rows[0]
+  const row = (await client.query('SELECT * FROM fake_match_parameter WHERE pk=$1', [pk])).rows[0]
   return row
     ? {
         pk: Number(row.pk),
@@ -272,12 +326,12 @@ async function seededParameter(pool: Pool, pk: string) {
 }
 
 /** A parameter's detail reply, whether a test seeded it or a create made it. */
-export async function storedParameter(pool: Pool, pk: string) {
-  const seeded = await seededParameter(pool, pk)
+export async function storedParameter(client: Client, pk: string) {
+  const seeded = await seededParameter(client, pk)
   if (seeded) {
     return seeded
   }
-  const created = await pool.query(
+  const created = await client.query(
     "SELECT pk, body FROM fake_supported WHERE pk = $1 AND family = 'parameter'",
     [pk],
   )
@@ -296,33 +350,48 @@ async function updateFakeRequest(
   path: string,
   bytes: Buffer,
   fault: string,
+  check: WriteCheck | null,
 ) {
   if (request.method !== 'PATCH') {
     return false
   }
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
   if (part) {
-    const { image } = multipartFields(String(request.headers['content-type'] ?? ''), bytes)
-    if (!image) {
+    const { fields, image } = multipartFields(String(request.headers['content-type'] ?? ''), bytes)
+    if (!image && !check) {
       response.writeHead(400).end('{}')
       return true
     }
-    const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
+    const file = image ?? Buffer.alloc(0)
+    const digest = createHash('sha256').update(file).digest('hex').slice(0, 16)
     const url = `/media/part_images/bench-${part[1]}-${digest}.png`
-    await pool.query(
-      'INSERT INTO fake_part_image(path,part,bytes) VALUES($1,$2,$3) ON CONFLICT (path) DO NOTHING',
-      [url, part[1], image],
-    )
-    const seeded = await pool.query(
-      'UPDATE fake_match_part SET image=$2 WHERE pk=$1 RETURNING pk,name',
-      [part[1], url],
-    )
-    const created = seeded.rowCount
-      ? null
-      : await pool.query(
-          `UPDATE fake_part SET body=body || jsonb_build_object('image',$2::text) WHERE pk=$1 RETURNING pk,body`,
+    const updated = await checkedStore(
+      pool,
+      response,
+      check,
+      { kind: 'part_image', body: fields, image, pk: part[1] },
+      async (client) => {
+        await client.query(
+          'INSERT INTO fake_part_image(path,part,bytes) VALUES($1,$2,$3) ON CONFLICT (path) DO NOTHING',
+          [url, part[1], file],
+        )
+        const seeded = await client.query(
+          'UPDATE fake_match_part SET image=$2 WHERE pk=$1 RETURNING pk,name',
           [part[1], url],
         )
+        const created = seeded.rowCount
+          ? null
+          : await client.query(
+              `UPDATE fake_part SET body=body || jsonb_build_object('image',$2::text) WHERE pk=$1 RETURNING pk,body`,
+              [part[1], url],
+            )
+        return { seeded, created }
+      },
+    )
+    if (!updated) {
+      return true
+    }
+    const { seeded, created } = updated.stored
     if (!seeded.rowCount && !created?.rowCount) {
       response.writeHead(404).end('{}')
       return true
@@ -337,19 +406,31 @@ async function updateFakeRequest(
   }
   const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
   if (parameter) {
-    const { data } = JSON.parse(bytes.toString('utf8')) as { data: string }
-    const updated = await pool.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
-      parameter[1],
-      data,
-    ])
-    const created = updated.rowCount
-      ? null
-      : await pool.query(
-          `UPDATE fake_supported SET body=body || jsonb_build_object('data',$2::text)
-           WHERE pk=$1 AND family='parameter' RETURNING pk,body`,
-          [parameter[1], data],
-        )
-    if (fault === 'parameter_fill_drop' || fault === 'parameter_update_lost') {
+    const body = JSON.parse(bytes.toString('utf8')) as Json
+    const updated = await checkedStore(
+      pool,
+      response,
+      check,
+      { kind: 'parameter_update', body, pk: parameter[1] },
+      async (client) => {
+        const seeded = await client.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
+          parameter[1],
+          body.data,
+        ])
+        return seeded.rowCount
+          ? null
+          : client.query(
+              `UPDATE fake_supported SET body=body || jsonb_build_object('data',$2::text)
+               WHERE pk=$1 AND family='parameter' RETURNING pk,body`,
+              [parameter[1], body.data],
+            )
+      },
+    )
+    if (!updated) {
+      return true
+    }
+    const created = updated.stored
+    if (fault === 'parameter_fill_drop') {
       response.destroy()
       return true
     }
@@ -358,6 +439,9 @@ async function updateFakeRequest(
       : await seededParameter(pool, parameter[1])
     if (!row) {
       notFound(response, 'Parameter')
+      return true
+    }
+    if (lostReply(response, fault, 'parameter_update_lost')) {
       return true
     }
     response.writeHead(200).end(JSON.stringify(onAnotherPart(row, fault)))
@@ -409,6 +493,7 @@ async function recordFakeRequest(
   bytes: Buffer,
   fault: string,
   requestId: string,
+  check: WriteCheck | null,
 ) {
   const created = /^\/api\/(stock\/location|company)\/([1-9][0-9]*)\/$/.exec(path)
   if (request.method === 'GET' && created) {
@@ -431,12 +516,15 @@ async function recordFakeRequest(
   if (request.method !== 'POST' || !family) {
     return false
   }
-  let body: Record<string, unknown>
+  let body: Json
   let imageDigest: string | null = null
+  const write: OwnedWrite = { kind: family, body: {} }
   const contentType = String(request.headers['content-type'] ?? '')
   if (contentType.startsWith('multipart/form-data')) {
     const { fields, image } = multipartFields(contentType, bytes)
     imageDigest = image ? createHash('sha256').update(image).digest('hex') : null
+    write.body = fields
+    write.image = image
     body = {
       ...fields,
       is_supplier: fields.is_supplier === 'true',
@@ -444,17 +532,26 @@ async function recordFakeRequest(
     }
   } else {
     body = JSON.parse(bytes.toString('utf8'))
+    write.body = body
   }
-  const row = (
-    await pool.query(
+  const stored = await checkedStore(pool, response, check, write, async (client) => {
+    const inserted = await client.query(
       'INSERT INTO fake_record(family,request_id,body,image_sha256) VALUES($1,$2,$3,$4) RETURNING pk',
       [family, requestId, body, imageDigest],
     )
-  ).rows[0]
-  if (imageDigest) {
-    body = { ...body, image: `/media/company_images/bench-${row.pk}.img` }
-    await pool.query('UPDATE fake_record SET body=$2 WHERE pk=$1', [row.pk, body])
+    const pk = inserted.rows[0].pk as string
+    if (!imageDigest) {
+      return { pk, body }
+    }
+    const pictured = { ...body, image: `/media/company_images/bench-${pk}.img` }
+    await client.query('UPDATE fake_record SET body=$2 WHERE pk=$1', [pk, pictured])
+    return { pk, body: pictured }
+  })
+  if (!stored) {
+    return true
   }
+  const row = stored.stored
+  body = row.body
   if (fault === 'record_drop_response') {
     response.destroy()
     return true

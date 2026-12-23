@@ -1,10 +1,14 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { plainText, recorded, textLength, type Json } from './inventree-1.5.0-shared.ts'
+import {
+  plainText,
+  recorded,
+  textLength,
+  type Client,
+  type Json,
+} from './inventree-1.5.0-shared.ts'
 
 // The stock details and tags `/5` sends, as the recorded 1.5.0 server stored them.
-
-type Client = { query: Pool['query'] }
 
 export const STOCK_DETAIL_FIELDS = [
   'status',
@@ -37,7 +41,9 @@ const OFFERED_CURRENCIES = new Set(
 const DEFAULT_CURRENCY = String(recorded('currency_exchange').base_currency)
 
 /** `stock_create_packaging_too_long.json` and `stock_create_batch_too_long.json`. */
-const MAX_LENGTHS = { packaging: 50, batch: 100 }
+const REFUSED_LENGTHS: Record<string, number> = { packaging: 50, batch: 100 }
+/** `docs/InvenTree API.yaml`: `StockItem.notes`. The refusal of longer notes is unrecorded. */
+const MAX_NOTES_LENGTH = 50_000
 
 type FieldResult = { stored: Json } | { refused: Json } | { unmodelled: string }
 
@@ -58,10 +64,15 @@ function statusFields(value: unknown): FieldResult {
 }
 
 function textField(name: string, value: unknown): FieldResult {
-  if (!plainText(value)) {
+  // Only notes keep their line breaks (`CleanMixin.clean_string`, InvenTree/mixins.py).
+  const oneLine = name !== 'notes'
+  if (!plainText(value) || (oneLine && value.includes('\n'))) {
     return { unmodelled: `stock_${name}` }
   }
-  const limit = MAX_LENGTHS[name as keyof typeof MAX_LENGTHS]
+  if (name === 'notes' && textLength(value) > MAX_NOTES_LENGTH) {
+    return { unmodelled: 'stock_notes_length' }
+  }
+  const limit = REFUSED_LENGTHS[name]
   if (limit !== undefined && textLength(value) > limit) {
     return { refused: { [name]: [`Ensure this field has no more than ${limit} characters.`] } }
   }
@@ -70,7 +81,10 @@ function textField(name: string, value: unknown): FieldResult {
 
 /**
  * `stock_create_price_too_precise.json`: a price is rounded to six places and answered as a
- * number. An exact half at the seventh place and a price of zero are unrecorded.
+ * number. An exact half at the seventh place is unrecorded. So is a price of zero, which is read
+ * from 1.5.0's source: `StockItem.purchase_price` takes any price down to an inclusive zero
+ * (`MinMoneyValidator(0)`, InvenTree/fields.py), and the reply is `float(val)`
+ * (`InvenTreeMoneySerializer.to_representation`, InvenTree/serializers.py).
  */
 function roundedPrice(value: unknown): number | null {
   const parts = typeof value === 'string' && /^([0-9]{1,9})(?:\.([0-9]{1,18}))?$/.exec(value)
@@ -84,7 +98,7 @@ function roundedPrice(value: unknown): number | null {
   }
   const kept = BigInt(`${parts[1]}${fraction.slice(0, 6).padEnd(6, '0')}`)
   const millionths = /^[5-9]/.test(rest) ? kept + 1n : kept
-  return millionths === 0n ? null : Number(millionths) / 1_000_000
+  return Number(millionths) / 1_000_000
 }
 
 function priceFields(body: Json): FieldResult {
@@ -92,7 +106,9 @@ function priceFields(body: Json): FieldResult {
   if (price === null) {
     return { unmodelled: 'stock_purchase_price' }
   }
-  const currency = body.purchase_price_currency ?? DEFAULT_CURRENCY
+  // A null currency isn't one left out: InvenTree's answer to it is unrecorded.
+  const currency =
+    'purchase_price_currency' in body ? body.purchase_price_currency : DEFAULT_CURRENCY
   if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
     return { unmodelled: 'stock_purchase_price_currency' }
   }
@@ -250,12 +266,12 @@ async function tagSpelling(client: Client, tag: string): Promise<string | null> 
 }
 
 /** Serialises tag writes, so two requests never store two spellings of one tag. */
-async function lockTags(client: Client) {
+export async function lockTags(client: Client) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-tags', 0))")
 }
 
 /** The tags as the server would spell them, in the order sent. */
-async function spelledTags(client: Client, tags: string[]): Promise<string[] | null> {
+export async function spelledTags(client: Client, tags: string[]): Promise<string[] | null> {
   const spelled: string[] = []
   for (const tag of tags) {
     const name = await tagSpelling(client, tag)
@@ -282,23 +298,22 @@ async function replaceTags(client: Client, item: string, tags: string[]) {
 }
 
 /**
- * Stores a tags `PATCH`, or holds it back when `deferred`. Returns the tags as the server spells
- * them, or null when their spelling is unrecorded and nothing was stored.
+ * Stores a tags `PATCH`, or holds it back when `deferred`, with the tags locked. Returns the tags
+ * as the server spells them, or null when their spelling is unrecorded and nothing was stored.
  */
-export async function patchStockTags(pool: Pool, item: string, tags: string[], deferred: boolean) {
-  return transaction(pool, async (client) => {
-    await lockTags(client)
-    const spelled = await spelledTags(client, tags)
-    if (spelled && deferred) {
-      await client.query('INSERT INTO fake_deferred_tags (item, tags) VALUES ($1, $2)', [
-        item,
-        tags,
-      ])
-    } else if (spelled) {
-      await replaceTags(client, item, spelled)
-    }
-    return spelled
-  })
+export async function patchStockTags(
+  client: Client,
+  item: string,
+  tags: string[],
+  deferred: boolean,
+) {
+  const spelled = await spelledTags(client, tags)
+  if (spelled && deferred) {
+    await client.query('INSERT INTO fake_deferred_tags (item, tags) VALUES ($1, $2)', [item, tags])
+  } else if (spelled) {
+    await replaceTags(client, item, spelled)
+  }
+  return spelled
 }
 
 /**
