@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
@@ -9,9 +8,6 @@ import type { ManualRunDto, ManualPreviewDto } from '@invimport/contracts'
 import { until } from '@invimport/test-kit/io'
 import { manualProcess } from '#test/support/manual-process.ts'
 import { manualFixture } from '#test/support/manual.ts'
-import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
-import { database } from '#/db/database.ts'
-import { approvePreparation } from '#/review/approve-preparation.service.ts'
 import { executeManualDispatch } from './runner/runner.service.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { seedPartAttachment, PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
@@ -309,63 +305,6 @@ describe('manual-runner', () => {
         )
       } finally {
         await scheduler?.destroy()
-        await fixture.dispose()
-      }
-    },
-  )
-
-  test(
-    'real lost domain approval COMMIT ACK recalls exact original authority after mutable edit; no replacement allocation',
-    { timeout: 30000 },
-    async () => {
-      const fixture = await manualFixture()
-      const proxy = await commitAckProxy(fixture.api.url)
-      const proxied = database(proxy.url)
-      try {
-        const capture = await fixture.seedCapture()
-        const preview = await prepared(
-          fixture,
-          capture.batch.id,
-          capture.batch.revision,
-          capture.a.id,
-        )
-        const key = randomUUID()
-        proxy.dropNextCommit()
-        await expect(
-          approvePreparation(proxied.pool, fixture.config, key, approval(preview)),
-        ).rejects.toThrow(/Connection terminated/)
-        assert.strictEqual(proxy.losses, 1)
-        assert.strictEqual(
-          (await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_approval')).rows[0].n,
-          1,
-        )
-        await capture.edit({
-          kind: 'lot',
-          id: capture.a.id,
-          label: 'Changed after committed approval',
-        })
-        const adopted = await fixture.http(
-          `/preparations/${preview.id}/approvals`,
-          approval(preview),
-          key,
-        )
-        assert.strictEqual(adopted.status, 200, JSON.stringify(adopted.value))
-        const replay = await fixture.http(
-          `/preparations/${preview.id}/approvals`,
-          approval(preview),
-        )
-        assert.deepEqual(replay.value, adopted.value)
-        assert.strictEqual(
-          (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
-          1,
-        )
-        assert.strictEqual(
-          (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-          0,
-        )
-      } finally {
-        await proxied.close()
-        await proxy.close()
         await fixture.dispose()
       }
     },

@@ -130,8 +130,8 @@ jobs:
             kind: integration
           - file: tests/processing/facts-identity-sequence.integration.test.ts
             kind: integration
-          - file: src/agents/raw-output/storage.service.functional.test.ts
-            kind: functional
+          - file: src/agents/raw-output/storage.service.integration.test.ts
+            kind: integration
           - file: src/agents/child/child-differential.functional.test.ts
             timeout: 60000
             kind: functional

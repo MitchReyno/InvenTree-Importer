@@ -1,0 +1,265 @@
+import { assert, describe, expect, test } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+import {
+  answerEntry,
+  projectBrief,
+  questionEntry,
+  type BriefFacts,
+  type BriefScope,
+  type StoredAnswer,
+  type StoredQuestion,
+} from '#/processing/brief/brief.service.ts'
+
+describe('brief.service', () => {
+  const IDS = {
+    batch: '00000000-0000-4000-8000-000000000001',
+    partA: '00000000-0000-4000-8000-000000000010',
+    lotA: '00000000-0000-4000-8000-000000000020',
+    lotB: '00000000-0000-4000-8000-000000000021',
+    obsA: '00000000-0000-4000-8000-000000000030',
+    obsB: '00000000-0000-4000-8000-000000000031',
+    ev1: '00000000-0000-4000-8000-000000000040',
+    ver1: '00000000-0000-4000-8000-000000000041',
+    job1: '00000000-0000-4000-8000-000000000050',
+    q1: '00000000-0000-4000-8000-000000000060',
+    q2: '00000000-0000-4000-8000-000000000061',
+    ans1: '00000000-0000-4000-8000-000000000070',
+    note1: '00000000-0000-4000-8000-000000000080',
+    inst1: '00000000-0000-4000-8000-000000000090',
+    ctx: '00000000-0000-4000-8000-000000000099',
+    actor: '00000000-0000-4000-8000-0000000000aa',
+  }
+
+  const baseSnapshot = (): CaptureSnapshotDto => ({
+    id: IDS.batch,
+    source_id: IDS.batch,
+    title: 'Bench tray',
+    revision: '5',
+    archived: false,
+    updated_at: '2026-01-01T00:00:00.000Z',
+    actor_id: IDS.actor,
+    target_context_id: IDS.ctx,
+    cursor: { stream_id: IDS.batch, sequence: '1' },
+    defaults: {
+      location: { mode: 'unset' },
+      quantity: { mode: 'unset' },
+    },
+    notes: [
+      {
+        id: IDS.note1,
+        subject_id: IDS.lotA,
+        text: 'Check package code',
+        actor_id: IDS.actor,
+        producer: 'human',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    parts: [
+      {
+        id: IDS.partA,
+        label: '10k 0603',
+        revision: '1',
+        choice: { mode: 'unset' },
+      },
+    ],
+    lots: [
+      {
+        id: IDS.lotA,
+        label: 'Packet A',
+        revision: '2',
+        contribution_key: IDS.lotA,
+        operator_edited: true,
+        part_subject_id: IDS.partA,
+        quantity: { mode: 'set', value: '10' },
+        location: { mode: 'inherit' },
+        reexamine: true,
+        evidence_observation_ids: [IDS.obsA],
+      },
+      {
+        id: IDS.lotB,
+        label: 'Packet B',
+        revision: '1',
+        contribution_key: IDS.lotB,
+        origin: 'agent',
+        part_subject_id: null,
+        quantity: { mode: 'unset' },
+        location: { mode: 'inherit' },
+        evidence_observation_ids: [IDS.obsB],
+      },
+    ],
+    observations: [],
+    evidence_observations: [
+      {
+        id: IDS.obsA,
+        evidence_version_id: IDS.ver1,
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          source_width: 400,
+          source_height: 300,
+        },
+        readings: { markings: ['103'] },
+        visible_count: null,
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: null,
+        operator_edited: false,
+        lot_id: IDS.lotA,
+        suggested_lot_ids: [],
+        status: 'active',
+        revision: '1',
+      },
+      {
+        id: IDS.obsB,
+        evidence_version_id: IDS.ver1,
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 100,
+          y: 0,
+          width: 100,
+          height: 100,
+          source_width: 400,
+          source_height: 300,
+        },
+        readings: { markings: ['472'] },
+        visible_count: null,
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: null,
+        operator_edited: false,
+        lot_id: IDS.lotB,
+        suggested_lot_ids: [],
+        status: 'active',
+        revision: '1',
+      },
+    ],
+  })
+
+  const emptyFacts = (): BriefFacts => ({
+    instructions: [{ id: IDS.inst1, groupId: null, text: 'Prefer datasheets' }],
+    questions: [],
+    answers: new Map(),
+    corrections: [],
+    unkeptCorrections: new Set(),
+    reexamineReasons: [],
+    labels: new Map([[IDS.ev1, 'Top photo']]),
+    identities: [],
+    matches: [],
+    targetContextId: IDS.ctx,
+  })
+
+  const baseScope = (overrides: Partial<BriefScope> = {}): BriefScope => ({
+    stage: 'examine',
+    lotId: null,
+    versions: [
+      {
+        evidenceId: IDS.ev1,
+        versionId: IDS.ver1,
+        digest: 'a'.repeat(64),
+        mediaType: 'image/jpeg',
+      },
+    ],
+    mediaContext: undefined,
+    pinnedProposalIds: [],
+    web: { public_pages: false, prefer_datasheets: true },
+    ...overrides,
+  })
+
+  test('projects deterministic Examine briefs with capped reexamine reasons and valid sections', () => {
+    const facts = emptyFacts()
+    facts.reexamineReasons = Array.from({ length: 105 }, (_, i) => ({
+      lotId: IDS.lotA,
+      reason: 'observation_edited' as const,
+      observationId: IDS.obsA,
+      revision: String(i + 1),
+    }))
+    const first = projectBrief(baseSnapshot(), baseScope(), facts)
+    const second = projectBrief(baseSnapshot(), baseScope(), facts)
+    assert.strictEqual(canonicalRecord(first), canonicalRecord(second))
+    assert.strictEqual(
+      first.sections.reduce((sum, s) => sum + s.count, 0),
+      first.entries.length,
+    )
+    const lotA = first.entries.find((e) => e.kind === 'lot' && e.lot_id === IDS.lotA)
+    assert.ok(lotA && lotA.kind === 'lot')
+    assert.strictEqual(lotA.reexamine_reasons.length, 100)
+    assert.strictEqual(lotA.reexamine_reasons_omitted, 5)
+  })
+
+  test('scopes Images briefs to the lot, filters asked questions by stage fields, and emits keep_out', () => {
+    const qImages: StoredQuestion = {
+      id: IDS.q1,
+      jobId: IDS.job1,
+      subjectId: IDS.lotA,
+      fields: ['images'],
+      state: 'answered',
+      view: {
+        title: 'Crop front?',
+        reason: 'Need crop confirmation',
+        steps: [{ id: 's1', prompt: 'Front?', assumption: 'Yes', answer: { kind: 'text' } }],
+      },
+    }
+    const qResearchOnly: StoredQuestion = {
+      id: IDS.q2,
+      jobId: IDS.job1,
+      subjectId: IDS.lotA,
+      fields: ['research'],
+      state: 'open',
+      view: {
+        title: 'Datasheet?',
+        reason: 'Need datasheet link',
+        steps: [{ id: 's1', prompt: 'URL?', assumption: 'None', answer: { kind: 'text' } }],
+      },
+    }
+    const ans: StoredAnswer = {
+      questionId: IDS.q1,
+      answerId: IDS.ans1,
+      actorId: IDS.actor,
+      answeredAt: '2026-01-01T00:01:00.000Z',
+      steps: [{ step_id: 's1', prompt: 'Front?', value: 'Yes' }],
+    }
+    const facts = emptyFacts()
+    facts.questions = [qImages, qResearchOnly]
+    facts.answers = new Map([[IDS.q1, ans]])
+    facts.unkeptCorrections = new Set([IDS.obsA])
+
+    const brief = projectBrief(
+      baseSnapshot(),
+      baseScope({ stage: 'images', lotId: IDS.lotA, stepGuidance: 'Crop tightly' }),
+      facts,
+    )
+    const asked = brief.entries.filter((e) => e.kind === 'question')
+    assert.deepEqual(
+      asked.map((e) => e.question_id),
+      [IDS.q1],
+    )
+    const keepOuts = brief.entries.filter((e) => e.kind === 'keep_out')
+    assert.deepEqual(
+      keepOuts.map((e) => e.lot_id),
+      [IDS.lotB],
+    )
+    assert.ok(brief.entries.some((e) => e.kind === 'step_guidance'))
+    assert.ok(brief.entries.some((e) => e.kind === 'answer' && e.answer_id === IDS.ans1))
+    assert.ok(brief.entries.some((e) => e.kind === 'correction' && e.earlier_known === false))
+
+    assert.strictEqual(answerEntry(qImages, ans).answer_id, IDS.ans1)
+    assert.strictEqual(questionEntry(qImages, facts.answers).answer_id, IDS.ans1)
+    assert.strictEqual(questionEntry(qResearchOnly, facts.answers).answer_id, null)
+  })
+
+  test('refuses a missing lot scope with subject_not_found', () => {
+    expect(() =>
+      projectBrief(
+        baseSnapshot(),
+        baseScope({ stage: 'research', lotId: '00000000-0000-4000-8000-000000009999' }),
+        emptyFacts(),
+      ),
+    ).toThrow(/subject_not_found/)
+  })
+})
