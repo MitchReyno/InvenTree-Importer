@@ -1,32 +1,28 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
-import { transaction } from '#/db/database.ts'
-import { UNSEEDED_NAMES } from './effects-fake.ts'
+import { unseededCatalogue, UNSEEDED_NAMES } from './effects-fake.ts'
 import {
+  FIRST_PKS,
+  generated,
   hasFields,
-  lockRecords,
-  lostReply,
-  objectBody,
   pageLinks,
+  optionalText,
   plainName,
   plainText,
   recorded,
   relatedPk,
-  reply,
   textLength,
-  unmodelled,
+  unmodelledAnswer,
   without,
+  type Answer,
   type Client,
   type Json,
-  type Route,
+  type Turn,
 } from './inventree-1.5.0-shared.ts'
 
 // Category, parameter template, category-template link and company requests of `/5`, answered from
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links
 // through `fake.seedMatch`, templates and companies through `fake.seedCatalogue`.
-
-/** Records these creates make start here, and are served only from stored rows. */
-export const FIRST_CATALOGUE_PK = 14001
 
 const CATEGORY_CREATED = recorded('category_create_top_level')
 const CATEGORY_DUPLICATE = recorded('category_create_duplicate_under_parent')
@@ -40,7 +36,7 @@ const TEMPLATE_CHECKBOX_UNITS = recorded('template_create_checkbox_with_units')
 const LINK_CREATED = recorded('category_parameter_create')
 const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
 const COMPANY_CREATED = recorded('manufacturer_create')
-export const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
+const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** `company_list_by_name.json`'s row, without the counts of the company's parts. */
 const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
   'parts_supplied',
@@ -49,12 +45,6 @@ const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
 
 const MAX_UNITS_LENGTH = 25
 const MAX_CHOICES_LENGTH = 5000
-
-export const CATALOGUE_ROUTES: Route[] = [
-  { method: 'GET', path: /^\/api\/(part\/category|parameter\/template|company)\/$/ },
-  { method: 'POST', path: /^\/api\/(part\/category|parameter\/template)\/$/ },
-  { method: 'POST', path: /^\/api\/part\/category\/parameters\/$/ },
-]
 
 export interface CatalogueRecords {
   templates?: { pk: number; name: string; units?: string; choices?: string; checkbox?: boolean }[]
@@ -101,7 +91,7 @@ function firstListed(name: string): Json {
  */
 export async function initializeCatalogueFake(pool: Pool) {
   await pool.query(
-    `CREATE SEQUENCE IF NOT EXISTS fake_catalogue_pk START WITH ${FIRST_CATALOGUE_PK};
+    `CREATE SEQUENCE IF NOT EXISTS fake_catalogue_pk START WITH ${FIRST_PKS.catalogue};
      CREATE TABLE IF NOT EXISTS fake_template (
        pk bigint PRIMARY KEY,
        name text NOT NULL,
@@ -128,51 +118,31 @@ export async function initializeCatalogueFake(pool: Pool) {
   )
 }
 
-export async function seedCatalogue(pool: Pool, records: CatalogueRecords) {
-  await transaction(pool, async (client) => {
-    for (const row of records.templates ?? []) {
-      await client.query(
-        `INSERT INTO fake_template (pk, name, units, choices, checkbox)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.name, row.units ?? '', row.choices ?? '', row.checkbox ?? false],
-      )
-    }
-    for (const row of records.companies ?? []) {
-      await client.query(
-        `INSERT INTO fake_company (pk, name, email, is_manufacturer, is_supplier)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.name, row.email ?? '', row.is_manufacturer, row.is_supplier],
-      )
-    }
-  })
+export async function seedCatalogue(client: Client, records: CatalogueRecords) {
+  for (const row of records.templates ?? []) {
+    await client.query(
+      `INSERT INTO fake_template (pk, name, units, choices, checkbox)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [row.pk, row.name, row.units ?? '', row.choices ?? '', row.checkbox ?? false],
+    )
+  }
+  for (const row of records.companies ?? []) {
+    await client.query(
+      `INSERT INTO fake_company (pk, name, email, is_manufacturer, is_supplier)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [row.pk, row.name, row.email ?? '', row.is_manufacturer, row.is_supplier],
+    )
+  }
 }
-
-type Outcome = { created: Json } | { refused: Json } | { unmodelled: string }
 
 async function nextPk(client: Client) {
   const result = await client.query("SELECT nextval('fake_catalogue_pk') AS pk")
   return result.rows[0].pk as string
 }
 
-/** Runs one create, then answers it, or loses the reply under `lostFault`. */
-async function create(
-  pool: Pool,
-  response: ServerResponse,
-  fault: string,
-  lostFault: string,
-  run: (client: Client) => Promise<Outcome>,
-) {
-  const outcome = await transaction(pool, async (client) => {
-    await lockRecords(client)
-    return run(client)
-  })
-  if ('unmodelled' in outcome) {
-    unmodelled(response, outcome.unmodelled)
-  } else if ('refused' in outcome) {
-    reply(response, 400, outcome.refused)
-  } else if (!lostReply(response, fault, lostFault)) {
-    reply(response, 201, outcome.created)
-  }
+/** The recorded 400 of a create InvenTree refuses. */
+function refused(body: Json): Answer {
+  return { status: 400, body }
 }
 
 async function categoryPath(client: Client, pk: string): Promise<CategoryRow[]> {
@@ -201,33 +171,42 @@ function categoryFields(path: CategoryRow[]): Json {
   }
 }
 
+/** A category's create and detail replies, which `docs/InvenTree API.yaml` gives one schema. */
+function categoryReply(path: CategoryRow[]): Json {
+  return {
+    ...CATEGORY_CREATED,
+    ...categoryFields(path),
+    path: path.map((row) => ({ pk: Number(row.pk), name: row.name })),
+  }
+}
+
 /**
  * `category_create_*.json`: a name is refused only under the same parent and in the same case,
  * and the top level counts as a parent.
  */
-async function createCategory(client: Client, body: Json | null): Promise<Outcome> {
-  if (!body || !hasFields(body, ['name'], ['parent'])) {
-    return { unmodelled: 'category_create_fields' }
+export async function createCategory({ client, body }: Turn): Promise<Answer> {
+  if (!hasFields(body, ['name'], ['parent'])) {
+    return unmodelledAnswer('category_create_fields')
   }
   const { name } = body
   const parent = 'parent' in body ? relatedPk(body.parent) : null
   // `pathstring` joins names with "/", so a name holding one is unrecorded.
   if (!plainName(name) || name.includes('/') || ('parent' in body && parent === null)) {
-    return { unmodelled: 'category_create_values' }
+    return unmodelledAnswer('category_create_values')
   }
   const above = parent === null ? [] : await categoryPath(client, parent)
   if (parent !== null && above.length === 0) {
-    return { unmodelled: 'category_parent_unseeded' }
+    return unmodelledAnswer('category_parent_unseeded')
   }
   const twin = await client.query(
     'SELECT 1 FROM fake_match_category WHERE name = $1 AND parent IS NOT DISTINCT FROM $2::bigint',
     [name, parent],
   )
   if (twin.rowCount) {
-    return { refused: CATEGORY_DUPLICATE }
+    return refused(CATEGORY_DUPLICATE)
   }
   if (UNSEEDED_NAMES.category.includes(name)) {
-    return { unmodelled: 'category_name_unseeded' }
+    return unmodelledAnswer('category_name_unseeded')
   }
   const pk = await nextPk(client)
   await client.query('INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)', [
@@ -236,16 +215,10 @@ async function createCategory(client: Client, body: Json | null): Promise<Outcom
     parent,
   ])
   const path = [...above, { pk, name, parent }]
-  return {
-    created: {
-      ...CATEGORY_CREATED,
-      ...categoryFields(path),
-      path: path.map((row) => ({ pk: Number(row.pk), name: row.name })),
-    },
-  }
+  return { status: 201, body: categoryReply(path), stored: 'category_create' }
 }
 
-export function templateFields(row: TemplateRow): Json {
+function templateFields(row: TemplateRow): Json {
   return {
     ...TEMPLATE_CREATED,
     pk: Number(row.pk),
@@ -257,26 +230,26 @@ export function templateFields(row: TemplateRow): Json {
 }
 
 /** The recorded refusal of a template's units, or null for units that were accepted. */
-function unitsOutcome(units: string, checkbox: boolean): Outcome | null {
+function unitsRefusal(units: string, checkbox: boolean): Answer | null {
   if (checkbox) {
     // `template_create_checkbox_with_units.json` sent volts; other real units are taken alike.
     return ['V', 'ohm'].includes(units)
-      ? { refused: TEMPLATE_CHECKBOX_UNITS }
-      : { unmodelled: 'template_checkbox_units' }
+      ? refused(TEMPLATE_CHECKBOX_UNITS)
+      : unmodelledAnswer('template_checkbox_units')
   }
   if (units === 'bogons') {
-    return { refused: TEMPLATE_UNITS_INVALID }
+    return refused(TEMPLATE_UNITS_INVALID)
   }
-  return units === 'ohm' ? null : { unmodelled: 'template_units' }
+  return units === 'ohm' ? null : unmodelledAnswer('template_units')
 }
 
 /**
  * `template_create_*.json`: a name is unique in any case, with a wording for each clash. Which
  * units the server knows is recorded only for `ohm`, `V` and `bogons`.
  */
-async function createTemplate(client: Client, body: Json | null): Promise<Outcome> {
-  if (!body || !hasFields(body, ['name'], ['units', 'choices', 'checkbox'])) {
-    return { unmodelled: 'template_create_fields' }
+export async function createTemplate({ client, body }: Turn): Promise<Answer> {
+  if (!hasFields(body, ['name'], ['units', 'choices', 'checkbox'])) {
+    return unmodelledAnswer('template_create_fields')
   }
   const { name, units, choices } = body
   const valuesModelled =
@@ -286,26 +259,26 @@ async function createTemplate(client: Client, body: Json | null): Promise<Outcom
     (body.checkbox === undefined || body.checkbox === true)
   const checkbox = body.checkbox === true
   if (!valuesModelled || (choices !== undefined && (units !== undefined || checkbox))) {
-    return { unmodelled: 'template_create_values' }
+    return unmodelledAnswer('template_create_values')
   }
   const same = await client.query(
     'SELECT name FROM fake_template WHERE upper(name) = upper($1) ORDER BY (name = $1) DESC',
     [name],
   )
-  const unitsRefused = units === undefined ? null : unitsOutcome(units as string, checkbox)
+  const unitsRefused = units === undefined ? null : unitsRefusal(units as string, checkbox)
   if (same.rowCount && unitsRefused) {
-    return { unmodelled: 'template_name_and_units_refused' }
+    return unmodelledAnswer('template_name_and_units_refused')
   }
   if (unitsRefused) {
     return unitsRefused
   }
   if (same.rowCount) {
     const exact = same.rows[0].name === name
-    return { refused: exact ? TEMPLATE_DUPLICATE : TEMPLATE_DUPLICATE_OTHER_CASE }
+    return refused(exact ? TEMPLATE_DUPLICATE : TEMPLATE_DUPLICATE_OTHER_CASE)
   }
   const unseeded = UNSEEDED_NAMES.template.map((known) => known.toUpperCase())
   if (unseeded.includes((name as string).toUpperCase())) {
-    return { unmodelled: 'template_name_unseeded' }
+    return unmodelledAnswer('template_name_unseeded')
   }
   const row: TemplateRow = {
     pk: await nextPk(client),
@@ -318,7 +291,7 @@ async function createTemplate(client: Client, body: Json | null): Promise<Outcom
     'INSERT INTO fake_template (pk, name, units, choices, checkbox) VALUES ($1, $2, $3, $4, $5)',
     [row.pk, row.name, row.units, row.choices, row.checkbox],
   )
-  return { created: templateFields(row) }
+  return { status: 201, body: templateFields(row), stored: 'template_create' }
 }
 
 export async function templateRow(client: Client, pk: string): Promise<TemplateRow | undefined> {
@@ -326,11 +299,15 @@ export async function templateRow(client: Client, pk: string): Promise<TemplateR
   return result.rows[0] as TemplateRow | undefined
 }
 
+interface LinkRow {
+  pk: string
+  category: string
+  template: string
+  default_value: string | null
+}
+
 /** A link's reply, or null when its category or template isn't held here to describe. */
-async function linkFields(
-  client: Client,
-  link: { pk: string; category: string; template: string; default_value: string | null },
-): Promise<Json | null> {
+async function linkFields(client: Client, link: LinkRow): Promise<Json | null> {
   const path = await categoryPath(client, link.category)
   const template = await templateRow(client, link.template)
   if (path.length === 0 || !template) {
@@ -348,42 +325,41 @@ async function linkFields(
 }
 
 /** `category_parameter_create.json` and `category_parameter_create_duplicate.json`. */
-async function createLink(client: Client, body: Json | null): Promise<Outcome> {
-  const category = relatedPk(body?.category)
-  const template = relatedPk(body?.template)
-  if (!body || !hasFields(body, ['category', 'template']) || !category || !template) {
-    return { unmodelled: 'category_link_fields' }
+export async function createLink({ client, body }: Turn): Promise<Answer> {
+  const category = relatedPk(body.category)
+  const template = relatedPk(body.template)
+  if (!hasFields(body, ['category', 'template']) || !category || !template) {
+    return unmodelledAnswer('category_link_fields')
   }
   const twin = await client.query(
     'SELECT 1 FROM fake_match_category_parameter WHERE category = $1 AND template = $2',
     [category, template],
   )
   if (twin.rowCount) {
-    return { refused: LINK_DUPLICATE }
+    return refused(LINK_DUPLICATE)
   }
   const link = { pk: await nextPk(client), category, template, default_value: '' }
   const created = await linkFields(client, link)
   if (!created) {
-    return { unmodelled: 'category_link_unseeded' }
+    return unmodelledAnswer('category_link_unseeded')
   }
   await client.query(
     `INSERT INTO fake_match_category_parameter (pk, category, template, default_value)
      VALUES ($1, $2, $3, $4)`,
     [link.pk, category, template, link.default_value],
   )
-  return { created }
+  return { status: 201, body: created, stored: 'category_link' }
 }
 
 function companyFields(row: CompanyRow): Json {
-  return {
-    pk: Number(row.pk),
-    name: row.name,
-    description: row.description,
-    email: row.email,
-    image: row.image,
-    is_manufacturer: row.is_manufacturer,
-    is_supplier: row.is_supplier,
-  }
+  return { ...row, pk: Number(row.pk) }
+}
+
+/** A company's create and detail replies (`manufacturer_create.json`), whatever its roles. */
+async function companyReply(client: Client, pk: string): Promise<Json | null> {
+  const result = await client.query('SELECT * FROM fake_known_company WHERE pk = $1', [pk])
+  const row = result.rows[0] as CompanyRow | undefined
+  return row ? { ...COMPANY_CREATED, ...companyFields(row) } : null
 }
 
 /**
@@ -391,91 +367,81 @@ function companyFields(row: CompanyRow): Json {
  * name and email are unique together, in the same case and whatever the roles. A create sends no
  * email, so only a company without one clashes.
  */
-export async function companyNameTaken(client: Client, name: string) {
+async function companyNameRefusal(client: Client, name: string): Promise<Answer | null> {
   const twin = await client.query(
     "SELECT 1 FROM fake_known_company WHERE name = $1 AND email = ''",
     [name],
   )
-  return Boolean(twin.rowCount)
+  if (twin.rowCount) {
+    return refused(COMPANY_DUPLICATE)
+  }
+  return UNSEEDED_NAMES.company.test(name) ? unmodelledAnswer('company_name_unseeded') : null
 }
 
 /** `manufacturer_create.json`: a manufacturer-only company, named and nothing else. */
-async function createManufacturer(client: Client, body: Json): Promise<Outcome> {
+async function createManufacturer({ client, body }: Turn): Promise<Answer> {
   const { name } = body
   if (!plainName(name) || body.is_manufacturer !== true || body.is_supplier !== false) {
-    return { unmodelled: 'company_create_values' }
+    return unmodelledAnswer('company_create_values')
   }
-  if (await companyNameTaken(client, name)) {
-    return { refused: COMPANY_DUPLICATE }
+  const refusal = await companyNameRefusal(client, name)
+  if (refusal) {
+    return refusal
   }
-  if (UNSEEDED_NAMES.company.test(name)) {
-    return { unmodelled: 'company_name_unseeded' }
-  }
-  const row: CompanyRow = {
-    pk: await nextPk(client),
-    name,
-    description: '',
-    email: '',
-    image: null,
-    is_manufacturer: true,
-    is_supplier: false,
-  }
+  const pk = await nextPk(client)
   await client.query(
-    `INSERT INTO fake_company (pk, name, is_manufacturer, is_supplier) VALUES ($1, $2, $3, $4)`,
-    [row.pk, row.name, row.is_manufacturer, row.is_supplier],
+    'INSERT INTO fake_company (pk, name, is_manufacturer, is_supplier) VALUES ($1, $2, true, false)',
+    [pk, name],
   )
-  return { created: { ...COMPANY_CREATED, ...companyFields(row) } }
+  return { status: 201, body: await companyReply(client, pk), stored: 'manufacturer_create' }
 }
 
-/**
- * A manufacturer create, which names a company and its two roles. Returns false for any other
- * company create: `checkOwnedWrite` decides whether the owned fake may store it.
- */
-async function companyCreate(
-  pool: Pool,
-  response: ServerResponse,
-  bytes: Buffer,
-  fault: string,
-): Promise<boolean> {
-  const body = objectBody(bytes)
-  if (!body || !hasFields(body, ['name', 'is_manufacturer', 'is_supplier'])) {
-    return false
+/** `docs/InvenTree API.yaml`: `Company.description`. */
+const MAX_COMPANY_DESCRIPTION = 500
+
+/** The supplier company the app sends for `/3` and `/4`, as JSON or as a form with its logo. */
+async function createSupplier({ client, body, image, requestId }: Turn): Promise<Answer> {
+  const { name, description } = body
+  // A form sends each flag as text.
+  const [yes, no] = image ? ['true', 'false'] : [true, false]
+  const maker = body.is_manufacturer === yes
+  if (!hasFields(body, ['name', 'description', 'is_supplier', 'is_manufacturer'])) {
+    return unmodelledAnswer('company_create_fields')
   }
-  await create(pool, response, fault, 'manufacturer_create_lost', (client) =>
-    createManufacturer(client, body),
+  if (body.is_supplier !== yes || (!maker && body.is_manufacturer !== no)) {
+    return unmodelledAnswer('company_create_roles')
+  }
+  if (!plainName(name) || !optionalText(description, MAX_COMPANY_DESCRIPTION)) {
+    return unmodelledAnswer('company_create_values')
+  }
+  const refusal = await companyNameRefusal(client, name)
+  if (refusal) {
+    return refusal
+  }
+  const digest = image && createHash('sha256').update(image.bytes).digest('hex')
+  const logo = image && `/media/company_images/bench-${digest!.slice(0, 16)}.${image.extension}`
+  const stored = { name, description, is_supplier: true, is_manufacturer: maker, image: logo }
+  const made = await client.query(
+    `INSERT INTO fake_record (family, request_id, body, image_sha256)
+     VALUES ('company', $1, $2, $3) RETURNING pk`,
+    [requestId, stored, digest],
   )
-  return true
+  const reply = await companyReply(client, made.rows[0].pk as string)
+  return { status: 201, body: reply, stored: 'record_create' }
 }
 
-/** A list's paging, when its query holds only recorded parameters. An offset pages as DRF does. */
-function listQuery(url: URL, known: string[]) {
-  const query = url.searchParams
-  const names = [...query.keys()]
-  const allowed = new Set([...known, 'limit', 'offset'])
+export async function createCompany(turn: Turn): Promise<Answer> {
+  const manufacturer = hasFields(turn.body, ['name', 'is_manufacturer', 'is_supplier'])
+  return manufacturer && !turn.image ? createManufacturer(turn) : createSupplier(turn)
+}
+
+/** A page of a list, which the front door has admitted with a `limit`. */
+function pageOf({ request, query }: Turn, rows: Json[]): Answer {
   const limit = Number(query.get('limit'))
   const offset = Number(query.get('offset') ?? '0')
-  const modelled =
-    names.length === new Set(names).size &&
-    names.every((name) => allowed.has(name) && query.get(name) !== '') &&
-    Number.isSafeInteger(limit) &&
-    limit > 0 &&
-    Number.isSafeInteger(offset) &&
-    offset >= 0 &&
-    ['name', null].includes(query.get('ordering'))
-  return modelled ? { query, limit, offset } : null
-}
-
-function answerPage(
-  request: IncomingMessage,
-  response: ServerResponse,
-  page: { limit: number; offset: number },
-  rows: Json[],
-) {
-  reply(response, 200, {
-    count: rows.length,
-    ...pageLinks(request, rows.length, page.limit, page.offset),
-    results: rows.slice(page.offset, page.offset + page.limit),
-  })
+  const links = pageLinks(request, rows.length, limit, offset)
+  const results = rows.slice(offset, offset + limit)
+  return { status: 200, body: { count: rows.length, ...links, results } }
 }
 
 /**
@@ -483,27 +449,13 @@ function answerPage(
  * whole name in the same case. `subcategories` counts every descendant. The recorded order of a
  * case twin puts the lower-case name first; other ties are no evidence of the server's order.
  */
-async function categoryList(
-  pool: Pool,
-  request: IncomingMessage,
-  response: ServerResponse,
-  url: URL,
-) {
-  const page = listQuery(url, ['parent', 'top_level', 'name', 'ordering'])
-  const parent = relatedPk(page?.query.get('parent'))
-  const topLevel = page?.query.get('top_level') === 'true'
-  const name = page?.query.get('name') ?? null
-  const sorted = name !== null || page?.query.get('ordering') === 'name'
-  const oneParent = page?.query.has('parent') !== page?.query.has('top_level')
-  if (!page || !oneParent || (!parent && !topLevel) || !sorted) {
-    unmodelled(response, 'category_list_query')
-    return
+export async function categoryList(turn: Turn): Promise<Answer> {
+  const { client, query } = turn
+  const parent = query.get('parent')
+  if (parent && (await categoryPath(client, parent)).length === 0) {
+    return unmodelledAnswer('category_parent_unseeded')
   }
-  if (parent && (await categoryPath(pool, parent)).length === 0) {
-    unmodelled(response, 'category_parent_unseeded')
-    return
-  }
-  const result = await pool.query(
+  const result = await client.query(
     `SELECT category.pk,
        (WITH RECURSIVE below AS (
           SELECT pk FROM fake_match_category WHERE parent = category.pk
@@ -515,18 +467,18 @@ async function categoryList(
      WHERE category.parent IS NOT DISTINCT FROM $1::bigint
        AND ($2::text IS NULL OR category.name = $2)
      ORDER BY lower(category.name), category.name COLLATE "C" DESC, category.pk`,
-    [parent, name],
+    [parent, query.get('name')],
   )
   const rows: Json[] = []
   for (const row of result.rows as { pk: string; subcategories: number }[]) {
-    const path = await categoryPath(pool, row.pk)
+    const path = await categoryPath(client, row.pk)
     rows.push({
       ...CATEGORY_LISTED,
       ...categoryFields(path),
       subcategories: row.subcategories,
     })
   }
-  answerPage(request, response, page, rows)
+  return pageOf(turn, rows)
 }
 
 /**
@@ -535,122 +487,96 @@ async function categoryList(
  * name. A search also finds names that hold each of its words (`SearchFilter.filter_queryset`,
  * rest_framework/filters.py in DRF 3.17.1), so one that would find any other name is refused.
  */
-async function templateList(
-  pool: Pool,
-  request: IncomingMessage,
-  response: ServerResponse,
-  url: URL,
-) {
-  const page = listQuery(url, ['name', 'search'])
-  const name = page?.query.get('name') ?? null
-  const search = page?.query.get('search') ?? null
+export async function templateList(turn: Turn): Promise<Answer> {
+  const search = turn.query.get('search')
   // Quotes and commas change how a search is split into words (`search_smart_split`).
-  if (!page || (name === null) === (search === null) || /["',]/.test(search ?? '')) {
-    unmodelled(response, 'template_list_query')
-    return
+  if (/["',]/.test(search ?? '')) {
+    return unmodelledAnswer('template_search_words')
   }
-  const result = await pool.query(
+  const result = await turn.client.query(
     `SELECT * FROM fake_template
      WHERE name = $1
         OR (SELECT bool_and(position(upper(word) IN upper(name)) > 0)
             FROM unnest($2::text[]) AS word)
      ORDER BY name, pk`,
-    [name, search?.split(/\s+/) ?? null],
+    [turn.query.get('name'), search?.split(/\s+/) ?? null],
   )
   const rows = result.rows as TemplateRow[]
   if (search !== null && rows.some((row) => row.name.toUpperCase() !== search.toUpperCase())) {
-    unmodelled(response, 'template_search_partial')
-    return
+    return unmodelledAnswer('template_search_partial')
   }
-  answerPage(request, response, page, rows.map(templateFields))
+  return pageOf(turn, rows.map(templateFields))
 }
 
 /**
  * `company_list_*.json`: `name` matches the whole name in the same case, and
  * `is_manufacturer=true` leaves out a supplier-only company.
  */
-async function companyList(
-  pool: Pool,
-  request: IncomingMessage,
-  response: ServerResponse,
-  url: URL,
-) {
-  const page = listQuery(url, ['name', 'is_manufacturer', 'ordering'])
-  const name = page?.query.get('name') ?? null
-  const role = page?.query.get('is_manufacturer') ?? null
-  if (!page || name === null || (role !== null && role !== 'true')) {
-    unmodelled(response, 'company_list_query')
-    return
-  }
-  const result = await pool.query(
+export async function companyList(turn: Turn): Promise<Answer> {
+  const result = await turn.client.query(
     `SELECT * FROM fake_known_company
      WHERE name = $1 AND ($2::boolean IS NOT TRUE OR is_manufacturer)
      ORDER BY pk`,
-    [name, role === 'true'],
+    [turn.query.get('name'), turn.query.has('is_manufacturer')],
   )
-  const rows = (result.rows as CompanyRow[]).map((row) => ({
-    ...COMPANY_LISTED,
-    ...companyFields(row),
-  }))
-  answerPage(request, response, page, rows)
+  const rows = result.rows as CompanyRow[]
+  return pageOf(
+    turn,
+    rows.map((row) => ({ ...COMPANY_LISTED, ...companyFields(row) })),
+  )
+}
+
+async function linkReply(client: Client, pk: string): Promise<Json | null> {
+  const sql = 'SELECT * FROM fake_match_category_parameter WHERE pk = $1'
+  const row = (await client.query(sql, [pk])).rows[0] as LinkRow | undefined
+  if (!row) {
+    return null
+  }
+  // A seeded link may name records no test seeded, which a full reply would have to describe.
+  const own = { ...row, pk: Number(row.pk), category: Number(row.category) }
+  return (await linkFields(client, row)) ?? { ...own, template: Number(row.template) }
+}
+
+/** The catalogue models' detail replies, each in the shape its create answers. */
+const DETAILS = {
+  'part/category': async (client: Client, pk: string) => {
+    const path = await categoryPath(client, pk)
+    return path.length > 0 ? categoryReply(path) : null
+  },
+  'parameter/template': async (client: Client, pk: string) => {
+    const row = await templateRow(client, pk)
+    return row ? templateFields(row) : null
+  },
+  'part/category/parameters': linkReply,
+  company: companyReply,
 }
 
 /**
- * A stored record's detail read, in the shape its create answers (`docs/InvenTree API.yaml`
- * gives both the same schema). Null leaves the read to the owned fake's answer.
+ * A detail read. A record below the generated range that no test seeded gets the owned fake's
+ * placeholder, with its PKs as numbers. The 404 of a missing record is unrecorded. Faults from
+ * `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
+ * `mapping_incomplete`.
  */
-async function storedDetail(pool: Pool, family: string, pk: string): Promise<Json | null> {
-  if (family === 'parameter/template') {
-    const row = await templateRow(pool, pk)
-    return row ? templateFields(row) : null
+export function catalogueDetail(family: keyof typeof DETAILS) {
+  return async ({ client, pk, fault }: Turn): Promise<Answer> => {
+    const template = family === 'parameter/template'
+    if (fault === 'mapping_unavailable' || (template && fault === 'parameter_read_unavailable')) {
+      return { status: 503, body: {} }
+    }
+    if (template && fault === 'mapping_incomplete') {
+      return { status: 200, body: { pk: Number(pk), name: 'Resistance' } }
+    }
+    const held = await DETAILS[family](client, pk)
+    if (!held && generated(pk, family === 'company' ? 'record' : 'catalogue')) {
+      return unmodelledAnswer('catalogue_record_missing')
+    }
+    const body = held ?? unseededCatalogue(family, pk)
+    const pks = Object.entries(body).filter(([name]) =>
+      ['pk', 'category', 'template'].includes(name),
+    )
+    const numbers = pks.map(([name, value]) => [name, Number(value)])
+    return { status: 200, body: { ...body, ...Object.fromEntries(numbers) } }
   }
-  if (family === 'company') {
-    const result = await pool.query('SELECT * FROM fake_known_company WHERE pk = $1', [pk])
-    const row = result.rows[0] as CompanyRow | undefined
-    return row ? { ...COMPANY_CREATED, ...companyFields(row) } : null
-  }
-  if (family === 'part/category/parameters') {
-    const result = await pool.query('SELECT * FROM fake_match_category_parameter WHERE pk = $1', [
-      pk,
-    ])
-    return result.rows[0] ? linkFields(pool, result.rows[0]) : null
-  }
-  return null
-}
-
-/** Whether the owned fake answers this read with one of its catalogue read faults. */
-function catalogueReadFault(family: string, fault: string) {
-  const templateFaults = ['mapping_incomplete', 'parameter_read_unavailable']
-  return (
-    fault === 'mapping_unavailable' ||
-    (family === 'parameter/template' && templateFaults.includes(fault))
-  )
-}
-
-const CATALOGUE_DETAIL =
-  /^\/api\/(part\/category|parameter\/template|part\/category\/parameters|company)\/([1-9][0-9]*)\/$/
-
-async function catalogueDetail(
-  pool: Pool,
-  response: ServerResponse,
-  family: string,
-  pk: string,
-): Promise<boolean> {
-  const stored = await storedDetail(pool, family, pk)
-  if (stored) {
-    reply(response, 200, stored)
-    return true
-  }
-  const categoryHeld = family === 'part/category' && (await categoryPath(pool, pk)).length > 0
-  const linkHeld =
-    family === 'part/category/parameters' &&
-    (await pool.query('SELECT 1 FROM fake_match_category_parameter WHERE pk = $1', [pk])).rowCount
-  if (BigInt(pk) >= BigInt(FIRST_CATALOGUE_PK) && !categoryHeld && !linkHeld) {
-    // The 404 of a missing catalogue record is unrecorded.
-    unmodelled(response, 'catalogue_record_missing')
-    return true
-  }
-  return false
 }
 
 export async function companyHeld(client: Client, pk: string) {
@@ -669,59 +595,7 @@ export async function companyWithRole(
   return Boolean(held.rowCount)
 }
 
-/** Whether a category is held, or is one the owned fake answers for unseeded. */
+/** Whether a category is held, or is one a detail read answers for unseeded. */
 export async function categoryKnown(client: Client, pk: string) {
-  return BigInt(pk) < BigInt(FIRST_CATALOGUE_PK) || (await categoryPath(client, pk)).length > 0
-}
-
-/**
- * Answers a `/5` catalogue request; false leaves it to the owned fake. Faults, each storing the
- * record and losing the reply: `category_create_lost`, `template_create_lost`,
- * `category_link_lost` and `manufacturer_create_lost`.
- */
-export async function catalogueFakeRequest(
-  pool: Pool,
-  request: IncomingMessage,
-  response: ServerResponse,
-  url: URL,
-  bytes: Buffer,
-  fault: string,
-): Promise<boolean> {
-  const route = `${request.method} ${url.pathname}`
-  const detail = CATALOGUE_DETAIL.exec(url.pathname)
-  if (request.method === 'GET' && detail && !catalogueReadFault(detail[1]!, fault)) {
-    return catalogueDetail(pool, response, detail[1]!, detail[2]!)
-  }
-  if (route === 'GET /api/part/category/') {
-    await categoryList(pool, request, response, url)
-    return true
-  }
-  if (route === 'GET /api/parameter/template/') {
-    await templateList(pool, request, response, url)
-    return true
-  }
-  if (route === 'GET /api/company/') {
-    await companyList(pool, request, response, url)
-    return true
-  }
-  const creates: Record<string, [string, (client: Client, body: Json | null) => Promise<Outcome>]> =
-    {
-      'POST /api/part/category/': ['category_create_lost', createCategory],
-      'POST /api/parameter/template/': ['template_create_lost', createTemplate],
-      'POST /api/part/category/parameters/': ['category_link_lost', createLink],
-    }
-  const known = creates[route]
-  if ((known || route === 'POST /api/company/') && url.search !== '') {
-    unmodelled(response, 'catalogue_create_query')
-    return true
-  }
-  if (known) {
-    const [lostFault, run] = known
-    await create(pool, response, fault, lostFault, (client) => run(client, objectBody(bytes)))
-    return true
-  }
-  if (route === 'POST /api/company/') {
-    return companyCreate(pool, response, bytes, fault)
-  }
-  return false
+  return !generated(pk, 'catalogue') || (await categoryPath(client, pk)).length > 0
 }

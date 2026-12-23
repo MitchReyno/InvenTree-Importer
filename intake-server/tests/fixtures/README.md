@@ -24,24 +24,28 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` adds the requests `/5` sends, and checks the writes it shares with `inventree-1.5.0` more strictly. `/4`'s behaviour answers 501 on the routes only `/5` has: the category and template lists and creates, the link create, the company list and a stock `PATCH`. It also refuses stock details in a create, and attachments on manufacturer parts, supplier parts and companies.
-On the shared routes it keeps its own answers, such as storing any company create or parameter `PATCH`.
-`manualFixture({ fourth: true, fifthFake: true })` runs a `/4` deployment on it, for tests that send `/5` requests themselves: the database admits no `owned-fake-effects/5` deployment yet.
-`tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it.
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fourth: true, fifthFake: true })` runs a `/4` deployment on it, for tests that send `/5` requests themselves: the database admits no `owned-fake-effects/5` deployment yet.
+`tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
-- **Catalogue** (`inventree-1.5.0-catalogue-fake.ts`): category, parameter template, category-template link and manufacturer creates with each kind's uniqueness rule and refusal, and the category, template and company lists.
-- **Stock details and tags** (`inventree-1.5.0-stock-details.ts`): the details in a create, the recorded six-field `PATCH`, and a tags `PATCH` that replaces the whole set and keeps a tag's existing spelling. `fake.holdTag(name)` has another record hold a tag.
-  Tag reads are ordered by name, which matches the one pair recorded and is no evidence of InvenTree's order: compare longer lists as sets.
-- **Other writes** (`inventree-1.5.0-owned-writes.ts`, `inventree-1.5.0-parameters.ts`): Part, location, supplier company, manufacturer and supplier part and parameter creates, and Part image and parameter `PATCH`es.
-  The older handlers store them once `checkOwnedWrite` finds the request recorded, or one the app sends for `/4`, with values and records InvenTree could take.
-- **Lists and attachments** (`inventree-1.5.0-fifth-fake.ts`): manufacturer and supplier part lists include the ones the run created. Attachments also go on manufacturer parts, supplier parts and companies; categories and locations are refused. Attachment lists cover Parts, stock items and manufacturer parts.
+Four rules hold for every request, so a new one needs only its row, its handler and its replay:
 
-**Seed what a write names.** Seed categories, links, Parts and existing company parts with `fake.seedMatch`, templates and companies with `fake.seedCatalogue`. These get 501 when a record they name isn't held: a link, a child category, a manufacturer or supplier part, an attachment on one, on a company or on a stock item, a parameter create or `PATCH` (its template), and a list with `part_detail`.
-Reads of unseeded categories and templates below PK 14001, and companies below 12001, still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. The Part and stock lists show only seeded records.
+1. **One table admits requests.** `FRONT_DOOR` (`inventree-1.5.0-fifth-fake.ts`) lists each method, path, content type and query, and cites the app code, recording or design decision each comes from. Anything else gets 501 `front_door` before a handler or SQL runs, so an ignored filter or a wrong content type can't pass for an answer. Handlers then check the body's fields and values.
+2. **Requests take turns.** `inTurn` runs each request, with its fault, and each change a test makes through the `fake` helpers, one after another in the order they arrive. Each write is one transaction, and a lost reply is lost after it commits.
+   Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault would block every later request, so setting one throws `fake_unmodelled_hold`.
+3. **One serialiser per model.** A record's create, detail read, update and list row come from the same code, with numeric IDs. Lists and details read views (`fake_listed_*`, `fake_known_company`) that join a test's seeds with the run's records.
+4. **A seed can't take a generated PK.** Seeding at or past a model's first generated PK (`FIRST_PKS`) throws `fake_seed_pk_generated`.
 
-**Left out of replies.** `part_count`, `parts_supplied`, `parts_manufactured`, `data_numeric` and `updated_by` are recorded, but the fake doesn't work them out for other records, so it leaves them out. `in_stock` for a status other than 10 and `tracking_items` after a `PATCH` were never recorded.
+The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, links and companies), `inventree-1.5.0-records.ts` (Parts, company parts and locations), `inventree-1.5.0-parameters.ts`, `inventree-1.5.0-stock-details.ts` and `inventree-1.5.0-uploads.ts`. Rows without a handler are answered by `inventree-1.5.0-fake.ts`.
 
-**Refused with 501**, because nobody recorded InvenTree's answer: units other than `ohm` on a new template (except the two recorded refusals, `bogons` and units on a checkbox), a partial detail `PATCH`, a repeated Part, parameter or company part, and an attachment whose file name is taken. Record the real answer before modelling one.
+**Seed what a write names.** Seed categories, links, Parts and existing company parts with `fake.seedMatch`, and templates and companies with `fake.seedCatalogue`. `fake.holdTag(name)` has another record hold a tag. These get 501 when a record they name isn't held: a link, a child category, a manufacturer or supplier part, an attachment on one, on a company or on a stock item, a Part image, a parameter create or `PATCH` (its template), and a list with `part_detail`.
+Reads of unseeded Parts, categories, templates, links, companies and locations below the generated ranges still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. A Part in the generated range that no create made is missing: its read is a 404 and a stock create on it a 400.
+A stock item or attachment seeded with `seedMatch` is listed, but its detail read gets 501, since the seed holds too little for one.
+
+**Approximations.** The lists' text searches match the whole text anywhere in the fields Match reads, where InvenTree splits it into words and searches more fields. Tag reads are ordered by name, which matches the one pair recorded and is no evidence of InvenTree's order: compare longer lists as sets. An image's file name is the fake's own.
+
+**Left out of replies.** `part_count`, `parts_supplied`, `parts_manufactured`, `data_numeric` and `updated_by` are recorded, but the fake doesn't work them out for other records, so it leaves them out. `in_stock` for a status other than 10 and `tracking_items` after a `PATCH` were never recorded. The replies of Parts, company parts, locations and listed attachments are subsets of InvenTree's; the replay test lists each one's fields.
+
+**Refused with 501**, because nobody recorded InvenTree's answer: units other than `ohm` on a new template (except the two recorded refusals, `bogons` and units on a checkbox), a partial detail `PATCH`, a repeated Part, parameter, company part or location, and an attachment whose file name is taken. Record the real answer before modelling one.
 A few answers come from 1.5.0's source instead, each cited as not recorded: a unit price of zero is stored and read back as `0`, and a template's choices, checkbox and `ohm` values.
 
 These faults store the write, then lose its reply: `category_create_lost`, `template_create_lost`, `category_link_lost`, `manufacturer_create_lost`, `manufacturer_part_create_lost`, `supplier_part_create_lost`, `parameter_update_lost`, `stock_tags_lost`, and `attachment_drop_<model_type>` for one kind of record where `attachment_drop` takes every upload. A refused request answers as it would without the fault.

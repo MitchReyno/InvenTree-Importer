@@ -275,7 +275,14 @@ The owned fake gains `/5` behaviour, each with a source citation (task 1 of BI-0
 - the category, template and company list reads with D4's filters, and the manufacturer and supplier part lists with `count` and `next`;
 - manufacturer part, supplier part and company attachments; category and location attachments refused.
 
-A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed answer. The behaviour is `inventree-1.5.0-fifth`. It answers the routes `/4` uses too, but refuses writes there that `/4`'s stores unchecked. `/4`'s behaviour refuses the routes only `/5` has. `intake-server/tests/fixtures/README.md` describes its seeds, faults and limits.
+A request the recordings don't cover gets 501 `fake_unmodelled`, never a guessed answer. The behaviour is `inventree-1.5.0-fifth`, and answers the routes `/4` uses too. `/4`'s behaviour is unchanged and refuses the routes only `/5` has. Four rules keep the fake from misleading a test:
+
+- one table lists every request it answers, by method, path, content type and exact query, and refuses the rest before any handler runs. A new `/5` request needs a row there;
+- requests, and the changes a test makes, run one at a time in the order they arrive, so a fault that holds a request open is refused;
+- a record's create, read, update and list row come from one serialiser per model;
+- a seed can't take a PK a create could be given.
+
+`intake-server/tests/fixtures/README.md` describes its seeds, faults and limits.
 
 ## State, authority and failure behavior
 

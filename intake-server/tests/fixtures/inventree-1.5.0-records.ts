@@ -1,0 +1,321 @@
+import { createHash } from 'node:crypto'
+import type { Pool } from 'pg'
+import {
+  categoryKnown,
+  companyWithRole,
+  initializeCatalogueFake,
+} from './inventree-1.5.0-catalogue-fake.ts'
+import { matchRows, type MatchTables } from './inventory-fake.ts'
+import {
+  generated,
+  hasFields,
+  notFoundAnswer,
+  optionalText,
+  partMissing,
+  plainName,
+  relatedPk,
+  unmodelledAnswer,
+  type Answer,
+  type Client,
+  type Json,
+  type Turn,
+} from './inventree-1.5.0-shared.ts'
+import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
+
+// Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
+// one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
+
+/** Lengths `docs/InvenTree API.yaml` declares. */
+const MAX_DESCRIPTION_LENGTH = 250
+
+/** Match's records and the run's own, which InvenTree would list and read alike. */
+export const FIFTH_TABLES: MatchTables = {
+  part: 'fake_listed_part',
+  manufacturerPart: 'fake_listed_manufacturer_part',
+  supplierPart: 'fake_listed_supplier_part',
+  stock: 'fake_listed_stock',
+  parameter: 'fake_listed_parameter',
+  attachment: 'fake_listed_attachment',
+}
+
+/**
+ * The `/5` tables and the views above. `manufacturer_part_list_for_part_paged.json`: a Part made
+ * without an IPN or description has them empty. `stock_read.json`: so is a batch.
+ */
+export async function initializeFifthFake(pool: Pool) {
+  await initializeStockDetails(pool)
+  await initializeCatalogueFake(pool)
+  const made = (family: string, columns: string) => `
+    SELECT made.pk, (made.body->>'part')::bigint, ${columns}, company.pk, company.name
+    FROM fake_supported made
+    JOIN fake_known_company company ON company.pk = (made.body->>'${family}')::bigint
+    WHERE made.family = '${family}'`
+  await pool.query(
+    `CREATE OR REPLACE VIEW fake_listed_part AS
+       SELECT pk, name, COALESCE(ipn, '') AS ipn, description, category, image, active,
+              variant_of, link
+       FROM fake_match_part
+       UNION ALL
+       SELECT pk, body->>'name', '', body->>'description', (body->>'category')::bigint,
+              body->>'image', true, NULL, NULL
+       FROM fake_part WHERE pk::text NOT IN (SELECT pk FROM fake_deleted_part);
+     CREATE OR REPLACE VIEW fake_listed_manufacturer_part AS
+       SELECT pk, part, mpn, manufacturer, manufacturer_name FROM fake_match_manufacturer_part
+       UNION ALL ${made('manufacturer', "made.body->>'MPN'")};
+     CREATE OR REPLACE VIEW fake_listed_supplier_part AS
+       SELECT pk, part, sku, NULL::bigint AS manufacturer_part, supplier, supplier_name
+       FROM fake_match_supplier_part
+       UNION ALL
+       ${made('supplier', "made.body->>'SKU', (made.body->>'manufacturer_part')::bigint")};
+     CREATE OR REPLACE VIEW fake_listed_stock AS
+       SELECT pk, part, batch, quantity, tags, location FROM fake_match_stock
+       UNION ALL
+       SELECT item.pk, item.part::bigint, COALESCE(detail.fields->>'batch', ''), item.quantity,
+              ARRAY(SELECT name FROM fake_stock_tag tag WHERE tag.item = item.pk),
+              item.location::bigint
+       FROM fake_stock item LEFT JOIN fake_stock_detail detail ON detail.item = item.pk;
+     CREATE OR REPLACE VIEW fake_listed_parameter AS
+       SELECT pk, regexp_replace(model_type, '^part[.]part$', 'part') AS model_type, model_id,
+              template, data
+       FROM fake_match_parameter
+       UNION ALL
+       SELECT pk, 'part', (body->>'model_id')::bigint, (body->>'template')::bigint, body->>'data'
+       FROM fake_supported WHERE family = 'parameter';
+     CREATE OR REPLACE VIEW fake_listed_attachment AS
+       SELECT pk, model_type, model_id, attachment, link, comment, upload_date
+       FROM fake_match_attachment
+       UNION ALL
+       SELECT pk, model_type, part::bigint,
+              concat('/media/attachments/', model_type, '/', part, '/', filename), NULL, comment,
+              now()
+       FROM fake_part_attachment;`,
+  )
+}
+
+const LISTED = {
+  '/api/part/': FIFTH_TABLES.part,
+  '/api/parameter/': FIFTH_TABLES.parameter,
+  '/api/company/part/manufacturer/': FIFTH_TABLES.manufacturerPart,
+  '/api/company/part/': FIFTH_TABLES.supplierPart,
+} as const
+
+/** A record as its list serialises it without the details a list asks for, or null if none. */
+export async function recordReply(
+  client: Client,
+  path: keyof typeof LISTED,
+  pk: string,
+): Promise<Json | null> {
+  const { rows } = await client.query(`SELECT * FROM ${LISTED[path]} WHERE pk = $1`, [pk])
+  const [row] = await matchRows(client, path, new URLSearchParams(), rows, FIFTH_TABLES)
+  return row ?? null
+}
+
+/** `sequence_part_tag_writes.json`: a create answers a Part's tags, and a read when asked. */
+async function partReply(client: Client, pk: string, tags: boolean): Promise<Json | null> {
+  const part = await recordReply(client, '/api/part/', pk)
+  const made = await client.query("SELECT body->'tags' AS tags FROM fake_part WHERE pk = $1", [pk])
+  return part && { ...part, ...(tags ? { tags: made.rows[0]?.tags ?? [] } : {}) }
+}
+
+/** The name a detail read gives a Part no test seeded, whose other fields nothing says. */
+const UNSEEDED_PART = /^Existing Part [1-9][0-9]*$/
+
+export async function partDetail({ client, pk, query, fault }: Turn): Promise<Answer> {
+  if (fault === 'part_not_found' || (await partMissing(client, pk))) {
+    return notFoundAnswer('Part')
+  }
+  const tags = query.has('tags')
+  const unseeded = { pk: Number(pk), name: `Existing Part ${pk}`, ...(tags ? { tags: [] } : {}) }
+  return { status: 200, body: (await partReply(client, pk, tags)) ?? unseeded }
+}
+
+/**
+ * A Part create: the app's fields, with `sequence_part_tag_writes.json`'s `component`. InvenTree
+ * refuses a Part whose name, IPN and revision another has (`unique_part`, part/models.py) in
+ * words nobody recorded. Its tags share the server's spellings, recorded only for a stock item.
+ * `fail_parameter_after_part` then makes template reads unavailable.
+ */
+export async function createPart({ client, body, fault, requestId }: Turn): Promise<Answer> {
+  const { name, description = '', component = true } = body
+  const required = ['name', 'category', 'tags', 'copy_category_parameters']
+  const fields = hasFields(body, required, ['description', 'component'])
+  const category = relatedPk(body.category)
+  const tags = sentTags(body.tags)
+  if (!fields || body.copy_category_parameters !== false || component !== true) {
+    return unmodelledAnswer('part_create_fields')
+  }
+  const described = optionalText(description, MAX_DESCRIPTION_LENGTH)
+  if (!plainName(name) || !described || !category || !tags) {
+    return unmodelledAnswer('part_create_values')
+  }
+  if (!(await categoryKnown(client, category))) {
+    return unmodelledAnswer('part_category_missing')
+  }
+  const twin = await client.query(
+    "SELECT 1 FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
+    [name],
+  )
+  if (twin.rowCount || UNSEEDED_PART.test(name)) {
+    return unmodelledAnswer('part_repeated')
+  }
+  const spelled = await spelledTags(client, tags)
+  if (spelled?.join() !== tags.join()) {
+    return unmodelledAnswer('part_tag_spelling')
+  }
+  const stored = { name, description, category: Number(category), tags }
+  const made = await client.query(
+    'INSERT INTO fake_part (request_id, body) VALUES ($1, $2) RETURNING pk',
+    [requestId, stored],
+  )
+  if (fault === 'fail_parameter_after_part') {
+    await client.query("UPDATE fake_control SET fault = 'parameter_read_unavailable' WHERE id = 1")
+  }
+  const reply = await partReply(client, made.rows[0].pk as string, true)
+  return { status: 201, body: reply, stored: 'part_create' }
+}
+
+/** Whether the fake holds this Part, seeded or created, so a list can describe it. */
+async function partHeld(client: Client, pk: string) {
+  return Boolean(
+    (await client.query('SELECT 1 FROM fake_listed_part WHERE pk = $1', [pk])).rowCount,
+  )
+}
+
+/**
+ * `part_image_patch.json`: the image alone, on a Part the fake holds. The reply is the whole Part,
+ * its tags included. The file name is the fake's own.
+ */
+export async function patchPartImage({ client, pk, body, image }: Turn): Promise<Answer> {
+  if (await partMissing(client, pk)) {
+    return notFoundAnswer('Part')
+  }
+  if (!hasFields(body, []) || !(await partHeld(client, pk))) {
+    return unmodelledAnswer('part_image')
+  }
+  const { bytes, extension } = image!
+  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
+  const path = `/media/part_images/bench-${pk}-${digest}.${extension}`
+  await client.query(
+    `INSERT INTO fake_part_image (path, part, bytes) VALUES ($1, $2, $3)
+     ON CONFLICT (path) DO NOTHING`,
+    [path, pk, bytes],
+  )
+  await client.query('UPDATE fake_match_part SET image = $2 WHERE pk = $1', [pk, path])
+  await client.query(
+    "UPDATE fake_part SET body = body || jsonb_build_object('image', $2::text) WHERE pk = $1",
+    [pk, path],
+  )
+  return { status: 200, body: await partReply(client, pk, true), stored: 'part_image' }
+}
+
+const COMPANY_PARTS = {
+  manufacturer: { path: '/api/company/part/manufacturer/', code: 'mpn', field: 'MPN' },
+  supplier: { path: '/api/company/part/', code: 'sku', field: 'SKU' },
+} as const
+type CompanyPartFamily = keyof typeof COMPANY_PARTS
+
+export function companyPartDetail(family: CompanyPartFamily) {
+  return async ({ client, pk }: Turn): Promise<Answer> => {
+    const body = await recordReply(client, COMPANY_PARTS[family].path, pk)
+    // The 404 of a missing manufacturer or supplier part is unrecorded.
+    return body ? { status: 200, body } : unmodelledAnswer(`${family}_part_missing`)
+  }
+}
+
+/**
+ * A manufacturer or supplier part names a Part and a company of that role
+ * (`queryset=Company.objects.filter(...)`, company/serializers.py). InvenTree's refusals of a
+ * repeat, a missing record or another Part's manufacturer part are unrecorded.
+ */
+export function createCompanyPart(family: CompanyPartFamily) {
+  const { path, code, field } = COMPANY_PARTS[family]
+  return async ({ client, body, requestId }: Turn): Promise<Answer> => {
+    const part = relatedPk(body.part)
+    const company = relatedPk(body[family])
+    const link = 'manufacturer_part' in body ? relatedPk(body.manufacturer_part) : undefined
+    const optional = family === 'supplier' ? ['manufacturer_part'] : []
+    if (!hasFields(body, ['part', family, field], optional)) {
+      return unmodelledAnswer(`${family}_part_create_fields`)
+    }
+    if (!part || !company || link === null || !plainName(body[field])) {
+      return unmodelledAnswer(`${family}_part_create_values`)
+    }
+    if (!(await partHeld(client, part)) || !(await companyWithRole(client, company, family))) {
+      return unmodelledAnswer(`${family}_part_record_unseeded`)
+    }
+    // `SupplierPart.clean` (company/models.py): a linked manufacturer part is of the same Part.
+    const linked = link ? await recordReply(client, COMPANY_PARTS.manufacturer.path, link) : null
+    if (link && linked?.part !== Number(part)) {
+      return unmodelledAnswer('supplier_part_manufacturer_part')
+    }
+    const twin = await client.query(
+      `SELECT 1 FROM ${LISTED[path]} WHERE part = $1 AND ${family} = $2 AND ${code} = $3`,
+      [part, company, body[field]],
+    )
+    if (twin.rowCount) {
+      return unmodelledAnswer(`${family}_part_repeated`)
+    }
+    const stored = { part, [family]: company, [field]: body[field], manufacturer_part: link }
+    const made = await client.query(
+      'INSERT INTO fake_supported (family, request_id, body) VALUES ($1, $2, $3) RETURNING pk',
+      [family, requestId, stored],
+    )
+    const reply = await recordReply(client, path, made.rows[0].pk as string)
+    return { status: 201, body: reply, stored: `${family}_part_create` }
+  }
+}
+
+async function locationReply(client: Client, pk: string): Promise<Json | null> {
+  const result = await client.query(
+    "SELECT pk, body FROM fake_record WHERE pk = $1 AND family = 'location'",
+    [pk],
+  )
+  const row = result.rows[0] as { pk: string; body: Json } | undefined
+  return row ? { pk: Number(row.pk), ...row.body } : null
+}
+
+/** Whether a detail read would answer for this location; none can be seeded. */
+export async function locationKnown(client: Client, pk: string) {
+  return !generated(pk, 'record') || (await locationReply(client, pk)) !== null
+}
+
+export async function locationDetail({ client, pk }: Turn): Promise<Answer> {
+  if (!(await locationKnown(client, pk))) {
+    return unmodelledAnswer('location_missing')
+  }
+  const body = (await locationReply(client, pk)) ?? { pk: Number(pk), name: `Location ${pk}` }
+  return { status: 200, body }
+}
+
+/**
+ * The app's location create. A repeated name under one parent is unrecorded for a location;
+ * InvenTree refuses it for a category (`category_create_duplicate_under_parent.json`), which has
+ * the same base model.
+ */
+export async function createLocation({ client, body, requestId }: Turn): Promise<Answer> {
+  const { name, description } = body
+  const parent = relatedPk(body.parent)
+  const described = optionalText(description, MAX_DESCRIPTION_LENGTH)
+  const fields = hasFields(body, ['name', 'description', 'parent'])
+  if (!fields || !plainName(name) || !described || (body.parent !== null && !parent)) {
+    return unmodelledAnswer('location_create_values')
+  }
+  if (parent && !(await locationKnown(client, parent))) {
+    return unmodelledAnswer('location_parent_missing')
+  }
+  const stored = { name, description, parent: parent && Number(parent) }
+  const twin = await client.query(
+    `SELECT 1 FROM fake_record WHERE family = 'location'
+       AND body->>'name' = $1 AND body->>'parent' IS NOT DISTINCT FROM $2::text`,
+    [name, parent],
+  )
+  if (twin.rowCount || /^Location [1-9][0-9]*$/.test(name)) {
+    return unmodelledAnswer('location_repeated')
+  }
+  const made = await client.query(
+    "INSERT INTO fake_record (family, request_id, body) VALUES ('location', $1, $2) RETURNING pk",
+    [requestId, stored],
+  )
+  const reply = await locationReply(client, made.rows[0].pk as string)
+  return { status: 201, body: reply, stored: 'record_create' }
+}

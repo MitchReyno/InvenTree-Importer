@@ -1,260 +1,368 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
+import { transaction } from '#/db/database.ts'
 import {
-  CATALOGUE_ROUTES,
-  catalogueFakeRequest,
-  companyHeld,
-  initializeCatalogueFake,
+  catalogueDetail,
+  categoryList,
+  companyList,
+  createCategory,
+  createCompany,
+  createLink,
+  createTemplate,
+  templateList,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { multipartFields } from './effects-fake.ts'
-import { COMPANY_PARTS, type CompanyPartFamily } from './inventree-1.5.0-owned-writes.ts'
 import {
-  modelId,
-  notFound,
-  objectBody,
-  partDeleted,
-  plainName,
-  reply,
-  routed,
+  detailed,
+  detailReadFault,
+  inventreeFakeRequest,
+  stockRead,
+  stockRow,
+} from './inventree-1.5.0-fake.ts'
+import {
+  admit,
+  filtered,
+  id,
+  is,
+  model,
+  paged,
+  PK,
+  text,
+  type FrontDoorRow,
+  type QueryRule,
+} from './inventree-1.5.0-front-door.ts'
+import { createParameter, parameterDetail, patchParameter } from './inventree-1.5.0-parameters.ts'
+import {
+  companyPartDetail,
+  createCompanyPart,
+  createLocation,
+  createPart,
+  FIFTH_TABLES,
+  locationDetail,
+  partDetail,
+  patchPartImage,
+} from './inventree-1.5.0-records.ts'
+import {
+  answer,
+  notFoundAnswer,
+  pageLinks,
   unmodelled,
   unmodelledAnswer,
   type Answer,
-  type Client,
-  type Route,
+  type Json,
+  type Turn,
 } from './inventree-1.5.0-shared.ts'
-import { initializeStockDetails } from './inventree-1.5.0-stock-details.ts'
-import { FIFTH_FILES, parseAttachmentMultipart } from './part-attachment-fake.ts'
+import {
+  patchedStockDetails,
+  patchStockTags,
+  sentTags,
+  storeStockDetails,
+} from './inventree-1.5.0-stock-details.ts'
+import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
+import { matchList } from './inventory-fake.ts'
 
-// What `/5` adds to the InvenTree 1.5.0 behaviour outside stock items: its routes, the parts a
-// company makes or sells, and attachments on the new kinds of record.
-
-/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
-const MAX_COMMENT_LENGTH = 250
-
-/** The types of file `/5` attaches, by the extension Caddy would serve each under. */
-const FILE_TYPES: Record<string, string> = {
-  pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  json: 'application/json',
-  zip: 'application/zip',
-}
-
-/** `category_attachment_refused.json` and `location_attachment_refused.json`. */
-const REFUSED_ATTACHMENT_MODELS = new Set(['partcategory', 'stocklocation'])
+// The `/5` behaviour: every request it answers, one at a time.
 
 /**
- * The models whose attachment list the fake answers: `manufacturer_part_attachment_list.json`,
- * `stock_attachment_list.json`, and Match's own list of a Part's.
+ * A Match list, over the seeds and the run's own records. A row whose Part isn't held gets 501,
+ * since InvenTree would describe it. Faults, as `/4`'s: `list_wrong_model`, `list_count_ahead` and
+ * `list_duplicate_first`.
  */
-const LISTED_ATTACHMENT_MODELS = new Set(['part', 'stockitem', 'manufacturerpart'])
-
-/** An attachment's file, on any record `/5` attaches one to. */
-export const FIFTH_ATTACHMENT_FILE =
-  /^\/media\/attachments\/(part|stockitem|manufacturerpart|supplierpart|company)\/([1-9][0-9]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
-
-export const FIFTH_ROUTES: Route[] = [
-  ...CATALOGUE_ROUTES,
-  { method: 'PATCH', path: /^\/api\/stock\/[1-9][0-9]*\/$/ },
-  { method: 'GET', path: FIFTH_ATTACHMENT_FILE },
-]
-
-/**
- * The `/5` tables, and Match's manufacturer and supplier part rows joined with the ones the run
- * created, as the server lists both.
- */
-export async function initializeFifthFake(pool: Pool) {
-  await initializeStockDetails(pool)
-  await initializeCatalogueFake(pool)
-  const created = (family: string, code: string) => `
-    SELECT made.pk, (made.body->>'part')::bigint, made.body->>'${code}',
-           company.pk, company.name
-    FROM fake_supported made
-    JOIN fake_known_company company ON company.pk = (made.body->>'${family}')::bigint
-    WHERE made.family = '${family}'`
-  await pool.query(
-    `CREATE OR REPLACE VIEW fake_listed_manufacturer_part AS
-       SELECT pk, part, mpn, manufacturer, manufacturer_name FROM fake_match_manufacturer_part
-       UNION ALL ${created('manufacturer', 'MPN')};
-     CREATE OR REPLACE VIEW fake_listed_supplier_part AS
-       SELECT pk, part, sku, supplier, supplier_name FROM fake_match_supplier_part
-       UNION ALL ${created('supplier', 'SKU')};`,
-  )
-}
-
-/** A seeded company part's detail: its list row without the details a list asks for. */
-async function companyPartDetail(
-  pool: Pool,
-  response: ServerResponse,
-  family: CompanyPartFamily,
-  pk: string,
-): Promise<boolean> {
-  const { list, code, field } = COMPANY_PARTS[family]
-  const created = await pool.query('SELECT 1 FROM fake_supported WHERE pk = $1 AND family = $2', [
-    pk,
-    family,
-  ])
-  if (created.rowCount) {
-    return false
+async function recordList({ client, request, query, fault }: Turn): Promise<Answer> {
+  const path = new URL(request.url!, 'http://inventree-fake.invalid').pathname
+  const listed = await matchList(client, path, query, fault, FIFTH_TABLES)
+  const page = listed as { count: number; results: Json[] }
+  if (page.results.some((row) => row.part_detail === null)) {
+    return unmodelledAnswer('part_detail_unseeded')
   }
-  const row = (await pool.query(`SELECT * FROM ${list} WHERE pk = $1`, [pk])).rows[0]
+  const offset = Number(query.get('offset') ?? '0')
+  const links = pageLinks(request, page.count, Number(query.get('limit')), offset)
+  return { status: 200, body: { ...page, ...links } }
+}
+
+/**
+ * The Part list, or the connection probe's one Part, which is the one `/4`'s behaviour answers
+ * with.
+ */
+async function partList(turn: Turn): Promise<Answer> {
+  if (turn.query.has('ordering')) {
+    return recordList(turn)
+  }
+  const results = [{ pk: 29, name: 'Existing Part 29' }]
+  return { status: 200, body: { count: 1, next: null, previous: null, results } }
+}
+
+/**
+ * A stock `PATCH`: the tags alone, with or without `?tags=true` (`sequence_stock_tag_writes.json`,
+ * `sequence_stock_tags_replace.json`), or every detail at once
+ * (`sequence_stock_patch_details.json`). The tags reply lists them in the order sent. Under
+ * `stock_tags_deferred` the update waits for a test to commit it.
+ */
+async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Answer> {
+  const row = await stockRow(client, pk)
   if (!row) {
-    // The 404 of a missing manufacturer or supplier part is unrecorded.
-    unmodelled(response, `${family}_part_missing`)
-    return true
+    return notFoundAnswer('StockItem')
   }
-  reply(response, 200, {
-    pk: Number(row.pk),
-    part: Number(row.part),
-    [field]: row[code],
-    [family]: Number(row[family]),
-  })
-  return true
+  if (Object.keys(body).join() === 'tags') {
+    const sent = sentTags(body.tags)
+    const deferred = fault === 'stock_tags_deferred'
+    const tags = sent && (await patchStockTags(client, pk, sent, deferred))
+    if (!tags) {
+      return unmodelledAnswer('stock_patch_tags')
+    }
+    const reply = stockRead(await detailed(client, row, true), tags)
+    return { status: 200, body: reply, stored: 'stock_tags' }
+  }
+  const details = query.has('tags') ? null : patchedStockDetails(body)
+  if (!details) {
+    return unmodelledAnswer('stock_patch_details')
+  }
+  await storeStockDetails(client, pk, details, true)
+  return { status: 200, body: stockRead(await detailed(client, row, true), null) }
 }
 
-/** The writes the owned fake's older handlers store, by the form each body takes. */
-const OWNED_WRITES: (Route & { body: 'json' | 'form' | 'either' })[] = [
-  {
-    method: 'POST',
-    path: /^\/api\/(part|parameter|company\/part\/manufacturer|company\/part|stock\/location)\/$/,
-    body: 'json',
-  },
-  { method: 'POST', path: /^\/api\/company\/$/, body: 'either' },
-  { method: 'PATCH', path: /^\/api\/part\/[1-9][0-9]*\/$/, body: 'form' },
-  { method: 'PATCH', path: /^\/api\/parameter\/[1-9][0-9]*\/$/, body: 'json' },
-]
+/** `?tags=true` alone, or no query. */
+const TAGS: QueryRule[] = [{ may: { tags: is('true') } }]
+
+type Handler = FrontDoorRow['answer']
+
+/** A list's `GET`, which always has a query. */
+function lists(path: string, query: QueryRule[], from: string, answer: Handler = recordList) {
+  return { method: 'GET', path: new RegExp(`^/api/${path}/$`), query, from, answer } as const
+}
+
+/** A record's `GET`. */
+function reads(path: string, from: string, answer?: Handler, query?: QueryRule[]) {
+  return { method: 'GET', path: new RegExp(`^/api/${path}/${PK}/$`), from, answer, query } as const
+}
+
+/** A `POST` to a list's path, as JSON unless `media` says otherwise. */
+function creates(path: string, from: string, answer?: Handler, more: Partial<FrontDoorRow> = {}) {
+  const row = { method: 'POST', path: new RegExp(`^/api/${path}/$`), media: 'json' } as const
+  return { ...row, from, answer, ...more }
+}
+
+/** A `PATCH` to a record's path, as JSON unless `media` says otherwise. */
+function updates(path: string, from: string, answer: Handler, more: Partial<FrontDoorRow> = {}) {
+  const row = { method: 'PATCH', path: new RegExp(`^/api/${path}/${PK}/$`), media: 'json' } as const
+  return { ...row, from, answer, ...more }
+}
+
+const TRANSPORT = 'src/inventory/transport.ts'
+const EFFECTS = 'src/execution/effects/effects-body.service.ts'
+const WIRE = 'src/execution/company-wire.ts'
+
+const NAMED = { name: text, ordering: is('name') }
+const MAKER_LIST = { manufacturer_detail: is('true'), part_detail: is('true'), ordering: is('MPN') }
+const SUPPLIER_LIST = { supplier_detail: is('true'), part_detail: is('true'), ordering: is('SKU') }
+const STOCK_LIST = { include_variants: is('false'), part_detail: is('true'), ordering: is('part') }
+const NEWEST_LAST = { ordering: is('upload_date') }
 
 /**
- * Whether an older handler could parse this write. `checkOwnedWrite` then judges its fields. Only
- * a Part create has a query: `?tags=true` (`sequence_part_tag_writes.json`).
+ * Every request the `/5` behaviour answers. A request that no row describes in full gets 501
+ * before anything is read or stored. Each row cites the app's code, the recording or the design
+ * decision (D3 to D5) it was read from. A row without a handler is answered as `/4`'s behaviour
+ * answers it.
  */
-function ownedWriteParses(request: IncomingMessage, url: URL, bytes: Buffer) {
-  const write = OWNED_WRITES.find((route) => routed([route], request.method, url.pathname))
-  if (!write) {
-    return true
-  }
-  const tagsQuery = url.pathname === '/api/part/' && url.search === '?tags=true'
-  if (url.search !== '' && !tagsQuery) {
-    return false
-  }
-  const contentType = String(request.headers['content-type'] ?? '')
-  const form = contentType.startsWith('multipart/form-data')
-  if (form !== (write.body === 'form') && write.body !== 'either') {
-    return false
-  }
-  return form ? formParses(contentType, bytes) : objectBody(bytes) !== null
+// TODO(#1140): the location and supplier lists Capture's pickers send are unrecorded, so no row has them.
+export const FRONT_DOOR: FrontDoorRow[] = [
+  { method: 'GET', path: /^\/api\/$/, from: 'api_root.json' },
+  { method: 'GET', path: /^\/api\/user\/me\/(roles\/)?$/, from: 'user_me_*.json' },
+
+  lists(
+    'part',
+    [{ must: { limit: is('1') } }, paged({ ordering: is('name'), search: text })],
+    TRANSPORT,
+    partList,
+  ),
+  reads('part', 'sequence_part_tag_writes.json', partDetail, TAGS),
+  creates('part', `sequence_part_tag_writes.json, ${EFFECTS}`, createPart, { query: TAGS }),
+  updates('part', `part_image_patch.json, ${WIRE}`, patchPartImage, { media: 'image' }),
+
+  lists(
+    'part/category',
+    [filtered({ parent: id }, NAMED), filtered({ top_level: is('true') }, NAMED)],
+    'category_list_*.json, D4',
+    categoryList,
+  ),
+  reads('part/category', TRANSPORT, catalogueDetail('part/category')),
+  creates('part/category', 'category_create_*.json, D4', createCategory),
+
+  lists('part/category/parameters', [paged({ category: id })], TRANSPORT),
+  reads('part/category/parameters', TRANSPORT, catalogueDetail('part/category/parameters')),
+  creates('part/category/parameters', 'category_parameter_create*.json, D4', createLink),
+
+  lists(
+    'parameter/template',
+    [paged({ name: text }), paged({ search: text })],
+    'template_list_by_name*.json, template_search_other_case.json, D4',
+    templateList,
+  ),
+  reads('parameter/template', TRANSPORT, catalogueDetail('parameter/template')),
+  creates('parameter/template', 'template_create_*.json, D4', createTemplate),
+
+  lists(
+    'parameter',
+    [paged({ model_type: is('part'), model_id: model, ordering: is('template') })],
+    TRANSPORT,
+  ),
+  reads('parameter', 'sequence_parameter_update.json', parameterDetail),
+  creates('parameter', `parameter_create.json, ${EFFECTS}`, createParameter),
+  updates('parameter', 'sequence_parameter_update.json, D5', patchParameter),
+
+  lists(
+    'company',
+    [paged(NAMED, { is_manufacturer: is('true') })],
+    'company_list_*.json, D4',
+    companyList,
+  ),
+  reads('company', TRANSPORT, catalogueDetail('company')),
+  creates('company', `manufacturer_create*.json, D4, ${WIRE}`, createCompany, {
+    media: 'json or image',
+  }),
+
+  lists(
+    'company/part/manufacturer',
+    [filtered(MAKER_LIST, { MPN: text, search: text, manufacturer: id, part: id })],
+    `manufacturer_part_list_*.json, ${TRANSPORT}`,
+  ),
+  reads('company/part/manufacturer', TRANSPORT, companyPartDetail('manufacturer')),
+  creates('company/part/manufacturer', EFFECTS, createCompanyPart('manufacturer')),
+  lists(
+    'company/part',
+    [filtered(SUPPLIER_LIST, { SKU: text, supplier: id, part: id })],
+    `supplier_part_list_*.json, ${TRANSPORT}`,
+  ),
+  reads('company/part', TRANSPORT, companyPartDetail('supplier')),
+  creates('company/part', EFFECTS, createCompanyPart('supplier')),
+
+  reads('stock/location', TRANSPORT, locationDetail),
+  creates('stock/location', EFFECTS, createLocation),
+
+  lists('stock', [filtered(STOCK_LIST, { part: id, batch: text, tags__name: text })], TRANSPORT),
+  reads('stock', 'stock_read.json, stock_read_tags.json, D3', undefined, TAGS),
+  creates('stock', 'stock_create_*.json, sequence_stock_create_details.json, D3', undefined, {
+    query: TAGS,
+  }),
+  updates(
+    'stock',
+    'sequence_stock_tag_writes.json, sequence_stock_patch_details.json, D3',
+    patchStock,
+    { query: TAGS },
+  ),
+  creates('barcode(?:/link|/unlink)?', 'barcode_*.json'),
+
+  lists(
+    'attachment',
+    [
+      paged({ model_type: is('part'), model_id: model, ...NEWEST_LAST }),
+      paged({ model_type: is('manufacturerpart'), model_id: model, ...NEWEST_LAST }),
+      paged({ model_type: is('stockitem'), model_id: model }, NEWEST_LAST),
+    ],
+    `manufacturer_part_attachment_list.json, stock_attachment_list.json, ${TRANSPORT}`,
+  ),
+  reads('attachment', 'stock_attachment_read.json'),
+  creates('attachment', '*_attachment_upload.json, D3', undefined, { media: 'attachment' }),
+  creates('stock/attachment', 'legacy_stock_attachment_route.json', undefined, { media: 'any' }),
+  { method: 'GET', path: FIFTH_ATTACHMENT_FILE, from: 'sequence_media_proxy_download.json' },
+  { method: 'GET', path: FIFTH_IMAGE_FILE, from: 'sequence_part_image_proxy_download.json' },
+]
+
+/** The faults that store a write and lose its reply, by the kind of write (`Answer.stored`). */
+export const LOST_REPLIES: Record<string, string[]> = {
+  category_create_lost: ['category_create'],
+  template_create_lost: ['template_create'],
+  category_link_lost: ['category_link'],
+  manufacturer_create_lost: ['manufacturer_create'],
+  manufacturer_part_create_lost: ['manufacturer_part_create'],
+  supplier_part_create_lost: ['supplier_part_create'],
+  parameter_update_lost: ['parameter_update'],
+  stock_tags_lost: ['stock_tags'],
+  stock_tags_deferred: ['stock_tags'],
+  // The effects fake's own.
+  part_drop_response: ['part_create'],
+  part_image_drop: ['part_image'],
+  parameter_fill_drop: ['parameter_create', 'parameter_update'],
+  record_drop_response: ['record_create'],
 }
 
-function formParses(contentType: string, bytes: Buffer) {
-  try {
-    multipartFields(contentType, bytes)
-    return true
-  } catch {
-    return false
-  }
+const pkAlone = ({ pk }: Json) => ({ pk })
+
+/** The effects fake's faults that store a write and answer it with something InvenTree wouldn't. */
+const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => unknown }> = {
+  part_malformed: { stored: 'part_create', reply: pkAlone },
+  part_multiple: {
+    stored: 'part_create',
+    reply: ({ pk }) => [{ pk }, { pk: '7777' }, { pk: 'invalid' }],
+  },
+  parameter_malformed: { stored: 'parameter_create', reply: pkAlone },
+  record_malformed: { stored: 'record_create', reply: pkAlone },
+  record_multiple: { stored: 'record_create', reply: ({ pk }) => [{ pk }, { pk: '7777' }] },
+  record_without_image: {
+    stored: 'record_create',
+    reply: ({ image: _image, ...fields }) => fields,
+  },
 }
 
-/** Answers a `/5` request outside stock items; false leaves it to the `/4` behaviour. */
-export async function fifthFakeRequest(
+/** Sends an answer whose transaction has ended, so only a stored write's reply is ever lost. */
+function send(response: ServerResponse, outcome: Answer, fault: string) {
+  const stored = outcome.stored ?? ''
+  if (LOST_REPLIES[fault]?.includes(stored)) {
+    response.destroy()
+    return
+  }
+  const garbled = GARBLED_REPLIES[fault]
+  const body = garbled?.stored === stored ? garbled.reply(outcome.body as Json) : outcome.body
+  answer(response, { status: outcome.status, body })
+}
+
+/** Answers one request, which `inTurn` keeps apart from every other. */
+export async function answerFifth(
   pool: Pool,
   request: IncomingMessage,
   response: ServerResponse,
-  url: URL,
   bytes: Buffer,
-  fault: string,
-): Promise<boolean> {
-  const catalogueList = routed(CATALOGUE_ROUTES, 'GET', url.pathname)
-  if (request.method === 'GET' && catalogueList && fault === 'read_unavailable') {
-    reply(response, 503, {})
-    return true
-  }
-  if (await catalogueFakeRequest(pool, request, response, url, bytes, fault)) {
-    return true
-  }
-  const part = /^\/api\/company\/part\/(manufacturer\/)?([1-9][0-9]*)\/$/.exec(url.pathname)
-  if (request.method === 'GET' && part) {
-    return companyPartDetail(pool, response, part[1] ? 'manufacturer' : 'supplier', part[2]!)
-  }
-  const listedModel = url.searchParams.get('model_type') ?? ''
-  const attachmentList = request.method === 'GET' && url.pathname === '/api/attachment/'
-  if (attachmentList && !LISTED_ATTACHMENT_MODELS.has(listedModel)) {
-    unmodelled(response, 'attachment_list_model')
-    return true
-  }
-  const partUpdate = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(url.pathname)
-  if (request.method === 'PATCH' && partUpdate && (await partDeleted(pool, partUpdate[1]!))) {
-    // Before the body is judged, as `get_object` runs before validation.
-    notFound(response, 'Part')
-    return true
-  }
-  if (!ownedWriteParses(request, url, bytes)) {
-    unmodelled(response, 'write_body')
-    return true
-  }
-  return false
-}
-
-type Upload = ReturnType<typeof parseAttachmentMultipart>
-
-/** An upload in the app's framing with a file name `/5` could send, or null. */
-export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
-  try {
-    return parseAttachmentMultipart(bytes, contentType, FIFTH_FILES)
-  } catch {
-    return null
-  }
-}
-
-async function attachmentTargetHeld(client: Client, modelType: string, pk: string) {
-  if (modelType === 'company') {
-    return companyHeld(client, pk)
-  }
-  const family = { manufacturerpart: 'manufacturer', supplierpart: 'supplier' }[modelType]
-  if (family === undefined) {
-    return false
-  }
-  const { list } = COMPANY_PARTS[family as CompanyPartFamily]
-  return Boolean((await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])).rowCount)
-}
-
-/** Whether an attachment of this record, seeded or uploaded, has the file name already. */
-async function fileNameTaken(client: Client, { modelType, modelId: pk, filename }: Upload) {
-  const taken = await client.query(
-    `SELECT 1 FROM fake_part_attachment WHERE model_type = $1 AND part = $2::text AND filename = $3
-     UNION ALL
-     SELECT 1 FROM fake_match_attachment
-     WHERE model_type = $1 AND model_id::text = $2::text
-       AND regexp_replace(attachment, '^.*/', '') = $3`,
-    [modelType, pk, filename],
+) {
+  const logged = await pool.query(
+    `INSERT INTO fake_request (method, path, body) VALUES ($1, $2, $3)
+     RETURNING id, (SELECT fault FROM fake_control WHERE id = 1) AS fault`,
+    [request.method, request.url, bytes],
   )
-  return Boolean(taken.rowCount)
+  const { id: requestId, fault } = logged.rows[0] as { id: string; fault: string }
+  const admitted = admit(FRONT_DOOR, request, bytes)
+  if (!admitted) {
+    unmodelled(response, 'front_door')
+    return
+  }
+  if (detailReadFault(request, response, fault)) {
+    return
+  }
+  // Tokens, and the routes whose recordings `/4` already follows.
+  if (await inventreeFakeRequest(pool, request, response, bytes, fault, requestId, true)) {
+    return
+  }
+  if (request.method === 'GET' && fault === 'read_unavailable') {
+    answer(response, { status: 503, body: {} })
+    return
+  }
+  const { row, ...content } = admitted
+  const outcome = await transaction(pool, (client) =>
+    row.answer!({ client, request, fault, requestId, ...content }),
+  )
+  send(response, outcome, fault)
 }
 
-/** Whether an upload's fields are ones the recordings or `docs/InvenTree API.yaml` cover. */
-export function fifthUploadFields({ modelId: pk, comment, filename, mediaType, bytes }: Upload) {
-  const extension = filename.split('.').at(-1)!
-  return (
-    FILE_TYPES[extension] === mediaType &&
-    bytes.length > 0 &&
-    modelId(pk) !== null &&
-    plainName(comment, MAX_COMMENT_LENGTH)
-  )
-}
+const turns = new WeakMap<Pool, Promise<unknown>>()
 
 /**
- * Checks an upload's record and file name inside the transaction that stores it. The
- * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
- * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
- * taken in a way the recordings don't show. Null stores the upload.
+ * Runs work alone among a database's `/5` requests and changes, in the order they arrive. The turns
+ * belong to the pool, so two listeners sharing one also take turns; a second process, or a second
+ * pool on the same database, wouldn't.
  */
-export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
-  const { modelType, modelId: pk } = upload
-  if (REFUSED_ATTACHMENT_MODELS.has(modelType)) {
-    return { status: 400, body: { model_type: [`"${modelType}" is not a valid choice.`] } }
-  }
-  const anyRecord = ['part', 'stockitem'].includes(modelType)
-  if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
-    return unmodelledAnswer('attachment_target')
-  }
-  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
+export function inTurn<T>(pool: Pool, work: () => Promise<T>): Promise<T> {
+  const turn = (turns.get(pool) ?? Promise.resolve()).then(work)
+  turns.set(
+    pool,
+    turn.catch(() => undefined),
+  )
+  return turn
 }

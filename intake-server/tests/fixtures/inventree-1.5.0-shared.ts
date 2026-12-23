@@ -12,53 +12,6 @@ import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
  */
 export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0' | 'inventree-1.5.0-fifth'
 
-/** Whether a behaviour follows the recorded server; `/5`'s includes everything `/4`'s does. */
-export function followsInventree(behaviour: FakeBehaviour) {
-  return behaviour !== 'owned-fake'
-}
-
-/**
- * The faults only the `/5` behaviour has, each naming the write whose reply it loses. The write is
- * stored first: `lostReply` runs after its transaction commits, so a refused request answers as
- * it would without the fault.
- */
-export const LOST_REPLY_FAULTS = [
-  'category_create_lost',
-  'template_create_lost',
-  'category_link_lost',
-  'manufacturer_create_lost',
-  'manufacturer_part_create_lost',
-  'supplier_part_create_lost',
-  'parameter_update_lost',
-  'stock_tags_lost',
-  'attachment_drop_part',
-  'attachment_drop_stockitem',
-  'attachment_drop_manufacturerpart',
-  'attachment_drop_supplierpart',
-  'attachment_drop_company',
-] as const
-
-const FIFTH_FAULTS = new Set<string>([
-  ...LOST_REPLY_FAULTS,
-  'stock_tags_deferred',
-  'stock_tags_partial',
-  'parameter_changes_after_read',
-])
-
-/** The fault a behaviour answers under: the earlier ones ignore those only `/5` has. */
-export function knownFault(behaviour: FakeBehaviour, fault: string) {
-  return behaviour !== 'inventree-1.5.0-fifth' && FIFTH_FAULTS.has(fault) ? 'none' : fault
-}
-
-/** Loses a stored write's reply under its fault. Call it only once the write has committed. */
-export function lostReply(response: ServerResponse, fault: string, name: string) {
-  if (fault !== name) {
-    return false
-  }
-  response.destroy()
-  return true
-}
-
 export type Json = Record<string, unknown>
 export type Client = { query: Pool['query'] }
 
@@ -66,6 +19,28 @@ export type Client = { query: Pool['query'] }
 export interface Answer {
   status: number
   body: unknown
+  /** The kind of write this answers, once stored. Its reply faults (`LOST_REPLIES`) go by this name. */
+  stored?: string
+}
+
+/** An image upload's file, as the app's framing names it. */
+export interface ImageFile {
+  extension: 'png' | 'jpg'
+  bytes: Buffer
+}
+
+/** An admitted `/5` request, answered in one transaction. */
+export interface Turn {
+  client: Client
+  request: IncomingMessage
+  query: URLSearchParams
+  /** The PK in a detail path, or an empty text. */
+  pk: string
+  /** The JSON body, or a form's text fields. */
+  body: Json
+  image: ImageFile | null
+  fault: string
+  requestId: string
 }
 
 /**
@@ -107,14 +82,6 @@ export function unmodelledAnswer(reason: string): Answer {
 
 export function answer(response: ServerResponse, { status, body }: Answer) {
   reply(response, status, body)
-}
-
-/**
- * Serialises the creates and deletes that check other records first, so what a check found still
- * holds when its write commits.
- */
-export async function lockRecords(client: Client) {
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-records', 0))")
 }
 
 export function objectBody(bytes: Buffer): Json | null {
@@ -174,6 +141,11 @@ export function plainName(value: unknown, maxLength = 100): value is string {
   return plainText(value) && !value.includes('\n') && textLength(value) <= maxLength
 }
 
+/** A one-line description, which may be empty but, unlike one left out, not null. */
+export function optionalText(value: unknown, maxLength: number): value is string {
+  return value === '' || plainName(value, maxLength)
+}
+
 /** The recorded reads of a deleted record: DRF's 404 naming the model. */
 const NOT_FOUND = {
   StockItem: recorded('stock_read_deleted'),
@@ -196,18 +168,33 @@ export function notFoundAnswer(model: keyof typeof NOT_FOUND): Answer {
   return { status: 404, body: NOT_FOUND[model] }
 }
 
+/** The first PK each generated range gives out. Under `/5` a seed at or past its own is refused. */
+export const FIRST_PKS = {
+  stock: 7101,
+  part: 8101,
+  /** Parameters, manufacturer parts and supplier parts. */
+  supported: 9101,
+  /** Locations, and companies created with a description. */
+  record: 12001,
+  attachment: 13001,
+  /** Categories, templates, links, and companies created without a description. */
+  catalogue: 14001,
+}
+
+/** A PK some create may still give out, so only a stored row says a record has it. */
+export function generated(pk: string, range: keyof typeof FIRST_PKS) {
+  return BigInt(pk) >= BigInt(FIRST_PKS[range])
+}
+
 /** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
 export async function partDeleted(client: Client, pk: string) {
   return (await client.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
 }
 
-export interface Route {
-  method: 'GET' | 'POST' | 'PATCH'
-  path: RegExp
-}
-
-export function routed(routes: Route[], method: string | undefined, path: string) {
-  return routes.some((route) => route.method === method && route.path.test(path))
+/** Whether InvenTree has no such Part: it was deleted, or its PK was never given out. */
+export async function partMissing(client: Client, pk: string) {
+  const made = await client.query('SELECT 1 FROM fake_part WHERE pk = $1', [pk])
+  return (generated(pk, 'part') && !made.rowCount) || partDeleted(client, pk)
 }
 
 /**

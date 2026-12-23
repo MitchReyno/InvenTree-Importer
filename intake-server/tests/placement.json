@@ -366,7 +366,7 @@
     "file": "tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0-fifth-fake.ts",
-    "why": "cases replay the recorded /5 requests against the fake's /5 behaviour, check its 501 refusals and faults, and the last checks that manualFixture provisions it; no src module is called directly"
+    "why": "cases replay the recorded /5 requests against the fake's /5 behaviour, check its 501 refusals and faults, and the last checks that manualFixture provisions it; src modules only build requests"
   },
   {
     "file": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",

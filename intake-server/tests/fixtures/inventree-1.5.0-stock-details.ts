@@ -47,8 +47,6 @@ const MAX_NOTES_LENGTH = 50_000
 
 type FieldResult = { stored: Json } | { refused: Json } | { unmodelled: string }
 
-export type StockDetailsResult = FieldResult
-
 function statusFields(value: unknown): FieldResult {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 999) {
     return { unmodelled: 'stock_status' }
@@ -123,7 +121,7 @@ function priceFields(body: Json): FieldResult {
  * A create's details (`sequence_stock_create_details.json`): what the item stores, in the reply's
  * own fields, or the recorded refusal. More than one refused field at once is unrecorded.
  */
-export function stockDetails(body: Json): StockDetailsResult {
+export function stockDetails(body: Json): FieldResult {
   const results: FieldResult[] = []
   if ('status' in body) {
     results.push(statusFields(body.status))
@@ -265,11 +263,6 @@ async function tagSpelling(client: Client, tag: string): Promise<string | null> 
   return known.length === 1 && known[0]!.held ? known[0]!.name : null
 }
 
-/** Serialises tag writes, so two requests never store two spellings of one tag. */
-export async function lockTags(client: Client) {
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-tags', 0))")
-}
-
 /** The tags as the server would spell them, in the order sent. */
 export async function spelledTags(client: Client, tags: string[]): Promise<string[] | null> {
   const spelled: string[] = []
@@ -298,8 +291,8 @@ async function replaceTags(client: Client, item: string, tags: string[]) {
 }
 
 /**
- * Stores a tags `PATCH`, or holds it back when `deferred`, with the tags locked. Returns the tags
- * as the server spells them, or null when their spelling is unrecorded and nothing was stored.
+ * Stores a tags `PATCH`, or holds it back when `deferred`. Returns the tags as the server spells
+ * them, or null when their spelling is unrecorded and nothing was stored.
  */
 export async function patchStockTags(
   client: Client,
@@ -322,7 +315,6 @@ export async function patchStockTags(
  */
 export async function commitDeferredTags(pool: Pool) {
   return transaction(pool, async (client) => {
-    await lockTags(client)
     const pending = await client.query('SELECT item, tags FROM fake_deferred_tags ORDER BY id')
     await client.query('DELETE FROM fake_deferred_tags')
     let committed = 0

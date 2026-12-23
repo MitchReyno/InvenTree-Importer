@@ -1,0 +1,137 @@
+import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
+import {
+  modelId,
+  plainName,
+  unmodelledAnswer,
+  type Answer,
+  type Client,
+  type ImageFile,
+  type Json,
+} from './inventree-1.5.0-shared.ts'
+import { formParts, parseAttachmentMultipart } from './part-attachment-fake.ts'
+
+// The files `/5` uploads: attachments, Part images and company logos.
+
+/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
+const MAX_COMMENT_LENGTH = 250
+
+/** The types of file `/5` attaches, by the extension Caddy would serve each under. */
+const FILE_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  json: 'application/json',
+  zip: 'application/zip',
+}
+
+/** `/5` names its files for people, such as `datasheet.pdf`. */
+const FIFTH_FILES = {
+  filename: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
+  mediaTypes: Object.values(FILE_TYPES),
+}
+
+/** `category_attachment_refused.json` and `location_attachment_refused.json`. */
+const REFUSED_ATTACHMENT_MODELS = new Set(['partcategory', 'stocklocation'])
+
+/** An attachment's file, on any record `/5` attaches one to. */
+export const FIFTH_ATTACHMENT_FILE =
+  /^\/media\/attachments\/(part|stockitem|manufacturerpart|supplierpart|company)\/([1-9][0-9]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
+
+/** A Part image, under the name `partImage` gives it. */
+export const FIFTH_IMAGE_FILE = /^\/media\/part_images\/[a-z0-9-]+\.(png|jpg)$/
+
+/**
+ * The image types the app sends (`imageMultipart`, src/execution/company-wire.ts), with the bytes
+ * each file begins with.
+ */
+const IMAGE_TYPES = {
+  png: { mediaType: 'image/png', signature: Buffer.from('89504e470d0a1a0a', 'hex') },
+  jpg: { mediaType: 'image/jpeg', signature: Buffer.from('ffd8ff', 'hex') },
+} as const
+
+type Upload = ReturnType<typeof parseAttachmentMultipart>
+
+/**
+ * A form in the app's image framing: text fields, and one `image` file whose name, type and first
+ * bytes agree. Null for any other form.
+ */
+export function imageForm(
+  bytes: Buffer,
+  contentType: string,
+): { body: Json; image: ImageFile } | null {
+  let parts
+  try {
+    parts = formParts(bytes, contentType)
+  } catch {
+    return null
+  }
+  const file = parts.find((part) => part.name === 'image')
+  const fields = parts.filter((part) => part !== file)
+  const extension = /^bench-[a-f0-9-]+\.(png|jpg)$/.exec(file?.filename ?? '')?.[1] as
+    keyof typeof IMAGE_TYPES | undefined
+  if (!file || !extension || fields.some((part) => part.filename ?? part.mediaType)) {
+    return null
+  }
+  const { mediaType, signature } = IMAGE_TYPES[extension]
+  const begins = file.bytes.subarray(0, signature.length).equals(signature)
+  if (file.mediaType !== mediaType || !begins || file.bytes.length === signature.length) {
+    return null
+  }
+  const body = Object.fromEntries(fields.map((part) => [part.name, part.bytes.toString('utf8')]))
+  return { body, image: { extension, bytes: file.bytes } }
+}
+
+/** An upload whose framing and fields the recordings or `docs/InvenTree API.yaml` cover, or null. */
+export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
+  let upload: Upload
+  try {
+    upload = parseAttachmentMultipart(bytes, contentType, FIFTH_FILES)
+  } catch {
+    return null
+  }
+  const covered =
+    FILE_TYPES[upload.filename.split('.').at(-1)!] === upload.mediaType &&
+    upload.bytes.length > 0 &&
+    modelId(upload.modelId) !== null &&
+    plainName(upload.comment, MAX_COMMENT_LENGTH)
+  return covered ? upload : null
+}
+
+async function attachmentTargetHeld(client: Client, modelType: string, pk: string) {
+  if (modelType === 'company') {
+    return companyHeld(client, pk)
+  }
+  const list = {
+    manufacturerpart: 'fake_listed_manufacturer_part',
+    supplierpart: 'fake_listed_supplier_part',
+  }[modelType]
+  return Boolean(list && (await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])).rowCount)
+}
+
+/** Whether an attachment of this record, seeded or uploaded, has the file name already. */
+async function fileNameTaken(client: Client, { modelType, modelId: pk, filename }: Upload) {
+  const taken = await client.query(
+    `SELECT 1 FROM fake_listed_attachment
+     WHERE model_type = $1 AND model_id = $2 AND regexp_replace(attachment, '^.*/', '') = $3`,
+    [modelType, pk, filename],
+  )
+  return Boolean(taken.rowCount)
+}
+
+/**
+ * Checks an upload's record and file name inside the transaction that stores it. The
+ * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
+ * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
+ * taken in a way the recordings don't show. Null stores the upload.
+ */
+export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
+  const { modelType, modelId: pk } = upload
+  if (REFUSED_ATTACHMENT_MODELS.has(modelType)) {
+    return { status: 400, body: { model_type: [`"${modelType}" is not a valid choice.`] } }
+  }
+  const anyRecord = ['part', 'stockitem'].includes(modelType)
+  if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
+    return unmodelledAnswer('attachment_target')
+  }
+  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
+}

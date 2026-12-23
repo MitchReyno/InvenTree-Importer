@@ -372,9 +372,9 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 ### Decisions
 
 - **2026-12-23, provisioning:** the database refuses an `owned-fake-effects/5` deployment until task 5's migration. The fake's `/5` behaviour, `inventree-1.5.0-fifth`, is usable now: `manualFixture({ fourth: true, fifthFake: true })` runs it under an honest `/4` deployment, and refuses `fifthFake` without `fourth`. Task 5 replaces the option with a real `/5` deployment.
-- **2026-12-23, one behaviour for both plans' routes:** the `/5` behaviour answers the routes `/4` uses, so a test needs one fake. It refuses some writes `/4`'s stores unchecked (review round 1, below).
-- **2026-12-23, files:** the shared reply and paging helpers moved out of `inventree-1.5.0-fake.ts` into `inventree-1.5.0-shared.ts`, so the `/5` modules (catalogue, stock details, and parts with attachments) don't import it back. `/5` tables and views are created only for the `/5` behaviour, so a retained `/4` mock database gets none of them.
-- **2026-12-23, derived lists:** the `/5` manufacturer and supplier part lists read a view over the seeded and created rows, rather than a second stored copy.
+- **2026-12-23, one behaviour for both plans' routes:** the `/5` behaviour answers the routes `/4` uses, so a test needs one fake. It checks every request itself (review round 2, below).
+- **2026-12-23, files:** the shared reply and paging helpers moved out of `inventree-1.5.0-fake.ts` into `inventree-1.5.0-shared.ts`, so the `/5` modules don't import it back. `/5` tables and views are created only for the `/5` behaviour, so a retained `/4` mock database gets none of them.
+- **2026-12-23, derived lists:** the `/5` lists and detail reads use views over the seeded and created rows, rather than a second stored copy.
 - **2026-12-23, extra faults:** `stock_tags_deferred` holds a lost tags update until a test lands or drops it, since D3's resend rule rests on a late first update. `fake.holdTag` seeds a tag spelling another record holds.
 
 ### Departures
@@ -388,7 +388,7 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 - An exact half at the seventh decimal place, a currency without a price, statuses 60, 65, 70 and 85, two refused fields at once, and a partial detail `PATCH`.
 - Units on a new template other than `ohm` (accepted), `bogons` (refused) and `V` or `ohm` on a checkbox (refused), and a template search that finds a name other than the whole one searched for.
 - A Part create with a tag spelled other than as the server holds it. For a stock item, a tag whose other spelling is only on a Part, or was only on an item that has since dropped it, and tags that repeat or hold a comma.
-- A repeated Part, parameter, manufacturer part or supplier part, and one naming a record the fake doesn't hold. An attachment on a manufacturer part, supplier part, company or stock item the fake doesn't hold, an empty file, and a file name already taken on the record. An attachment naming a deleted Part is stored, as `/4`'s behaviour does from the source. Attachment lists for supplier parts and companies.
+- A repeated Part, parameter, location, manufacturer part or supplier part, and one naming a record the fake doesn't hold. An attachment on a manufacturer part, supplier part, company or stock item the fake doesn't hold, an empty file, and a file name already taken on the record. An attachment naming a deleted Part is stored, as `/4`'s behaviour does from the source. Attachment lists for supplier parts and companies.
 - A value a template doesn't take, and for a template in ohms any value but a plain number, alone or followed by `ohm`. Values for templates in other units.
 
 ### Open items
@@ -398,6 +398,8 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 
 ### Pre-review impact check (2026-12-23)
 
+Made before round 1. Review round 2 replaced `followsInventree` and the routes this describes.
+
 - Readers of the behaviour value (`grep -rn "'inventree-1.5.0'\|FakeBehaviour" intake-server/src intake-server/tests`): `inventory-fake.ts` and `effects-fake.ts` now ask `followsInventree`; `manual.ts` chooses it; `src/dev/fake-main.ts` stays on `/4`.
 - Importers of the moved helpers: `effects-fake.ts` and `part-attachment-fake.ts` took `notFound` and `partDeleted` from `inventree-1.5.0-fake.ts` and now import `inventree-1.5.0-shared.ts`. No test imported them.
 - Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so a list with a `limit` has its page links under `/5` and null ones under `/4`. Without a `limit` both answer a bare array. The stock list still leaves out created stock (`TODO(#1141)`).
@@ -406,7 +408,7 @@ Recording the demo showed that Batch settings, when it refused a supplier draft 
 
 ### Review round 1 (2026-12-23)
 
-Reviewed at `9cd481ab`: 13 findings, 12 accepted and one accepted in part. Most came from three missing rules, now applied to every `/5` route rather than to each case.
+Reviewed at `9cd481ab`: 13 findings, 12 accepted and one accepted in part. Most came from three missing rules. Round 2 replaced how each is enforced: `checkOwnedWrite`, `checkedStore`, `knownFault`, `lostReply` and `lockRecords` no longer exist.
 
 **Rule 1: nothing reaches the older handlers unchecked** (findings 2, 5, 6, 10). `effects-fake.ts` stores each write through `checkedStore`, and under `/5` asks `checkOwnedWrite` first. Its table has an entry for every kind of write those handlers store, so a new kind doesn't compile without one.
 
@@ -435,3 +437,47 @@ Reviewed at `9cd481ab`: 13 findings, 12 accepted and one accepted in part. Most 
 
 **Pre-review impact check.** The `/4` replay, `/4` effects and deleted-Part tests were run on the `/5` behaviour through a temporary edit, to see what it now refuses. Most failures came from parameters on templates the tests don't seed. With templates seeded, the effects and deleted-Part tests pass, so task 5's tests must seed theirs. The `/4` replay test then fails two tests: one creates a parameter on an unseeded template, the other expects 501 for a stock `PATCH`.
 That run also found that a `PATCH` on a deleted Part was judged before its 404. Reading the code found that catalogue creates ignored an unknown query. A probe of 33 malformed requests found five that got a 500: a PK beyond the database's range in a path, on four routes, and half a surrogate pair in a name. All are refused with 501 or, for the deleted Part, answered 404, and tested.
+
+### Review round 2 (2026-12-24)
+
+Reviewed at `476901cd`: 11 findings, all accepted. The loop wasn't converging: nearly all were round 1's two classes again, **incomplete request checks** and **checks separated from their effects**. The fake's design changed so that neither can occur, instead of patching the cases.
+
+- **One front door.** `FRONT_DOOR` lists every request the `/5` behaviour answers: method, path, content type and exact query, with a check on each parameter. It is read before any handler or SQL. It replaces `ownedWriteParses`, `FIFTH_ROUTES`, `checkOwnedWrite` and the per-route query checks.
+- **One request at a time.** `inTurn` queues every `/5` request, with the read of its fault, and every test helper that changes records. `lockRecords`, the tag locks and the row locks they needed are gone. Transactions stay, so a failed write stores nothing. `/4`'s behaviour has no queue and keeps its barcode lock.
+- **One serialiser per model**, for creates, detail reads, updates and lists, over views that join seeds and the run's records. The `/5` branches in `effects-fake.ts` are gone.
+- **Seeds can't take generated PKs.** `FIRST_PKS` sets where each range starts, and seeding at or past it throws.
+
+| Finding                                          | Outcome                                                                                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1. PKs as text, write-only fields echoed         | One serialiser per model. Each is replayed as create, read and, where `/5` has one, update                                   |
+| 2. Explicit nulls on a Part create               | Defaults apply only to fields left out. A template's units and choices and a price's currency were checked for the same slip |
+| 3. Content types not checked                     | Front door                                                                                                                   |
+| 4. Any `image` field or bytes accepted           | A form needs one PNG or JPEG file whose name, type and first bytes agree. The app sends no WebP, so it gets 501              |
+| 5. Filters and ordering ignored                  | Front door. An attachment list needs its model and ID                                                                        |
+| 6. Oversized query IDs got 500                   | Front door                                                                                                                   |
+| 7. The one-shot parameter fault fired twice      | Queue, which reads the fault in the request's turn                                                                           |
+| 8. A seeded parameter's reply raced              | Queue, and one transaction reads the reply it stored                                                                         |
+| 9. A deferred tags commit raced a deletion       | Queue                                                                                                                        |
+| 10. Seeded and generated PKs collided            | Seeding throws, for every seeded model                                                                                       |
+| 11. `shownFields` took its fields from the reply | An explicit field list per serialiser                                                                                        |
+
+**Requests held open or in flight together.** No `/5` test holds a request. `hold_*` faults are used only on the earlier behaviours, and setting one under `/5` throws, since the queue would wait for it. Tests that send two requests at once still do, through HTTP: the queue answers them in arrival order.
+Two listeners on one pool share a queue, which a test covers. A second process or pool on the same database would not; no test does that under `/5`.
+
+**Also changed.** The `/5` Part, stock, parameter and attachment lists now hold the run's own records in order. A Part PK in the generated range that no create made is missing. A stock item or attachment seeded only for Match gets 501 on its detail read, which used to answer 404. A repeated location gets 501.
+
+**Searches.**
+
+- `grep -rnE "INSERT INTO|UPDATE fake_|DELETE FROM" intake-server/tests/fixtures/*.ts`: each write a `/5` request or helper reaches runs in its turn. The request log is written there too.
+- `grep -n "async \w*(\|change(" intake-server/tests/fixtures/inventory-fake.ts`: every helper that changes records goes through `change`; the others only read.
+- `grep -rn "?? "` over the `/5` modules: no other body field has a default that a null would take.
+- `grep -rnlE "fault\('hold_|'hold_"` over `intake-server/src` and `intake-server/tests`: the users of held requests, all on earlier behaviours apart from the refusal's own test.
+- `grep -rln "fifthFake\|inventree-1.5.0-fifth'"` over the same: only the replay test and `manualFixture` run the behaviour.
+
+**Pre-review impact and adversarial pass.**
+
+- Every row of `FRONT_DOOR` was tried with an unknown, repeated, missing, empty and out-of-range parameter, a PK of zero and one past the database's range, a wrong content type, broken bodies and forms, and two other methods. Each got 501 and stored nothing. This is now a test that fails if a row has no example.
+- Every JSON write was tried with each field missing, null, and of eight other types or shapes, and with an extra field. None was stored. This is a test too. The one body it had to allow is an empty tag list on a Part.
+- The lists the app's own `matchListPath` builds are all admitted, which is a third test.
+- Taking away the queue, a serialiser's field, an ordering check or a row's query check each failed a test.
+- The `/4` effects and deleted-Part tests were run on the `/5` behaviour through a temporary edit. The two sequence tests passed as they are. The other two files failed 15 tests, all on templates the tests don't seed or on image files that aren't images. With the templates seeded and the image signature check off, all 134 passed. Task 5's tests must therefore seed templates and send real image bytes, which task 5 now says.
