@@ -641,7 +641,7 @@ What can land between the tags step's calls:
 | Between                             | Event                            | Result                                                                                    |
 | ----------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
 | Link confirmed, first read          | Someone tags or deletes the item | `tags_conflict`, or shown as deleted. Nothing sent                                        |
-| First read, update                  | Someone tags the item            | Replaced unnoticed: InvenTree has no conditional update (design D3). Needs an issue       |
+| First read, update                  | Someone tags the item            | Replaced unnoticed: InvenTree has no conditional update (design D3, #1343)                |
 | Update's intent, its result         | Crash, stop or lost reply        | Unknown until a check reads the item                                                      |
 | Update, read-back                   | Someone changes or deletes tags  | `tags_conflict` if any remain; none offers `resend_tags`; a deleted item settles the step |
 | Read-back found none, resend chosen | The first update lands           | The resend's own read finds the planned set and only reads back                           |
@@ -659,6 +659,6 @@ The sequence test ran on seeds 101 to 265 in three parts. Its fixed seeds, 210 t
 
 ### Open items
 
-- **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. No issue covers it yet (#1245 is about other fields), so it needs one, with a `TODO` in `stock-tags.service.ts`.
-- **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes that read as HTML.
+- **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. Filed as #1343 (Low), with a `TODO` in `stock-tags.service.ts`.
+- **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes that read as HTML. Task 8 now needs it fixed before `/5` is provisioned.
 - **A new Part's long tag list** can exceed the 256 characters a preview input holds. This predates `/5`, whose tags step names its tags by digest.

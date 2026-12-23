@@ -98,7 +98,7 @@ async function setTags(work: TagsStep, pk: string): Promise<'continue' | 'stop'>
     return 'continue'
   }
   if (read.found === 'none') {
-    // InvenTree has no conditional update, so tags added since that read are replaced unnoticed.
+    // TODO(#1343): tags added since that read are replaced unnoticed, as InvenTree has no conditional update.
     await performSupportedRequest(
       deps,
       context,
