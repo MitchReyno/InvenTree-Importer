@@ -27,7 +27,7 @@ The immutable `agent_session_failure` table associates each record with an exact
 Settlement uses a savepoint so a rejected diagnostic write cannot suppress the original failure or prevent capacity release after confirmed reap.
 
 A Codex turn refused for a tool also keeps `refused_tool`: whether it was an item or a request, its type, and an MCP call's server and tool.
-`refusedTool` (`failures/failure-model.ts`) reduces each name to the contracts' fixed lists, because a model or provider may have written it; an unlisted name is `unknown`, so an app or invented tool name isn't kept. Its arguments and output never are. A refusal at admission has none. It is a read level 5 field.
+`refusedTool` (`failures/failure-model.ts`) reduces each name to the contracts' fixed lists, because a model or provider may have written it; an unlisted name is `unknown`, so an app or invented tool name isn't kept. Its arguments and output never are. A refusal by the MCP server check at admission has none. It is a read level 5 field.
 
 A Claude CLI in a guest tool worker that the kernel kills for memory gives a failed turn caused by `agent_memory_exhausted`, category `resources`.
 `AgentChild` (`child/child.ts`) reads the worker container's cgroup v2 `oom_kill` count (`container-memory.ts`) when it starts the CLI, and again on the CLI's own `exit` by a `SIGKILL` the app did not send.

@@ -243,7 +243,7 @@ export const SessionFailure = Type.Object(
      * Absent from failures retained before it existed and from turns settled from a journal.
      */
     provider_error: Type.Optional(SessionProviderError),
-    /** What a Codex turn was refused for; absent when admission refused it or the journal settled it. */
+    /** What a Codex turn was refused for; absent when admission's MCP server check refused it or the journal settled it. */
     refused_tool: Type.Optional(SessionRefusedTool),
   },
   { additionalProperties: false },
