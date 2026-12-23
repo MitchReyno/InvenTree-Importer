@@ -281,26 +281,31 @@ function checked<T>(schema: Parameters<typeof validate>[0], value: unknown): T {
 }
 
 /**
- * What the header reads for the owned test inventory the fake workspace is on, as a finished probe
- * reports it (intake-server/src/header/connection.ts, `probeNow`).
+ * What the header reads for the owned test inventory the fake workspace is on: every field a
+ * finished probe reports (intake-server/src/header/connection.ts, `probeNow`), with the version
+ * the owned fake's root answers (intake-server/tests/fixtures/inventory-fake.ts).
  */
+const connectionTarget: Required<ConnectionStatusDto['target']> = {
+  state: 'reachable',
+  freshness: 'fresh',
+  observed_at: '2026-11-01T12:00:00.000Z',
+  root_responded: true,
+  failure_code: null,
+  navigation_url: 'http://127.0.0.1:4320/',
+  label: '127.0.0.1:4320',
+  version: '0.17.10',
+  kind: 'owned_test',
+  writes: 'owned_test',
+  write_label: null,
+  writer_username: null,
+  credential_source: 'environment',
+  credential_saved_at: null,
+}
 const connection = checked<ConnectionStatusDto>('ConnectionStatus', {
   actor_id: fixtureScope.actorId,
   target_id: fixtureScope.targetId,
   target_context_id: fixtureScope.targetContextId,
-  target: {
-    state: 'reachable',
-    freshness: 'fresh',
-    observed_at: '2026-11-01T12:00:00Z',
-    failure_code: null,
-    navigation_url: 'http://127.0.0.1:4320/',
-    label: '127.0.0.1:4320',
-    version: null,
-    kind: 'owned_test',
-    writes: 'owned_test',
-    write_label: null,
-    writer_username: null,
-  },
+  target: connectionTarget,
 })
 const connectionKey = serverQueryKey(fixtureScope, 'header-connection')
 
