@@ -24,6 +24,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      pull-requests: read
     outputs:
       backend: ${{ steps.paths.outputs.backend }}
       backend-lint: ${{ steps.paths.outputs.backend_lint }}
@@ -37,6 +38,7 @@ jobs:
       e2e: ${{ steps.paths.outputs.e2e }}
       coverage-kinds: ${{ steps.kinds.outputs.coverage-kinds }}
       coverage-kinds-unknown: ${{ steps.kinds.outputs.coverage-kinds-unknown }}
+      draft: ${{ steps.draft.outputs.draft }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -67,6 +69,13 @@ jobs:
         env:
           TEST_COVERAGE_KINDS: ${{ vars.TEST_COVERAGE_KINDS }}
         run: node tooling/test-coverage/kinds.cjs --github-output "$GITHUB_OUTPUT"
+      # The event's draft state can be out of date by now, so a draft event is checked against
+      # the pull request itself. Kept last, so the answer is as recent as it can be.
+      - name: Read whether the pull request is a draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/draft_state.py select
 
   test:
     name: Test
@@ -78,7 +87,7 @@ jobs:
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       e2e: ${{ needs.changes.outputs.e2e == 'true' }}
-      draft: ${{ github.event.pull_request.draft == true }}
+      draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
   # The Actions list only collapses a workflow this file calls. Calling it from
@@ -93,7 +102,7 @@ jobs:
     uses: ./.github/workflows/intake-tests.yml
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
-      draft: ${{ github.event.pull_request.draft == true }}
+      draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
   # The one coverage job. The test jobs measure coverage as they run; this gathers their reports,
@@ -110,7 +119,7 @@ jobs:
     name: Coverage
     needs: [changes, test, intake-tests]
     if: >-
-      ${{ !cancelled() && github.event.pull_request.draft != true
+      ${{ !cancelled() && needs.changes.outputs.draft != 'true'
       && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -344,3 +353,25 @@ jobs:
       formatting: ${{ needs.changes.outputs.formatting == 'true' }}
       frontend-static: ${{ needs.changes.outputs.frontend-static == 'true' }}
       intake-static: ${{ needs.changes.outputs.intake-static == 'true' }}
+
+  # Ends a run that skipped the heavy jobs. Rerunning only some jobs keeps the earlier `changes`
+  # outputs, so a draft's run could go green after the pull request is ready. This job depends on
+  # the others, so any such rerun repeats it, and it fails when the pull request is not a draft.
+  draft-check:
+    name: Draft check
+    needs: [changes, test, intake-tests, lint]
+    if: ${{ !cancelled() && needs.changes.outputs.draft == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Require a draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/draft_state.py confirm

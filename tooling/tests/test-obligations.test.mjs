@@ -2383,6 +2383,26 @@ test('the job has no condition, reads the first parent and fails on a violation'
   assert.doesNotMatch(called, /^\s*if:/m)
 })
 
+test('every push to main runs the same job in a run no later push can cancel', () => {
+  const jobIn = (name) => {
+    const workflow = readFileSync(join(root, '.github/workflows', name), 'utf8')
+    const start = workflow.indexOf('\n  obligations:\n')
+    assert.notEqual(start, -1, name)
+    return workflow
+      .slice(start + 1)
+      .split(/\n {2}(?:[a-z-]+:|# )/)[0]
+      .trim()
+  }
+  assert.equal(jobIn('main-obligations.yml'), jobIn('lint.yml'))
+
+  const workflow = readFileSync(join(root, '.github/workflows/main-obligations.yml'), 'utf8')
+  // No path filter, so no push goes unread.
+  assert.match(workflow, /\non:\n {2}push:\n {4}branches: \[main\]\n\npermissions:\n/)
+  // A group cancels its waiting run when another arrives, whatever cancel-in-progress says:
+  // https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+  assert.doesNotMatch(workflow, /^\s*(?:concurrency|cancel-in-progress):/m)
+})
+
 test('the Coverage job checks the written lines of a pull request, and fails on a violation', () => {
   const workflow = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
   const start = workflow.indexOf('\n  coverage:\n')
