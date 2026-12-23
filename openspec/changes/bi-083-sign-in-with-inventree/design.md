@@ -45,7 +45,7 @@ The server runs the authorization code flow with PKCE (`S256`), `state` and `non
 
 InvenTree 1.5.0 loses the way back when the browser has no InvenTree session. Its `accounts/login/` route is a redirect to the web app that drops the `next` address, so the user ends on InvenTree's home page.
 
-**Sign in with InvenTree** therefore opens an ordinary authorization request in a new tab, and the Bench Intake page stays open behind it. The page opens the tab during the click and sets its address once the server answers, because browsers can block a tab opened later. The tab gets no `opener`, and the page shows a plain link if it was blocked.
+**Sign in with InvenTree** therefore opens an ordinary authorization request in a new tab, and the Bench Intake page stays open behind it. The page opens the tab during the click and sets its address once the server answers, because browsers can block a tab opened later. It opens a blank tab, clears its `opener` and then sets the address; the `noopener` option would leave the page without a tab to direct. The page shows a plain link if it was blocked.
 
 1. With an InvenTree session, sign-in completes. The new tab opens the page that was asked for, and the first tab notices and continues.
 2. Without one, the new tab ends on InvenTree's home page once the user has signed in there. The Bench Intake page says so in advance, and **Sign in with InvenTree** works when pressed again.
@@ -161,7 +161,7 @@ A repeated approval passes the ordinary rule, then the server looks for an appro
 
 Approval sends nothing to InvenTree; the separate start command does. A run that has started continues with the designated writer, which has its own checks, and signing out doesn't cancel it. T11 also asked for a check of the user before each write. Under PM-1 the write isn't made with the user's authority, so the start command is the last point where it decides anything. A permission lost after the start doesn't stop the run. The follow-up in "Risks" owns this limit.
 
-A repeated start is handled like a repeated approval: if a start was already accepted for the run, so its start dispatch exists, the original result is returned under the ordinary rule, without a fresh check.
+A repeated start is handled like a repeated approval: if a start was already accepted for the run, so its start dispatch exists, the fresh check is skipped and the ordinary rule applies. The command then runs as it does today, with its idempotency and revision checks, so the same key returns the original result and an out-of-date revision is still refused.
 
 Cancelling a run follows the ordinary rule and keeps its revision check. It therefore works during a short outage, but not once access is denied or unverified, or after the session ends.
 
@@ -280,5 +280,5 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 - **Endpoints with their own permission classes.** Scopes may not limit them as expected. Task 1 lists each endpoint the app reads and what it enforces.
 - **A lost refresh response** can cost a sign-in. This is accepted.
 - **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).
-- **A started run can't be cancelled from the app after access is lost.** To stop it, an InvenTree administrator revokes the writer account's token, and InvenTree then refuses its later writes. A request already sent may finish, and the run needs checking afterwards. The setup guide explains this, and task 5 tries it. Stopping the apply runner isn't a reliable way, because it waits for the run in progress.
+- **A started run can't be cancelled from the app after access is lost.** To stop it, an InvenTree administrator revokes the writer account's token, and InvenTree then refuses its later writes. A request already sent may finish. A create refused this way can stay unknown and block later rounds of that batch. A run that is queued but not yet claimed only waits, and starts when the runner next has a working token, so it should be cancelled first if it must not run. The setup guide explains this, and task 5 tries it. Stopping the apply runner isn't a reliable way, because it waits for the run in progress.
 - **PM-5 is open** until task 1 has results. Mitch accepted PM-1 to PM-4 as written here. PM-6 was added in review and awaits his confirmation. All are in the [proposal](proposal.md#open-decisions-and-assumptions).

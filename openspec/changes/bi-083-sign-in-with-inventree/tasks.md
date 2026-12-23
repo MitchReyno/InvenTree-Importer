@@ -187,7 +187,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
 
-- [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token during a run, and record what happens to it.
+- [ ] 5.7 Do the walkthrough: sign in both ways, approve, lose a role, stop InvenTree, expire, sign out and restore. Also revoke the writer token with one run writing and another queued, and record what happens to each.
 
 - [ ] 5.8 Create the follow-up change for writing as the signed-in user, and link it here.
 
