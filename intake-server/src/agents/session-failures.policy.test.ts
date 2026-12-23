@@ -329,7 +329,12 @@ describe('session-failures', () => {
   }
 
   const RESOURCES_GUIDANCE = CATEGORY_GUIDANCE.resources
-  const PROVIDER_GUIDANCE = CATEGORY_GUIDANCE.provider_network
+  /** An overloaded provider's own words: it was reached, so nothing here is about the network. */
+  const OVERLOADED_GUIDANCE = {
+    summary: 'The provider had no capacity for the request.',
+    recovery:
+      "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
+  }
 
   test("each code has its category and its own or its category's written guidance", async () => {
     const { categories } = await import('./failures/failure-model.ts')
@@ -607,7 +612,7 @@ describe('session-failures', () => {
     }
   })
 
-  test('a VM failed turn with a provider error stays a provider failure; an untyped cause is internal', () => {
+  test('a failed turn is described by its provider error, not by a cause beside it', () => {
     const overloaded = sessionFailure(
       new NativeSessionError('agent_turn_failed', {
         providerError: providerError('claude', { kind: 'overloaded', httpStatus: 529 }),
@@ -615,7 +620,7 @@ describe('session-failures', () => {
       { ...context, provider: 'claude' },
     )
     assert.strictEqual(overloaded.category, 'provider_network')
-    assert.deepEqual(guidance(overloaded), PROVIDER_GUIDANCE)
+    assert.deepEqual(guidance(overloaded), OVERLOADED_GUIDANCE)
     assert.strictEqual(overloaded.provider_error?.kind, 'overloaded')
 
     // The final-frame decoder keeps both fields, so a provider error can arrive beside a cause from
@@ -639,7 +644,7 @@ describe('session-failures', () => {
       ['agent_frame_capacity'],
     )
     assert.strictEqual(overloadedWithCause.category, 'provider_network')
-    assert.deepEqual(guidance(overloadedWithCause), PROVIDER_GUIDANCE)
+    assert.deepEqual(guidance(overloadedWithCause), OVERLOADED_GUIDANCE)
   })
 
   test('an untyped error in the guest is stored as an internal failure, without its text', async () => {

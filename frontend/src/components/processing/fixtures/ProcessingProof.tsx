@@ -546,8 +546,8 @@ function unreadAnswer() {
 
 const providerFailure: SessionFailureDto = {
   id: id(90),
-  category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
+  category: 'validation',
+  summary: 'The provider refused the request as invalid.',
   details_available: true,
   attempt_id: id(24),
   lineage_id: id(4),
@@ -561,7 +561,8 @@ const providerFailure: SessionFailureDto = {
   cli_version: '2.1.319',
   provider_session_id: null,
   causes: [],
-  recovery: 'Check provider availability and connection settings before explicitly retrying.',
+  recovery:
+    "Start a fresh session, as the same conversation is likely to be refused again. If that is refused too, check the step's model and settings.",
   truncated: false,
   // The provider's own reason, as an oversized image would be refused.
   provider_error: { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 },
@@ -653,7 +654,7 @@ const attention = {
       group: 'failed_job',
       tab: 'processing',
       title: 'Images failed for 10 kΩ resistor 0603 — packet A',
-      detail: 'The provider connection failed.',
+      detail: null,
       route: `${batchId}/processing/images`,
     },
     {

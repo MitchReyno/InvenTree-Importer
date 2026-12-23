@@ -40,9 +40,9 @@ const configuration = (n: number, at: string): SessionFailureSummaryDto => ({
 const overloaded = (n: number, at: string): SessionFailureSummaryDto => ({
   id: S.failure(n),
   category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
+  summary: 'The provider had no capacity for the request.',
   recovery:
-    'Claude was busy or unreachable. Start a fresh session when it’s back; nothing it published is lost.',
+    "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
   details_available: false,
   failed_at: at,
   cause: {
