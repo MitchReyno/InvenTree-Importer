@@ -1078,6 +1078,18 @@ Three tests timed out at their limits in the local run on this commit while the 
 - `field-outcomes-sequence` passed at its deep count, 40 of 40 sequences in 45 minutes, on `8bbdfd565`. The fixes since then change question text, figure addresses and packaging over two lines, none of which its generator reaches.
 - The last merge of `main` brought a test that follows each refusal of a replayed Examine turn to the letter (#1242). That turn leaves packaging and condition undetermined with no question material, which this change refuses, so the test's helper now gives the material the refusal asks for.
 
+### PR-B: the first full CI run, on `07f995e2f`
+
+Four tests outside the files I had run locally still expected the old behaviour, or were over a limit. No product code changed.
+
+- `facts-identity-sequence` expected every estimate to wait as a proposal. A High one is now accepted and fills the field. Its rule now checks the use, the value and the source for both levels, and passes 40 of 40 at its deep count.
+- `brief-read` published an undetermined count with no question material, which `publish` now refuses.
+- `stage-briefs` revoked every settings read before Start fresh. Match's gate now reads whether Low values hold, for a lot whose MPN is Low, so the test grants the read back and still expects the configuration's refusal.
+- `field-questions.service.test.ts` and `synthetic-lead.removal.test.ts` were over the 2.6 s unit budget and join the others allowed under #643. The first spends its time compiling the contract schemas for the checked builders.
+- The Deep workflow's credential dialog sequence ran past its time limit. This change doesn't touch it; filed as #1261.
+
+**How it was missed.** Each round ran the database files I knew the change reached. These three read the changed behaviour through shared fixtures, and CI skips the database tiers on a draft.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

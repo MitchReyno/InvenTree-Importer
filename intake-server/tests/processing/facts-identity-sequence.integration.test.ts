@@ -80,9 +80,12 @@ async function currentFacts(batch: Batch) {
       rows.rows.map((row) => row.id),
     ),
   )
-  const byLot = new Map<string, { id: string; quantity?: { value?: string } }[]>()
+  const byLot = new Map<
+    string,
+    { id: string; quantity?: { value?: string; confidence?: string } }[]
+  >()
   for (const row of rows.rows.filter((each) => !currentness.get(each.id)?.stale)) {
-    const value = JSON.parse(row.value) as { quantity?: { value?: string } }
+    const value = JSON.parse(row.value) as { quantity?: { value?: string; confidence?: string } }
     byLot.set(row.lot_id, [...(byLot.get(row.lot_id) ?? []), { id: row.id, ...value }])
   }
   return byLot
@@ -135,6 +138,7 @@ async function quantityRecords(batch: Batch) {
       .map((record) => [
         record.key.slice('stock_item:'.length),
         {
+          value: record.fields.find((field) => field.name === 'quantity')?.value,
           origin: record.fields.find((field) => field.name === 'quantity')?.origin,
           proposed: (record.proposed_values ?? []).filter(
             (value) => value.field === 'quantity' && value.step === 'examine',
@@ -186,7 +190,16 @@ async function checkInvariants(batch: Batch, trace: string[]) {
         assert.strictEqual(value.value, current.quantity.value, where)
       }
       if (!lot.operator_edited) {
-        assert.strictEqual(shown?.proposed.length, 1, `the estimate is missing: ${where}`)
+        // The estimate fills the field. A High one with its source is accepted, leaving nothing to
+        // confirm; any other is provisional and still proposed (`valueOutcome`).
+        const accepted = current.quantity.confidence === 'high'
+        const origin = shown?.origin
+        assert.ok(origin && 'proposal_id' in origin, `the estimate is missing: ${where}`)
+        assert.strictEqual(origin.proposal_id, current.id, where)
+        const used = 'used' in origin ? origin.used : undefined
+        assert.strictEqual(used, accepted ? 'accepted' : 'provisional', where)
+        assert.strictEqual(shown?.value, current.quantity.value, where)
+        assert.lengthOf(shown.proposed, accepted ? 0 : 1, where)
       }
     }
   }
