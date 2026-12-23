@@ -212,6 +212,8 @@ export function SessionPage(props: Props) {
           />
           {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
+            // A link to another session starts its box afresh; a read naming a newer one doesn't.
+            key={props.attemptId ?? jobId}
             storeKey={storeKey}
             batchId={batchId}
             jobId={jobId}

@@ -189,11 +189,9 @@ export function SessionChatPanel({
 }: Props) {
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
-  // Both name the session they are about: a link to another one can keep this panel mounted.
-  const [message, setMessage] = useState<{ text: string; storeKey: string } | null>(null)
-  const [refused, setRefused] = useState<
-    (Pick<PendingSend, 'text' | 'jobId'> & { storeKey: string }) | null
-  >(null)
+  const [message, setMessage] = useState('')
+  // Kept when the read that follows a refusal names a newer session: it holds the only copy.
+  const [refused, setRefused] = useState<Pick<PendingSend, 'text' | 'jobId'> | null>(null)
   const draftKey = chatDraftKey(storeKey, jobId)
   const draft = usePendingMessage(draftKey)
 
@@ -215,9 +213,11 @@ export function SessionChatPanel({
     item: Pick<PendingSend, 'text' | 'jobId'>,
     outcome: Awaited<ReturnType<typeof deliver>>,
   ) => {
-    setRefused(outcome === 'refused' ? { ...item, storeKey } : null)
+    if (outcome === 'refused') {
+      setRefused(item)
+    }
     if (outcome === 'saved') {
-      setMessage({ text: CHAT_CONFIRMATION, storeKey })
+      setMessage(CHAT_CONFIRMATION)
     }
   }
 
@@ -230,7 +230,8 @@ export function SessionChatPanel({
     ) {
       return false
     }
-    setMessage(null)
+    setMessage('')
+    setRefused(null)
     void deliver(
       session,
       { text, key: crypto.randomUUID(), jobId, after: newestInboxSeq },
@@ -284,6 +285,7 @@ export function SessionChatPanel({
                 if (retryBlocked || (gate !== undefined && gate.blocked() !== null)) {
                   return
                 }
+                setRefused(null)
                 void deliver(session, pending, send, refresh, gate).then((outcome) =>
                   settled(pending, outcome),
                 )
@@ -297,7 +299,7 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       )}
-      {refused?.storeKey === storeKey && (
+      {refused !== null && (
         <Small role="alert">
           “{refused.text}” wasn’t sent: this session isn’t reading{' '}
           {refused.jobId === jobId
@@ -328,7 +330,7 @@ export function SessionChatPanel({
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {!closed && message?.storeKey === storeKey && <Small role="status">{message.text}</Small>}
+      {!closed && message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }
