@@ -1,6 +1,6 @@
 # Notes: notify sessions of overrides
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions, what planning found in the code, and the adversarial passes before review.
+Task 1 (PR-A, the contract additions) is implemented; the other tasks have not started. This file holds Mitch's decisions, what planning and implementation found in the code, and the adversarial passes before review.
 
 ## Decisions
 
@@ -74,7 +74,7 @@ Tried against it, and what was folded in:
 - **A `/6` lineage.** `notifyRevision` drops the changes for earlier inputs. The rule now runs only for `/7` lots (D1).
 - **The asker as originator.** It gets the `answer` and the override; recorded as intended (D2).
 
-Not resolved by the plan, and left to implementation with a task: which lock the currentness entry points reached from media edits hold (task 5.1), whether preparation's first locked step holds the capture lock (task 9.1), the grants of the agent writer role for stale rows and inbox items on the facts publish path (task 5.1), and the model's cost per write (task 5.4).
+Not resolved by the plan, and left to implementation with a task: which lock the currentness entry points reached from media edits hold (task 5.1), whether preparation's first locked step holds the capture lock (task 9.1), the grants of the agent writer role for stale rows and inbox items on the facts publish path (task 5.1), and the model's cost per write (task 5.5).
 
 ### Adversarial pass after Mitch's decisions (2026-12-21)
 
@@ -275,6 +275,245 @@ No blocking findings, so the review loop stops here. All 8 non-blocking findings
 7. **D8 states that approval's refusal rolls back the backstop's writes,** and that the next preparation writes them again.
 8. **The history wording issue** is filed as #1129.
 
+## Implementation (PR-A)
+
+### What task 1.1 found (2026-12-22)
+
+- **`lotFields`** (`contracts/src/lot-fields.ts`) reads only current outputs: `lotOutput` and `currentOutput` keep entries with `current` set. D1's "latest `examine-facts/1`, current or stale" is therefore not something `lotFields` gives by itself. Whoever builds the model for `valueNotices` and the `values` entry (tasks 5 and 9) must pass a Processing read in which the lot's latest facts record counts as current. The contract function takes the field it is given and does not choose.
+- **The selected agent value** for each of the six fields is the `LotField` whose `key` is the field's name. Research's catalogue choice, when Review does not choose it, is placed under `research_mpn` and `research_manufacturer` as shown-only and is not the selected value; `valueInForce` refuses a field under another key.
+- **BI-071's operator-state input** is not a value. `LotField.operator` is a boolean worked out inside `lotFields` (`quantityGiven`, `decidedStockFact`, `operatorIdentity`). For MPN and manufacturer it is true on any Match decision, a new-Part decision included, while D1 says a new-Part decision leaves the agent's value in force. So `valueInForce` takes the operator's value as a separate input and does not read `LotField.operator`. `operatorFactValue` reads the four facts' operator values from Capture by BI-071's rule (`quantityGiven`, `decided`). The operator's MPN and manufacturer (a Part spec, a draft's name, a Match decision's Part) are left to task 5's caller, which has the catalogue and Match reads.
+- **`canonicalRecord`** is in `contracts/src/json.ts`, which the contracts README keeps server-only, and `valueInForce` sits in the browser-safe barrel beside `lotFields`. `valueRef` and `overridePair` therefore use `keySortedJson` and `sha256Hex`, the encoding BI-071's `fieldBasis` uses. For these values (strings, plain objects, null, no numbers) the bytes are the same as `canonicalRecord`'s; the tests pin the bytes with Node's SHA-256 over hand-written JSON.
+- **Exhaustive readers of `RevisionChange` and `BriefEntry`.**
+  - `grep -rn "case 'lot_left'\|case 'facts'"` over `contracts/src`, `intake-server/src`, `intake-server/tests` and `frontend/src` found two matches. `intake-server/src/processing/brief/brief-removal.service.ts:79` (`deliverable`, a switch over `BriefEntry`) applies. `intake-server/tests/processing/facts-identity-sequence.integration.test.ts:249` does not: it switches over the test's own event kinds.
+  - After the kinds were added, `pnpm typecheck` failed only in `brief-removal.service.ts` (TS2366, a missing return), and `pnpm lint:readability`, which runs the exhaustive-switch rule over `frontend/src`, `intake-server/src`, `contracts/src`, `media-decoder/src` and `test-kit/src`, found nothing else.
+  - No exhaustive `switch` over `RevisionChange` exists. Its readers branch on single kinds and pass over the rest: `processing/currentness.service.ts:214,221`, `agents/session/synthetic-turn.ts:183,478` and `agents/session/synthetic-lead/synthetic-lead.ts:823,830`.
+  - `frontend/src/processing/brief-view.ts` groups entries with `ofKind` and is not exhaustive, so it builds unchanged and leaves `values` entries out until task 9 lists them (D5).
+- **The capture estimate after a same-item mark** (D9). BI-071's accepted estimate is the facts record's quantity, but only while it equals the capture estimate: `factFields` places an agent lot's quantity only when `estimateShown`, and `lotEstimate` (`contracts/src/records-proposed.ts:849`) gives `current` only when the current facts value equals `lot.estimated_quantity`. `followItemCountEstimate` (`intake-server/src/capture/evidence-observations.service.ts:1028`) moves `estimated_quantity` without a new facts record, so the facts quantity is then `withdrawn` and `lotFields` places no agent quantity. The two can't disagree: Review shows no estimate rather than a different one. But for an agent lot inheriting its estimate, a same-item mark that moves the estimate removes the agent quantity from the model until the lead republishes. Read through `lotFields`, the quantity in force would then fall to none and its reference would change, which D1's "latest facts" reading and D9's invariant ("a same-item correction that leaves the operator's quantity as it was leaves every reference as it was") rule out. This is an open item for tasks 5 and 9 (below); PR-A's function only takes the field it is given.
+
+### Readings chosen where the design left a shape open
+
+- **`valueInForce`'s input** is `{ field, agent, operator, observations }`: the `lotFields` field for that key (or none), the operator's value in the record's form with how it came (`edit`, `answer`, `match`), and the batch's catalogue observations. A new-Part Match decision is its own operator state (`{ via: 'match', decision: 'new_part' }`), so the agent's value stays in force (D1).
+- **The record's form.** Quantity and MPN are their text. Packaging, date code and condition are what `stockFactConfirm` (Review's Keep) sets; when Keep is blocked, the agent's value as given. A manufacturer is `{ company_pk }` when Match's company rule (`observedManufacturer`, now exported from `records-proposed.ts`) finds it in the catalogue, otherwise `{ name }`, the name a confirmation drafts. Companies compare by key only, so the operator choosing the same company through another observation is not an override. "Could not determine" is `{ unknown: true }`.
+- **`operatorFactValue`** follows BI-071 exactly, including a lot quantity left `unset`, which `quantityGiven` counts as given; it is read as `{ cleared: true }`. Only a set stock default counts when inherited, as `decided` reads it.
+- **`overridePair`** is the SHA-256 of `{ agent, operator }` with sorted keys. **`valueOverride`**, D1's override condition, is in the module beside `valueInForce`, so task 5 and the sequence test use one rule.
+- **The field-to-coarse-field mapping** is `coarseField`. `LOT_VALUE_FIELDS` and `RELIED_VALUE_FIELDS` live in `processing.ts`, beside `ProcessingField`, so `sessions.ts` and `brief.ts` use them without an import cycle.
+- **`flag`'s arguments are one object**, with `kind`, `lot_id`, `fields` and `text` to raise and `withdraw` to withdraw, all optional. A union at the top of a tool's input schema is refused by providers (Anthropic's tool `input_schema` must be an object without a top-level `anyOf`), and `contractSchema` (`agents/tools/server.ts`) hands the contract's schema to the agent as it is. The handler (task 3) refuses any other mix. The schema still refuses long or blank text, an empty `fields` list and other kinds.
+- **`flag`'s result** is `flag` on `SessionToolResult`: the flag as it stands (`id`, `kind`, `lot_id`, `fields`, `text`, `state`), with `created` false when the call returned an existing flag or withdrew one.
+- **`override` values** are display text, or null when there is none to show (cleared, or not determined). The server words them in task 5.
+- **The `values` brief entry** is one entry per lot with exactly four values, in the order quantity, packaging, date code, condition (a `prefixItems` tuple, so each field is there once). Each has `field`, `value` (typed per field, `{ cleared }`, `{ unknown }` or null), `from` (`operator`, or `agent` with stage `examine` and its proposal, or null; the four facts come only from `examine-facts/1`), `used` (BI-071's `ValueUse`) and `ref`. Each slot is one of four branches that keep the three in step with BI-071's rule: nothing (`null`, `null`, `blank`); the operator's value in its Capture schema (`Quantity`, `StockPackaging`, `StockBatch`, `StockCondition`), cleared or unknown (always `accepted`); Examine's typed value (`accepted`, `provisional` or `held`, or `blank` when its record is stale or withdrawn, D1); Examine's undetermined `{ unknown }` (`held` or `blank`). Examine's packaging accepts an unread seal (`unknown`), its typed form when Keep can't confirm it. **Accepted looseness:** the schema takes `accepted` for an Examine value Keep can't confirm, though BI-071's rule makes that value `provisional` (`edit_refuses`) or `held`. The server derives `used` with `valueOutcome`, so the schema does not repeat the rule. The tuple is written as `prefixItems` rather than `Type.Tuple`, which emits draft-07's array `items` that strict 2020 AJV refuses. Its TypeScript type stays a list of the four value shapes: typed as a tuple, the frontend's `ProcessingClient` no longer accepted the client's brief type (`frontend/src/App.tsx:532`), while the generated client's tuple is assignable to the list. The generated client (`openapi-fetch`'s `Readable`) also drops a property whose only type is null, so in that type a blank slot's `value` and `from` are optional; the schema still requires both.
+- **`relies_on.values`** holds one to four `{ lot_id, field, ref }`, with `uniqueItems`. D4's checks that each entry names the output's own lot and a current reference, with `uniqueItems`, already refuse two entries for one lot and field: two such entries either repeat each other or differ only in `ref`, and only one `ref` can be current. Task 9 needs no separate duplicate check.
+- **`notices_settling`** reads "the notices of the operator's recent changes settle", with a straight apostrophe like its siblings, so a queued session says "The queued session continues once the notices of the operator's recent changes settle."
+- **`blocks_approval` is a boolean**, with `false` the same as leaving it out. This departs from D12's literal `true`: models send `false` explicitly, and refusing it would cost a correctable retry for a question that never meant to block. Task 3 stores `false` as not blocking.
+- **`brief-removal`** passes a `values` entry through unchanged, as the task's no-op. A values entry names a facts proposal, never evidence. D5 asks for it to be treated as the `facts` entry; task 9, which first builds the entry, decides whether that needs more than the whole-entry `namesRemoved` check that already runs.
+- **The issue codes** `question_unanswered` and `agent_problem_open` need no contract change, as task 1 says; task 3 adds them.
+- **No fixture builders.** `@invimport/contracts/testing` gains none for notices or the `values` entry (Mitch, 2026-12-23; see review round 4). Tasks 5 and 9 build theirs through the real `lotFields`.
+- **Generated files.** `contracts/generated/openapi.json` and `api.d.ts` grow by about 13,800 lines, because brief entries and revision changes are inlined wherever they appear.
+
+### Coordinator's adversarial pass before review (PR-A)
+
+**What was tried:**
+
+- Agent quantity text against the operator's quantity. Both are the canonical `Quantity` string, so confirming the agent's count is no override.
+- The packaging and text limits in the brief against Examine's `packagingFound` and `stageText`. They match at 256 characters.
+- `blocks_approval` on a `/2` ask, and `false` on a `/7` ask. Both are refused and tested. (superseded by round 1's N3)
+- `valueRef` across reordered keys, and its independence from who gave the value.
+- The inherited-default cases for each stock fact and for quantity.
+
+**What was found and fixed:**
+
+- **The "operator gave it" rule was written twice.** `value-in-force.ts` had its own selection reader beside `decided` in `records-stock.ts`, and its own quantity reader beside `quantityGiven` in `lot-fields.ts`. Both rules now live in `records-stock.ts`:
+  - `heldSelection` is the decided selection, with cleared and unknown kept apart. `decided` is its text form.
+  - `heldQuantity` is the operator's quantity. `quantityGiven` and `operatorFactValue` both read it.
+- **Behaviour is unchanged.** `quantityGiven` was true for a non-inherit lot quantity, and for an inherit lot made by the operator whose default is neither unset nor inherit. `heldQuantity` gives a value in exactly those cases.
+- **Gates re-run after the fold:** contracts tests, typecheck, `lint:readability`, `lint:unused`, `contracts:check`. All pass.
+
+### Review round 1 (Opus subagent on `b3cb79b32`)
+
+One blocking and seven non-blocking findings, all fixed in place.
+
+| ID | Finding                                                                                                                                                                                                                      | Fix                                                                                                                                                                                                                                             |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | `valueChange` and `overrideChange` in `contracts/src/testing/notices.ts` hashed display text, while D1 computes `ref` and `pair` over the record form; they differ for packaging, condition, manufacturer and a null display | Both take record values and derive the text from Review's wording; a case per field in `notices.test.ts` compares `ref` with `valueRef` of `valueInForce`'s value and `pair` with `valueOverride`'s. Reintroducing text hashing fails two cases |
+| N1 | `BriefValuesEntry.values` let a field repeat or the order vary                                                                                                                                                               | A `prefixItems` tuple of `LOT_VALUE_SCHEMAS` in `RELIED_VALUE_FIELDS` order; refusals for a repeated field and for a wrong order, beside a valid control                                                                                        |
+| N2 | `from.stage` allowed `research`, though the four facts come only from `examine-facts/1`                                                                                                                                      | `stage` is the literal `examine`; the Research-sourced case is now a refusal                                                                                                                                                                    |
+| N3 | `blocks_approval: false` was refused, and models send it                                                                                                                                                                     | `Type.Boolean()`, false meaning absent; a departure from D12's literal `true`, recorded in the readings and in task 3                                                                                                                           |
+| N4 | Task 9 had no refusal for `relies_on.values` outside `/7`                                                                                                                                                                    | Added to task 9's RED list                                                                                                                                                                                                                      |
+| N5 | The notes didn't say whether task 9 needs a duplicate check                                                                                                                                                                  | The `relies_on.values` reading now says D4's own-lot and current-reference checks with `uniqueItems` already refuse duplicates                                                                                                                  |
+| N6 | An explicitly `unset` operator lot quantity is the operator value `{ cleared: true }`, which an override would word as "(none)"                                                                                              | Open item for task 5                                                                                                                                                                                                                            |
+| N7 | `notices_settling`'s words used a curly apostrophe                                                                                                                                                                           | Straight, like its siblings; the test follows                                                                                                                                                                                                   |
+
+**Impact check of the fixes**, by `grep -rn` over `contracts/src`, `intake-server/src`, `intake-server/tests`, `frontend/src` and `e2e`:
+
+- `overrideChange\|valueChange(` and `lotValues(`: only `contracts/src/testing/notices.ts`, its test `notices.test.ts`, the `testing/index.ts` export and the `ids.ts` comment. No other package uses the builders yet, so the signature change has no other caller.
+- `BriefValuesEntry\|LOT_VALUE_SCHEMAS`: `contracts/src/brief.ts` and `contracts/src/testing/notices.ts` only. No server code builds a values entry yet; the generated files were regenerated.
+- `blocks_approval`: `contracts/src/sessions.ts` and its contract test only. The ask handler reads no new field until task 3. (Wrong: the handler spreads the validated arguments into the sealed question, and the tool server publishes the whole schema. See round 5.)
+- `notices_settling\|continuationWaitWords`: `contracts/src/session-continuation.ts`, its test, and `frontend/src/processing/continuation.ts:5,72`, which shows the words as given. No server sends the wait until task 6.
+- Siblings of the apostrophe fix: the other `WAIT_WORDS` already use straight apostrophes.
+
+### Review round 2 (Opus subagent on `4894a703b`)
+
+Round 2 confirmed every round 1 fix and found three blocking and four non-blocking findings. The three blocking findings are the same class as round 1's B1: a builder or schema accepted a state no server produces. Two rounds in a row found that class, so it is fixed by design rather than case by case.
+
+*Superseded for the builders by the decision in review round 4, which removed them; kept as history.*
+
+**The rule.** The notice builders are derived from the rule functions the server will call; they take no free-form values. `overrideChange` takes a `ValueInput` and calls `valueOverride`, refusing by name when it returns null. `valueChange` takes a `ValueInput` and names `valueRef(lot, field, valueInForce(input).value)`. `lotValues` builds each slot from `valueInForce` plus a `used`. Every input passes one check, `checkedInput`: the agent side against Examine's schemas (and Review's Confirm for a stock fact, as `lotFields` places it), the operator side against Capture's, with `via: 'match'` only for MPN and manufacturer. So equal values, and a value in the wrong form for its field, cannot be built. The value forms come only from `agentValue` and Capture's readers.
+
+| ID | Finding                                                                                                                                                                                        | Fix                                                                                                                                                                                    |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | `overrideChange` built an override whose two values were equal                                                                                                                                 | Built only through `valueOverride`, so equal values are a named refusal; cases for quantity `480` on both sides and for packaging with reordered keys                                  |
+| B2 | The builders took any `RecordValue` for any field, such as quantity `5,000`, seal `bogus`, an agent `{ cleared }`, `via: 'match'` for quantity, or `{ name }` as packaging (a raw `TypeError`) | `checkedInput` and the thin `agentField` and `operatorValue`; each case is a named refusal. `valueRef` takes only a `ReliedField`, since NS-1 gives MPN and manufacturer no references |
+| B3 | A `BriefValuesEntry` slot accepted a `value`, `from` and `used` that disagree                                                                                                                  | Four branches per slot (see the values-entry reading); a test of each branch's control and of eight disagreeing slots                                                                  |
+| N1 | `safePath` named no field inside a `prefixItems` slot                                                                                                                                          | It descends into the slot's own schema; new colocated `validation-issues.test.ts`, whose gap entry is removed. Reverting the descent fails it                                          |
+| N2 | `displayText` worded any company observation, not only one mapped as a manufacturer                                                                                                            | It requires `mapping.manufacturer`, as `observedManufacturer` does; task 5 gains an item to replace `displayText` with the server's wording function, shared from contracts            |
+| N3 | The PR-A adversarial pass still said `blocks_approval: false` is refused                                                                                                                       | Marked superseded by round 1's N3                                                                                                                                                      |
+| N4 | `valueRef` took any `ValueField`                                                                                                                                                               | Covered by B2                                                                                                                                                                          |
+
+**BI-071's `used`, checked before writing B3's branches** (`contracts/src/value-outcome.ts`, `contracts/src/lot-fields.ts`):
+
+- An operator-given field is always `accepted`.
+- `blank` is not only for no value. An undetermined Examine value whose field doesn't matter is `blank` from the agent, so the undetermined branch allows `held` or `blank`.
+- `shown` arises only for `shownOnly` fields. `factFields` never marks the four facts `shownOnly`, so Examine's typed branch is `accepted`, `provisional` or `held`, narrower than the brief's `VALUE_USES`.
+- A determined Examine value is never `blank` while its record is current; it is `blank` when the value in force comes from a stale or withdrawn record (D1). Round 3 corrected this line.
+
+**Mutation checks.** Each was made on a backup copy, run, and restored from the backup:
+
+- Skipping `checkedInput` fails the refusals test.
+- Allowing `via: 'match'` for a stock fact fails it.
+- Reverting `safePath`'s descent fails `validation-issues.test.ts`.
+
+**Impact check**, by `grep -rn` over the repository outside `node_modules`:
+
+- `valueRef(`: `value-in-force.ts`, its test (every call names a relied field) and `testing/notices.ts`. Narrowing it to `ReliedField` breaks no caller.
+- `overrideChange\|valueChange(\|lotValues(\|agentField\|operatorValue(`: only `contracts/src/testing/notices.ts`, its test, the `testing/index.ts` export and the `ids.ts` comment. `lotValues` in `records-projection.ts:1518` is an unrelated local.
+- `LOT_VALUE_SCHEMAS\|BriefValuesEntry`: `brief.ts` and `testing/notices.ts`. The generated files were regenerated, and the frontend build and typecheck pass.
+- `safePath` and `copyValidationIssues`:
+  - These are read by `validationIssues` in `index.ts` and by `checkedPart`.
+  - The descent changes only paths under a schema with `prefixItems`. `BriefValuesEntry` is the only one, found by `grep -rn prefixItems contracts/src`.
+  - Paths elsewhere are unchanged, as the deep validation-equivalence test confirms.
+- Siblings of the class: `grep -rln RecordValue contracts/src/testing/` finds only `notices.ts`, so no other builder takes a record value. `grep -rn prefixItems contracts/src` finds only `brief.ts`, `validation-issues.ts` and `validation-schemas.ts`; the last already lists `prefixItems` among its schema keywords.
+
+**Departures from the brief.**
+
+- `overrideChange` takes `proposal_id` from the agent field and `via` from the operator value, rather than as separate options, so neither can disagree with the input.
+- `valueChange` takes a `ValueInput`, not a `ValueInForce`, so its value passes the same check.
+- Examine's typed branch is narrower than `VALUE_USES`, as found above.
+- Task 5's new item is 5.4. The cost measurement is now 5.5 and verification is 5.6, and their references in the design, proposal and these notes are updated.
+
+### Review round 3 (Opus subagent on `785e852e2`)
+
+Round 3 confirmed round 2's fixes and found one blocking and six non-blocking findings.
+
+*Superseded for the builders by the decision in review round 4, which removed them; kept as history.*
+
+**The class rule, extended.** Every part of a built entry comes from a rule function, not only its values and references. A brief slot's `used` now comes from BI-071's `valueOutcome` under the batch's decision settings, or `blank` for Examine's value from a stale or withdrawn record (D1). The operator side is checked against `OperatorValue`'s closed union before anything else.
+
+**The class across rounds.** Rounds 1, 2 and 3 each found the brief schema or the builders disagreeing with states the server produces:
+
+- round 1: hashed text;
+- round 2: free record values and loose slots;
+- round 3: a slot schema stricter than D1, and a free `used`.
+
+What closes it:
+
+- the builders take no free value, reference or use;
+- each part is worked out by `valueInForce`, `valueOverride`, `valueRef` or `valueOutcome`;
+- each side passes one check against Examine's and Capture's schemas;
+- the slot schema's branches are tested against those rule outputs, including the stale case.
+
+| ID | Finding                                                                                                                                                                                                    | Fix                                                                                                                                                                                                                                                                                                                                                                             |
+| -- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1 | The Examine typed branch refused `used: 'blank'`, which D1 gives a value in force from a stale record (a count or same-item correction, D6) or an estimate `estimateShown` withdraws (`lot-fields.ts:767`) | `blank` allowed in that branch, `shown` still refused; the contract test's refusal is now a valid control citing D1; a `lotValues` stale case; the notes line on BI-071's `used` corrected                                                                                                                                                                                      |
+| N1 | `checkedOperator` returned before checking when `decision` was present                                                                                                                                     | Checked first against the closed union `{ via, value }` or `{ via: 'match', decision: 'new_part' }`; refusals for `{ via: 'edit', value: '5,000', decision: 'new_part' }` on quantity and `{ via: 'edit', decision: 'new_part' }` on MPN                                                                                                                                        |
+| N2 | A Match decision could give a drafted manufacturer name                                                                                                                                                    | Under `via: 'match'` the manufacturer must be `{ company_pk }`; refusal case added                                                                                                                                                                                                                                                                                              |
+| N3 | `lotValues` took `used` as a free input                                                                                                                                                                    | The `used` option is removed. The builder takes `settings` (the defaults unless given) and a per-slot `stale` flag. `used` is `valueOutcome`'s for Examine's field, told whether the operator gave it. It is rule 1's `accepted` for the operator's value with no Examine field, and `blank` for no value or a stale Examine value. `stale` without an Examine value is refused |
+| N4 | An override can show null on both sides (`{ unknown }` against `{ cleared }`)                                                                                                                              | Open item for task 5, beside the unset quantity                                                                                                                                                                                                                                                                                                                                 |
+| N5 | The blank slot's TS type makes `value` and `from` optional                                                                                                                                                 | Task 9 builds each brief slot through the schema check                                                                                                                                                                                                                                                                                                                          |
+| N6 | `LotValuesOptions` slot objects were open                                                                                                                                                                  | Closed with `additionalProperties: false`                                                                                                                                                                                                                                                                                                                                       |
+
+**Mutation checks.** Each was made on a backup copy, run, and restored from the backup:
+
+- Dropping the closed-union check fails the refusals test.
+- Dropping the Match manufacturer check fails it.
+- Ignoring `stale` fails the `lotValues` test.
+
+**Impact check**, by `grep -rn` over the repository outside `node_modules`:
+
+- `lotValues(`: only `contracts/src/testing/notices.ts` and its test, in `contracts`, `frontend` and `intake-server`.
+- `used:` in the builders' tests is gone from every `lotValues` call, so no caller passes the removed option.
+- `checkedOperator`: `checkedInput` and `operatorValue`, both in `notices.ts`.
+- `LOT_VALUE_SCHEMAS\|BriefValuesEntry`: `brief.ts` and `testing/notices.ts`. The generated files were regenerated.
+- `valueOutcome(`: `value-outcome.ts`, `value-outcome.test.ts`, `lot-fields.contract.test.ts`, `value-in-force.test.ts`, and now `testing/notices.ts`, which calls it without changing it.
+
+### Review round 4 (Opus subagent on `108384c77`)
+
+Two blocking and four non-blocking findings. Both blocking findings are the class of rounds 1 to 3 again, in the fixture builders:
+
+- **B1:** `agentField` set `editable` from `determined` and left `notImportable` empty, where `lotFields` marks a value Keep can't confirm `edit_refuses`.
+- **B2:** `stale` was given per slot, though staleness belongs to the whole facts record.
+
+**Decision (Mitch, 2026-12-23): remove the builders from PR-A.** They copied by hand what `lotFields` builds, so each round found another difference. Tasks 5 and 9 build their fixtures by running the real `lotFields` on schema-checked Capture and Examine inputs (tasks 5.2 and 9.2).
+
+**Removed:** `contracts/src/testing/notices.ts` and its test, their export in `testing/index.ts`, `TEST_IDS.proposal`, and two exports nothing else reads: `VALUE_USES` (`ValueUse` is a plain union again) and `LOT_VALUE_SCHEMAS` (now private to `brief.ts`).
+
+**Moved to `value-in-force.test.ts`**, because no other test covered them. The first two run the real `lotFields` and `operatorFactValue`:
+
+- an override of each of the four facts is compared in the record's form;
+- a packaging with its keys in another order is no override, beside a different seal that is one;
+- none, cleared and unknown give three references;
+- a stock selection left `unset` gives nothing, even over a set default.
+
+The other cases tested only the builders, or rules `value-in-force.test.ts` and the brief contract test already cover.
+
+**The non-blocking findings:**
+
+- **The operator branch of the `values` entry** took values Capture cannot hold. It now uses each field's own Capture schema. Refusals beside valid controls: a condition outside the list, a packaging kind of 51 characters, an operator seal of `unknown`, and a batch of 101 characters. `operatorFactValue` returns a Capture selection's value unchanged, so every value it can give passes; a test runs every condition, every seal, the longest texts, cleared and unknown through both.
+- **The typed Examine branch** takes `accepted` for a value Keep can't confirm. Accepted looseness, recorded in the `values` entry reading above.
+- **Two builder-only findings** (`checkedAgent` did not check the step; `agentField` always gave the Examine step) went away with the builders.
+
+**Mutation checks**, each restored from a backup: comparing an override's values without sorting keys fails the key-order case, and giving the operator branch Examine's typed schema fails the new refusals.
+
+**Impact check**, by `grep -rnE` over `contracts`, `frontend/src`, `intake-server/src`, `intake-server/tests`, `test-kit`, `tooling`, `e2e` and `docs`:
+
+- `overrideChange|lotValues\(|valueChange\(|agentField|operatorValue\(|testing/notices|TEST_IDS\.proposal|VALUE_USES`: no match is left.
+- `LOT_VALUE_SCHEMAS`: `brief.ts` only.
+- `BriefValuesEntry`: `brief.ts` and the generated files, which were regenerated. No server code builds the entry until task 9.
+- `StockPackaging|StockBatch|StockCondition` are read by the operator branch and otherwise unchanged, so Capture's own checks are unaffected.
+
+### Coordinator's adversarial pass before review round 5 (PR-A)
+
+- **Leftovers.** A search of contracts, intake-server, frontend, test-kit and tooling for the removed builders, their options and their constants finds nothing.
+- **Schema compile time.** "every contract schema compiles under the strict validator" timed out once on a loaded machine. Three alternating runs against `main` took 18.7 to 22.8 s here and 18.2 to 18.5 s there, against a 60 s limit, so the larger schemas are not the cause.
+- **The narrowed operator branch.** It takes Capture's own schemas, and `operatorFactValue` returns Capture's value unchanged, so it refuses nothing the server can hold.
+
+### Review round 5 (Opus subagent on `beae2ce75`)
+
+1 blocking and 3 non-blocking findings. The builder removal and the narrowed operator branch were verified, and the class of rounds 1 to 4 did not recur.
+
+- **B1: `ask` with `blocks_approval` failed as `tool_failed`.** `SessionStageAskArgs` is the live schema of every `/7` session's `ask`, so agents would have been offered the field at merge. `askOf` (`agents/tools/handlers.service.ts`) spreads it into the question, and the envelope's closed `SessionAskArgsV2` then refuses it as an infrastructure fault.
+- **N1: `relies_on.values` had the same cause.** It is part of the live `propose` arguments and would have been stored unchecked until task 9.
+- **N2: the impact check for `blocks_approval` was wrong.** It searched for the field's name, which neither a spread nor a published schema shows. It is marked where it stands.
+- **N3: D12 said `blocks_approval: true`.** It now says a boolean, `false` meaning absent.
+
+**The rule:** a field on a live tool's input lands with the code that reads it. Both fields left PR-A: `blocks_approval` is task 3's and `relies_on.values` task 9's, each with its cases. The readings above still give their shapes.
+
+**Impact check,** by schema, not field name. Of the schemas PR-A extends:
+
+- `SessionStageAskArgs` and `ProcessingReliance` were live inputs, and match `main` again.
+- `RevisionChange`, `BriefEntry` and `SessionToolResult` are written by the server.
+- `SessionFlagArgs` belongs to a tool no session is offered until task 3.
+
+### Review round 6 (Opus subagent on `62219141a`)
+
+No blocking findings, so the loop stops. The reviewer compared all 21 published tool schemas with `main` and found them identical. Its 3 non-blocking findings were fixed in the plan:
+
+- **Task 9 left out the field it now owns.** Its scope and 9.3 name `relies_on.values`.
+- **Task 1 claimed shapes it no longer delivers.** Its map row, acceptance and 1.3 are corrected.
+- **A blocking `ask` matched to an earlier, non-blocking question lost its mark** (D12, unbuilt). D12 now marks the open question as blocking, and task 3 has the cases.
+
+### After review: the unit-test time budget (PR-A)
+
+CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a unit file. Eight of its tests build checked Examine and Capture inputs, which compiles the contract schemas, so they are contract tests. They moved unchanged to `value-in-force.contract.test.ts`. The same 28 tests run, and the budget is unchanged.
+
 ## Open items
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
@@ -292,3 +531,11 @@ No blocking findings, so the review loop stops here. All 8 non-blocking findings
 - The history wording found above, as a candidate known issue.
 
 - BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
+
+- From task 1.1: for an agent lot inheriting its estimate, a same-item mark that moves `lot.estimated_quantity` withdraws the agent quantity from `lotFields` until the lead republishes, so a quantity in force read through `lotFields` would change its reference (Implementation (PR-A) above). Tasks 5 and 9 must read the facts value in force without that withdrawal, or the plan must accept the extra notice; raise with Mitch if the design changes.
+
+- From review round 1 (N6), for task 5: an operator lot whose quantity is explicitly `unset` gives the operator value `{ cleared: true }`, since BI-071's `quantityGiven` (now `heldQuantity`) counts it as given. Once `valueOverride` is wired, the lead would be told of an override to "(none)". Task 5 decides whether that is intended, or treats `unset` as not given for overrides in the one helper.
+
+- From review round 3 (N4), for task 5: an override can show null on both sides, Examine's `{ unknown }` against the operator's `{ cleared }`. The server's wording function must say "cleared" or "marked unknown" rather than null.
+
+- From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
