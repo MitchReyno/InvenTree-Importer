@@ -40,8 +40,8 @@ export async function readBoundedBody(
   } finally {
     cancelTimer()
     if (!complete) {
-      // A body that failed rejects its cancel too; the first failure is the one to report.
-      await reader.cancel().catch(() => undefined)
+      // Not awaited: a cancel may never settle, and one that fails must not hide why it stopped.
+      void reader.cancel().catch(() => undefined)
     }
     reader.releaseLock()
   }

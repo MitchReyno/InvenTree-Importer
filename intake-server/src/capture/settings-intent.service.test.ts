@@ -65,7 +65,7 @@ const supplier = (pk: string) => ({
   reference: {
     model: 'company' as const,
     pk,
-    observation_id: testId('f', 2),
+    observation_id: testId('f', Number(pk)),
     target_context_id: CONTEXT,
   },
 })
@@ -166,7 +166,7 @@ function settings({ manufacturer }: { manufacturer?: string } = {}) {
       match: /select "mapping" from "capture_observation"/,
       reply: (values) =>
         ['7', '8']
-          .filter((pk) => owned(values, testId('f', 2)) && values.includes(pk))
+          .filter((pk) => owned(values, testId('f', Number(pk))) && values.includes(pk))
           .map((pk) => [{ kind: 'company', supplier: pk === '7', manufacturer: true }]),
     },
     // Only version c1 of evidence c9 is a retained image.
@@ -281,7 +281,7 @@ describe('settings-intent.service', () => {
     const logo = { evidence_id: testId('c', 9), version_id: testId('c', 2) }
     const elsewhere = { evidence_id: testId('c', 8), version_id: testId('c', 1) }
     const unseen = supplier('7')
-    unseen.reference.observation_id = testId('f', 9)
+    unseen.reference.observation_id = testId('f', 10)
     const cases: [Change, string][] = [
       [withSupplier(unseen), 'invalid_supplier_reference'],
       [change({ drafts: [company('Acme'), company('Beta')] }), 'duplicate_reference_draft'],

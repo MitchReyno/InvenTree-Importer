@@ -22,6 +22,8 @@ const supplier = {
   target_context_id: CONTEXT,
 }
 
+const OBSERVED = [supplier.observation_id, owner.batchId, owner.targetId, CONTEXT, supplier.pk]
+
 const context = (fields: object = {}) =>
   ({
     supplier: { mode: 'inherit' },
@@ -30,8 +32,8 @@ const context = (fields: object = {}) =>
     ...fields,
   }) as CaptureLotContextDto
 
-/** The context table, and the mapping company 7 was observed with. */
-function store(mapping: unknown = { kind: 'company', supplier: true }) {
+/** The context table, and the mapping company 7 was observed with, by its complete reference. */
+function store(mapping: unknown = { kind: 'company', supplier: true, manufacturer: false }) {
   const written: Record<string, unknown>[] = []
   const { pool } = fakePool([
     {
@@ -44,7 +46,7 @@ function store(mapping: unknown = { kind: 'company', supplier: true }) {
     },
     {
       match: 'from "capture_observation"',
-      reply: () => (mapping === undefined ? [] : [[mapping]]),
+      reply: (values) => (OBSERVED.every((value) => values.includes(value)) ? [[mapping]] : []),
     },
   ])
   const client = pool as unknown as PoolClient
@@ -92,12 +94,17 @@ describe('context.service', () => {
   test('a supplier must have been observed here as one', async () => {
     const chosen = context({ supplier: { mode: 'set', value: supplier } })
     for (const mapping of [
-      { kind: 'company', supplier: false },
-      { kind: 'company' },
-      { kind: 'location', supplier: true },
+      { kind: 'company', supplier: false, manufacturer: true },
+      { kind: 'part' },
       null,
     ]) {
       await expect(store(mapping).retain(chosen), JSON.stringify(mapping)).rejects.toMatchObject({
+        code: 'invalid_supplier_reference',
+      })
+    }
+    for (const change of [{ pk: '8' }, { observation_id: testId('f', 2) }]) {
+      const unseen = context({ supplier: { mode: 'set', value: { ...supplier, ...change } } })
+      await expect(store().retain(unseen)).rejects.toMatchObject({
         code: 'invalid_supplier_reference',
       })
     }

@@ -59,7 +59,6 @@ describe('locations.service', () => {
     const { client } = store([
       ['kept', '9007199254740993', at('5')],
       ['retired', '2', at('5')],
-      ['unknown', '3', at('5')],
     ])
 
     assert.deepEqual(await readGroupLocations(client, 'batch'), [

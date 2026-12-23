@@ -32,7 +32,7 @@ const snapshot = {
   lots: LOTS.map((id, index) => ({ id, part_subject_id: PARTS[index] })),
 } as unknown as CaptureSnapshotDto
 
-/** Both lots' material, with the file selected as each one's Part attachment. */
+/** Both lots' media, with the file selected as each one's Part attachment. */
 function material(...files: (MediaInputVersion | undefined)[]) {
   const inputs = files.flatMap((file, index) => {
     const subject = PARTS[index]!
@@ -45,10 +45,7 @@ function material(...files: (MediaInputVersion | undefined)[]) {
         ]
       : []
   }) as [string, ReturnType<typeof mediaInputs>][]
-  return {
-    effects: LOTS.map((lot_id) => ({ lot_id, part_id: '9' })),
-    mediaInputs: new Map(inputs),
-  } as unknown as ManualMaterial
+  return { mediaInputs: new Map(inputs) } as unknown as ManualMaterial
 }
 
 type Target = NonNullable<StageFacts['target']>
@@ -91,11 +88,15 @@ async function plan(
         }),
     },
   ])
+  const effects = lots.map((lot, index) => ({
+    lot_id: LOTS[index]!,
+    part_id: lot.target?.pk ?? null,
+  }))
   const scope = await stageScope(
     pool as unknown as PoolClient,
     { mediaEnabled: false } as ManualConfig,
     snapshot,
-    material(...files),
+    { ...material(...files), effects } as unknown as ManualMaterial,
     [],
     new Map(lots.map((lot, index) => [LOTS[index]!, lot])),
     capable,
