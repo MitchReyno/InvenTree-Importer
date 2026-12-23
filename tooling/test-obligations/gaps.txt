@@ -417,7 +417,6 @@ intake-server/src/agents/shared-vm/credentials/api-key.ts unit-test
 intake-server/src/agents/shared-vm/rollback-main.ts unit-test
 intake-server/src/agents/shared-vm/tool-worker.ts unit-test
 intake-server/src/agents/shared-vm/turns/native-turn.ts unit-test
-intake-server/src/agents/shared-vm/turns/worker-turn.ts unit-test
 intake-server/src/agents/tools/activity.service.ts unit-test
 intake-server/src/agents/tools/capability.service.ts unit-test
 intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
