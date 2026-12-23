@@ -20,7 +20,7 @@ All of them run in the `local` tier. A source file with logic has a unit test be
 
 The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` and `integration`, listed in `tooling/test-placement/node-projects.cjs`. The placement guard is on in `unit` and `policy`.
 
-One slow case has a file of its own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues` for the contracts in its `ISSUE_CONTRACTS` list.
+One slow case has a file of its own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
 It is the `deep` project, which has a 15-minute deadline in place of the others' 60 seconds and runs its worker with `--max-opt=1`.
 `test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands.
 A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.contract`, so no other kind can be deep. The corpus helpers it shares with `validation-schemas.contract.test.ts` are in `tests/support/schema-corpus.ts`.
@@ -66,4 +66,5 @@ A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.cont
 - **Continuation vectors** (`vectors/continuation.ts`) list the continuation the server sends for each view a frontend fixture uses.
   `continuationFor` throws on a view with no row; add the row, and `intake-server/src/agents/session/continuation.service.vectors.test.ts` checks it against `decideContinuation`.
   Lot-group cases stay hand-set in the frontend.
+- **Refused proposals** (`refused-proposals.ts`) are the four `propose` calls one live Examine turn made without seeing the field shapes. `followRefusal` does only what a refusal says, so a test can show that following each reply reaches an accepted proposal.
 - **`clientOperation`** gives the contracts the generated client checks for a route, and **`successStatus`** its declared success status; a unit test checks the status table against `generated/openapi.json`. The frontend's fake transport uses both.

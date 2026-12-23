@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { validate } from '@invimport/contracts'
+import { schemas, validate } from '@invimport/contracts'
 import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
@@ -514,6 +514,34 @@ describe('stage-profile', () => {
         assert.strictEqual(refused.error, 'tool_failed')
       }
       assert.strictEqual((await call(researcher, 'read_guide', { section: 'logos' })).ok, true)
+    })
+  })
+
+  test('a stage session’s propose description writes out every source kind a proposal may rely on', async (t) => {
+    const { fixture, deps, leadAttempt } = await formedBatch(t, { stageInputs: true })
+    const token = await running(fixture, leadAttempt)
+    await withClients(async (open) => {
+      const { tools } = await (await open(deps.toolUrl, token)).listTools()
+      const { description = '' } = tools.find((tool) => tool.name === 'propose')!
+      const written = [...description.matchAll(/\{"kind":"(\w+)"([^}]*)\}/g)]
+        .filter(([, kind]) => kind !== 'web_page')
+        .map(([, kind, rest]) => [
+          kind,
+          ['kind', ...[...rest.matchAll(/"(\w+)":/g)].map(([, field]) => field)].sort(),
+        ])
+      const accepted = schemas.ProcessingReliance.properties.sources.items.anyOf.map((source) => [
+        source.properties.kind.const,
+        [...source.required].sort(),
+      ])
+      assert.deepEqual(written.sort(), accepted.sort())
+      // What the handler refuses, or takes, beyond the examples' shapes.
+      for (const rule of [
+        'an earlier one of yours or, in Research, the identity in your brief',
+        'No output relies on a facts proposal, and examine-facts/1 relies on no proposal at all',
+        'a delivered photo or note, written the same way, or for Research a web page',
+      ]) {
+        assert.ok(description.includes(rule), rule)
+      }
     })
   })
 
