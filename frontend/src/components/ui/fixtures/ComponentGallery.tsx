@@ -306,7 +306,7 @@ export function ComponentGallery() {
             <AiMark size="sm" />
             <AiMark />
             <AiMark size="lg" />
-            <AiMark size="sm">Ask Inventory about this match</AiMark>
+            <AiMark size="sm">Ask Research about this value</AiMark>
             <b>
               <AiMark>Agent sessions</AiMark>
             </b>
@@ -359,7 +359,7 @@ export function ComponentGallery() {
               { label: 'Examine', state: 'done' },
               { label: 'Research', state: 'working', fraction: 0.58 },
               { label: 'Images', state: 'paused', fraction: 0.75 },
-              { label: 'Inventory', state: 'queued', fraction: 0 },
+              { label: 'Import', state: 'queued', fraction: 0 },
             ]}
           />
           <ProgressSegments
@@ -368,7 +368,7 @@ export function ComponentGallery() {
               { label: 'Examine', state: 'waiting_for_you' },
               { label: 'Research', state: 'working' },
               { label: 'Images', state: 'failed' },
-              { label: 'Inventory', state: 'not_started' },
+              { label: 'Import', state: 'not_started' },
             ]}
           />
         </Section>

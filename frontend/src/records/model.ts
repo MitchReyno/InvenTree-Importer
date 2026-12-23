@@ -35,7 +35,6 @@ export const STEP_LABELS: Record<string, string> = {
   examine: 'Examine',
   research: 'Research',
   images: 'Images',
-  inventory: 'Inventory',
   context: 'Capture context',
 }
 

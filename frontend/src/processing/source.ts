@@ -16,13 +16,12 @@ import { processingStepFor } from '#/navigation/batch-route'
 
 type Job = ProcessingSnapshotDto['jobs'][number]
 
-export type WorkStep = 'examine' | 'research' | 'images' | 'inventory'
+export type WorkStep = 'examine' | 'research' | 'images'
 
 export const WORK_STEPS: { step: WorkStep; label: string }[] = [
   { step: 'examine', label: 'Examine' },
   { step: 'research', label: 'Research' },
   { step: 'images', label: 'Images' },
-  { step: 'inventory', label: 'Inventory' },
 ]
 
 /**

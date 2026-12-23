@@ -591,11 +591,10 @@ describe('LocationProposal', () => {
         disabled={false}
         reportFor={reportFor}
         ask={ask}
-        pipeline="match"
       />,
       { commands: { observe } },
     )
-    expect(screen.queryByRole('textbox', { name: /Message Inventory|Ask Inventory/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /^Message |^Ask / })).toBeNull()
     expect(screen.getByText(/proposed from RES-0144’s existing stock/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Confirm for Crystal tray' }))
     expect(observe).toHaveBeenCalledWith('location', '44', context)
@@ -622,7 +621,6 @@ describe('LocationProposal', () => {
         save={save}
         disabled={false}
         reportFor={reportFor}
-        pipeline="match"
       />,
       { commands: { observe: async () => null } },
     )

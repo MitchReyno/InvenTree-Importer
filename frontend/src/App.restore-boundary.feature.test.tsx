@@ -313,7 +313,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   // event each (`startProcessing` in `processing/jobs/jobs.service.ts`, `runSessionTurn` in
   // `agents/session/session-runner.service.ts`). The server runs the synthetic session profile on
   // its bridge route, which seals `/6` inputs (`configuredInputVersion` in
-  // `processing/stage-policy.service.ts`), so the batch has no Match step; with no photo it has no
+  // `processing/stage-policy.service.ts`), so its reads carry no Match work; with no photo it has no
   // Examine lead either (`selectExamineCandidates` in
   // `processing/attempts/attempt-state.repository.ts`).
   const origin: CaptureOrigin = {

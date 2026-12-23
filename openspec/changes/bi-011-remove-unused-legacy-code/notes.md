@@ -570,6 +570,33 @@ Counts and outcomes per round are on the PR.
 - **Before round 8.** Ran the seeded test on 60,000 seeds. One showed that a researched lot sent back to Match was not counted, as `main` counts it; now it is.
 - **Lot waiting for a choice (round 8).** A paused batch whose lot was answered "Something else" now counts too. The seeded neighbours are built from lots, so their counts are ones the server sends.
 
+## PR-E derivation (task 5.1)
+
+Searched `frontend`, `e2e` and the guides for `inventory` as a step or stage, `pipeline`, `match_batches`, the `/5` to `/7` names and "brief", then removed the union members and followed the type errors.
+
+| Site                                                                                                             | Outcome                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ProcessingInventory.tsx`, its session drawer, the two banners that pointed between Inventory and Match          | Removed                                                                                                                                          |
+| `inventory` in the step, stage and view unions, the header rows, the lot table, the step tabs and the inbox line | Removed. Match is always the fifth tab                                                                                                           |
+| The Start request's `inventory`                                                                                  | Removed. The fingerprint and retry key are unchanged                                                                                             |
+| Locations' ask box                                                                                               | Removed with its `pipeline` prop. The other records keep theirs                                                                                  |
+| `pipeline` gates on field questions and Examine's records                                                        | Removed: every configuration seals `/7`, a setup without a runner included. The reads now start with the page instead of after Processing's read |
+| `pipeline` in the stored Processing snapshot                                                                     | Removed. Nothing read it                                                                                                                         |
+| Catalogue rows in `ProposalDetails.tsx`                                                                          | Removed. Only `/5` and `/6` proposals have a `catalogue`                                                                                         |
+| Web pages in `ProcessingSources.tsx`                                                                             | Keep: Research proposals cite them too                                                                                                           |
+| Examine's and the job card's "Candidate" lines                                                                   | Keep: they show a `/7` identity that names nothing                                                                                               |
+| Inventory in Settings' model picker                                                                              | Keep until PR-O                                                                                                                                  |
+| Import runs' `inventory` segment                                                                                 | Keep: another meaning                                                                                                                            |
+| `activity-words.ts`, and `steps.inventory` in fixtures                                                           | Keep until PR-G: the contract still requires them                                                                                                |
+
+- **Tests.** The session drawer and stepped question tests used Inventory only as a step with a session, so they now run on Research. Tests of the earlier pipeline are gone.
+- **RED.** The Start stages, the batch header's step tabs and the old `/processing/inventory` link failed first.
+- **[#790](https://github.com/MitchReyno/InvenTree-Importer/issues/790).** The routes journey left Match out because only a `/7` batch showed it. Every batch shows it now, so the journey opens it against the real server.
+- **Left for PR-G.** Listed under its traps in `tasks.md`.
+- **Core flows: `processing-start`, `workflow-status`.** `ProcessingWorkspace.commands.test.tsx` and `ActivityPopover.test.tsx`.
+- **Archived BI-022 notes.** A formatter renumbered the findings of its rounds 6 and 10, so later references named the wrong ones. They are bullets now, with their original numbers.
+- **Before round 1.** Traced old Inventory step, question and session links through the route parser: each opens on Overview, where a missing question says so. Checked the header with no counts, no jobs and only a session. Checked the tabs before the attention read arrives: they show Match at once, where they used to show Inventory first. Read each caller of the removed gates for a client with no field-question or record read, and for a failed Processing read. Searched for frontend readers of `pipeline` and `match_batches`: none are left. Ran the browser journeys. Nothing further found.
+
 ## Open items
 
 - None. #1156, listed here before, is fixed.
