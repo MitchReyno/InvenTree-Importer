@@ -104,7 +104,7 @@ There is no partial access. A superuser passes, as in InvenTree.
 
 A `denied` result takes effect at once and ends the grace period.
 
-T11 also asked for a check of the user at dispatch and before each write. With PM-1's recommendation the write isn't made with the user's authority, so approval is the last point where it decides anything. A permission lost between approval and dispatch doesn't stop that run. The follow-up in "Risks" owns this limit.
+T11 also asked for a check of the user at dispatch and before each write. Under PM-1 the write isn't made with the user's authority, so approval is the last point where it decides anything. A permission lost between approval and dispatch doesn't stop that run. The follow-up in "Risks" owns this limit.
 
 ### The gate refuses by default
 
@@ -183,7 +183,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 ## Risks and open decisions
 
 - **Experimental provider.** An InvenTree upgrade could change or remove it. The task 1 checks stay as a repeatable script to run before an upgrade.
-- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. If PM-1 is accepted, a follow-up change for delegated writes is created before this one is archived, and it owns the check at dispatch.
+- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. A follow-up change for delegated writes is created before this one is archived, and it owns the check at dispatch.
 - **Endpoints with their own permission classes.** Scopes may not limit them as expected. Task 1 lists each endpoint the app reads and what it enforces.
 - **A lost refresh response** costs a sign-in. This is accepted.
-- **Decisions PM-1 to PM-5** are written here and in the specs as recommended. A different answer updates both before the task it affects. They are in the [proposal](proposal.md#open-decisions-and-assumptions).
+- **PM-5 is open** until task 1 has results. Mitch accepted PM-1 to PM-4 as written here. All five are in the [proposal](proposal.md#open-decisions-and-assumptions).

@@ -96,14 +96,14 @@ None. The behavior extends `access-identity`.
 
 ## Open decisions and assumptions
 
-These need Mitch's decision before the task named.
+Mitch accepted the recommendations for PM-1 to PM-4 on 2026-12-24. PM-5 stays open until task 1 has results.
 
-| ID   | Question                                                    | Recommendation                                                                                                                                                                          | Before |
-| ---- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| PM-1 | Do approved writes use the signed-in user's own token?      | Not in this change. Keep the designated writer, and record who approved. T11 wanted no service account, but delegated writes would change the write credential `bi-042` has just proven | Task 3 |
-| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except approvals. Then block until a check succeeds                                                                        | Task 3 |
-| PM-3 | How long does a session last?                               | 12 hours idle, 7 days in total                                                                                                                                                          | Task 2 |
-| PM-4 | May the session row be ours instead of a library's?         | Yes, for the reason above                                                                                                                                                               | Task 2 |
-| PM-5 | What if task 1 shows the provider doesn't work well enough? | Stop and decide then. No fallback to passwords or to the development key                                                                                                                | Task 2 |
+| ID   | Question                                                    | Decision (PM-5: recommendation)                                                                                                                                                         | Needed before |
+| ---- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| PM-1 | Do approved writes use the signed-in user's own token?      | Not in this change. Keep the designated writer, and record who approved. T11 wanted no service account, but delegated writes would change the write credential `bi-042` has just proven | Task 3        |
+| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except approvals. Then block until a check succeeds                                                                        | Task 3        |
+| PM-3 | How long does a session last?                               | 12 hours idle, 7 days in total                                                                                                                                                          | Task 2        |
+| PM-4 | May the session row be ours instead of a library's?         | Yes, for the reason above                                                                                                                                                               | Task 2        |
+| PM-5 | What if task 1 shows the provider doesn't work well enough? | Stop and decide then. No fallback to passwords or to the development key                                                                                                                | Task 2        |
 
 Assumptions: one owner, one InvenTree, and InvenTree 1.5.0 or a later version that passes the task 1 checks.

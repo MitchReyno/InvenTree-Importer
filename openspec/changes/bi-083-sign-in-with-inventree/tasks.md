@@ -14,14 +14,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type                   | Outcome                                                   | Prerequisites               |
-| ---- | ---------------------- | --------------------------------------------------------- | --------------------------- |
-| 1    | Investigation, tooling | InvenTree's provider is proved, or the change stops       | None                        |
-| 2    | Behavior               | Sign-in creates a session for the configured owner only   | Task 1; PM-3, PM-4 and PM-5 |
-| 3    | Behavior               | No workspace data or approval without a granted check     | Task 2; PM-1 and PM-2       |
-| 4    | Behavior               | The operator can sign in, recover and sign out in the app | Task 3                      |
-| 5    | Tooling, documentation | The mode can be set up, run locally and restored          | Task 4                      |
-| 6    | Sync and archive       | Specs synced and change archived                          | Every other PR merged       |
+| Task | Type                   | Outcome                                                   | Prerequisites         |
+| ---- | ---------------------- | --------------------------------------------------------- | --------------------- |
+| 1    | Investigation, tooling | InvenTree's provider is proved, or the change stops       | None                  |
+| 2    | Behavior               | Sign-in creates a session for the configured owner only   | Task 1; PM-5          |
+| 3    | Behavior               | No workspace data or approval without a granted check     | Task 2                |
+| 4    | Behavior               | The operator can sign in, recover and sign out in the app | Task 3                |
+| 5    | Tooling, documentation | The mode can be set up, run locally and restored          | Task 4                |
+| 6    | Sync and archive       | Specs synced and change archived                          | Every other PR merged |
 
 ## PR delivery map
 
@@ -73,7 +73,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: a new `intake-server/src/access` module with its service, repositories and routes; the migration; the session contracts; bootstrap's access states, with `permission_gate: not_checked` replacing `deferred_T11` in development-key mode; `INTAKE_ACCESS_MODE` and its settings. Startup refuses `inventree-login` outside tests.
 
-- Prerequisites: PR-A merged, and decisions PM-3, PM-4 and PM-5.
+- Prerequisites: PR-A merged, and decision PM-5.
 
 - Acceptance: "Sign in with InvenTree", "Only the configured owner may sign in", "Sessions expire and can be ended" and "Sign-in secrets stay on the server".
 
@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the access check; gate routes by default in `api/server.ts`; check afresh before approval; tie live connections to sessions.
 
-- Prerequisites: PR-B merged, and decisions PM-1 and PM-2. If `bi-028` has a live-channel PR open, whichever merges second adapts.
+- Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
 - Acceptance: "Permissions checked before workspace data", "Access refusals name their cause", "Access is rechecked while a session is open", "Approval checks the approver's access" and "Live connections end with the session".
 
@@ -173,7 +173,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.4 Do the walkthrough: sign in, approve, lose a role, stop InvenTree, expire, sign out and restore.
 
-- [ ] 5.5 If PM-1 was accepted, create the follow-up change for writing as the signed-in user, and link it here.
+- [ ] 5.5 Create the follow-up change for writing as the signed-in user, and link it here.
 
 ## 6. Sync specs and archive
 
