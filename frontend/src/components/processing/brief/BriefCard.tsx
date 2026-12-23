@@ -33,7 +33,7 @@ function briefQueryKey(
 }
 
 /**
- * The brief a `/7` attempt started from, as the first item after its divider. Collapsed, it
+ * The brief an attempt started from, as the first item after its divider. Collapsed, it
  * summarises the brief from the counts it was sealed with, which the history page carries;
  * its entries are read only when the operator opens it, and read again each time they do. Live
  * updates don't re-read an open brief; evidence removed while it is open shows gone when it is

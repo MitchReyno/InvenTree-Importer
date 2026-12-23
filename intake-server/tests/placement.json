@@ -18,10 +18,22 @@
     "why": "seeds the PostgreSQL inventory fake and asserts what it serves for Match lists and single reads, its recorded requests, its read fault and that it creates no tables uninitialised; the real transport and matchReader only carry the reads"
   },
   {
+    "file": "tests/media/decoder-samples.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/decoder-samples.ts",
+    "why": "both cases call completeSummary from tests/support/decoder-samples.ts and assert when a decode summary is complete or incomplete"
+  },
+  {
     "file": "tests/media/host-decoder-launcher.functional.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/host-decoder.ts",
-    "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor, install/restore and decode summary from tests/support/host-decoder.ts, plus the process-group helpers; the src media modules only carry decodes through it"
+    "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor and install/restore from tests/support/host-decoder.ts; the src media modules only carry decodes through it"
+  },
+  {
+    "file": "tests/media/process-group.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/support/process-group.ts",
+    "why": "the case calls checkedProcessGroup from tests/support/process-group.ts and asserts valid and refused process group IDs"
   },
   {
     "file": "tests/operations/dead-state-migration.integration.test.ts",
@@ -93,7 +105,13 @@
     "file": "tests/agents/agent-effort.functional.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
-    "why": "cases assert saveAgentSettings and readAgentSettings for efforts, the effort createSessionAttempt and startProcessing seal into the input, and the effort a session turn records"
+    "why": "cases run native CLI turns through runSessionTurn and assert the effort passed to the provider and recorded on the session (agents) and read back from the Processing history route (processing)"
+  },
+  {
+    "file": "tests/agents/agent-effort.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["agents", "processing"],
+    "why": "cases assert saveAgentSettings and readAgentSettings for efforts (agents), the effort createSessionAttempt seals into the input (processing), and synthetic runSessionTurn recording no effort in Processing history"
   },
   {
     "file": "tests/agents/agent-session-rows.integration.test.ts",
@@ -309,6 +327,12 @@
     "why": "every case calls startupOwner from the support module and asserts its release order and deadline handling"
   },
   {
+    "file": "tests/dev/mock-catalogue.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/mock-catalogue.ts",
+    "why": "cases seed the dev mock's Part as fake-main does and assert that a lot on it is prepared and applied, that Match's list then holds the stock, and that seeding again keeps the Part's image; the src modules only carry the journey"
+  },
+  {
     "file": "tests/dev/tooling.functional.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/scripts/dev-services.cjs",
@@ -385,6 +409,12 @@
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0",
     "why": "every case reads recorded /5 sequences through support/inventree-recordings.ts and asserts what the recorded server replied; no src module is used"
+  },
+  {
+    "file": "tests/inventory/inventree-1.5.0-pickers.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.5.0-pickers.ts",
+    "why": "cases replay the recorded location and supplier lists and reads against the fake's /4 and /5 behaviours and check its 404s, refusals and word splitting; catalogueReader and the transport only carry the searches"
   },
   {
     "file": "tests/inventory/inventree-1.5.0-recordings.test.ts",
@@ -546,7 +576,7 @@
     "file": "tests/processing/stage-preparation.functional.test.ts",
     "reason": "cross-area",
     "areas": ["review", "execution"],
-    "why": "cases prepare over the review routes and assert blocked issues, pages and replays (review); about a dozen also approve, run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
+    "why": "cases prepare and approve over the review routes (review), run executeManualDispatch and assert the uploads, links and creates the fake inventory received (execution). The match functions only settle Match as setup"
   },
   {
     "file": "tests/processing/host-stage-profile.integration.test.ts",
@@ -589,5 +619,11 @@
     "reason": "outside-src",
     "subject": "test-kit/src/owned.ts",
     "why": "every case calls ownedResources or stoppable from @invimport/test-kit/owned and asserts release order and child stopping"
+  },
+  {
+    "file": "tests/review/manual-review-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0004_manual_review.sql",
+    "why": "the case applies migrations/0004_manual_review.sql directly to an isolated database and asserts native capture identity backfill and conflict rejection"
   }
 ]

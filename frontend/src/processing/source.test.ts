@@ -73,7 +73,7 @@ describe('retainedJobsSource', () => {
         job(3, 'examine', 'failed'),
         job(4, 'research', 'waiting_for_user'),
         job(5, 'images', 'queued'),
-        job(6, 'inventory', 'interrupted'),
+        job(6, 'images', 'interrupted'),
       ]),
       subjects,
       lots,
@@ -81,8 +81,7 @@ describe('retainedJobsSource', () => {
 
     expect(source.jobsOn('examine').map((item) => item.id)).toEqual([id(1), id(2), id(3)])
     expect(source.jobsOn('research').map((item) => item.id)).toEqual([id(4)])
-    expect(source.jobsOn('images').map((item) => item.id)).toEqual([id(5)])
-    expect(source.jobsOn('inventory').map((item) => item.id)).toEqual([id(6)])
+    expect(source.jobsOn('images').map((item) => item.id)).toEqual([id(5), id(6)])
     expect(source.steps.find((step) => step.step === 'examine')).toMatchObject({
       jobs: 3,
       ready: 1,
@@ -91,7 +90,8 @@ describe('retainedJobsSource', () => {
     })
     expect(source.steps.find((step) => step.step === 'research')).toMatchObject({ waiting: 1 })
     // An interrupted job waits for the operator's message or fresh session; it hasn't failed.
-    expect(source.steps.find((step) => step.step === 'inventory')).toMatchObject({
+    expect(source.steps.find((step) => step.step === 'images')).toMatchObject({
+      queued: 1,
       waiting: 1,
       failed: 0,
     })
@@ -288,7 +288,6 @@ describe('retainedJobsSource', () => {
     expect(source.steps.filter((step) => step.jobs === 0).map((step) => step.step)).toEqual([
       'research',
       'images',
-      'inventory',
     ])
   })
 })

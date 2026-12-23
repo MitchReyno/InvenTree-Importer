@@ -16,7 +16,6 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
   const state = {
     /** The batches with something waiting, and whether it is a question. */
     waiting: [] as { batch_id: string; asks: boolean }[],
-    limit: 0,
   }
   const fake = await fakeProcessingRead({
     ...setup,
@@ -24,10 +23,7 @@ async function world(setup?: Parameters<typeof fakeProcessingRead>[0]) {
       // `selectWaitingBatches`, the operator's questions first
       {
         match: 'bool_or(w.asks) AS asks',
-        reply: ([, , , , , open, limit]) => {
-          state.limit = Number(limit)
-          return state.waiting.filter(({ batch_id }) => batch_id !== open)
-        },
+        reply: ([, , , , , open]) => state.waiting.filter(({ batch_id }) => batch_id !== open),
       },
     ],
   })
@@ -109,7 +105,7 @@ describe('processing.service', () => {
     assert.strictEqual(job(THIRD.job)!.state, 'unclaimed')
   })
 
-  test('a paused batch is counted last, and one counted already is not again', async () => {
+  test('a paused batch is counted, and one counted already is not again', async () => {
     const { facts, seen, work } = await world()
     facts.paused = true
     seen.waiting = [{ batch_id: BATCH, asks: true }]

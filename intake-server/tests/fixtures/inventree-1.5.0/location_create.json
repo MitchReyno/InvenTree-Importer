@@ -1,0 +1,52 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.5.0 (API 530, tooling/inventree-dev's image and bootstrap accounts, its own database) on 2026-12-23 UTC for #1140 and #1141. The origin is replaced by http://inventree.test; no tokens appear. The app's create, in the Drawer 2 of location_read.json, with the parent as text. The reply is whole.",
+  "name": "location_create",
+  "request": {
+    "method": "POST",
+    "path": "/api/stock/location/",
+    "token": "writer",
+    "body": {
+      "name": "Tray",
+      "description": "Loose parts",
+      "parent": "2"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "pk": 6,
+      "barcode_hash": "",
+      "name": "Tray",
+      "level": 2,
+      "description": "Loose parts",
+      "parent": 2,
+      "pathstring": "Bench/Drawer 2/Tray",
+      "owner": null,
+      "icon": "",
+      "custom_icon": null,
+      "structural": false,
+      "external": false,
+      "location_type": null,
+      "location_type_detail": null,
+      "path": [
+        {
+          "pk": 1,
+          "name": "Bench",
+          "icon": ""
+        },
+        {
+          "pk": 2,
+          "name": "Drawer 2",
+          "icon": ""
+        },
+        {
+          "pk": 6,
+          "name": "Tray",
+          "icon": ""
+        }
+      ],
+      "parameters": [],
+      "tags": []
+    }
+  }
+}

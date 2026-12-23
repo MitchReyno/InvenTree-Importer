@@ -89,7 +89,7 @@ function retainedApi(activityAvailable: boolean) {
         target_id: fixtureScope.targetId,
         target_context_id: fixtureScope.targetContextId,
         mutation_enabled: false,
-        permission_gate: 'deferred_T11',
+        permission_gate: 'not_checked',
         csrf_token: 'a'.repeat(64),
         history_id: fixtureHistory,
       })

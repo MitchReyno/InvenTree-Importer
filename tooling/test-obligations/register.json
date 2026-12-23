@@ -71,6 +71,31 @@
       "test": "contracts/src/client.integration.test.ts"
     },
     {
+      "file": "intake-server/src/access/grants.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/identities.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/logins.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/sessions.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/sign-in.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-continuation-groups.integration.test.ts"
@@ -89,6 +114,11 @@
       "file": "intake-server/src/agents/tools/session-envelope.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-tools.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/inventory/credential-store.ts",
+      "kind": "functional-test",
+      "test": "intake-server/src/inventory/inventory-credential.functional.test.ts"
     },
     {
       "file": "intake-server/src/live/routes.ts",
@@ -218,8 +248,9 @@
       "process": false,
       "server": [
         "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/manual.integration.test.ts",
         "intake-server/src/review/routes.preparation-tree.integration.test.ts",
-        "intake-server/tests/processing/stage-preparation.functional.test.ts"
+        "intake-server/src/review/stage-preparation.integration.test.ts"
       ],
       "ui": ["e2e/journeys/review-apply.spec.ts"]
     },
@@ -353,6 +384,7 @@
       "process": true,
       "server": [
         "intake-server/src/operations/operations.functional.test.ts",
+        "intake-server/src/operations/readiness.integration.test.ts",
         "intake-server/tests/operations/operations-recovery.functional.test.ts"
       ]
     },
@@ -494,7 +526,8 @@
       "process": false,
       "server": [
         "intake-server/src/capture/capture-catalogue.integration.test.ts",
-        "intake-server/src/review/manual.functional.test.ts"
+        "intake-server/src/review/manual.functional.test.ts",
+        "intake-server/src/review/manual.integration.test.ts"
       ]
     },
     {

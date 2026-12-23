@@ -6,6 +6,7 @@ import {
   FIRST_PKS,
   generated,
   hasFields,
+  notFoundAnswer,
   pageLinks,
   optionalText,
   plainName,
@@ -44,7 +45,7 @@ const LINK_DUPLICATE = recorded('category_parameter_create_duplicate')
 const COMPANY_CREATED = recorded('manufacturer_create')
 const COMPANY_DUPLICATE = recorded('manufacturer_create_duplicate_name')
 /** A read's reply: `company_list_by_name.json`'s row, without the counts of its parts. */
-const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
+export const COMPANY_LISTED = without(firstListed('company_list_by_name'), [
   'parts_supplied',
   'parts_manufactured',
 ])
@@ -77,7 +78,7 @@ export interface TemplateRow {
   checkbox: boolean
 }
 
-interface CompanyRow {
+export interface CompanyRow {
   pk: string
   name: string
   description: string
@@ -199,9 +200,7 @@ async function categoryRead(client: Client, pk: string): Promise<Json | null> {
      SELECT count(*)::int AS subcategories FROM below`,
     [pk],
   )
-  return path.length > 0
-    ? { ...CATEGORY_LISTED, ...categoryFields(path), ...below.rows[0] }
-    : null
+  return path.length > 0 ? { ...CATEGORY_LISTED, ...categoryFields(path), ...below.rows[0] } : null
 }
 
 /**
@@ -375,7 +374,7 @@ export async function createLink({ client, body }: Turn): Promise<Answer> {
   return { status: 201, body: created, stored: 'category_link' }
 }
 
-function companyFields(row: CompanyRow): Json {
+export function companyFields(row: CompanyRow): Json {
   return { ...row, pk: Number(row.pk) }
 }
 
@@ -417,7 +416,11 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
     'INSERT INTO fake_company (pk, name, is_manufacturer, is_supplier) VALUES ($1, $2, true, false)',
     [pk, name],
   )
-  return { status: 201, body: await companyReply(client, pk, COMPANY_CREATED), stored: 'manufacturer_create' }
+  return {
+    status: 201,
+    body: await companyReply(client, pk, COMPANY_CREATED),
+    stored: 'manufacturer_create',
+  }
 }
 
 /** `docs/InvenTree API.yaml`: `Company.description`. */
@@ -460,7 +463,7 @@ export async function createCompany(turn: Turn): Promise<Answer> {
 }
 
 /** A page of a list, which the front door has admitted with a `limit`. Faults, as `pagedRows`'s. */
-function pageOf({ request, query, fault }: Turn, rows: Json[]): Answer {
+export function pageOf({ request, query, fault }: Turn, rows: Json[]): Answer {
   const limit = Number(query.get('limit'))
   const offset = Number(query.get('offset') ?? '0')
   const { count, results } = pagedRows(rows, offset, limit, fault)
@@ -518,6 +521,11 @@ export async function templateList(turn: Turn): Promise<Answer> {
   return pageOf(turn, rows.map(templateFields))
 }
 
+/** Every company seeded or created. */
+export async function companiesKnown(client: Client) {
+  return (await client.query('SELECT * FROM fake_known_company')).rows as CompanyRow[]
+}
+
 /**
  * `company_list_*.json`: `name` matches the whole name in the same case, and
  * `is_manufacturer=true` leaves out a supplier-only company.
@@ -560,7 +568,7 @@ const DETAILS = {
 
 /**
  * A detail read. A record below the generated range that no test seeded gets the owned fake's
- * placeholder, with its PKs as numbers. The 404 of a missing record is unrecorded. Faults from
+ * placeholder, with its PKs as numbers. Only a company's 404 is recorded. Faults from
  * `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
  * `mapping_incomplete`.
  */
@@ -574,7 +582,10 @@ export function catalogueDetail(family: keyof typeof DETAILS) {
       return { status: 200, body: { pk: Number(pk), name: 'Resistance' } }
     }
     const held = await DETAILS[family](client, pk)
-    if (!held && generated(pk, family === 'company' ? 'record' : 'catalogue')) {
+    if (!held && family === 'company' && generated(pk, 'record')) {
+      return notFoundAnswer('Company')
+    }
+    if (!held && generated(pk, 'catalogue')) {
       return unmodelledAnswer('catalogue_record_missing')
     }
     const body = held ?? unseededCatalogue(family, pk)
@@ -603,11 +614,7 @@ export async function companyWithRole(
 }
 
 /** Whether InvenTree has a company of this role: a held one, or an unseeded one's placeholder. */
-export async function companyChoice(
-  client: Client,
-  pk: string,
-  role: 'manufacturer' | 'supplier',
-) {
+export async function companyChoice(client: Client, pk: string, role: 'manufacturer' | 'supplier') {
   if ((await companyHeld(client, pk)) || generated(pk, 'record')) {
     return companyWithRole(client, pk, role)
   }

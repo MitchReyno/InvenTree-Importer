@@ -22,10 +22,16 @@ export interface MatchTables {
 }
 
 const SEEDED_TABLES: MatchTables = {
+  // TODO(#1357): these three lists leave out the Parts and company parts a run made.
   part: 'fake_match_part',
   manufacturerPart: 'fake_match_manufacturer_part',
   supplierPart: 'fake_match_supplier_part',
-  stock: 'fake_match_stock',
+  // Stock the run made too: `stock_list_for_part.json`, where one made without a batch has it empty.
+  stock: `(
+    SELECT pk, part, batch, quantity, tags, location FROM fake_match_stock
+    UNION ALL
+    SELECT pk, part::bigint, '', quantity, '{}', location::bigint FROM fake_stock
+  ) AS held`,
   parameter: 'fake_match_parameter',
   attachment: 'fake_match_attachment',
   stockOrder: 'part',
@@ -150,7 +156,6 @@ function stockItems(query: URLSearchParams, tables: MatchTables): MatchPage {
         SELECT part.pk FROM fake_match_part part JOIN tree ON part.variant_of = tree.pk
         WHERE $2::boolean
       )
-      -- TODO(#1141): before /5, lists only seeded stock, not what the import made in fake_stock.
       SELECT * FROM ${tables.stock}
       WHERE ($1::bigint IS NULL OR part IN (SELECT pk FROM tree))
         AND ($3::text IS NULL OR lower(batch) = lower($3))
