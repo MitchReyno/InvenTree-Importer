@@ -8,7 +8,7 @@ The intended outcome:
 
 - The operator signs in with their InvenTree account. Bench Intake never sees the password.
 - Before any workspace data is returned, the server checks that the account has every permission the running release needs.
-- Permissions are checked again before each approval.
+- Permissions are checked again before each approval, and before starting or recovering a run.
 - Signing out, or losing InvenTree access, ends access to Bench Intake without discarding saved work.
 
 ## Change identity and linked items
@@ -84,6 +84,7 @@ None. The behavior extends `access-identity`.
 
 - `access-identity`: sign-in, sessions, the access check and its refusals. Development-key requirements are limited to that mode.
 - `approval-preparation`: a fresh access check before approval.
+- `apply-execution`: access needed to start, recover and cancel a run.
 - `live-updates`: a live connection ends with its session.
 - `operations-backup-restore`: readiness names the identity mode, backups leave out sign-in records, and a restore revives no session.
 

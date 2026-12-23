@@ -80,7 +80,7 @@ The server SHALL create a session only when the ID token's subject, the user Inv
 
 ### Requirement: Permissions checked before workspace data
 
-In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
+In sign-in mode the server SHALL refuse every API route without a session with granted access, except health, readiness, bootstrap and the session routes. Cancelling a run SHALL need only the session. The live upgrade SHALL be refused as the live-updates specification says. Access SHALL be granted only when both the user's InvenTree permissions and the granted token scopes cover everything the running release needs, including writing when approvals can write. There SHALL be no partial access.
 
 #### Scenario: Signed out
 
@@ -118,7 +118,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, the last granted check SHALL remain usable for at most 15 minutes after it was made, except for a new approval. A denied check SHALL take effect at once, and an answer to an earlier check MUST NOT replace it. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree can't be reached, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -138,12 +138,6 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 - **WHEN** an open page reconnects and reads bootstrap again
 - **THEN** access is still granted, and the page is unchanged.
 
-#### Scenario: Slow answer from before a denial
-
-- **GIVEN** a check that started before a permission was removed, and a later one that was denied
-- **WHEN** the earlier check's granted answer arrives last
-- **THEN** access stays denied.
-
 #### Scenario: Token revoked in InvenTree
 
 - **GIVEN** an open session whose InvenTree tokens were revoked there
@@ -162,9 +156,19 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`.
 
+### Requirement: A denial takes effect at once
+
+A denied check SHALL take effect at once and end any outage allowance. The answer to a check that started earlier MUST NOT replace it.
+
+#### Scenario: Slow answer from before a denial
+
+- **GIVEN** a check that started before a permission was removed, and a later one that was denied
+- **WHEN** the earlier check's granted answer arrives last
+- **THEN** access stays denied.
+
 ### Requirement: Sessions expire and can be ended
 
-A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-out, or when its binding no longer matches the configuration. Commands and reported pointer or keyboard activity SHALL count as use; background reads SHALL NOT. Its cookie SHALL be unreadable by page scripts, and SHALL be sent only over HTTPS when the app is served over HTTPS. Signing in SHALL always create a new session. Signing out SHALL end the session even when InvenTree can't be reached.
+A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-out, or when its binding no longer matches the configuration. Only pointer or keyboard activity reported by the page SHALL count as use; requests the page sends by itself SHALL NOT. Its cookie SHALL be unreadable by page scripts, and SHALL be sent only over HTTPS when the app is served over HTTPS. Signing in SHALL always create a new session. Signing out SHALL end the session even when InvenTree can't be reached.
 
 #### Scenario: Sign-out during an outage
 
@@ -224,7 +228,7 @@ Signing out SHALL remove workspace data held by the app in memory and in browser
 
 #### Scenario: Unsaved edit in another tab
 
-- **GIVEN** an unsaved lot edit in one tab
+- **GIVEN** an unsaved lot edit, or a message not yet confirmed, in one tab
 - **WHEN** the owner signs out in another
 - **THEN** the first tab covers its workspace and asks, signing in again brings the edit back, and discarding clears it.
 

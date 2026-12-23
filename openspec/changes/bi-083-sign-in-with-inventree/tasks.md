@@ -4,7 +4,7 @@
 
 - Change name: `bi-083-sign-in-with-inventree` (appears in every delivering branch and commit/PR subject).
 - Related changes: follows [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/proposal.md); coordinates with [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/proposal.md) on the live channel.
-- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
+- Artifacts: [proposal](proposal.md), [design](design.md) and the [`access-identity`](specs/access-identity/spec.md), [`approval-preparation`](specs/approval-preparation/spec.md), [`apply-execution`](specs/apply-execution/spec.md), [`live-updates`](specs/live-updates/spec.md) and [`operations-backup-restore`](specs/operations-backup-restore/spec.md) deltas.
 - Reuse decision: `openid-client` for the protocol, and `@fastify/cookie` with an application-owned session row.
 - Review scope: one owner on a loopback or tailnet origin. A finding blocks when someone can see workspace data or approve without a granted check, when a secret leaks, or when the owner loses saved work in normal use.
 
@@ -106,23 +106,23 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: in sign-in mode, no workspace data, command, media, live update or approval is possible without a granted check.
 
-- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval.
+- Scope and approach: move `REQUIRED_ROLES` into the shared manifest; add the design's single access rule and use it for bootstrap, routes and live connections; gate routes by default in `api/server.ts`; check afresh before a new approval and before starting or recovering a run.
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 
 - Verification: `pnpm test`, the affected integration files individually, the sequence test at `TEST_PROFILE=deep`, and `pnpm test:obligations`.
 
-- Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find its receipt first.
+- Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval and live tests.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
-- [ ] 3.3 GREEN: the rule in bootstrap and the gate, the approval check, and the heartbeat check on live connections.
+- [ ] 3.3 GREEN: the rule in bootstrap and the gate, the approval and run command checks, and the heartbeat check on live connections.
 
 - [ ] 3.4 Add the seeded sequence test described in the design.
 
@@ -176,10 +176,10 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
   - [ ] 5.2.3 Access is denied and then restored.
-  - [ ] 5.2.4 The owner signs out in another tab.
+  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message.
   - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
-- [ ] 5.3 GREEN: the pages, account menu and activity request, with keyboard and screen-reader checks.
+- [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.
 
 - [ ] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
 
@@ -203,7 +203,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode, and name the sign-in tables beside `agent_session_raw_output` in "Operations coherent archive". The delta leaves that requirement alone because `bi-029-capture-agent-raw-output` has a pending edit to it.
+- [ ] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode, and name the sign-in tables beside `agent_session_raw_output` in "Operations coherent archive". The delta leaves that requirement alone because `bi-029-capture-agent-raw-output` has a pending edit to it. If that change is still open then, update its delta in the same PR.
 
 - [ ] 6.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 

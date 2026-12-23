@@ -45,7 +45,7 @@ The server runs the authorization code flow with PKCE (`S256`), `state` and `non
 
 InvenTree 1.5.0 loses the way back when the browser has no InvenTree session. Its `accounts/login/` route is a redirect to the web app that drops the `next` address, so the user ends on InvenTree's home page.
 
-**Sign in with InvenTree** therefore opens an ordinary authorization request in a new tab, and the Bench Intake page stays open behind it:
+**Sign in with InvenTree** therefore opens an ordinary authorization request in a new tab, and the Bench Intake page stays open behind it. The page opens the tab during the click and sets its address once the server answers, because browsers can block a tab opened later. The tab gets no `opener`, and the page shows a plain link if it was blocked.
 
 1. With an InvenTree session, sign-in completes. The new tab opens the page that was asked for, and the first tab notices and continues.
 2. Without one, the new tab ends on InvenTree's home page once the user has signed in there. The Bench Intake page says so in advance, and **Sign in with InvenTree** works when pressed again.
@@ -87,7 +87,7 @@ A session is a random 256-bit ID in a cookie. The database stores only its SHA-2
 - The cookie is `HttpOnly`, `SameSite=Lax` and `Path=/`. It is also `Secure`, with the `__Host-` prefix, when the chosen public origin is HTTPS. `Strict` would drop it on the way back from InvenTree.
 - Sign-in always creates a new session ID.
 - Each session has its own CSRF token, derived from the session ID with HMAC-SHA-256, using a key derived from the encryption key described below. It replaces the per-start token in this mode, so it survives a server restart.
-- Sessions last 12 hours without use and 7 days in total (PM-3), checked on the server. An open tab polls by itself, so reads don't count as use. Commands do, and so does an activity request that the page sends at most every five minutes, only after pointer or keyboard input.
+- Sessions last 12 hours without use and 7 days in total (PM-3), checked on the server. An open tab sends reads, and some commands, by itself, so none of those count as use. Only an activity request does. The page sends it at most every five minutes, and only after pointer or keyboard input.
 
 Starting sign-in is a `POST` that returns the InvenTree address to open. A signed-out browser has no session token, so this one route needs the exact Origin but no CSRF token. Another site can't send that Origin. When 20 attempts are pending, a new one replaces the oldest.
 
@@ -139,22 +139,28 @@ Bootstrap, reads, commands, media and live connections all use the same function
 | `denied`                                               | `access_denied`, until a new check grants. Checked again after 60 seconds or by **Check again** |
 | None for this session and manifest version             | Check now. If InvenTree is unreachable, `access_unverified`                                     |
 
-Two moments always check afresh: the end of sign-in, and a new approval. An approval's check finishes before its transaction opens and has no grace period.
+Some requests don't use a stored check:
+
+| Request                                         | Access needed                                                                                                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| End of sign-in                                  | A fresh check                                                                                                                                  |
+| A new approval, or starting or recovering a run | A fresh check, finished before any transaction opens. No grace period                                                                          |
+| Cancelling a run                                | A current session only, because stopping writes is always safe. The denied and unverified pages keep **Cancel** for a run the page was showing |
 
 Other rules:
 
-- One ordinary check runs per session at a time, and requests share its answer. A new approval never joins it: it starts its own check after the request arrives.
+- One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives.
 - Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a denial.
 - An unreadable or incomplete answer counts as unreachable, never as `denied`.
 - If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
 - What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set doesn't count.
 - When the user has the permissions and only token scopes are missing, checking again can't help, so the session ends and a new sign-in asks for them. If they are still missing straight after a sign-in, the page reports that the InvenTree client needs setting up instead of asking again.
-- A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. A new approval and **Check again** ignore that memory.
+- A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. Requests that need a fresh check and **Check again** ignore that memory.
 - A live connection applies the rule at each ten-second heartbeat, so it notices a denial, expiry or sign-out without any other request.
 
-A repeated approval passes the ordinary rule, then the server looks for its receipt. If one exists, the original result is returned without a fresh check, so a lost response during an outage is never reported as "not approved".
+A repeated approval passes the ordinary rule, then the server looks for an approval of that preparation, as it does today. If one exists, the original result is returned without a fresh check. The lookup can't rely on the idempotency key, because the page makes a new key for each press.
 
-A run already approved continues with the designated writer, which has its own checks. Signing out doesn't cancel it. T11 also asked for a check of the user at dispatch and before each write. Under PM-1 the write isn't made with the user's authority, so approval is the last point where it decides anything. A permission lost between approval and dispatch doesn't stop that run. The follow-up in "Risks" owns this limit.
+Approval sends nothing to InvenTree; the separate start command does. A run that has started continues with the designated writer, which has its own checks, and signing out doesn't cancel it. T11 also asked for a check of the user before each write. Under PM-1 the write isn't made with the user's authority, so the start command is the last point where it decides anything. A permission lost after the start doesn't stop the run, though the operator can still cancel it. The follow-up in "Risks" owns this limit.
 
 ### An open page keeps its work
 
@@ -174,6 +180,8 @@ Full access pages appear only in a tab that has not shown a workspace.
 Only a bootstrap answer changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
 Signing out on purpose is different, and tabs learn of it through a `BroadcastChannel` message:
+
+"Unsaved edits" here means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
 
 - The tab signing out warns first if it has unsaved edits.
 - Every other tab without unsaved edits clears its workspace data and shows the sign-in page.
@@ -224,7 +232,7 @@ Failure behavior:
 | Encryption key missing or changed                    | Existing sessions end. Nothing else is affected                                    |
 | Session ends with unsaved edits                      | The page keeps them, offers sign-in in a new tab, then lets the operator retry     |
 
-An approval that was refused for access can be sent again after sign-in with the same idempotency key, because the refusal comes before any record is written.
+An approval that was refused for access can be sent again after sign-in, because the refusal comes before any record is written.
 
 ## Verification strategy
 
@@ -245,6 +253,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 
 - `access-bootstrap`: gains the sign-in mode. Extends `intake-server/src/api/server.integration.test.ts` and `frontend/src/App.bootstrap.feature.test.tsx`.
 - `approval-prepare`: approval gains the fresh check. Extends the flow's registered server tests.
+- `apply-run` and `apply-cancel-recover`: starting and recovering gain the fresh check, and cancelling needs only a session. Extends the flows' registered server tests.
 - `live-updates`: connections end with the session. Extends the flow's registered server tests.
 - `dev-launcher`: passes the mode and public origins. Extends the flow's registered tests.
 - `access-sign-in`: a new flow, from the sign-in page to workspace data or a refusal. Task 3 adds its server evidence and register entry, and task 5 its UI evidence.
@@ -260,7 +269,7 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 ## Risks and open decisions
 
 - **Experimental provider.** An InvenTree upgrade could change or remove it. The task 1 checks stay as a repeatable script to run before an upgrade.
-- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. A follow-up change for delegated writes is created before this one is archived, and it owns the check at dispatch.
+- **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. A follow-up change for delegated writes is created before this one is archived, and it owns checks after a run starts.
 - **Endpoints with their own permission classes.** Scopes may not limit them as expected. Task 1 lists each endpoint the app reads and what it enforces.
 - **A lost refresh response** can cost a sign-in. This is accepted.
 - **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).

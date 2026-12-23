@@ -29,5 +29,5 @@ In sign-in mode, repeating an approval that was already accepted SHALL need the 
 #### Scenario: Accepted approval repeated during an outage
 
 - **GIVEN** an accepted approval whose response was lost, a check granted one minute ago and an InvenTree that has stopped
-- **WHEN** the same request is repeated with its idempotency key
+- **WHEN** the same preparation is approved again, with the same or a new idempotency key
 - **THEN** the original approval and run are returned.
