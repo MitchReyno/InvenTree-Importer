@@ -1,18 +1,22 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 
-// TODO(#1114): no kind for a manufacturer's page or datasheet, so Research files them as distributor pages.
-/** Where a reading or proposed value was taken from, so its provenance reads in words. */
+/**
+ * Where a reading or proposed value was taken from, so its provenance reads in words. The agent
+ * says it; publishing checks only that the value cites a source that can be of that kind.
+ */
 export const SourceKind = Type.Union(
   [
     Type.Literal('label'),
     Type.Literal('packing_slip'),
     Type.Literal('handwriting'),
     Type.Literal('distributor_page'),
+    Type.Literal('manufacturer_page'),
+    Type.Literal('datasheet'),
   ],
   {
     description:
-      'Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.',
+      'Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.',
   },
 )
 

@@ -1,8 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
-import { fakeTables, type Row, type Tables } from './fake-tables.ts'
+import { FAKE_BATCH, FAKE_BINDING, FAKE_STREAM } from './fake-media-batch.ts'
+import { fakeTables, type Row, type Schema, type Tables } from './fake-tables.ts'
 
-export const BATCH = testId('b', 1)
+export const BATCH = FAKE_BATCH
 export const GROUP = { attempt: testId('a', 1), lineage: testId('e', 1) }
 /** Three lots' Research jobs, held by one group in this order. */
 export const LOTS = [1, 2, 3].map((n) => ({
@@ -17,7 +18,18 @@ const LIVE = 'active'
  * A lot group running Research for three lots, over the Processing tables. The statements the
  * table store cannot run are answered from the same rows.
  */
-export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) {
+export function fakeLotGroup(
+  added: Tables = {},
+  routes: readonly Route[] = [],
+  {
+    fallback = [],
+    written,
+  }: {
+    /** Statements answered after the group's own, before its tables. */
+    fallback?: readonly Route[]
+    written?: Schema['written']
+  } = {},
+) {
   const tables: Tables = {
     capture_batch: [{ id: BATCH, revision: '7', archived: false }],
     processing_job: LOTS.map(({ job, lot }) => ({
@@ -222,12 +234,21 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
     {
       match: 'SELECT b.id AS batch_id, b.stream_id',
       reply: () => [
-        { batch_id: BATCH, stream_id: testId('c', 1), ...OWNER, archived: batch().archived },
+        { batch_id: BATCH, stream_id: FAKE_STREAM, ...OWNER, archived: batch().archived },
       ],
     },
     {
       match: 'SELECT 1 FROM public.agent_session s WHERE s.session_lineage_id=$1',
-      reply: ([id]) => find('agent_session', { session_lineage_id: id }),
+      reply: ([id]) => [
+        ...find('agent_session', { session_lineage_id: id }),
+        ...find('processing_job', { id }).filter(
+          (row) =>
+            row.state === 'unclaimed' ||
+            find('processing_attempt_lot', { job_id: id }).some(
+              (member) => groupOf(member.attempt_id).length > 0,
+            ),
+        ),
+      ],
     },
     {
       match: /INSERT INTO (public\.)?agent_session_inbox/,
@@ -257,12 +278,17 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
           (row) => row.state !== LIVE,
         )
       : []
-  const fake = fakeTables(tables, [...routes, ...known], {
+  const fake = fakeTables(tables, [...routes, ...known, ...fallback], {
+    ...(written ? { written } : {}),
     keys: {
       processing_attempt_lot: ['attempt_id', 'job_id'],
       processing_lot_group: ['attempt_id'],
       processing_proposal_stale: ['proposal_id'],
       processing_lane: ['actor_id'],
+      agent_session: ['attempt_id'],
+      processing_match_search: ['lot_id', 'generation'],
+      outbox: ['command_id'],
+      ui_event: ['stream_id', 'sequence'],
     },
   })
   /** What each session was told, in order. */
@@ -282,10 +308,10 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
   return { ...fake, tables, find, leave, told, stateOf, members }
 }
 
-const OWNER = {
-  actor_id: testId('c', 2),
-  target_id: testId('c', 3),
-  target_context_id: testId('c', 4),
+export const OWNER = {
+  actor_id: FAKE_BINDING.actorId,
+  target_id: FAKE_BINDING.targetId,
+  target_context_id: FAKE_BINDING.targetContextId,
 }
 
 /** An attempt of `job`, whose session is running unless `change` says otherwise. */

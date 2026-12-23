@@ -104,7 +104,7 @@ const object = <T extends TProperties>(properties: T) =>
 
 export const HeaderWorkQuery = object({ batch_id: Type.Optional(Id) })
 
-/** Bounds the header's per-batch step counts: the open batch and a few with live work. */
+/** Bounds the header's per-batch step counts: the open batch and a few with work or a pause. */
 export const MAX_HEADER_BATCH_STEPS = 5
 
 /** Bounds the header's paused batches, which Resume is offered for; the Agents page lists them all. */
@@ -207,6 +207,8 @@ export const HeaderWork = object({
         batch_id: Id,
         /** The batch's agents are paused: its sessions start no new turn until resumed. */
         paused: Type.Boolean(),
+        /** The batch is archived: its agents can't resume until it is restored. */
+        batch_archived: Type.Optional(Type.Literal(true)),
         /** The batch's live lots, which a lot step's `ready_lots` is counted against. */
         lots: count,
         steps: object({
@@ -231,6 +233,8 @@ export const HeaderWork = object({
    * doesn't count still shows Examine, Research and Images, never Inventory.
    */
   match_batches: Type.Optional(Type.Array(Id, { maxItems: 200 })),
+  /** More batches have work waiting with no job or session listed than `batch_steps` counts. */
+  waiting_truncated: Type.Optional(Type.Literal(true)),
   work_truncated: Type.Boolean(),
   sessions_truncated: Type.Boolean(),
 })

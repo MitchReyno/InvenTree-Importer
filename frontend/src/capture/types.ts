@@ -51,6 +51,8 @@ export type CaptureWorkspaceProps = {
   settings?: SettingsPorts
   /** A photo the address names, whose viewer opens on arrival. */
   photoId?: string
+  /** The version of it the viewer opens at. */
+  versionId?: string
 }
 
 /** Raw retained commands for the autosave owner; it supplies revisions and delivery keys. */
