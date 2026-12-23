@@ -29,6 +29,7 @@ import {
   identityProposals,
   mergeIdentity,
   operatorFields,
+  pinsOf,
   searchKeysOf,
   withAmendment,
   withNote,
@@ -37,7 +38,6 @@ import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
-import { pinsOf } from './queue.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import type { processingIdentityWork } from './schema.ts'
 import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.service.ts'

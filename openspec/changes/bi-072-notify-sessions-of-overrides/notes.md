@@ -44,6 +44,14 @@ No new delivery path. Override and value notices reach a running turn through to
 
 History: Mitch first asked for the waiting items to be carried in app tool results, as a Settings › Agents setting on by default. On learning that steering already gives the text mid-turn, he chose to keep steering and add the live check instead ("Keep steering + live check").
 
+### NS-9. Whether a stale Research note holds its lot in Match: no (2026-12-23)
+
+A noted `research/1` going stale no longer holds the lot. Its search keys stand until Research publishes again, or until the lot's identity revision or Capture binding changes. The output still goes stale and its session is still told. Mitch chose this over re-checking the evidence behind each key, knowing that a key read from evidence corrected later can stand for a while. An amendment says what the lot is, so it still holds the lot when stale and can't rely on the quantity. Design D13.
+
+### NS-10. What a dropped key does to a decision already made: open (2026-12-23)
+
+Republishing should replace a session's own earlier note, and search again when the keys differ. The evidence and the options are under "Implementation (Match hold)".
+
 ## Planning
 
 ### What the plan found in the code (2026-12-21)
@@ -514,7 +522,83 @@ No blocking findings, so the loop stops. The reviewer compared all 21 published 
 
 CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a unit file. Eight of its tests build checked Examine and Capture inputs, which compiles the contract schemas, so they are contract tests. They moved unchanged to `value-in-force.contract.test.ts`. The same 28 tests run, and the budget is unchanged.
 
+## Implementation (Match hold)
+
+### Readers of a stale identity part (task 15.1)
+
+Search: `grep -rnE "identitySources|pinsOf|pinnedIdentityCurrent\(|claimPinnedIdentity\(|notCurrent\(|brokenBases\(|notesCurrent|identity\.notes|reliesOnMovedOutcome\(|questionAmendmentCurrent|processing_proposal_stale|groupMemberPinFailuresSql" intake-server/src`. Blocked by a stale note before, and changed:
+
+- `matchGate` (`match/gate.service.ts`): the claim, resume, Start, Start fresh, replacement and `propose`'s `refuseHeldLot` all go through it.
+- `answerRefusal` (`match/answers.service.ts`), and through it the Match work list's answerable lots (`match/work.service.ts`).
+- `matchIdentityCurrent` (`match/validation.service.ts`): preparation, approval's pin check, and the Match read's target, merged identity and label suggestion (`match/read.service.ts`).
+
+The rule doesn't apply to the rest:
+
+- Base and amendments only, never notes: `claimable` (`lot-claim.service.ts`), `startMatchedStages`, `stillBuildsOn` (`identity-work.service.ts`), `restartIdentity` with its Start fresh and replacement readers, and the sealed `pinned_proposal_ids` read by `propose`, `memberClaim`, `groupNeedsWake`, `claimGate`, `addPinned` and `groupMemberPinFailuresSql` (the SQL in `match/held.repository.ts`).
+- `matchHolds` (`match/held.repository.ts`) reads no stale rows for the identity, so the queue scan passed a lot the claim then held. The two now agree on notes. They still differ on a stale amendment that isn't in the sealed pins.
+- `local-reads.repository.ts` checks Examine's base only.
+- `questionAmendmentCurrent` reads the amendment that opened a question.
+- `reliesOnMovedOutcome` in the gate reads amendments only. In `recordIdentityWork` and `stillBuildsOn` it reads what the new work itself cites.
+- `requireCurrentReliance` refuses an output that cites a stale one, note or not. That is reliance, not the identity.
+- `readBriefProposals` shows an output as stale, and blocks nothing.
+
+### Readings chosen
+
+- **The gate still asks about amendments alone.** Adding the base would hold the lot before the claim reached its repair of a broken basis (`claimPinnedIdentity`).
+- **No requirement in the main `processing-match` spec says that a stale output holds the lot**, so the delta adds requirements and modifies none. "No outcome carries across identities" already states the rule that ends a note.
+- **An existing test changed.** `identify.integration.test.ts` expected an answer to be refused once the noted output was stale. It now expects the answer to be taken.
+- **No pack changes.** No pack, guide or tool description tells Research that an amendment relies on the quantity. The Research pack says not to propose one, and only Examine's facts are told to rely on it.
+- **No sequence test change.** The gate reads the notes' validity afresh each time and stores nothing. Republishing (task 16) does depend on order.
+
+### What else can stale an amendment
+
+| What happens                                                                                                                                | Way out                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Examine publishes a new identity                                                                                                            | Yes: the new identity drops the amendments. Not when an operator's correction stands (below)                                                                                                                        |
+| A reading, region, count or same-item correction, a regroup, or a member photo removed                                                      | Yes: Examine's identity is stale too, and the lead is told to look again                                                                                                                                            |
+| An answer or Part choice that changes `identity`                                                                                            | Yes on an Examine lot: its identity is stale too, and the lead is told                                                                                                                                              |
+| **An answer to a question naming a field that the amendment relies on and Examine's identity doesn't** (`research`, `images` or `markings`) | **No.** Reproduced: the lot is held, the lead is not told, and a new amendment is superseded because it builds on the stale one                                                                                     |
+| **Evidence that only the amendment cites is deleted**, such as a document                                                                   | **No.** From the code: Research and the lead are told to revise what relied on it, but Research's new amendment is superseded in the same way, and nobody is asked for the new Examine identity that would clear it |
+| **Examine publishes again while an operator's correction stands on the lot**                                                                | **No.** Reproduced: the released session's amendment goes stale, and `correctedIdentity` keeps it because the keys are the same. No Research or Images work is left to act                                          |
+| **On an operator's lot, a Part choice or answer about `identity` that leaves its keys the same**                                            | **None found.** From the code, not reproduced: there is no Examine identity to publish again                                                                                                                        |
+
+### NS-10: what republishing would do (measured on `main`'s code)
+
+Each case published a note whose key found a Part, let the operator decide, then removed the note's key and searched again.
+
+| Decision before the key is dropped                                 | After the search                                                                                 |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| New Part, the dropped key's Part the only candidate                | The decision is kept, and the stages run                                                         |
+| New Part, that Part beside one the identity's own keys find        | **Asked again**, about the Part the operator already declined; Research and Images are held      |
+| Add stock, or fill what's missing, on the Part only that key found | **Asked again** as a lost target; the Part can no longer be chosen; Research and Images are held |
+
+The second and third follow the existing settlement rule: a decision stands only while the search finds exactly what it covered. That rule was written for a changed inventory or identity. Here an agent that leaves out a note it already gave would reopen the operator's decision, and the Research pack doesn't tell it to repeat its notes.
+
+Options:
+
+- **A. Keep a note's keys while a decision that covered them is in force** (recommended). The new output's keys are added and the old note stays until the decision or identity changes. No decided question is asked again.
+- **B. Drop the key and let the rule ask again.** The simplest, and the operator answers twice.
+- **C. Drop the key, and treat a decision as covering any smaller set of candidates.** It changes settlement for every search, and still loses the target of an add stock decision.
+
+The other interactions have a clear answer. A search in flight or an open question refuses the publish. Work recorded just before one is applied under the Match lock, and only the latest search settles. Two sessions' notes are told apart by the job lineage that `processing_identity_work` keeps, and each replaces only its own.
+
+### Found, not fixed
+
+**Choosing Add stock or Fill what's missing on a lot with a match note stops the lot.** Reproduced on `main`: the decision links the lot to the InvenTree Part, so the note's binding no longer matches, `notesCurrent` fails, and `matchGate` answers `identity_changed` for both stages. Check again keeps the decision and the notes, and doesn't clear it. New Part is not affected. It needs only a late alias that finds a Part and the operator accepting that Part. It is a separate defect from #1238, and bears on NS-10: once it is fixed, gaps-mode Research can republish and reach the third row above.
+
+### Coordinator's adversarial pass before review (PR-H)
+
+- **One rule in three places.** The gate, answers and validation read `identityPartsCurrent`. The gate leaves the base out, as before, so the claim can still repair a broken one.
+- **`pinsOf` moved modules.** Every importer follows, and `identitySources` has no reader left.
+- **Approval.** `matchIdentityCurrent` no longer refuses for a stale note, so a stale `research/1` must be kept out of an approval by its own staleness. The review is asked to check that.
+- **Republishing split out.** It waits for NS-10, and a top-level task ships in one PR, so it is task 16.
+- **Filed:** #1281 and #1282, both on `main` already, each with a `TODO` in `gate.service.ts`.
+
 ## Open items
+
+- **NS-10** holds task 16 (republishing).
+
+- Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)), and the Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)).
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
 
