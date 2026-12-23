@@ -115,7 +115,6 @@ export async function processingHeaderWork(
         stage: job.stage,
         state: job.state,
         input_current: active?.input_current ?? null,
-        occupies_lane: active?.occupies_lane ?? false,
         blocked_code: job.blocked_code ?? null,
         ...(job.parked ? { parked: true as const } : {}),
         ...(job.session_state === 'resume_unavailable'
@@ -162,7 +161,6 @@ export async function processingHeaderWork(
       stage,
       state: job.state,
       input_current: job.input_current,
-      occupies_lane: job.occupies_lane,
       blocked_code: job.blocked_code ?? null,
       ...(job.parked ? { parked: true as const } : {}),
       ...(unresumable.has(job.attempt_id) ? { resume_unavailable: true as const } : {}),

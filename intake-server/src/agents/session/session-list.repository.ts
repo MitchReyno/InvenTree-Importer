@@ -120,9 +120,8 @@ export function selectSessionPage(
             m.archived, m.last_state, m.last_at, j.subject_id, j.stage, j.current_attempt_id,
             s.started_at, s.finished_at, s.native_session_id, s.actual_model, s.progress,
             s.session_state, i.manifest_bytes, i.manifest_digest,
-            (EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=m.attempt_id)
-              OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                          WHERE lane.attempt_id=m.attempt_id)) AS occupies_lane
+            EXISTS (SELECT 1 FROM public.agent_slot slot
+                     WHERE slot.attempt_id=m.attempt_id) AS occupies_lane
        FROM matched m
        JOIN public.processing_job j ON j.id=m.job_id
        JOIN public.agent_session s ON s.attempt_id=m.attempt_id
@@ -148,9 +147,7 @@ export function selectSessionCounts(client: PoolClient, scopeParameters: unknown
             count(*) FILTER (WHERE waiting)::text AS waiting_total,
             (SELECT count(*) FROM accounted
               WHERE EXISTS (SELECT 1 FROM public.agent_slot slot
-                             WHERE slot.attempt_id=accounted.attempt_id)
-                 OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                             WHERE lane.attempt_id=accounted.attempt_id))::text AS slots_in_use
+                             WHERE slot.attempt_id=accounted.attempt_id))::text AS slots_in_use
        FROM matched`,
     scopeParameters,
   )
@@ -180,9 +177,7 @@ export function selectEarlierAttempts(
        SELECT accounted.attempt_id, served.attempt_id AS row_attempt_id, accounted.job_id,
               accounted.number, accounted.state, accounted.queued_at,
               EXISTS (SELECT 1 FROM public.agent_slot slot
-                       WHERE slot.attempt_id=accounted.attempt_id)
-                OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                            WHERE lane.attempt_id=accounted.attempt_id) AS occupies_slot
+                       WHERE slot.attempt_id=accounted.attempt_id) AS occupies_slot
          FROM accounted
          JOIN served ON served.job_id=accounted.job_id
         WHERE served.attempt_id=ANY($10::uuid[])

@@ -77,13 +77,11 @@ export function requestTargetsApi() {
       work_truncated: false,
       sessions_truncated: false,
       match_batches: [],
-      lane_occupied: false,
     }))
     // `registerProcessing` (processing/routes.ts), `registerManual` (review/routes.ts) and
     // `registerCapture` (capture/routes.ts): the lists of a database with no batches.
     .on('GET /api/v1/processing-activity', () => ({
       jobs: [],
-      lane_occupied: false,
       truncated: false,
     }))
     .on('GET /api/v1/activity', () => ({ runs: [], truncated: false }))

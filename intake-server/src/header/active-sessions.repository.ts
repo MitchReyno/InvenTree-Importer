@@ -3,12 +3,7 @@ import type { PoolClient } from 'pg'
 import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import {
-  processingAttempts,
-  processingInputs,
-  processingJobs,
-  processingLanes,
-} from '#/processing/schema.ts'
+import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 
 export function selectActiveSessions(
   client: PoolClient,
@@ -27,7 +22,6 @@ export function selectActiveSessions(
         currentAttempt: processingJobs.currentAttemptId,
         bytes: processingInputs.manifestBytes,
         digest: processingInputs.manifestDigest,
-        laneAttempt: processingLanes.attemptId,
         slotAttempt: agentSlots.attemptId,
       })
       .from(agentSessions)
@@ -35,7 +29,6 @@ export function selectActiveSessions(
       .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
       .innerJoin(processingJobs, eq(processingJobs.id, processingAttempts.jobId))
       .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .leftJoin(processingLanes, eq(processingLanes.actorId, commands.actorId))
       .leftJoin(agentSlots, eq(agentSlots.attemptId, agentSessions.attemptId))
       .where(
         and(
@@ -43,7 +36,6 @@ export function selectActiveSessions(
           eq(commands.targetId, targetId),
           eq(commands.targetContextId, targetContextId),
           or(
-            eq(processingLanes.attemptId, processingAttempts.id),
             // A slot holder stays visible even after a cancel, until its child is reaped.
             isNotNull(agentSlots.attemptId),
             inArray(processingAttempts.state, ['queued', 'running']),
@@ -53,9 +45,7 @@ export function selectActiveSessions(
         ),
       )
       .orderBy(
-        desc(
-          sql`CASE WHEN ${processingLanes.attemptId} = ${processingAttempts.id} OR ${agentSlots.attemptId} IS NOT NULL THEN 1 ELSE 0 END`,
-        ),
+        desc(sql`CASE WHEN ${agentSlots.attemptId} IS NOT NULL THEN 1 ELSE 0 END`),
         desc(sql`CASE WHEN ${processingAttempts.batchId} = ${batchId} THEN 1 ELSE 0 END`),
         desc(agentSessions.queuedAt),
         desc(agentSessions.attemptId),

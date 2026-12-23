@@ -355,7 +355,9 @@ test('a refused stepped answer whose refresh then fails says it wasn’t accepte
   client.read.mockRejectedValue(new Error('read failed'))
   await user.click(within(form).getByRole('button', { name: 'Send 2 answers' }))
   expect(
-    await screen.findByText(/The answer wasn’t accepted, and current status is unavailable/),
+    await within(drawer).findByText(
+      /The answer wasn’t accepted, and current status is unavailable/,
+    ),
   ).toBeInTheDocument()
   expect(screen.queryByText(/original delivery identity are kept/)).toBeNull()
   expect(within(form).getByLabelText('Your answer')).toHaveValue('Bent leads')
