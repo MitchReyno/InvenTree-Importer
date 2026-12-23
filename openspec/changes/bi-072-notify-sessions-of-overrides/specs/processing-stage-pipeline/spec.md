@@ -84,6 +84,22 @@ When a lot's quantity, packaging, date code or condition changes, every current 
 - **WHEN** the operator marks two of its observations as the same item
 - **THEN** the operator's quantity follows to 9, the lead gets an `override` (10, 9), and the Research output goes stale with one `value` notice, in that write
 
+### Requirement: A corrected count reaches the facts, not the identity
+
+A count or same-item correction to one of a lot's observations SHALL leave the lot's identity and Research's amendments to it current. It SHALL make every other `/7` output resting on the observation stale, one whose match note gave a search key included. It SHALL be told to the lead, and to the lot's Research and Images sessions only where it made their work stale.
+
+#### Scenario: A count correction tells only what it staled
+
+- **GIVEN** a lot with a Research session whose outputs do not cite the lot's observations, and an Images session whose crop cites one
+- **WHEN** the operator corrects that observation's visible count
+- **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
+
+#### Scenario: A count corrected under a match note
+
+- **GIVEN** a cleared lot with a Research output that cites its observation and whose match note gave a search key, merged after an amendment that cites the observation too
+- **WHEN** the operator corrects that observation's visible count
+- **THEN** the output is stale and its session is told, the amendment stays current, and Research and Images may still run
+
 ## MODIFIED Requirements
 
 ### Requirement: Evidence-based currentness
@@ -115,7 +131,8 @@ Every `/7` `examine-identity/2` SHALL keep, when published, its lot as it was: e
 
 - **GIVEN** a stable `/7` identity for a lot whose Research session has run, citing an observation
 - **WHEN** the operator moves that observation's region
-- **THEN** the identity is stale, the lot is released from its Research session and queued again, and the lead session is told to publish the lot's identity again
+- **THEN** the identity is stale, and the lead session is told to look at the lot again
+- **AND** when the lead publishes the identity again, the lot is released from its Research session and queued again
 
 #### Scenario: Unchanged lot passes the gate
 
@@ -143,7 +160,7 @@ Every `/7` `examine-identity/2` SHALL keep, when published, its lot as it was: e
 
 ### Requirement: Changed facts leave the identity alone
 
-Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL still release the lot's Research and Images work that has run. A count or same-item correction SHALL be told to the lot's Research and Images sessions only where it made their work stale.
+Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, request a Match search, or stop, release or supersede the lot's Research or Images work. A Research session working on the lot SHALL see the lot's current facts in its brief's current view, and SHALL be told when a value it used changes ("A changed value stales the outputs that used it"). Of the corrections to one of the lot's observations, only a change to what it reads or to its region SHALL make the identity stale, and such a change SHALL still release the lot's Research and Images work that has run.
 
 #### Scenario: Quantity corrected while Research runs
 
@@ -157,17 +174,11 @@ Publishing an `examine-facts/1` SHALL NOT retire or replace the lot's identity, 
 - **WHEN** Examine publishes a new `examine-identity/2` for it
 - **THEN** the earlier identity is retired and Match searches again, as before, and the lot's facts stay current.
 
-#### Scenario: A count correction tells only what it staled
-
-- **GIVEN** a lot with a Research session whose outputs do not cite the lot's observations, and an Images session whose crop cites one
-- **WHEN** the operator corrects that observation's visible count
-- **THEN** the lead and the Images session are told, naming the quantity, and the Research session is not
-
 #### Scenario: A reading is corrected
 
 - **GIVEN** the same lot, whose identity cites an observation reading "74HC00"
 - **WHEN** the operator corrects that reading to "74HCT00"
-- **THEN** the identity is stale, and the lead session is told to publish the lot's identity again
+- **THEN** the identity is stale, and the lead session is told of both readings and to look at the lot again
 
 ### Requirement: Revisions carry the change
 

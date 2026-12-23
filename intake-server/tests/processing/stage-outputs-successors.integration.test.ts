@@ -66,9 +66,9 @@ describe('stage-outputs-successors', () => {
     assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
       onLed.id,
     ])
-    // An LED member's count changes by a path that writes no stale row.
+    // An LED member's reading changes by a path that writes no stale row.
     await fixture.db.pool.query(
-      `UPDATE capture_evidence_observation SET visible_count=9, revision=revision+1 WHERE id=$1`,
+      `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
       [led.evidence_observation_ids![0]],
     )
     const facts = await transaction(fixture.runner.pool, (client) =>
@@ -102,7 +102,7 @@ describe('stage-outputs-successors', () => {
       'waiting_input',
     )
     await fixture.db.pool.query(
-      `UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1`,
+      `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
       [crystal.evidence_observation_ids![0]],
     )
     // Match also holds this member. The wake sweep must still dispatch its one repair,
@@ -115,9 +115,9 @@ describe('stage-outputs-successors', () => {
       binding: fixture.config,
       lineageId: research.jobId,
       actorId: fixture.config.actorId,
-      idempotencyKey: 'chat-after-count',
+      idempotencyKey: 'chat-after-correction',
       kind: 'chat',
-      payload: { text: 'Count them again.' },
+      payload: { text: 'Read it again.' },
     })
     const dispatched: string[] = []
     const sweep = () =>
