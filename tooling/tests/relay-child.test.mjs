@@ -118,6 +118,14 @@ test('a failure detail is one short line with no credential in it', () => {
   assert.equal(failureDetail('word '.repeat(500), {}).length, 300)
 })
 
+test('a credential cut by the output limit leaves nothing in the detail', async (t) => {
+  process.env.FAKE_RELAY_API_KEY = 'hunter2-hunter2'
+  t.after(() => delete process.env.FAKE_RELAY_API_KEY)
+  const said = ['hunter2-hunter2' + ' '.repeat(4090), 'gone\n']
+  const { child, closed } = peer(t, says(said, 'process.exit(1)'))
+  assert.equal((await startFailure(child, closed, { timeoutMs: 10_000 })).detail, 'gone')
+})
+
 // A process that holds its parent's output open for a while after the parent has gone.
 const ORPHAN = `require('node:child_process').spawn('sleep', ['30'], { stdio: 'inherit' });`
 

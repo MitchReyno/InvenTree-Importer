@@ -86,7 +86,11 @@ export async function startFailure(child, closed, { timeoutMs, signal }) {
   const ready = new Promise((resolve) => {
     read = (bytes) => {
       const text = decoder.write(bytes)
-      output = (output + text).slice(-MAX_OUTPUT_CHARS)
+      output += text
+      if (output.length > MAX_OUTPUT_CHARS) {
+        // Without the cut word, which could be the end of a credential the redaction can't match.
+        output = output.slice(-MAX_OUTPUT_CHARS).replace(/^\S+/, '')
+      }
       const lines = (line + text).split('\n')
       // Its start is what is kept, so the end of an overlong line never reads as one of its own.
       line = lines.pop().slice(0, MAX_OUTPUT_CHARS)

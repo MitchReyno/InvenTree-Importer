@@ -238,7 +238,7 @@ function hostRelays(
   return ps()
     .filter(({ command }) => pattern.test(command))
     .filter(({ pid }) => {
-      const theirs = directoryId(relayLimaHome(environmentOf(pid)))
+      const theirs = relayHomeId(environmentOf(pid))
       return home === undefined || theirs === undefined || theirs === home
     })
     .map(({ pid }) => pid)
@@ -272,26 +272,28 @@ function readProcessEnvironment(pid) {
 }
 
 /**
- * The Lima home in a relay's environment, or undefined when the text doesn't settle it: `ps`
- * leaves the environment out for a process it may not read, and separates variables with spaces.
+ * The identity of the Lima home in a relay's environment, or undefined when the text doesn't settle
+ * it: `ps` leaves the environment out for a process it may not read, and separates variables with
+ * spaces, so a value may run past what looks like the next variable.
  */
-function relayLimaHome(text) {
-  const valuesOf = (name) => {
-    const assignment = new RegExp(
-      `(?<=\\s)${name}=(.*?)(?=\\s+[A-Za-z_][A-Za-z0-9_]*=|\\s*$)`,
-      'gs',
+function relayHomeId(text) {
+  const valuesOf = (name) =>
+    [...text.matchAll(new RegExp(`(?<=\\s)${name}=`, 'g'))].map((match) =>
+      text.slice(match.index + match[0].length),
     )
-    return [...text.matchAll(assignment)].map(([, value]) => value)
-  }
   const limaHomes = valuesOf('LIMA_HOME')
   const homes = valuesOf('HOME')
-  if (limaHomes.length > 1) {
+  const inHome = !/^\S/.test(limaHomes[0] ?? '')
+  const candidates = inHome ? homes : limaHomes
+  if (limaHomes.length > 1 || candidates.length !== 1) {
     return undefined
   }
-  if (limaHomes[0]) {
-    return limaHomes[0]
-  }
-  return homes.length === 1 && homes[0] ? limaHome({ HOME: homes[0] }) : undefined
+  const [rest] = candidates
+  const ends = [...rest.matchAll(/\s+[A-Za-z_][A-Za-z0-9_]*=|\s*$/g)].map(({ index }) => index)
+  const paths = ends.map((end) => rest.slice(0, end))
+  const ids = new Set(paths.map((path) => directoryId(inHome ? join(path, '.lima') : path)))
+  ids.delete(undefined)
+  return ids.size === 1 ? [...ids][0] : undefined
 }
 
 function readProcessTable() {

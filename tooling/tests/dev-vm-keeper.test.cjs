@@ -36,6 +36,8 @@ test('a relay in another Lima home is left out, and one whose home is unknown is
   const other = join(root, 'their lima')
   await mkdir(join(ours, '.lima'), { recursive: true })
   await mkdir(join(other, '.lima'), { recursive: true })
+  await mkdir(join(root, 'cut NAME=x'))
+  await mkdir(join(root, 'cut'))
   await symlink(join(ours, '.lima'), join(root, 'link'))
   const relay = 'node /a/relay.mjs bench-agent 14313 /g img'
   const env = { LIMA_HOME: join(ours, '.lima') }
@@ -57,6 +59,7 @@ test('a relay in another Lima home is left out, and one whose home is unknown is
     'no home in it': 'PATH=/bin LANG=C',
     'a home that is gone': `HOME=${other} LIMA_HOME=${root}/gone`,
     'a relative home': `HOME=${other} LIMA_HOME=their`,
+    'a home that reads as two': `HOME=${other} LIMA_HOME=${root}/cut NAME=x LANG=C`,
     'two candidate values': `HOME=${other} NOTE=x LIMA_HOME=${other} LIMA_HOME=${ours}/.lima`,
   }
   const elsewhere = {
