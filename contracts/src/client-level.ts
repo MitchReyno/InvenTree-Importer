@@ -2,9 +2,10 @@
  * The write contract a browser build speaks. Every Intake API request names it, and a server
  * refuses a write from any level it doesn't support, older or newer, before changing anything.
  * A PR that changes what a write means moves it, so a tab left open across a deploy or a rollback
- * of the same live protocol can't send a write the server reads differently.
+ * of the same live protocol can't send a write the server reads differently. Level 5 sends the value
+ * each record edit was made from, which the server requires.
  */
-export const CLIENT_LEVEL = 4
+export const CLIENT_LEVEL = 5
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
@@ -14,9 +15,10 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * model list is being read; level 4 reads who made a history entry's revision or reading, and the
  * observations a proposal relies on; level 5 reads what a refused Codex turn was refused for;
  * level 6 reads a manufacturer page or datasheet as a value's source kind, an agent's reason for a
- * record's value, a removed file's versions, and why a waiting lot's own inputs hold it.
+ * record's value, a removed file's versions, and why a waiting lot's own inputs hold it;
+ * level 9 reads the value a proposed name or description would replace.
  */
-export const READ_LEVEL = 6
+export const READ_LEVEL = 9
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

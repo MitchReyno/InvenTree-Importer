@@ -110,10 +110,23 @@ describe('identityAnswerEdits', () => {
         {
           kind: 'record',
           target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
-          operation: { op: 'set_mpn', company: lite, mpn: 'X1' },
+          operation: { op: 'set_mpn', company: lite, mpn: 'X1', base: null },
         },
       ],
     })
+  })
+
+  it('makes the identity from the manufacturer the operator saw, not one saved since', () => {
+    const maker = { company: lite, mpn: 'X9' }
+    const seen = identityBatch({ mode: 'create', spec: spec(null) })
+    const latest = identityBatch({ mode: 'create', spec: spec(maker) })
+    const answer = { mpn: 'X1', manufacturer: 'Lite-On' }
+
+    const base = (planned: object) =>
+      (planned as { edits: { operation: { base: unknown } }[] }).edits[0].operation.base
+
+    expect(base(identityAnswerEdits(latest, IDENTITY_IDS.lot, answer, ids()))).toEqual(maker)
+    expect(base(identityAnswerEdits(latest, IDENTITY_IDS.lot, answer, ids(), seen))).toBeNull()
   })
 
   it('sets a started Part’s identity with a new manufacturer in one edit, drafting it first', () => {

@@ -152,7 +152,7 @@ describe('record-edits', () => {
         batchId,
         (BigInt(batch.revision) - 1n).toString(),
         { kind: 'company', role: 'supplier', pk: '12' },
-        { op: 'map_to_existing', reference: refs.supplierOnly },
+        { op: 'map_to_existing', reference: refs.supplierOnly, base_parts: [partA, partB] },
       )
       assert.strictEqual(stale.status, 412, JSON.stringify(stale.value))
       assert.deepEqual(await selections(fixture, batchId), before)
@@ -162,7 +162,7 @@ describe('record-edits', () => {
         batchId,
         batch.revision,
         { kind: 'company', role: 'supplier', pk: '12' },
-        { op: 'map_to_existing', reference: refs.supplierOnly },
+        { op: 'map_to_existing', reference: refs.supplierOnly, base_parts: [partA, partB] },
       )
       assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
       const after = mapped.value as CaptureSnapshotDto
@@ -185,13 +185,13 @@ describe('record-edits', () => {
   test('a company map to one without that role is refused and changes nothing', async () => {
     const fixture = await manualFixture({ effects: true })
     try {
-      const { batchId, refs, batch } = await recordBatch(fixture)
+      const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
       const refusedEdit = await record(
         fixture,
         batchId,
         batch.revision,
         { kind: 'company', role: 'supplier', pk: '12' },
-        { op: 'map_to_existing', reference: refs.manufacturerOnly },
+        { op: 'map_to_existing', reference: refs.manufacturerOnly, base_parts: [partA, partB] },
       )
       assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
       assert.strictEqual(refusedEdit.value.code, 'company_role_incompatible')
@@ -211,6 +211,7 @@ describe('record-edits', () => {
         template: refs.resistorType,
         category_mappings: [refs.resistors202],
         exclude_parts: exclude,
+        base_parts: [partA, partB],
       })
       const refusedEdit = await record(fixture, batchId, batch.revision, target, omitting([]))
       assert.strictEqual(refusedEdit.status, 422, JSON.stringify(refusedEdit.value))
@@ -245,6 +246,7 @@ describe('record-edits', () => {
         reference: refs.capacitors,
         parameter_mappings: [],
         drop_parameters: [],
+        base: refs.resistors,
       })
       assert.strictEqual(unmapped.status, 422, JSON.stringify(unmapped.value))
       assert.strictEqual(unmapped.value.code, 'parameter_mapping_required')
@@ -254,6 +256,7 @@ describe('record-edits', () => {
         reference: refs.capacitors,
         parameter_mappings: [{ template_pk: '201', category_mapping: refs.capacitors201 }],
         drop_parameters: [],
+        base: refs.resistors,
       })
       assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
       assert.strictEqual(specOf(mapped.value, partA).category.pk, '82')
@@ -279,7 +282,12 @@ describe('record-edits', () => {
         batchId,
         latest.revision,
         { kind: 'supplier_part', part_subject_id: partA },
-        { op: 'set_sku', company: refs.both, sku: 'S-48' },
+        {
+          op: 'set_sku',
+          company: refs.both,
+          sku: 'S-48',
+          base: { company: refs.both, sku: 'S-47' },
+        },
       )
       assert.strictEqual(sku.status, 200, JSON.stringify(sku.value))
       const review = (await fixture.http(`/batches/${batchId}/operator-review`))
@@ -301,15 +309,70 @@ describe('record-edits', () => {
       const set = await record(fixture, batchId, batch.revision, target, {
         op: 'set_description',
         value: 'Through-hole, 1/4 W',
+        base: null,
       })
       assert.strictEqual(set.status, 200, JSON.stringify(set.value))
       assert.strictEqual(specOf(set.value, partA).description, 'Through-hole, 1/4 W')
       const cleared = await record(fixture, batchId, set.value.revision, target, {
         op: 'set_description',
         value: null,
+        base: 'Through-hole, 1/4 W',
       })
       assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
       assert.strictEqual('description' in specOf(cleared.value, partA), false)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('an edit made from an earlier value is refused, and a repeated command keeps its first answer', async () => {
+    const fixture = await manualFixture({ effects: true })
+    try {
+      const { batchId, partA, refs, batch } = await recordBatch(fixture)
+      const target = { kind: 'parameter' as const, part_subject_id: partA, template_pk: '201' }
+      const [read] = specOf(batch, partA).parameters
+      const set = (value: string, base?: typeof read) => ({
+        kind: 'record',
+        target,
+        operation: {
+          op: 'set_parameter',
+          template: refs.resistance,
+          category_mapping: refs.resistors201,
+          value,
+          ...(base ? { base } : {}),
+        },
+      })
+      const send = (revision: string, change: object, key = randomUUID()) =>
+        fixture.http(`/batches/${batchId}/edits`, { expected_revision: revision, change }, key)
+
+      const key = randomUUID()
+      const first = await send(batch.revision, set('5.6 kΩ', read), key)
+      assert.strictEqual(first.status, 200, JSON.stringify(first.value))
+      const saved = first.value as CaptureSnapshotDto
+
+      // Another tab loaded the new revision but kept a draft it began from the earlier value.
+      const written = await selections(fixture, batchId)
+      for (const [change, status, code] of [
+        [set('6.8 kΩ', read), 409, 'record_field_changed'],
+        [set('6.8 kΩ'), 422, 'record_base_missing'],
+      ] as const) {
+        const refusedEdit = await send(saved.revision, change)
+        assert.strictEqual(refusedEdit.status, status, JSON.stringify(refusedEdit.value))
+        assert.strictEqual(refusedEdit.value.code, code)
+      }
+      assert.deepEqual(await selections(fixture, batchId), written)
+
+      const kept = await send(saved.revision, set('6.8 kΩ', specOf(saved, partA).parameters[0]))
+      assert.strictEqual(kept.status, 200, JSON.stringify(kept.value))
+
+      // The first command's answer was lost: sent again, it answers as it did and writes nothing.
+      const repeated = await send(batch.revision, set('5.6 kΩ', read), key)
+      assert.strictEqual(repeated.status, 200, JSON.stringify(repeated.value))
+      assert.strictEqual(repeated.value.revision, saved.revision)
+      assert.strictEqual(
+        specOf(await capture(fixture, batchId), partA).parameters[0].value,
+        '6.8 kΩ',
+      )
     } finally {
       await fixture.dispose()
     }
@@ -334,7 +397,7 @@ describe('record-edits', () => {
         batchId,
         batch.revision,
         { kind: 'company', role: 'supplier', pk: '12' },
-        { op: 'map_to_existing', reference: refs.supplierOnly },
+        { op: 'map_to_existing', reference: refs.supplierOnly, base_parts: [partA, partB] },
       )
       assert.strictEqual(mapped.status, 200, JSON.stringify(mapped.value))
       const after = (await fixture.http(`/batches/${batchId}/records`)).value as BatchRecordsDto

@@ -456,6 +456,22 @@ async function insertSelection(
  * fill what's missing for that Part and Match found the template missing there; a value taken
  * from a proposal must be that proposal's value for the template, from the lot's current Research.
  */
+/** A fill edit says which confirmed value it was made from, as a record edit does. */
+async function requireFillBase(c: PoolClient, b: Batch, change: ConfirmFillChangeDto) {
+  if (change.base === undefined) {
+    fail('record_base_missing', 422)
+  }
+  // Loaded on use: records reads Processing, which depends on capture.
+  const { fillConfirmations } = await import('#/records/fills.service.ts')
+  const confirmed = (await fillConfirmations(c, b.id, [change.lot_id])).find(
+    (item) => item.part_pk === change.part_pk && item.template_pk === change.template_pk,
+  )
+  const saved = confirmed?.value ?? null
+  if (change.base !== saved && change.value !== saved) {
+    fail('record_field_changed', 409)
+  }
+}
+
 async function confirmFill(
   c: PoolClient,
   b: Batch,
@@ -491,6 +507,7 @@ async function confirmFill(
       fail('fill_source_mismatch', 409)
     }
   }
+  await requireFillBase(c, b, change)
   await insertFillConfirmation(c, {
     batchId: b.id,
     lotId: change.lot_id,

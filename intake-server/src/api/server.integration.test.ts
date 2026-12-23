@@ -355,6 +355,25 @@ describe('server', () => {
                 },
               },
             ],
+            // The edits confirming a name and a description, each made from a value.
+            proposed_values: (
+              [
+                ['name', 'Name', { op: 'set_name', value: 'LM337T regulator', base: 'Regulator' }],
+                ['description', 'Description', { op: 'set_description', value: '1', base: null }],
+              ] as const
+            ).map(([field, label, operation]) => ({
+              field,
+              label,
+              value: operation.value,
+              step: 'research' as const,
+              proposal_id: thirdId,
+              state: 'proposed' as const,
+              confirm: {
+                kind: 'record' as const,
+                target: { kind: 'part' as const, part_subject_id: secondId },
+                operation,
+              },
+            })),
             part_ids: [secondId],
             lot_ids: [id],
             decision: null,
@@ -401,8 +420,10 @@ describe('server', () => {
         assert.deepEqual(await read(clientLevel[READ_LEVEL_HEADER]), reads[name])
         assert.isNotEmpty(olderBuildIssues(name, reads[name], 5))
         assert.deepEqual(olderBuildIssues(name, await read('5'), 5), [])
+        assert.deepEqual(olderBuildIssues(name, await read('8'), 8), [])
         assert.deepEqual(olderBuildIssues(name, await read(), 0), [])
       }
+      assert.isNotEmpty(olderBuildIssues('BatchRecords', reads.BatchRecords, 8))
     } finally {
       await app.close()
     }

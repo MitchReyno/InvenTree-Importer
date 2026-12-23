@@ -26,6 +26,7 @@ import {
   inheritsEstimate,
   lotEstimate,
   lotProposedValues,
+  parameterReadings,
   partProposedValues,
   type ConfirmedValue,
   proposalsBySubject,
@@ -415,16 +416,17 @@ function originsFromOne(spec: CapturePartSpecDto, latest: Proposed | undefined, 
         catalogue?.description?.alternatives,
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
-      const item = catalogue?.parameters.find(
-        (candidate) => candidate.template?.pk === templatePk && candidate.value === parameterValue,
-      )
+      const item = parameterReadings(catalogue?.parameters ?? []).find(
+        ({ parameter }) =>
+          parameter.template?.pk === templatePk && parameter.value === parameterValue,
+      )?.parameter
       const matched = when(item !== undefined, item, parameterValue, item?.alternatives)
       if (matched.kind !== 'step' || !item?.alternatives?.length) {
         return matched
       }
       return {
         ...matched,
-        alternatives: item.alternatives.map((other) => ({
+        alternatives: item.alternatives.slice(0, 4).map((other) => ({
           value: other.value,
           ...(other.confidence ? { confidence: other.confidence } : {}),
           ...(other.source_kind ? { source_kind: other.source_kind } : {}),

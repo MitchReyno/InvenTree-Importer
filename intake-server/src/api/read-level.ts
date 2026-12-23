@@ -40,13 +40,23 @@ const VALUE_LEVEL: Readonly<Record<string, Readonly<Record<string, number>>>> = 
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
 }
 
+/**
+ * The read level that added a record edit's `base`, by operation. The field's name is older on other
+ * edits, one of which requires it, so its level goes by the operation holding it.
+ */
+const BASE_LEVEL: Readonly<Record<string, number>> = { set_name: 9, set_description: 9 }
+
 const LATEST = Math.max(
   ...Object.values(FIELD_LEVEL),
+  ...Object.values(BASE_LEVEL),
   ...Object.values(VALUE_LEVEL).flatMap((values) => Object.values(values)),
 )
 
-/** The level a build needs to read a field with this value. */
-function levelOf(key: string, value: unknown) {
+/** The level a build needs to read a field of `holder` with this value. */
+function levelOf(holder: object, key: string, value: unknown) {
+  if (key === 'base' && 'op' in holder && typeof holder.op === 'string') {
+    return Object.hasOwn(BASE_LEVEL, holder.op) ? BASE_LEVEL[holder.op] : 0
+  }
   const values = Object.hasOwn(VALUE_LEVEL, key) ? VALUE_LEVEL[key] : undefined
   const added = Object.hasOwn(FIELD_LEVEL, key) ? FIELD_LEVEL[key] : 0
 
@@ -88,7 +98,7 @@ function within<T>(value: T, level: number): T {
   }
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key, item]) => levelOf(key, item) <= level)
+      .filter(([key, item]) => levelOf(value, key, item) <= level)
       .map(([key, item]) => [key, within(item, level)]),
   ) as T
 }

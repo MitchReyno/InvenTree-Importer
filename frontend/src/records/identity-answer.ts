@@ -1,5 +1,4 @@
 import type { CaptureEditDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { isDraftReference } from '@invimport/contracts'
 import { categoryChoices, manufacturerNamed } from './catalogue-drafts'
 
 type Change = CaptureEditDto['change']
@@ -35,13 +34,16 @@ export function identityAnswerKind(batch: CaptureSnapshotDto, lotId: string) {
  * create applying it when the manufacturer is new. A Part start or create can't follow a draft in
  * one edit (a draft's `then` takes only a record change), so a new manufacturer is drafted first
  * and the start is planned again once the batch holds the draft. Only the edit setting the identity
- * answers the question, so only it carries the basis.
+ * answers the question, so only it carries the basis. A `set_mpn` is made from the manufacturer the
+ * Part had in `seen`, so one saved since is refused.
  */
 export function identityAnswerEdits(
   batch: CaptureSnapshotDto,
   lotId: string,
   answer: IdentityAnswer,
   newId: () => string,
+  /** The batch the operator answered on, when the edits are planned on a later one. */
+  seen: CaptureSnapshotDto = batch,
 ): { edits: Change[] } | { problem: string } {
   const mpn = answer.mpn.trim()
   const name = answer.manufacturer.trim()
@@ -60,9 +62,7 @@ export function identityAnswerEdits(
   }
   if (kind === 'set_mpn') {
     const part = batch.parts.find((item) => item.id === lot.part_subject_id)!
-    const spec = part.choice.mode === 'create' ? part.choice.spec : undefined
-    const started = spec?.manufacturer?.company
-    const drafted = isDraftReference(maker.company) || (started && isDraftReference(started))
+    const read = seen.parts.find((item) => item.id === part.id)?.choice
     const setMpn = {
       kind: 'record' as const,
       target: { kind: 'manufacturer_part' as const, part_subject_id: part.id },
@@ -70,7 +70,7 @@ export function identityAnswerEdits(
         op: 'set_mpn' as const,
         company: maker.company,
         mpn,
-        ...(drafted ? { base: spec?.manufacturer ?? null } : {}),
+        base: read?.mode === 'create' ? read.spec.manufacturer : null,
       },
     }
     return {

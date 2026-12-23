@@ -355,7 +355,11 @@ test('confirming makes a proposed value the Part’s own, still credited to the 
         {
           kind: 'record',
           target: { kind: 'part', part_subject_id: crystalPart },
-          operation: { op: 'set_description', value: '16 MHz quartz crystal, HC-49/S' },
+          operation: {
+            op: 'set_description',
+            value: '16 MHz quartz crystal, HC-49/S',
+            base: null,
+          },
         },
       ],
     ],
@@ -401,7 +405,11 @@ test('a proposal never overwrites the operator’s value: it shows beside it as 
   assert.deepEqual(name?.confirm, {
     kind: 'record',
     target: { kind: 'part', part_subject_id: diodePart },
-    operation: { op: 'set_name', value: 'Fast switching diode SOD-123' },
+    operation: {
+      op: 'set_name',
+      value: 'Fast switching diode SOD-123',
+      base: 'Switching diode',
+    },
   })
   // The MPN agrees with the operator's, so nothing is proposed for it.
   assert.strictEqual(
@@ -436,7 +444,12 @@ test('a confirmed MPN differing from the lot’s merged identity is flagged as a
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
-    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148WS-7-F' },
+    operation: {
+      op: 'set_mpn',
+      company: ref(909, 'company'),
+      mpn: '1N4148WS-7-F',
+      base: diodeSpec.manufacturer,
+    },
   })
 })
 
@@ -478,7 +491,7 @@ test('the merged identity proposes an MPN with the observed company its maker na
   assert.deepEqual(mpn?.confirm, {
     kind: 'record',
     target: { kind: 'manufacturer_part', part_subject_id: diodePart },
-    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148W-7-F' },
+    operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: '1N4148W-7-F', base: null },
   })
 })
 
@@ -1074,4 +1087,104 @@ test('confirming a value over one naming a draft carries the value it replaces',
   for (const field of ['mpn', 'parameter']) {
     applyRecordChange(withDrafts, confirm(field) as never)
   }
+})
+
+const frequency = (value: string, confidence: string) => ({
+  name: 'Frequency',
+  value,
+  template: ref(903, 'parameter_template'),
+  category_mapping: ref(905, 'category_parameter'),
+  sources: [note],
+  confidence,
+})
+
+test('a template Research gives twice is one proposed value, its other reading an alternative', () => {
+  const values = {
+    category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'low')],
+  }
+  const projected = (spec: InventoryPartSpecDto) => {
+    const capture = captureWith(
+      [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+      [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+    )
+    const result = project({
+      capture,
+      processing: processing([
+        job(701, diodeLots[0], 'research', [proposal(720, research(diodeLots[0], values))]),
+      ]),
+    })
+    return { capture, result }
+  }
+
+  const { capture, result } = projected(diodeSpec)
+  const part = byKey(result, `part:${diodePart}`)
+  const proposed = part.proposed_values?.filter((value) => value.field === 'parameter') ?? []
+  assert.deepEqual(
+    proposed.map((value) => [value.value, value.confidence, value.sources?.conflict]),
+    [['16 MHz', 'high', true]],
+  )
+  assert.deepEqual(
+    proposed[0].sources?.others.map((other) => [other.value, other.from[0].confidence]),
+    [['8 MHz', 'low']],
+  )
+  assert.deepEqual(
+    applyRecordChange(capture, proposed[0].confirm as never)
+      .specs.get(diodePart)
+      ?.parameters.map((parameter) => parameter.value),
+    ['16 MHz'],
+  )
+
+  // Once confirmed, the parameter still offers the other reading.
+  const confirmed = projected({
+    ...diodeSpec,
+    parameters: [
+      {
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        value: '16 MHz',
+      },
+    ],
+  }).result
+  const origin = byKey(confirmed, `parameter:${diodePart}:201`).fields[0].origin
+  assert.strictEqual(origin.kind, 'step')
+  assert.deepEqual(origin.kind === 'step' ? origin.alternatives : undefined, [
+    { value: '8 MHz', confidence: 'low' },
+  ])
+  assert.deepEqual(
+    byKey(confirmed, `part:${diodePart}`).proposed_values?.filter(
+      (value) => value.field === 'parameter',
+    ) ?? [],
+    [],
+  )
+})
+
+test('a gap fill shows every reading Research gave its template', () => {
+  const gaps = research(fillLot, {
+    parameters: [frequency('16 MHz', 'high'), frequency('8 MHz', 'medium')],
+  })
+  const fills =
+    byKey(
+      project({
+        processing: processing([job(703, fillLot, 'research', [proposal(750, gaps)])]),
+        match: match([
+          decided(
+            fillLot,
+            'fill_gaps',
+            { pk: '12', name: 'MCU-0012' },
+            {
+              part: { pk: '12', name: 'MCU-0012', has_image: true },
+              missing: [{ kind: 'parameter', template: '201', name: 'Frequency' }],
+            },
+          ),
+        ]),
+      }),
+      `part:${fillPart}`,
+    ).fills ?? []
+  assert.strictEqual(fills.length, 1)
+  assert.strictEqual(fills[0].proposed?.value, '16 MHz')
+  assert.deepEqual(
+    fills[0].proposed?.sources?.others.map((other) => other.value),
+    ['8 MHz'],
+  )
 })
