@@ -10,7 +10,6 @@ import {
   type FakeMediaBatch,
 } from '#test/support/fake-media-batch.ts'
 import { croppedFrom, originalVersion } from '#test/support/media-inputs.ts'
-import type { MediaInputVersion } from '#/media/input-manifest.ts'
 import { removeEvidence, restoreEvidence } from './removal-edit.service.ts'
 
 const [LOT, PART] = [testId('a', 1), testId('a', 2)]
@@ -22,18 +21,23 @@ const change = (photos: number[]) => ({
   revision: '5',
   evidenceIds: evidenceOf(photos),
 })
-const litRecipe = (version: MediaInputVersion) => version.recipe as MediaLitViewRecipeDto
-/** A crop of the photo `of`, unlike any other by its ID. */
-const crop = (index: number, of: number) => ({
-  id: testId('c', index),
-  of,
-  recipe: {
-    ...litRecipe(croppedFrom({ ...originalVersion(of), digest: photoDigest(of) }, index)),
-    page_width: PAGE.width,
-    page_height: PAGE.height,
-  },
-  state: 'ready' as const,
-})
+/** A crop of the photo `of`, unlike any other by its width. */
+const crop = (index: number, of: number) => {
+  const source = { ...originalVersion(of), digest: photoDigest(of) }
+  const recipe = croppedFrom(source, index).recipe as MediaLitViewRecipeDto
+  const region = { x: 0, y: 0, width: 40 + index, height: 50 }
+  return {
+    id: testId('c', index),
+    of,
+    recipe: {
+      ...recipe,
+      page_width: PAGE.width,
+      page_height: PAGE.height,
+      view: { ...recipe.view, region },
+    },
+    state: 'ready' as const,
+  }
+}
 
 async function removing(batch: FakeMediaBatch, ...photos: number[]) {
   const db = fakeMediaBatch(batch)

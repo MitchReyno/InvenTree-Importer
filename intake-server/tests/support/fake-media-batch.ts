@@ -19,6 +19,9 @@ export const FAKE_BINDING = {
   targetContextId: testId('b', 5),
 }
 
+const { actorId, targetId, targetContextId } = FAKE_BINDING
+const scope = [FAKE_BATCH, actorId, targetId, targetContextId]
+
 /** The `n`th photo's IDs: its item, its original and its one page's preview. */
 export const photoIds = (n: number) => ({
   evidence: testId('d', n),
@@ -90,6 +93,16 @@ export function fakeBlobStore(held: (digest: string) => Buffer | Promise<Buffer>
     },
   }
   return { store, published, sizes }
+}
+
+const NO_ITEM = {
+  role: null,
+  position: null,
+  derivation_id: null,
+  evidence_id: null,
+  recipe_bytes: null,
+  recipe_digest: null,
+  state: null,
 }
 
 /** The page the decoder makes of a crop (`decode.ts` in `media-decoder`). */
@@ -167,9 +180,9 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
   const capture: Route[] = [
     {
       match: 'from "capture_batch"',
+      // `scopedBatch`'s parameters, in its order (`capture/batch.repository.ts`).
       reply: (values) =>
-        // Every one of `scopedBatch`'s predicates (`capture/batch.repository.ts`) must hold.
-        [FAKE_BATCH, ...Object.values(FAKE_BINDING)].every((id) => known(values, id))
+        values.join() === scope.join()
           ? [
               [
                 FAKE_BATCH,
@@ -193,10 +206,11 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     },
     {
       match: 'from "capture_subject"',
-      reply: () => [
-        ...parts.map((id) => [id, 'Part', '1', 'part']),
-        ...lots.map((id) => [id, 'Lot', '1', 'lot']),
-      ],
+      reply: () =>
+        [
+          ...parts.map((id) => [id, 'Part', '1', 'part']),
+          ...lots.map((id) => [id, 'Lot', '1', 'lot']),
+        ].sort((left, right) => (left[0]! < right[0]! ? -1 : 1)),
     },
     {
       match: 'from "capture_lot"',
@@ -376,23 +390,30 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
     {
       match: 'FROM public.media_image_selection s',
       reply: () =>
-        (batch.images ?? []).flatMap(({ lot, part, stock = [] }) =>
-          [...(part ? [part] : []), ...stock].map((id, index) => {
-            const crop = crops.find((candidate) => candidate.id === id)!
-            const [recipe_bytes, recipe_digest] = recipeOf(crop)
-            return {
-              lot_id: lot,
-              revision: '3',
-              role: id === part ? 'part_image' : 'stock_image',
-              position: part ? index : index + 1,
-              derivation_id: id,
-              evidence_id: photoIds(crop.of).evidence,
-              recipe_bytes,
-              recipe_digest,
-              state: crop.state,
+        [...(batch.images ?? [])]
+          .sort((left, right) => (left.lot < right.lot ? -1 : 1))
+          .flatMap(({ lot, part, stock = [] }): object[] => {
+            const ids = [...(part ? [part] : []), ...stock]
+            const selection = { lot_id: lot, revision: '3' }
+            // The left join gives a cleared selection one row with no item.
+            if (!ids.length) {
+              return [{ ...selection, ...NO_ITEM }]
             }
+            return ids.map((id, index) => {
+              const crop = crops.find((candidate) => candidate.id === id)!
+              const [recipe_bytes, recipe_digest] = recipeOf(crop)
+              return {
+                ...selection,
+                role: id === part ? 'part_image' : 'stock_image',
+                position: part ? index : index + 1,
+                derivation_id: id,
+                evidence_id: photoIds(crop.of).evidence,
+                recipe_bytes,
+                recipe_digest,
+                state: crop.state,
+              }
+            })
           }),
-        ),
     },
     {
       match: 'SELECT DISTINCT ON (d.recipe_digest)',

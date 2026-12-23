@@ -69,6 +69,10 @@ describe('read.service', () => {
         mediaSnapshot(client, { ...binding, [other]: testId('a', 9) }, FAKE_BATCH),
       ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
     }
+    const swapped = { ...binding, actorId: binding.targetId, targetId: binding.actorId }
+    await expect(mediaSnapshot(client, swapped, FAKE_BATCH)).rejects.toMatchObject({
+      code: 'not_found',
+    })
   })
 
   test('the operator sees the earliest approval that used a photo', async () => {

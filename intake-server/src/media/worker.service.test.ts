@@ -122,12 +122,12 @@ describe('worker.service', () => {
   })
 
   test('a file the decoder rejects is settled with its reason and no page', async (t) => {
-    await decoding(t, decoderReply({ state: 'encrypted', pages: [] }))
+    await decoding(t, decoderReply({ state: 'malformed', pages: [] }))
     const { run, written } = worker()
 
     await run()
 
-    assert.strictEqual(written('media_decode_result')[0]!.state, 'encrypted')
+    assert.strictEqual(written('media_decode_result')[0]!.state, 'malformed')
     assert.lengthOf(written('media_preview'), 0)
   })
 
