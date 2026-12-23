@@ -425,6 +425,7 @@ describe('lot claim inputs', () => {
     assert.strictEqual(await batch.claim(), 0)
     assert.deepEqual(await batch.states(), ['unclaimed', 'unclaimed'])
     await attach(null)
+    assert.deepEqual(await batch.blockers(), [undefined, undefined])
     assert.strictEqual(await batch.claim(), 1)
     assert.deepEqual(await batch.states(), ['failed', 'queued'])
   })
