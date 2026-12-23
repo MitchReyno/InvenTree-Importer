@@ -17,7 +17,7 @@ import type {
 import { lotItemCount, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { lockMediaRevision } from '#/media/batches.service.ts'
-import { requirePresentVersion } from '#/media/removal/removal.service.ts'
+import { removedVersionIds, requirePresentVersion } from '#/media/removal/removal.service.ts'
 import { selectBatchRevision } from './batch.repository.ts'
 import {
   clearBrokenSameItems,
@@ -155,6 +155,8 @@ interface LockedObservation {
   region: Record<string, unknown>
   visibleCount: number | null
   lotId: string | null
+  /** Its photo is removed from the batch now, so no read lists it. */
+  removed: boolean
 }
 
 async function lockObservations(client: PoolClient, batchId: string, ids: readonly string[]) {
@@ -163,10 +165,19 @@ async function lockObservations(client: PoolClient, batchId: string, ids: readon
   }
   const rows = await lockEvidenceObservations(client, batchId, ids)
   const members = await selectActiveMemberships(client, ids)
+  const removed = await removedVersionIds(
+    client,
+    batchId,
+    rows.map((row) => row.evidenceVersionId),
+  )
   return new Map(
     rows.map((row) => [
       row.id,
-      { ...row, lotId: members.find((m) => m.observationId === row.id)?.lotId ?? null },
+      {
+        ...row,
+        lotId: members.find((m) => m.observationId === row.id)?.lotId ?? null,
+        removed: removed.has(row.evidenceVersionId),
+      },
     ]),
   )
 }
@@ -208,6 +219,14 @@ function conflictsFor(
     const row = observations.get(id)
     if (!row) {
       conflicts.push({ kind: 'observation', id, reason: 'missing', revision: null })
+    } else if (row.removed) {
+      // Removing a photo moves no Capture revision, so the base revision cannot show it.
+      conflicts.push({
+        kind: 'observation',
+        id,
+        reason: 'missing',
+        revision: row.revision.toString(),
+      })
     } else if (row.revision > base) {
       // Its current state, so the agent can re-plan without guessing.
       conflicts.push({
@@ -528,8 +547,8 @@ export async function recordLotLabel(
 }
 
 /** `propose_lot`: a new draft lot, or an extension of an AI lot. Edited targets get suggestions. */
-// TODO(#387): the estimate is written before membership is decided, and can come from a removed
-// photo or a note corrected since the agent read it.
+// TODO(#1165): a `/6` estimate can come from a note corrected, or an uncited photo removed, since
+// the agent read them.
 export async function proposeLot(
   client: PoolClient,
   writer: LeadWriter,

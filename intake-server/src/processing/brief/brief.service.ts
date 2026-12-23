@@ -571,6 +571,12 @@ function evidenceEntries(
   }))
 }
 
+function observationEntries(
+  observations: readonly CaptureEvidenceObservationDto[],
+): BriefEntryDto[] {
+  return observations.map((observation) => ({ kind: 'observation', observation }))
+}
+
 /** A flagged lot lists at most this many reasons, the most recent, and counts the rest. */
 const REEXAMINE_REASONS_SHOWN = 100
 
@@ -689,7 +695,7 @@ export function projectBrief(
     asked: askedEntries(questions, facts.answers, scope.stage),
     evidence: evidenceEntries(scope, allObservations, facts.labels),
     match: facts.matches.map((match) => ({ kind: 'match', match })),
-    observations: scopedObservations.map((observation) => ({ kind: 'observation', observation })),
+    observations: observationEntries(scopedObservations),
     lots: scope.stage === 'examine' ? lotEntries(snapshot, facts.reexamineReasons) : [],
     parts:
       scope.stage === 'examine'
@@ -738,6 +744,23 @@ export function projectBrief(
   }
   validate('SessionBrief', brief)
   return brief
+}
+
+/**
+ * The entries of an Examine lead's brief that say what its lots rest on (their observations, the
+ * operator's notes and the photos), projected as the brief projects them.
+ */
+export function lotEvidenceEntries(
+  snapshot: CaptureSnapshotDto,
+  scope: BriefScope,
+): BriefEntryDto[] {
+  const observations = snapshot.evidence_observations ?? []
+  return [
+    ...noteEntries(snapshot, scope, null),
+    ...evidenceEntries(scope, observations, new Map()),
+    ...observationEntries(observations),
+    ...lotEntries(snapshot, []),
+  ]
 }
 
 /** Reads the facts and projects the brief, in the caller's transaction. */

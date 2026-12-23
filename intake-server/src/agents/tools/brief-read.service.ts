@@ -12,7 +12,12 @@ import { readBatchMediaInputResult, readMediaInputScopeResults } from '#/media/i
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
 import { activeMediaGroups } from '#/media/context.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { assembleBrief, type BriefVersion } from '#/processing/brief/brief.service.ts'
+import {
+  assembleBrief,
+  lotEvidenceEntries,
+  type BriefScope,
+  type BriefVersion,
+} from '#/processing/brief/brief.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import {
   briefDigest,
@@ -20,6 +25,7 @@ import {
   briefViewKeepable,
   keepCurrentView,
   keptCurrentView,
+  lastReadEntries,
   pageToken,
   readPageToken,
   sealedBriefPage,
@@ -28,6 +34,7 @@ import {
 import { ProcessingError, processingSubjectScope } from '#/processing/model.ts'
 import { briefScope } from '#/processing/session-input.ts'
 import type { SessionPrincipal } from './capability.service.ts'
+import { estimateEvidenceMoved } from './estimate-evidence.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { lockBriefView, selectDeliveredVersions } from './history.repository.ts'
 
@@ -123,28 +130,61 @@ export function sealedContextNow(
   }
 }
 
-/** The session's brief as it would be sealed now, from current capture and retained state. */
-async function currentBrief(
+/** The session's sealed scope with the versions and media notes it has now. */
+async function currentScope(
   client: PoolClient,
   config: ProcessingConfig,
   principal: StagePrincipal,
-): Promise<SessionBriefDto> {
-  const capture = await captureInTransaction(client, config, principal.batchId)
+  snapshot: CaptureSnapshotDto,
+): Promise<BriefScope> {
   const sealed = briefScope(principal.manifest)
   const versions = await currentVersions(client, principal)
-  const scope = {
+  return {
     ...sealed,
     versions,
     mediaContext: await currentMediaContext(
       client,
       config,
       principal,
-      capture.snapshot,
+      snapshot,
       sealed.mediaContext,
       versions,
     ),
   }
-  return assembleBrief(client, config, capture.snapshot, scope)
+}
+
+/** The session's brief as it would be sealed now, from current capture and retained state. */
+async function currentBrief(
+  client: PoolClient,
+  config: ProcessingConfig,
+  principal: StagePrincipal,
+): Promise<SessionBriefDto> {
+  const { snapshot } = await captureInTransaction(client, config, principal.batchId)
+  const scope = await currentScope(client, config, principal, snapshot)
+  return assembleBrief(client, config, snapshot, scope)
+}
+
+/**
+ * Refuses a lot's estimate unless what the lot rests on is still what the session last read. The
+ * caller holds the capture batch lock, which Review's removals, notes and edits take too.
+ */
+export async function requireEstimateEvidenceRead(
+  client: PoolClient,
+  config: ProcessingConfig,
+  session: SessionPrincipal,
+  snapshot: CaptureSnapshotDto,
+  lotId: string,
+) {
+  const principal = stagePrincipal(session)
+  const { attemptId, inputId, manifest } = principal
+  const read = await lastReadEntries(client, attemptId, inputId, manifest.brief)
+  const scope = await currentScope(client, config, principal, snapshot)
+  if (estimateEvidenceMoved(read, lotEvidenceEntries(snapshot, scope), lotId)) {
+    refuse(
+      'stale',
+      'The lot’s photos, notes or observations changed since you last read your brief; read your brief again and count the lot from it.',
+    )
+  }
 }
 
 /**

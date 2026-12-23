@@ -26,6 +26,7 @@ import {
   viewing,
   withCwd,
 } from '#test/support/synthetic-lead-world.ts'
+import * as server from '#test/support/synthetic-lead-batch.ts'
 import type { Call } from '#test/support/synthetic-lead-batch.ts'
 
 useSystemClock()
@@ -85,6 +86,57 @@ describe('synthetic-lead.removal', () => {
       assert.strictEqual(lotCalls.length, 1)
     })
   })
+
+  for (const { mode, undo } of [
+    { mode: 6, undo: 'before its next other call' },
+    { mode: 6, undo: 'after the turn' },
+    { mode: 7, undo: 'before its next other call' },
+    { mode: 7, undo: 'after the turn' },
+  ] as const) {
+    test(`a /${mode} photo delivered, then removed before its fetch, is read once Undo comes ${undo}`, async () => {
+      await withCwd(async (cwd) => {
+        const [sealed, late] = [
+          server.photo(1, 'LED 0603 red ×5'),
+          server.photo(2, 'Crystal 16 MHz ×7'),
+        ]
+        const batch = server.leadBatch(mode, [sealed, late])
+        const input = server.leadInput([sealed], mode)
+        const turn = () => server.leadTurn(batch, input, cwd, syntheticLeadTurn)
+        await turn()
+        batch.deliver(late)
+        batch.reviewBefore(
+          (tool, args) => tool === 'fetch_evidence' && args.version_id === late.versionId,
+          () => {
+            batch.removeEvidence(late.evidenceId)
+            if (undo === 'before its next other call') {
+              batch.reviewBefore(
+                (tool) => tool !== 'fetch_evidence',
+                () => batch.restoreEvidence(late.evidenceId),
+              )
+            }
+          },
+        )
+
+        await turn()
+
+        // The delivery is acknowledged, unread; only Undo's own notice names the photo now.
+        assert.strictEqual(batch.summary().observations.length, 1)
+        if (undo === 'after the turn') {
+          batch.restoreEvidence(late.evidenceId)
+        }
+        // The runtime wakes the lead while its inbox holds anything.
+        while (batch.pendingInbox().length) {
+          await turn()
+        }
+
+        assert.deepEqual(batch.summary().observations, [
+          'photo1#LED 0603 red',
+          'photo2#Crystal 16 MHz',
+        ])
+        assert.strictEqual(batch.summary().lots.length, 2)
+      })
+    })
+  }
 
   test('a photo refused as removed mid-recording places none of its items until Undo', async () => {
     await withCwd(async (cwd) => {

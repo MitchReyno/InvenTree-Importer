@@ -16,8 +16,8 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  * - Every reply carries the pending inbox count (`handlers.ts` `ok`, `withLeadSession`).
  * - `record_observation` adds an observation at the next batch revision
  *   (`capture/evidence-observations.service.ts` `recordObservation`).
- * - `propose_lot` answers `stale`, with one conflict per cited observation that is missing or
- *   newer than the base revision and for a named lot that is missing or changed, and changes
+ * - `propose_lot` answers `stale`, with one conflict per cited observation that is missing, on a
+ *   removed photo or newer than the base revision and for a named lot that is missing or changed, and changes
  *   nothing (`proposeLot`, `conflictsFor`; the reply's shape and message from
  *   `withLeadSession`). Otherwise the call takes the next revision. An observation the operator
  *   edited is only suggested for the lot (`editedObservation`, `suggestMembership`); any other
@@ -31,7 +31,8 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  * - `propose` refuses a proposal relying on a removed photo's evidence
  *   (`handlers.ts` `refuseRemovedSources`). Under `/7` it also refuses as `stale` one relying on an
  *   observation at another revision or a set at another version (`requireCurrentReliance`); `/6`
- *   skips that check (#386).
+ *   skips that check (#386). A `/7` count is `stale` too when the lot's members differ from the
+ *   last `read_batch` (`agents/tools/brief-read.service.ts` `requireEstimateEvidenceRead`).
  * - Review correcting an observation's region marks it operator-edited at the next revision
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
  *   region before and after and the proposals made stale (`processing/currentness.service.ts`
@@ -46,6 +47,8 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  *   Capture revision as the brief's, and with only its fields and reason under `/6`
  *   (`processing/currentness.service.ts` `evidenceRemoved`, `notifyRevision`). Undo tells the lead of the
  *   restored evidence (`evidenceRestored`).
+ * - A photo ready after the lead's input was sealed reaches it as an `evidence` notice
+ *   (`processing/examine-trigger.service.ts` `triggerExamine`).
  * - A turn reads its pending inbox and acknowledges it once the turn completes
  *   (`agents/session/synthetic-turn.ts` `syntheticTurn`).
  */
@@ -233,11 +236,19 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     return revision
   }
 
+  /** Each lot's live members at their revisions, as the last `/7` `read_batch` listed them. */
+  let lastRead = new Map<string, string>()
+
   const live = (row: Row) => !removed.has(row.photo.evidenceId)
   const rowOf = (id: string) => rows.find((row) => row.id === id)
   const lotHolding = (id: string) => lots.find((lot) => lot.members.includes(id))
   const photoOf = (versionId: unknown) => photos.find((each) => each.versionId === versionId)
   const liveMembers = (lot: Lot) => lot.members.filter((id) => live(rowOf(id)!))
+  const evidenceOf = (lot: Lot) =>
+    liveMembers(lot)
+      .map((id) => `${id}@${rowOf(id)!.revision}`)
+      .sort()
+      .join()
   const pending = () => inbox.filter((item) => Number(item.seq) > acknowledged).length
 
   const ok = (extra: Reply = {}): Reply => ({ ok: true, pending_inbox: pending(), ...extra })
@@ -316,6 +327,7 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
   }
 
   const brief7 = (): Reply => {
+    lastRead = new Map(lots.map((lot) => [lot.id, evidenceOf(lot)]))
     const entries = [
       ...photos
         .filter((each) => !removed.has(each.evidenceId))
@@ -395,6 +407,9 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
       const row = rowOf(id)
       if (!row) {
         conflicts.push({ kind: 'observation', id, reason: 'missing', revision: null })
+      } else if (!live(row)) {
+        const at = String(row.revision)
+        conflicts.push({ kind: 'observation', id, reason: 'missing', revision: at })
       } else if (row.revision > base) {
         conflicts.push({
           kind: 'observation',
@@ -561,6 +576,13 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     }
     const identity = proposal.schema_version === 'examine-identity/2' || !proposal.quantity
     const lot = lots.find((each) => each.id === proposal.subject_id)
+    if (mode === 7 && !identity && lot && lastRead.get(lot.id) !== evidenceOf(lot)) {
+      writes.push('refused unread count')
+      return refused(
+        'stale',
+        'The lot’s photos, notes or observations changed since you last read your brief; read your brief again and count the lot from it.',
+      )
+    }
     const name = lot?.name ?? 'unknown lot'
     const value =
       proposal.quantity?.value ?? (proposal as { estimate?: { value?: string } }).estimate?.value
@@ -757,12 +779,17 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     )
   }
 
+  /** A photo of the batch that the lead's input did not seal becomes ready. */
+  const deliver = (at: Photo) => {
+    notify('evidence', { evidence_id: at.evidenceId, version_id: at.versionId })
+  }
+
   const restoreEvidence = (evidenceId: string) => {
     removed.delete(evidenceId)
     mediaRevision += 1
     const at = photos.find((each) => each.evidenceId === evidenceId)!
     writes.push(`review restores ${at.name}`)
-    notify('evidence', { evidence_id: at.evidenceId, version_id: at.versionId })
+    deliver(at)
   }
 
   const summary = () => ({
@@ -789,6 +816,7 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     acknowledge: (upTo: string) => {
       acknowledged = Math.max(acknowledged, Number(upTo))
     },
+    deliver,
     removeEvidence,
     restoreEvidence,
     /** Review corrects an observation's region, which makes it the operator's. */

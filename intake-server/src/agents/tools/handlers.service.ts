@@ -110,6 +110,7 @@ import {
 import { releasedPages } from './photo-release.service.ts'
 import {
   readBriefPage,
+  requireEstimateEvidenceRead,
   retainBriefView,
   stagePrincipal,
   type BriefRead,
@@ -2999,6 +3000,11 @@ export function sessionTools(context: SessionToolContext) {
     const estimate = leadEstimate(principal, proposal)
     if (estimate && !onWriter) {
       refuse('tool_not_allowed', 'This worker cannot write the lot’s estimate.')
+    }
+    if (estimate) {
+      const { config } = context
+      const lotId = proposal.subject_id
+      await requireEstimateEvidenceRead(client, config, principal, capture.snapshot, lotId)
     }
     // A stable `/7` identity retires the lot's earlier ones and releases their successors in
     // its own transaction, which needs the writer; without it, it isn't stored at all.

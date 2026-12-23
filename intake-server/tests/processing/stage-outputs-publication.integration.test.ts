@@ -271,6 +271,7 @@ describe('stage-outputs-publication', () => {
     )
     assert.strictEqual(formedLot.ok, true, JSON.stringify(formedLot))
     const reel = String(formedLot.id)
+    assert.strictEqual((await result(session.read_batch(lead, {}))).ok, true)
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
     const reelLot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === reel)!
     const reelSet = (version: string) => ({ kind: 'observation_set', lot_id: reel, version })

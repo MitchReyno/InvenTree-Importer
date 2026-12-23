@@ -1,0 +1,151 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+// A lot's estimate against the brief its lead last read, on PostgreSQL.
+import { randomUUID } from 'node:crypto'
+import { assert, describe, test } from 'vitest'
+import { sha256Hex } from '@invimport/test-kit'
+import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
+import { running } from '#test/support/stage-sessions.ts'
+import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { editMedia } from '#/media/edit.service.ts'
+import { grantMedia } from '#/media/grants.ts'
+
+useSystemClock()
+
+const LED = 'led 0603 red'
+
+/** A batch of the tray's photo and a bag's, with its lead running and Review able to change it. */
+async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: string) {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    beforeExamine: async (fixture, batchId) => {
+      await photoWithNote(fixture, batchId, 'Bag', bagNote)
+    },
+  })
+  const { fixture, batchId } = batch
+  const pool = fixture.db.pool
+  await grantMedia(pool, fixture.api.name, 'api')
+  const lead = await running(fixture, batch.leadAttempt)
+  const photos = await pool.query<{
+    evidence: string
+    version: string
+    note: string
+    text: string
+  }>(
+    `SELECT v.evidence_id AS evidence, v.id AS version, n.id AS note, n.text
+     FROM media_version v JOIN media_evidence e ON e.id=v.evidence_id
+     JOIN media_evidence_note n ON n.evidence_id=e.id
+     WHERE v.batch_id=$1 AND v.kind='original' ORDER BY e.label='Bag'`,
+    [batchId],
+  )
+  const [tray, bag] = photos.rows
+  const snapshot = await snapshotOf(fixture, batchId)
+  const led = snapshot.lots.find((lot) => lot.label === LED)!
+  const onTray = snapshot.evidence_observations!.find(
+    (item) => item.evidence_version_id === tray.version && item.lot_id === led.id,
+  )!
+  const note = { kind: 'note', note_id: tray.note, text_sha256: sha256Hex(tray.text) }
+  const reading = { kind: 'evidence_observation', evidence_observation_id: onTray.id }
+
+  /** The LED lot's facts, naming only the tray's photo, note and reading. */
+  const publish = (quantity: object) =>
+    result(
+      tools(batch).propose(lead, {
+        proposal: {
+          schema_version: 'examine-facts/1',
+          subject_id: led.id,
+          summary: 'Red LEDs.',
+          sources: [note],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              note,
+              { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
+              { ...reading, revision: onTray.revision },
+            ],
+          },
+          quantity,
+        },
+      }),
+    )
+
+  return {
+    publish,
+    count: (value: string) =>
+      publish({ value, basis: 'Printed on the reel.', confidence: 'high', sources: [reading] }),
+    estimate: async () => (await batch.lot(LED)).estimated_quantity,
+    readBrief: async () => {
+      const read = await result(tools(batch).read_batch(lead, {}))
+      assert.strictEqual(read.ok, true, JSON.stringify(read))
+    },
+    forgetReads: () =>
+      pool.query('DELETE FROM processing_brief_view WHERE attempt_id=$1', [batch.leadAttempt]),
+    removeBag: () => review({ kind: 'remove', evidence_ids: [bag.evidence] }),
+    correctBag: (text: string) =>
+      review({ kind: 'evidence_note', evidence_id: bag.evidence, text }),
+  }
+
+  async function review(change: Parameters<typeof editMedia>[4]['change']) {
+    const media = await pool.query<{ revision: string }>(
+      'SELECT revision::text FROM media_batch WHERE batch_id=$1',
+      [batchId],
+    )
+    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      expected_revision: media.rows[0].revision,
+      change,
+    })
+  }
+}
+
+type Formed = Awaited<ReturnType<typeof batchWithBag>>
+
+/** A count is refused, leaving the lot as it was, until the lead reads its brief again. */
+async function refusedUntilRead(formed: Formed) {
+  const before = await formed.estimate()
+
+  const refused = await formed.count('600')
+
+  assert.strictEqual(refused.error, 'stale', JSON.stringify(refused))
+  assert.match(refused.message ?? '', /read your brief again/u)
+  assert.strictEqual(await formed.estimate(), before)
+  await formed.readBrief()
+  const published = await formed.count('600')
+  assert.strictEqual(published.ok, true, JSON.stringify(published))
+  assert.strictEqual(await formed.estimate(), '600')
+}
+
+describe('brief-read', () => {
+  test('a count read before one of the lot’s photos was removed is refused, though nothing cites it', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.removeBag()
+
+    await refusedUntilRead(formed)
+  })
+
+  test('a count read before one of the lot’s photo notes was corrected is refused, though nothing cites it', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.correctBag('LED 0603 red ×10, not 100')
+
+    // Facts that give no count change no estimate, so they need no new read.
+    const why = 'The reel label is torn across the count.'
+    const undetermined = await formed.publish({ determined: false, why })
+    assert.strictEqual(undetermined.ok, true, JSON.stringify(undetermined))
+    await refusedUntilRead(formed)
+  })
+
+  test('a count is refused when the only brief read is the sealed one, from before the lot formed', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.forgetReads()
+
+    await refusedUntilRead(formed)
+  })
+
+  test('a count holds when only another lot’s photo note changed since the read', async (t) => {
+    const formed = await batchWithBag(t, '10k resistor')
+    await formed.correctBag('12k resistor')
+
+    const published = await formed.count('600')
+
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    assert.strictEqual(await formed.estimate(), '600')
+  })
+})
