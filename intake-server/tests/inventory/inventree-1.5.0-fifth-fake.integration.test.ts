@@ -279,6 +279,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
     return withPks(without(row!, counts), pks) as Json
   }
 
+  /** A location create as the app sends it. */
+  function place(name: string, parent: string | null = null) {
+    return { name, description: '', parent }
+  }
+
   /** A Part create as the app sends it. */
   async function createPart(body: Json = {}) {
     const part = {
@@ -1622,7 +1627,13 @@ describe('inventree-1.5.0-fifth-fake', () => {
     })
     const stock = 'include_variants=false&part_detail=true&ordering=part'
     const on = 'model_id=4510&ordering=upload_date'
+    const [placed] = [
+      await send('POST', '/api/stock/location/', place('Miscounted a')),
+      await send('POST', '/api/stock/location/', place('Miscounted b')),
+    ]
     const cases: Record<string, number> = {
+      '/api/stock/location/?ordering=name&search=Miscounted': Number((placed.body as Json).pk),
+      '/api/company/?is_supplier=true&ordering=name&search=Miscounted': 4506,
       '/api/part/?ordering=name&search=Miscounted': 4510,
       '/api/part/category/?parent=4501&ordering=name': 4502,
       '/api/part/category/parameters/?category=4501': 4504,
@@ -1817,7 +1828,13 @@ describe('inventree-1.5.0-fifth-fake', () => {
       ],
     })
     // PKs are sent as the app sends them, as text, and read back as numbers.
-    const create = async (path: string, body: Json, fields: string[], expected: Json) => {
+    const create = async (
+      path: string,
+      body: Json,
+      fields: string[],
+      expected: Json,
+      writeOnly: string[] = [],
+    ) => {
       const created = await send('POST', path, body)
       assert.strictEqual(created.status, 201, JSON.stringify(created.body))
       const pk = (created.body as Json).pk as number
@@ -1827,7 +1844,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       assert.deepEqual(Object.keys(reply).sort(), [...fields].sort(), path)
       const [collection, query = ''] = path.split('?')
       const read = await send('GET', `${collection}${pk}/${query && `?${query}`}`)
-      assert.deepEqual(read, { status: 200, body: reply })
+      assert.deepEqual(read, { status: 200, body: without(reply, writeOnly) })
       return { pk, reply, path: `${collection}${pk}/` }
     }
     const listed = async (query: string) =>
@@ -1901,16 +1918,25 @@ describe('inventree-1.5.0-fifth-fake', () => {
       SUPPLIER_PART_FIELDS,
       { part: part.pk, supplier: 4004, SKU: 'REPLAYED-ALONE', manufacturer_part: null },
     )
-    const top = await create(
-      '/api/stock/location/',
-      { name: 'Replayed', description: '', parent: null },
-      ['pk', 'name', 'description', 'parent'],
-      { name: 'Replayed', description: '', parent: null },
-    )
-    const inside = { name: 'Drawer', description: 'Top', parent: top.pk }
-    const sent = { ...inside, parent: String(top.pk) }
-    await create('/api/stock/location/', sent, ['pk', ...Object.keys(inside)], inside)
-    await refuses([['POST', '/api/stock/location/', sent]])
+    // `location_create.json`, in locations of the recorded names.
+    const locations = '/api/stock/location/'
+    const bench = Number(((await send('POST', locations, place('Bench'))).body as Json).pk)
+    const inBench = place('Drawer 2', String(bench))
+    const drawer = Number(((await send('POST', locations, inBench)).body as Json).pk)
+    const recorded = caseNamed('location_create')
+    const { pk: _pk, path, ...made } = recorded.response.body as Json & { path: Json[] }
+    const sent = { ...(recorded.request.body as Json), parent: String(drawer) }
+    const written = ['path', 'parameters', 'tags']
+    const next = drawer + 1
+    const pks = [bench, drawer, next]
+    const expected = {
+      ...made,
+      parent: drawer,
+      path: path.map((step, index) => ({ ...step, pk: pks[index] })),
+    }
+    const fields = Object.keys(recorded.response.body as Json)
+    assert.strictEqual((await create(locations, sent, fields, expected, written)).pk, next)
+    await refuses([['POST', locations, sent]])
   })
 
   test('a deleted location, company or company part is gone, and nothing new may name it', async () => {
@@ -2041,6 +2067,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const details = sequenceNamed('sequence_stock_patch_details').steps[1]!.request.body
     const created = (path: string, body: Json) =>
       [path, () => send('POST', path, body)] as [string, () => Promise<Reply>]
+    const locations = '/api/stock/location/'
     // The optional fields of 1.5.0's serialisers that the fake answers, where a read lacks them.
     const writes: [[string, () => Promise<Reply>], string[]][] = [
       [created('/api/part/category/', { name: 'Optional too' }), ['parameters', 'path']],
@@ -2050,7 +2077,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       [created('/api/parameter/', parameter), []],
       [created('/api/company/part/manufacturer/', { part, manufacturer: 4402, MPN: 'O' }), []],
       [created('/api/company/part/', { part, supplier: 4402, SKU: 'O' }), []],
-      [created('/api/stock/location/', { name: 'Optional', description: '', parent: null }), []],
+      [
+        [locations, () => send('POST', locations, place('Optional'))],
+        ['parameters', 'path', 'tags'],
+      ],
       [created('/api/stock/', { ...STOCK_BODY, part }), ['tags', 'tests']],
       [
         ['/api/stock/', () => send('PATCH', `/api/stock/${item}/`, { tags: ['o'] })],
@@ -2235,6 +2265,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       json('POST', '/api/parameter/'),
       json('PATCH', '/api/parameter/1/'),
       get(`/api/company/?name=x&is_manufacturer=true&ordering=name&${page}`, ['is_manufacturer']),
+      get(`/api/company/?is_supplier=true&ordering=name&search=x&${page}`, ['search']),
       get('/api/company/1/'),
       json('POST', '/api/company/'),
       { method: 'POST', path: '/api/company/', optional: [], ...form },
@@ -2249,6 +2280,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/company/part/1/'),
       json('POST', '/api/company/part/'),
       get('/api/stock/location/1/'),
+      get(`/api/stock/location/?ordering=name&search=x&${page}`, ['search']),
       json('POST', '/api/stock/location/'),
       ...['part=1', 'batch=x', 'tags__name=x'].map((filter) =>
         get(`/api/stock/?include_variants=false&part_detail=true&ordering=part&${filter}&${page}`),

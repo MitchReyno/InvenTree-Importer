@@ -1,4 +1,9 @@
-import { Bootstrap, validate, type BootstrapDto } from '@invimport/contracts'
+import {
+  DevelopmentKeyBootstrap,
+  validate,
+  type DevelopmentKeyBootstrapDto,
+  type SignInBootstrapDto,
+} from '@invimport/contracts'
 import { isAbsolute, resolve } from 'node:path'
 import type { ProcessingConfig } from './processing/attempts/attempts.service.ts'
 import { selectableProfile } from './processing/sessions/session-policy.ts'
@@ -57,21 +62,36 @@ export function bootstrap(
   config: DevConfig,
   csrfToken: string | null = null,
   features: RuntimeFeatures = { mediaEnabled: false },
-): BootstrapDto {
+): DevelopmentKeyBootstrapDto {
   return {
-    mode: Bootstrap.properties.mode.const,
-    banner: Bootstrap.properties.banner.const,
+    mode: DevelopmentKeyBootstrap.properties.mode.const,
+    banner: DevelopmentKeyBootstrap.properties.banner.const,
     status:
       config.apiKey?.trim() && config.credentialRef !== 'unconfigured'
         ? 'configured'
         : 'setup_required',
+    permission_gate: 'not_checked',
+    csrf_token: csrfToken,
+    ...servedIdentity(config, features),
+  }
+}
+
+/** Bootstrap in sign-in mode, where a browser's access depends on its session. */
+export function signInBootstrap(
+  config: DevConfig,
+  access: Pick<SignInBootstrapDto, 'status' | 'csrf_token'>,
+  features: RuntimeFeatures,
+): SignInBootstrapDto {
+  return { mode: 'inventree-login', ...access, ...servedIdentity(config, features) }
+}
+
+function servedIdentity(config: DevConfig, features: RuntimeFeatures) {
+  return {
     actor_id: config.actorId,
     target_id: config.targetId,
     target_context_id: config.targetContextId,
-    mutation_enabled: false,
+    mutation_enabled: false as const,
     media_enabled: features.mediaEnabled,
-    permission_gate: 'deferred_T11',
-    csrf_token: csrfToken,
     ...(features.historyId ? { history_id: features.historyId } : {}),
   }
 }

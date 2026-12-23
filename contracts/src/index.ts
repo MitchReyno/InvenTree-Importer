@@ -12,6 +12,8 @@ import {
   Quantity,
   validInt64,
 } from './scalars.ts'
+import { accessSchemas } from './access.ts'
+export * from './access.ts'
 import { effectsSchemas } from './effects.ts'
 export * from './effects.ts'
 import { headerSchemas } from './header.ts'
@@ -219,20 +221,6 @@ export const ErrorDto = object({
     Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),
   ),
 })
-export const Bootstrap = object({
-  mode: Type.Literal('development-key'),
-  banner: Type.Literal('Single-operator development mode — not a verified human session'),
-  status: Type.Union([Type.Literal('configured'), Type.Literal('setup_required')]),
-  actor_id: Id,
-  target_id: Id,
-  target_context_id: Id,
-  mutation_enabled: Type.Literal(false),
-  media_enabled: Type.Optional(Type.Boolean()),
-  permission_gate: Type.Literal('deferred_T11'),
-  csrf_token: Type.Union([Digest, Type.Null()]),
-  /** The database history this server serves; later servers send it, so a tab can see a restore. */
-  history_id: Type.Optional(Id),
-})
 export const Health = object({
   status: Type.Literal('ok'),
   api_version: Type.Literal('bench-intake-app/1'),
@@ -248,8 +236,8 @@ export const schemas = {
   RunSnapshot,
   WorkerEnvelope,
   ErrorDto,
-  Bootstrap,
   Health,
+  ...accessSchemas,
   ...captureSchemas,
   ...recordSchemas,
   ...catalogueSchemas,
@@ -275,7 +263,6 @@ export const schemas = {
   ...matchSchemas,
   ...imagesReviewSchemas,
 }
-export type BootstrapDto = Static<typeof Bootstrap>
 export type ApprovalDto = Static<typeof Approval>
 
 // Public failures deliberately expose no diagnostic list; stop on the first error. Exported so the

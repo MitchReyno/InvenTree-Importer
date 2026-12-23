@@ -194,4 +194,4 @@ A deleted item, in either read, follows [Effects on a deleted record](#effects-o
 An unknown step stops the run's later steps. `effects/tags-recovery.ts`'s `tagsRecovery` offers `resend_tags` once a read-back newer than the latest update found no tags, and `verify_effect` otherwise. A resend starts again from the read.
 `effects/step-recovery.ts`'s `stepRecovery` joins this rule with `linkRecovery`, and Review's offer, recovery selection, the runner and the journal all ask it.
 
-Migration `0091` admits the kind, `tags_conflict` and the recovery, and raises the journal's limits on a step and its request to 64 KiB, which the longest notes need.
+Migration `0092` admits the kind, `tags_conflict` and the recovery, and raises the journal's limits on a step and its request to 64 KiB, which the longest notes need.

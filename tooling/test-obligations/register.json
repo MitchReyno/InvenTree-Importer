@@ -71,6 +71,31 @@
       "test": "contracts/src/client.integration.test.ts"
     },
     {
+      "file": "intake-server/src/access/grants.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/identities.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/logins.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/sessions.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/access/sign-in.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/access/routes.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-continuation-groups.integration.test.ts"
@@ -89,6 +114,11 @@
       "file": "intake-server/src/agents/tools/session-envelope.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/agents/session-tools.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/inventory/credential-store.ts",
+      "kind": "functional-test",
+      "test": "intake-server/src/inventory/inventory-credential.functional.test.ts"
     },
     {
       "file": "intake-server/src/live/routes.ts",

@@ -399,7 +399,7 @@ Made before round 1. Review round 2 replaced `followsInventree` and the routes t
 
 - Readers of the behaviour value (`grep -rn "'inventree-1.5.0'\|FakeBehaviour" intake-server/src intake-server/tests`): `inventory-fake.ts` and `effects-fake.ts` now ask `followsInventree`; `manual.ts` chooses it; `src/dev/fake-main.ts` stays on `/4`.
 - Importers of the moved helpers: `effects-fake.ts` and `part-attachment-fake.ts` took `notFound` and `partDeleted` from `inventree-1.5.0-fake.ts` and now import `inventree-1.5.0-shared.ts`. No test imported them.
-- Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so a list with a `limit` has its page links under `/5` and null ones under `/4`. Without a `limit` both answer a bare array. The stock list still leaves out created stock (`TODO(#1141)`).
+- Sibling lists: `MATCH_LIST_ROUTES` all page through `matchList`, so a list with a `limit` has its page links under `/5` and null ones under `/4`. Without a `limit` both answer a bare array. The stock list includes created stock under every behaviour (#1141).
 - Set and cleared: a deleted item takes its stored details and tags by foreign key; a held-back tags update for it lands nowhere. `parameter_changes_after_read` clears itself; every other fault stays until a test clears it.
 - Adversarial pass, found and fixed: a template search of several words also finds names holding those words in another order; stored templates ignored the owned fake's catalogue read faults; a refused attachment model with an oversized or empty file was answered as if only the model were wrong; attachment lists for supplier parts and companies answered an empty page despite stored uploads (now 501, as unrecorded), and a stock item's left out its uploads.
 
@@ -600,7 +600,7 @@ The reviewer confirmed the fixes on `5e24704d` with nothing blocking. Left open:
 ### Departures
 
 - **`/4` now blocks stock details.** A lot with a date code, packaging, condition, price, stock notes or tags, its own, a default or an accepted agent value, gets `stock_details_unavailable`. Before, `/4` left them out, and only a note in the UI said so. `pnpm dev` runs `/4` until task 8, so such lots can't be prepared there until then.
-- **Byte limits.** Migration `0091` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
+- **Byte limits.** Migration `0092` also raises `executor_operation.request_bytes` from 8 KiB, and `executor_supported_operation.spec_bytes` and `executor_supported_intent.request_bytes` from 16 KiB, to 64 KiB. The longest notes (8192 characters, four bytes each) failed without it.
 - **Refused creates.** The design called an unoffered currency "a known refusal". The executor keeps any 400 on a create as unknown (#1244), so `XAU` leaves the run `recovery_required` with nothing created. An integration test shows it, and the design now says so.
 - **`fifthFake` is gone.** `manualFixture({ fifth: true })` runs a real `/5` deployment. The fake gained `tagItem` and `itemTags`.
 
@@ -649,7 +649,7 @@ What can land between the tags step's calls:
 
 Also tried:
 
-- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0091`.
+- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0092`.
 - **Notes full of tabs.** Grew past InvenTree's limit; now blocked.
 - **An update proven never sent.** Doesn't make tags found later count as this run's.
 - **`resend_tags` chosen, then no longer offered.** The runner withdraws it.
@@ -670,7 +670,7 @@ PR #1330 settles an unknown write whose own record InvenTree has deleted, re-rea
 - **The re-read before each write.** A stock create already read its new Part. A tags update already followed its own read of the item, which is the record it is written to.
 - **Changes** says "stock item #7101 was deleted, with any tags this run set on it", since an update may not have landed. An unsent tags step names "its stock item", where it would have said "the Part".
 
-**Migration.** Main has `0089` (#1330) and `0090` (#1334), so this change's is `0091`. Compared with the latest version of each on main, its conflict check adds `tags_conflict` to `0089`'s list, and its capability, kind and recovery checks add only `/5`'s values. Nothing on main since `0069` changes the two functions or the trigger it rebuilds.
+**Migration.** Main has `0089` (#1330), `0090` (#1334) and `0091` (#1350), so this change's is `0092`. Compared with the latest version of each on main, its conflict check adds `tags_conflict` to `0089`'s list, and its capability, kind and recovery checks add only `/5`'s values. Nothing on main since `0069` changes the two functions or the trigger it rebuilds.
 
 **Main's later commits** (#1334, #1340, #1333, #1344) merged without conflicts in a second merge. They change the header, provenance and Match, not the executor. In the header contract and the record reader, their fields sit beside this change's `stock_details`.
 

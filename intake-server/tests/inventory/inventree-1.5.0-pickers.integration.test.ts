@@ -1,0 +1,282 @@
+import { useSystemClock } from '#test/support/clocks.ts'
+import { assert, afterAll, beforeAll, test, describe } from 'vitest'
+import type { CatalogueModelDto } from '@invimport/contracts'
+import { catalogueReader } from '#/capture/catalogue.ts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
+import { searchWords } from '#test/fixtures/inventree-1.5.0-pickers.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
+
+useSystemClock()
+
+type Json = Record<string, unknown>
+
+/** The counts neither behaviour works out. */
+const COUNTS = ['items', 'sublocations', 'parts_supplied', 'parts_manufactured']
+const LOCATION_LISTS = [
+  'location_list',
+  'location_list_page',
+  'location_list_past_end',
+  ...['other_case', 'words', 'path', 'quoted', 'commas', 'none', 'percent'].map(
+    (name) => `location_list_search_${name}`,
+  ),
+]
+
+const page = 'limit=50&offset=0&ordering=name'
+const missing = (name: string) => ({ status: 404, body: caseNamed(name).response.body as Json })
+const NOT_FOUND = {
+  location: missing('location_read_missing'),
+  supplier: missing('company_read_missing'),
+}
+
+describe('inventree-1.5.0-pickers', () => {
+  describe.each(['inventree-1.5.0', 'inventree-1.5.0-fifth'] as const)('on %s', (behaviour) => {
+    const fifth = behaviour === 'inventree-1.5.0-fifth'
+    let db: Awaited<ReturnType<typeof isolatedDatabase>>
+    let fake: Awaited<ReturnType<typeof inventoryFake>>
+    /** The fake's PK for each recorded one. */
+    const locations = new Map<number, number>()
+    const companies = new Map<number, number>()
+
+    async function send(method: string, path: string, body?: Json) {
+      const token = method === 'GET' ? FAKE_READER_TOKEN : FAKE_WRITER_TOKEN
+      const response = await fetch(`${fake.origin}${path}`, {
+        method,
+        headers: { authorization: `Token ${token}`, 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+      })
+      return { status: response.status, body: (await response.json()) as Json }
+    }
+
+    async function create(path: string, body: Json) {
+      const made = await send('POST', path, body)
+      assert.strictEqual(made.status, 201, JSON.stringify(made.body))
+      return Number(made.body.pk)
+    }
+
+    function reader() {
+      const binding = { targetId: 'target-pickers', contextId: 'context-pickers' }
+      const transport = inventoryTransport({
+        kind: 'protected-read-only',
+        origin: fake.origin,
+        ...binding,
+        protectedOrigins: [fake.origin],
+        credential: FAKE_READER_TOKEN,
+      })
+      return catalogueReader({
+        list: (operation, timeoutMs) => transport.list(binding, operation, timeoutMs),
+        read: (operation) => transport.read(binding, operation),
+        targetContextId: '3a9c1e7b-5d2f-4b8a-9c6e-0f1a2b3c4d5e',
+      })
+    }
+
+    /** What the pickers show: each record's PK as text, name and path. */
+    async function searched(model: CatalogueModelDto, query: string) {
+      const { results } = await reader().search(model, query)
+      return results.map((row) => [row.pk, row.kind === 'location' ? row.path : row.name])
+    }
+
+    /** A recorded row as the fake holds it. The app can't make the recorded structural location. */
+    function row(recorded: Json, pks: Map<number, number>): Json {
+      const kept = Object.fromEntries(
+        Object.entries(recorded).filter(([name]) => !COUNTS.includes(name)),
+      )
+      return {
+        ...kept,
+        pk: pks.get(Number(recorded.pk)),
+        ...('structural' in recorded ? { structural: false } : {}),
+        ...(recorded.parent ? { parent: pks.get(Number(recorded.parent)) } : {}),
+      }
+    }
+
+    /** Replays a recorded list, whose links name the fake's own origin. */
+    async function replay(name: string, pks: Map<number, number>) {
+      const { request, response } = caseNamed(name)
+      const recorded = response.body as Json & { results: Json[] }
+      const link = (value: unknown) =>
+        typeof value === 'string' ? value.replace('http://inventree.test', fake.origin) : value
+      assert.deepEqual(
+        await send('GET', request.path),
+        {
+          status: response.status,
+          body: {
+            ...recorded,
+            next: link(recorded.next),
+            previous: link(recorded.previous),
+            results: recorded.results.map((each) => row(each, pks)),
+          },
+        },
+        name,
+      )
+    }
+
+    beforeAll(async () => {
+      db = await isolatedDatabase({ migrate: false })
+      fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', behaviour)
+      const world = (name: string) =>
+        [...(caseNamed(name).response.body as { results: Json[] }).results].sort(
+          (left, right) => Number(left.pk) - Number(right.pk),
+        )
+      for (const { pk, name, description, parent } of world('location_list')) {
+        const held = parent ? String(locations.get(Number(parent))) : null
+        const body = { name, description, parent: held }
+        locations.set(Number(pk), await create('/api/stock/location/', body))
+      }
+      for (const { pk, name, description, is_manufacturer } of world('supplier_list')) {
+        const body = { name, description, is_supplier: true, is_manufacturer }
+        companies.set(Number(pk), await create('/api/company/', body))
+      }
+    })
+
+    afterAll(async () => {
+      await fake?.close()
+      await db?.dispose()
+    })
+
+    test('a new mock has locations to pick, found by name or typed PK', async () => {
+      assert.deepEqual(await searched('location', 'location'), [
+        ['43', 'Location 43'],
+        ['48', 'Location 48'],
+      ])
+      const typed = await reader().search('location', '43')
+      assert.deepInclude(typed.exact_id, { status: 'found' })
+      assert.deepEqual(
+        await searched('supplier', 'company'),
+        // `/5` holds only the companies a test seeds or a run makes.
+        fifth
+          ? []
+          : [
+              ['602', 'Company 602'],
+              ['603', 'Company 603'],
+            ],
+      )
+      const supplier = await reader().search('supplier', '602')
+      assert.deepInclude(supplier.exact_id, { status: 'found' })
+      // 601 is a manufacturer only.
+      const maker = await reader().search('supplier', '601')
+      assert.deepEqual(maker.exact_id, { status: 'not_found' })
+    })
+
+    test('the pickers search and list a run’s own records beside them', async () => {
+      const drawer = String(locations.get(4))
+      assert.deepEqual(await searched('location', 'capacitors store'), [[drawer, 'Store/Drawer 2']])
+      const found = await reader().record('location', drawer)
+      assert.deepEqual(found, {
+        status: 'found',
+        record: {
+          kind: 'location',
+          pk: drawer,
+          name: 'Drawer 2',
+          description: 'Capacitors',
+          path: 'Store/Drawer 2',
+          parent_pk: String(locations.get(3)),
+          structural: false,
+        },
+      })
+      const suppliers = await reader().candidates('supplier')
+      const names = suppliers.candidates.map((each) => each.name)
+      const made = ['example components', 'Example Supply']
+      assert.deepEqual(names, fifth ? made : ['Company 602', 'Company 603', ...made])
+      assert.strictEqual((await reader().candidates('location')).coverage.total, 7)
+    })
+
+    test('a location read replays, and a missing location or company is the recorded 404', async () => {
+      const recorded = caseNamed('location_read').response
+      const read = await send('GET', `/api/stock/location/${locations.get(2)}/`)
+      assert.deepEqual(read, {
+        status: recorded.status,
+        body: row(recorded.body as Json, locations),
+      })
+      assert.deepEqual(await send('GET', '/api/stock/location/12999/'), NOT_FOUND.location)
+      assert.deepEqual(await send('GET', '/api/company/12999/'), NOT_FOUND.supplier)
+      const company = caseNamed('company_read').response.body as Json
+      assert.deepEqual(await send('GET', `/api/company/${companies.get(3)}/`), {
+        status: 200,
+        body: row(company, companies),
+      })
+    })
+
+    test('a location made in an unseeded one is listed with it, and a deleted one is gone', async () => {
+      const inside = await create('/api/stock/location/', {
+        name: 'Tray',
+        description: '',
+        parent: '77',
+      })
+      assert.deepEqual(await searched('location', '"location 77"'), [
+        ['77', 'Location 77'],
+        [String(inside), 'Location 77/Tray'],
+      ])
+      await fake.deleteOwnRecord('location', String(inside))
+      assert.deepEqual(await searched('location', 'tray'), [])
+      assert.deepEqual(await send('GET', `/api/stock/location/${inside}/`), NOT_FOUND.location)
+    })
+
+    test('the location lists replay once only the recorded locations are left', async () => {
+      for (const pk of ['43', '48']) {
+        await fake.deleteOwnRecord('location', pk)
+        assert.deepEqual(await send('GET', `/api/stock/location/${pk}/`), NOT_FOUND.location)
+      }
+      for (const name of LOCATION_LISTS) {
+        await replay(name, locations)
+      }
+    })
+
+    test('the supplier lists replay', async () => {
+      await replay('supplier_list_search', companies)
+      await replay('supplier_list_search_description', companies)
+      if (fifth) {
+        await replay('supplier_list', companies)
+        await replay('supplier_list_page', companies)
+      }
+    })
+
+    test('a list or read the pickers don’t send is refused, and a failed read is not an empty list', async () => {
+      for (const path of [
+        '/api/stock/location/',
+        `/api/stock/location/?${page}&parent=1`,
+        `/api/stock/location/?${page}&search=`,
+        '/api/stock/location/?limit=50&offset=0&ordering=-name',
+        `/api/company/?${page}&is_supplier=false`,
+        `/api/company/?${page}&is_customer=true`,
+        '/api/stock/location/43/?path_detail=true',
+      ]) {
+        assert.strictEqual((await send('GET', path)).status, 501, path)
+      }
+      await fake.fault('read_unavailable')
+      for (const path of [
+        `/api/stock/location/?${page}`,
+        `/api/company/?is_supplier=true&${page}`,
+        '/api/stock/location/77/',
+      ]) {
+        assert.strictEqual((await send('GET', path)).status, 503, path)
+      }
+      await fake.fault('none')
+    })
+  })
+
+  test('a search is split into words as DRF’s own `search_smart_split` splits it', () => {
+    // The output of DRF 3.17.1's function on the recorded server, trimmed as InvenTree trims it.
+    const split: [string, string[]][] = [
+      ['a  b', ['a', 'b']],
+      ['"a b" c', ['a b', 'c']],
+      [',a,', ['a']],
+      ['it\'s 2" x', ["it's", '2"', 'x']],
+      ['"a', ['"a']],
+      ['"', []],
+      ['""', []],
+      ["'x y',z", ["'x y'", 'z']],
+      ['x"a b"y,c', ['x"a b"y', 'c']],
+      ['"a \\"b\\" c"', ['a "b" c']],
+      [' , ', []],
+      ['a,"b c"', ['a', '"b c"']],
+      ['"a b",c', ['"a b"', 'c']],
+      ['\\', ['\\']],
+      ['%_', ['%_']],
+    ]
+    for (const [search, words] of split) {
+      assert.deepEqual(searchWords(search), words, search)
+    }
+  })
+})

@@ -30,6 +30,7 @@ import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local
 import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { grantRetainedRunner } from './retained-grants.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -220,6 +221,7 @@ async function main() {
     const processingRole = new URL(state.processingUrl).username
     const mediaRole = new URL(state.mediaUrl).username
     await grantFoundation(db.pool, apiRole)
+    await grantAccess(db.pool, apiRole)
     await grantCapture(db.pool, apiRole)
     await grantManual(db.pool, apiRole, 'api')
     await grantRetainedRunner(db.pool, state)
