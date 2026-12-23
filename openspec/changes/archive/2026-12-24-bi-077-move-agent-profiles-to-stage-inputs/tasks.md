@@ -3,8 +3,8 @@
 ## Plan context
 
 - Change name: `bi-077-move-agent-profiles-to-stage-inputs` (appears in every delivering branch and commit/PR subject).
-- Related changes: [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
-- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
+- Related changes: [`bi-011-remove-unused-legacy-code`](../../bi-011-remove-unused-legacy-code/) follows this change; [`bi-010-assess-native-session-admission`](../../bi-010-assess-native-session-admission/) keeps the host profile `native_unverified`; BI-071 PR-B, BI-072 and [`revalidate-stale-lots-in-session`](../../revalidate-stale-lots-in-session/) must keep host packs in step (design D3); BI-079 PR-A can land in either order with this change, BI-079 PR-C moves D5b's refusal, and BI-031's optional task 9 waits for PR-B and PR-C (design "Effect on other changes"). See the [proposal](proposal.md#change-identity-and-linked-items).
+- Artifacts: [proposal.md](proposal.md), [design.md](design.md), deltas for [`app-settings`](specs/app-settings/spec.md), [`development-launcher`](specs/development-launcher/spec.md), [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md), [`processing-stage-pipeline`](specs/processing-stage-pipeline/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md), and [notes.md](notes.md) for Mitch's decisions.
 - Reuse decision: no package. Reuse the stage pipeline and `shared-vm-agent/4`'s texts with a fixed list of host edits (design D3).
 
 ## Completion and commit ordering
@@ -183,15 +183,15 @@ Each PR also gets local review rounds before it is marked ready, exact-head revi
 
 - Verification: `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup after PR-Z merges into `main`.
 
-- [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
+- [x] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 6.2 Run `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, then sync the delta specs into the main specs.
+- [x] 6.2 Run `pnpm openspec:overlap --change bi-077-move-agent-profiles-to-stage-inputs`, then sync the delta specs into the main specs.
 
-- [ ] 6.3 Apply the design's "Spec ordering" items that fall to this PR: edit `processing-coordination`'s Purpose to name `native-agent/3` and drop the retired IDs; if `bi-040-save-agent-settings-together` has synced, rename its "Host profile API key" scenario's profile in a MODIFIED delta, otherwise record it in `notes.md` for bi-040's archive.
+- [x] 6.3 Apply the design's "Spec ordering" items that fall to this PR: edit `processing-coordination`'s Purpose to name `native-agent/3` and drop the retired IDs; if `bi-040-save-agent-settings-together` has synced, rename its "Host profile API key" scenario's profile in a MODIFIED delta, otherwise record it in `notes.md` for bi-040's archive.
 
-- [ ] 6.4 Rename the `development-launcher` scenario "Relays without tools" in the synced main spec to "Relays always carry tools" (a delta cannot rename a scenario without the overlap check reporting it dropped). If BI-032 has synced first, remove its scenario "No relay for a route without tools or a subscription" from the main spec, since no synthetic session has a VM route (design "Spec ordering").
+- [x] 6.4 Rename the `development-launcher` scenario "Relays without tools" in the synced main spec to "Relays always carry tools" (a delta cannot rename a scenario without the overlap check reporting it dropped). If BI-032 has synced first, remove its scenario "No relay for a route without tools or a subscription" from the main spec, since no synthetic session has a VM route (design "Spec ordering").
 
-- [ ] 6.5 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 6.5 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

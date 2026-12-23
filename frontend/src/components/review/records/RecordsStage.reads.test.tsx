@@ -82,7 +82,7 @@ function LiveStage({
             const { specs } = applyRecordChange(value, {
               kind: 'record',
               target: { kind: 'part', part_subject_id: partA },
-              operation: { op: 'set_name', value: renamedElsewhere },
+              operation: { op: 'set_name', value: renamedElsewhere, base: 'Carbon film resistor' },
             })
             return {
               ...next,

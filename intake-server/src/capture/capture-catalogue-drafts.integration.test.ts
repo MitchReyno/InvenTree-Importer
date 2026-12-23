@@ -541,6 +541,7 @@ describe('capture-catalogue-drafts', () => {
           parameter_mappings: [],
           drop_parameters: ['201'],
           base: specOf(saved, partId).category,
+          base_dropped: specOf(saved, partId).parameters,
         },
       })
       saved = await edit(repo, saved, {
@@ -1005,6 +1006,7 @@ describe('capture-catalogue-drafts', () => {
               drop_parameters: dropped,
               ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
               base: spec.category,
+              base_dropped: spec.parameters,
             },
           })
         } else if (event.kind === 'create_link') {
@@ -1101,11 +1103,11 @@ describe('capture-catalogue-drafts', () => {
             seen.refusedThen += 1
           }
         } else if (event.kind === 'confirm') {
-          // Confirm writes a whole name with no base, as Review's Confirm does today.
+          // Confirm sends the name it was shown beside, as Review's Confirm does.
           outcome = await send({
             kind: 'record',
             target: { kind: 'part', part_subject_id: partId },
-            operation: { op: 'set_name', value: `Resistor ${index}` },
+            operation: { op: 'set_name', value: `Resistor ${index}`, base: spec.name },
           })
         } else if (event.kind === 'split') {
           const lot = current.lots.find((item) => !item.retired)

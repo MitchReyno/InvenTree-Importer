@@ -60,6 +60,13 @@ function stageWith(read: BatchRecordsDto) {
   )
 }
 
+/** Part A's one parameter, as the batch holds it. */
+const carbon = {
+  template: ref(903, 'parameter_template'),
+  category_mapping: ref(905, 'category_parameter'),
+  value: 'Carbon',
+}
+
 describe('RecordsStage', () => {
   it('behind the whole window, backs the breadcrumb and raises the rail, list and record', async () => {
     const user = userEvent.setup()
@@ -229,7 +236,11 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenCalledWith({
       kind: 'record',
       target: { kind: 'company', role: 'supplier', pk: '12' },
-      operation: { op: 'map_to_existing', reference: ref(911, 'company') },
+      operation: {
+        op: 'map_to_existing',
+        reference: ref(911, 'company'),
+        base_parts: [partA, partB],
+      },
     })
   })
 
@@ -292,6 +303,7 @@ describe('RecordsStage', () => {
         template: ref(904, 'parameter_template'),
         category_mappings: [ref(906, 'category_parameter')],
         exclude_parts: [partB],
+        base_parts: [partA, partB],
       },
     })
   })
@@ -450,7 +462,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_name', value: 'Carbon resistor' },
+      operation: { op: 'set_name', value: 'Carbon resistor', base: 'Carbon film resistor' },
     })
 
     await user.clear(within(detail).getByLabelText('Description'))
@@ -458,7 +470,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_description', value: null },
+      operation: { op: 'set_description', value: null, base: 'Through-hole' },
     })
   })
 
@@ -506,7 +518,12 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenCalledWith({
       kind: 'record',
       target: { kind: 'supplier_part', part_subject_id: partA },
-      operation: { op: 'set_sku', company: ref(909, 'company'), sku: 'S-48' },
+      operation: {
+        op: 'set_sku',
+        company: ref(909, 'company'),
+        sku: 'S-48',
+        base: { company: ref(909, 'company'), sku: 'S-47' },
+      },
     })
   })
 
@@ -533,6 +550,7 @@ describe('RecordsStage', () => {
         ],
         drop_parameters: [],
         base: ref(901, 'category'),
+        base_dropped: [],
       },
     })
 
@@ -549,6 +567,7 @@ describe('RecordsStage', () => {
         parameter_mappings: [],
         drop_parameters: ['201'],
         base: ref(901, 'category'),
+        base_dropped: [carbon],
       },
     })
   })
@@ -572,13 +591,14 @@ describe('RecordsStage', () => {
         template: ref(903, 'parameter_template'),
         category_mapping: ref(905, 'category_parameter'),
         value: 'Metal film',
+        base: carbon,
       },
     })
     await user.click(within(detail).getByRole('button', { name: 'Remove Composition' }))
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target,
-      operation: { op: 'remove_parameter' },
+      operation: { op: 'remove_parameter', base: carbon },
     })
 
     await pickOption(user, 'Add a parameter', 'Resistor type', detail)
@@ -593,6 +613,7 @@ describe('RecordsStage', () => {
         template: ref(904, 'parameter_template'),
         category_mapping: ref(906, 'category_parameter'),
         value: 'Axial',
+        base: null,
       },
     })
 
@@ -603,7 +624,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_tags', tags: ['THT', 'Bin 4'] },
+      operation: { op: 'set_tags', tags: ['THT', 'Bin 4'], base: ['SMD'] },
     })
   })
 
@@ -859,10 +880,16 @@ describe('RecordsStage', () => {
         },
       },
     })
+    // A new company is proposed only while its Part has none.
+    const withoutMaker = structuredClone(batch)
+    const [choice] = withoutMaker.parts.map((part) => part.choice)
+    if (choice.mode === 'create') {
+      choice.spec.manufacturer = null
+    }
     render(
       <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
         <RecordsStage
-          batch={batch}
+          batch={withoutMaker}
           client={{
             read: vi.fn(async () => ({
               ...records,
@@ -884,7 +911,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partA },
-      operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'R-10' },
+      operation: { op: 'set_mpn', company: ref(910, 'company'), mpn: 'R-10', base: null },
     })
 
     await pickOption(user, 'Use another manufacturer', 'Yageo', detail)
@@ -892,7 +919,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'manufacturer_part', part_subject_id: partA },
-      operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: 'R-10' },
+      operation: { op: 'set_mpn', company: ref(909, 'company'), mpn: 'R-10', base: null },
     })
   })
 
@@ -1204,7 +1231,7 @@ describe('RecordsStage', () => {
     expect(edit).toHaveBeenLastCalledWith({
       kind: 'record',
       target: { kind: 'part', part_subject_id: partA },
-      operation: { op: 'set_description', value: 'Axial, 1/4 W' },
+      operation: { op: 'set_description', value: 'Axial, 1/4 W', base: 'Through-hole' },
     })
   })
 
