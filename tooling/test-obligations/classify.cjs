@@ -112,7 +112,8 @@ function forwards(definition) {
   while (call && ts.isAwaitExpression(call)) {
     call = unwrapped(call.expression)
   }
-  if (!call || !ts.isCallExpression(call) || call.questionDotToken) {
+  // An optional chain may skip the call, which is a decision.
+  if (!call || !ts.isCallExpression(call) || ts.isOptionalChain(call)) {
     return false
   }
   const own = new Set(parameters.map(({ name }) => name.text))
@@ -134,6 +135,10 @@ function forwards(definition) {
 function onlyForwards(statement) {
   if (ts.isFunctionDeclaration(statement)) {
     return forwards(statement)
+  }
+  if (ts.isExportAssignment(statement)) {
+    const definition = unwrapped(statement.expression)
+    return !ts.isClassExpression(definition) && forwards(definition)
   }
   if (!ts.isVariableStatement(statement)) {
     return false
@@ -165,19 +170,65 @@ function classOf(text, fileName) {
     : 'logic'
 }
 
-/** The names of the functions and classes a file exports where it defines them. */
+/** The functions and classes a statement defines: each `name`, and whether it is exported there. */
+function definitions(statement) {
+  const exported = (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations
+      .filter(({ initializer }) => definesCode(initializer))
+      .map(({ name }) => ({ name: name.getText(), exported }))
+  }
+  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+    return [{ name: statement.name?.text ?? 'default', exported }]
+  }
+  return ts.isExportAssignment(statement) ? [{ name: 'default', exported: true }] : []
+}
+
+/** The names an export list, `export * as a` or `export default a` gives, by the local name. */
+function listedExports(statement) {
+  if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) {
+    return [[statement.expression.text, 'default']]
+  }
+  const clause = ts.isExportDeclaration(statement) ? statement.exportClause : undefined
+  if (!clause || statement.isTypeOnly) {
+    return []
+  }
+  if (ts.isNamespaceExport(clause)) {
+    return [[clause.name.text, clause.name.text]]
+  }
+  return clause.elements
+    .filter((element) => !element.isTypeOnly)
+    .map(({ name, propertyName }) => [(propertyName ?? name).text, name.text])
+}
+
+/**
+ * The names a file exports at run time that may be code: each function or class it defines and
+ * exports, by any form, and each name it exports from elsewhere. A star export is `*`.
+ */
 function exportedCode(text, fileName) {
-  const exported = (statement) =>
-    (ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export) !== 0
-  return parse(text, fileName)
-    .statements.filter((statement) => isLogic(statement) && exported(statement))
-    .flatMap((statement) =>
-      ts.isVariableStatement(statement)
-        ? statement.declarationList.declarations
-            .filter(({ initializer }) => definesCode(initializer))
-            .map(({ name }) => name.getText())
-        : [statement.name?.text ?? 'default'],
-    )
+  const { statements } = parse(text, fileName)
+  const defined = statements.filter(isLogic).flatMap(definitions)
+  const local = new Set(defined.map(({ name }) => name))
+  const constants = new Set(
+    statements
+      .filter((statement) => ts.isVariableStatement(statement) || ts.isEnumDeclaration(statement))
+      .flatMap((statement) =>
+        ts.isEnumDeclaration(statement)
+          ? [statement.name.text]
+          : statement.declarationList.declarations.map(({ name }) => name.getText()),
+      )
+      .filter((name) => !local.has(name)),
+  )
+  const listed = statements.flatMap((statement) => {
+    if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && !statement.exportClause) {
+      return ['*']
+    }
+    const elsewhere = ts.isExportDeclaration(statement) && statement.moduleSpecifier !== undefined
+    return listedExports(statement)
+      .filter(([name]) => elsewhere || !constants.has(name))
+      .map(([, exportedAs]) => exportedAs)
+  })
+  return [...defined.filter(({ exported }) => exported).map(({ name }) => name), ...listed]
 }
 
 module.exports = { classOf, exportedCode, parse }

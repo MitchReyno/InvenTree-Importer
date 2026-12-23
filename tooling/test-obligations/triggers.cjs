@@ -147,7 +147,7 @@ function owesNoUnitTest(name, file, text) {
     return true
   }
   const exported = isRouteModule(file) ? exportedCode(text, file) : []
-  return exported.length > 0 && exported.every((item) => /^register[A-Z]/.test(item))
+  return exported.length > 0 && exported.every((item) => item.startsWith('register'))
 }
 
 module.exports = { OWED, UNMEASURED_TRIGGERS, owesNoUnitTest, triggerReader }

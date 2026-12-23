@@ -12,7 +12,7 @@ const tool = (name) => require(join(root, 'tooling/test-obligations', name))
 const ts = require('typescript')
 
 const { check, GAP_LIST, KINDS, update } = tool('check.cjs')
-const { classOf } = tool('classify.cjs')
+const { classOf, exportedCode } = tool('classify.cjs')
 const { parseGapList, formatGapList } = tool('gap-list.cjs')
 const { inventory, isInventoryFile } = tool('inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = tool('levels.cjs')
@@ -183,6 +183,7 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     'export function read(client, id) {\n  return selectOne(client, id)\n}\n',
     "export async function queue(client, id) {\n  await insertOne(client, id, 'queued', 1, null)\n}\n",
     'export const read = (client) => selectAll(client)\nexport const LIMIT = 5\n',
+    'export default (id: string) => readOne(id)\n',
     "import * as store from './a.repository.ts'\nexport function read(...args) {\n  return store.read(...args)\n}\n",
   ]) {
     assert.equal(classOf(text, 'x.ts'), 'forwarding', text)
@@ -197,6 +198,9 @@ test('a file whose functions only pass their own parameters on is forwarding', (
     'export function f(a) {\n  return g(a, LIMIT)\n}\n',
     'export function f(a) {\n  return g(a) ?? 0\n}\n',
     'export function f(a) {\n  return a.run()\n}\n',
+    'export function f(a) {\n  return store?.read(a)\n}\n',
+    'export function f(a) {\n  return g?.(a)\n}\n',
+    'export default class {}\n',
     'export function f(a) {\n  return a(1)\n}\n',
     'export function f(a) {\n  return g(h(a))\n}\n',
     'export function f(a) {}\n',
@@ -975,6 +979,43 @@ test('a repository with logic owes no unit test, in the intake server only', (t)
   })
 })
 
+test('the code a file exports is found however it is exported', () => {
+  for (const [text, names] of [
+    ['export function a() {}\nfunction b() {}\nexport const c = () => 1\n', ['a', 'c']],
+    ['function a() {}\nexport { a }\n', ['a']],
+    ['function a() {}\nexport { a as b }\n', ['b']],
+    ['function a() {}\nexport default a\n', ['default']],
+    ['export default () => 1\n', ['default']],
+    [
+      "export { a } from './a.ts'\nexport * from './b.ts'\nexport * as c from './c.ts'\n",
+      ['a', '*', 'c'],
+    ],
+    // A constant or a type is not code to test.
+    [
+      'const LIMIT = 5\ntype A = 1\nexport { LIMIT }\nexport type { A }\nexport interface B {}\n',
+      [],
+    ],
+  ]) {
+    assert.deepEqual(exportedCode(text, 'x.ts'), names, text)
+  }
+})
+
+test('a file that only forwards owes what its triggers ask for, and no unit test', (t) => {
+  const directory = repository(t, {
+    'intake-server/src/db/database.ts': DATABASE,
+    'intake-server/src/run.ts':
+      "import { transaction } from '#/db/database.ts'\nexport function run(pool) {\n  return transaction(pool)\n}\n",
+    'intake-server/src/start.ts':
+      "import { spawn } from 'node:child_process'\nexport function start(path) {\n  return spawn(path)\n}\n",
+  })
+  assert.deepEqual(
+    packageObligations(directory, 'intake-server', NO_REGISTER)
+      .owed.filter(({ file }) => file !== 'src/db/database.ts')
+      .map(({ file, kind }) => `${file} ${kind}`),
+    ['src/run.ts integration-test', 'src/start.ts functional-test'],
+  )
+})
+
 test('a file that only forwards owes no unit test in any package', (t) => {
   const forwarder = 'export function read(id) {\n  return readOne(id)\n}\n'
   for (const name of ['intake-server', 'contracts']) {
@@ -996,7 +1037,16 @@ test('a route module that exports only register functions owes its integration t
   assert.deepEqual(kindsOwed(routes, `${register}function own(a) {\n  return a + 1\n}\n`), [
     'integration-test',
   ])
-  // Anything else it exports can be tested on its own.
+  // Named as the placement check names what a unit test may not import.
+  assert.deepEqual(
+    kindsOwed(routes, 'export function register(app) {\n  app.a()\n  app.b()\n}\n'),
+    ['integration-test'],
+  )
+  // Anything else it exports, in any form, can be tested on its own.
+  assert.deepEqual(
+    kindsOwed(routes, `${register}function own(a) {\n  return a + 1\n}\nexport { own }\n`),
+    both,
+  )
   assert.deepEqual(kindsOwed(routes, `${register}export const own = (a) => a + 1\n`), both)
   assert.deepEqual(kindsOwed(routes, 'function own(a) {\n  return a + 1\n}\n'), both)
   assert.deepEqual(kindsOwed('intake-server/src/things.ts', register), ['unit-test'])
