@@ -1,5 +1,5 @@
 #!/bin/sh
-# The default controlled smoke runs one turn per key route.
+# The default controlled smoke runs one tool turn per key route; its supervisor keeps the journal.
 # Match the keeper's SESSION_RELATIVE and journalTurn's digest and outcome.
 set -eu
 pair=${1:?provide the smoke pairing directory}
@@ -23,5 +23,5 @@ check_route() {
   fi
 }
 
-check_route claude-key-plain-sessions 1
-check_route codex-key-plain-sessions 1
+check_route claude-key-peer-sessions 1
+check_route codex-key-peer-sessions 1

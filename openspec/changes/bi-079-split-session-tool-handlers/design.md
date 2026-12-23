@@ -8,7 +8,7 @@ This is nontrivial because the helpers call each other across those groups (trac
 ## Goals and constraints
 
 - `sessionTools(context)` keeps its signature, tool names and inline per-tool orchestration; `tools/server.ts` changes only its imports.
-- Each tool's transaction keeps its steps in today's order. The lock order is capture, then job and attempt, then the session row, as the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions-native-agent2-synthetic-session1) describes.
+- Each tool's transaction keeps its steps in today's order. The lock order is capture, then job and attempt, then the session row, as the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions) describes.
 - Every refusal keeps its `ToolRefusal` code, message and issue list, because agents act on them.
 - Every check keeps throwing at the point it throws today: no check is turned into a returned value.
 - Open TODOs move with their code; for example `TODO(#386)` moves with `requireCurrentReliance` until BI-011 PR-G removes the `/6` branch it marks.

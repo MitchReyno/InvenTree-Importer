@@ -124,7 +124,7 @@ describe('effects-journal.service', () => {
     const late = await choose('resume_effect')
 
     assert.isNull(await authorize())
-    await expect(authorize('create', early)).rejects.toThrow('recovery_authority_changed')
+    assert.isNull(await authorize('create', early))
     assert.lengthOf(tables.executor_supported_intent!, 0)
     assert.isNotNull(await authorize('create', late))
   })

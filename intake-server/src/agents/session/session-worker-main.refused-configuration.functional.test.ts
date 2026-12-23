@@ -9,7 +9,7 @@ const SCRIPTED = {
   INTAKE_PROCESSING_CHANNEL_SECRET: 'disposable-synthetic-channel-secret',
 }
 
-describe('session-worker-synthetic-route', () => {
+describe('session-worker-refused-configuration', () => {
   test('the worker refuses the bridge route', { timeout: 40_000 }, async (t) => {
     const { code, output } = await refusedStartup(ownedResources(t), WORKER, {
       ...SCRIPTED,
@@ -18,6 +18,17 @@ describe('session-worker-synthetic-route', () => {
     assert.strictEqual(code, 1, output)
     assert.include(output, 'unsupported_synthetic_route')
   })
+
+  for (const profile of ['native-agent/2', 'shared-vm-agent/1']) {
+    test(`the worker refuses the retired ${profile}`, { timeout: 40_000 }, async (t) => {
+      const { code, output } = await refusedStartup(ownedResources(t), WORKER, {
+        ...SCRIPTED,
+        INTAKE_PROCESSING_PROFILE: profile,
+      })
+      assert.strictEqual(code, 1, output)
+      assert.include(output, 'unsupported_processing_profile')
+    })
+  }
 
   test('the worker refuses a VM pairing for scripted agents', { timeout: 40_000 }, async (t) => {
     const { code, output } = await refusedStartup(ownedResources(t), WORKER, {

@@ -124,6 +124,8 @@ export function selectSupportedCreateAttempts(client: Pool | PoolClient, runId: 
       .select({
         id: supportedIntents.id,
         operationKey: supportedIntents.operationKey,
+        requestBytes: supportedIntents.requestBytes,
+        requestDigest: supportedIntents.requestDigest,
         certainty: supportedEffects.certainty,
         remotePks: supportedEffects.remotePks,
         outcome: supportedResults.outcome,
@@ -225,11 +227,8 @@ export function selectLatestLinkSend(
   )
 }
 
-export function selectOpenLinkSends(
-  pool: Pool,
-  runId: string,
-  step: Pick<EffectOperation, 'operationKey'>,
-) {
+/** The operation's writes with no result, as a crash leaves them: each may have been sent. */
+export function selectOpenWrites(pool: Pool, runId: string, operationKey: string) {
   return executeDatabaseQuery(
     queryDatabase(pool)
       .select({ id: supportedIntents.id })
@@ -238,7 +237,7 @@ export function selectOpenLinkSends(
       .where(
         and(
           eq(supportedIntents.runId, runId),
-          eq(supportedIntents.operationKey, step.operationKey),
+          eq(supportedIntents.operationKey, operationKey),
           eq(supportedIntents.kind, 'create'),
           isNull(supportedResults.intentId),
         ),

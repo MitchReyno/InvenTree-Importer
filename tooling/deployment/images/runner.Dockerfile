@@ -25,7 +25,8 @@ LABEL io.bench-intake.raw-output-handshake=1
 FROM runner AS controlled-provider
 COPY --chmod=0555 intake-server/tests/fixtures/session-agent.cjs /opt/fixture/provider.cjs
 USER root
-RUN { printf '#!/usr/bin/env node\n'; cat /opt/fixture/provider.cjs; } > /opt/fixture/provider && chmod 0555 /opt/fixture/provider
+# Every smoke lane has a tool worker, and no settings file can reach a turn before its lineage exists.
+RUN { printf '#!/usr/bin/env node\nconst FORCED_TOOL_PROFILE = true\n'; cat /opt/fixture/provider.cjs; } > /opt/fixture/provider && chmod 0555 /opt/fixture/provider
 USER node
 ENV INTAKE_CLAUDE_EXECUTABLE=/opt/fixture/provider INTAKE_CODEX_EXECUTABLE=/opt/fixture/provider
 # Smoke mounts inert keys through the same version paths as a personal runner.

@@ -215,6 +215,7 @@ describe('lot-work.service', () => {
         mode,
         outcome: { revision: '2', basis: { kind: 'identify' } },
         binding: UNBOUND,
+        identity_revision: '2',
       })
       assert.deepEqual(job(FIRST.job)!.retry_match, SEALED)
     })

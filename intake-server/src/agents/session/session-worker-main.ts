@@ -737,6 +737,7 @@ function sessionStopCode(error: unknown) {
     'agent_reap_confirmation_required',
     'session_agent_configuration_required',
     'unsupported_synthetic_route',
+    'unsupported_processing_profile',
     'private_agent_state_required',
     'agent_database_required',
     'local_agent_database_required',
