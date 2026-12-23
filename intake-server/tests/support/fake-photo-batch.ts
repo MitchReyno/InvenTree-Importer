@@ -4,7 +4,7 @@ import { fakeManualBatch } from './fake-manual-batch.ts'
 import { BATCH } from './fake-manual-run.ts'
 import type { Row, Tables } from './fake-tables.ts'
 
-/** The version of the batch's one photo, 100 pixels wide and 80 high. */
+/** The version of the batch's first photo, 100 pixels wide and 80 high. */
 export const PHOTO = testId('d', 1)
 const EVIDENCE = testId('d', 2)
 /** The batch's other photo, the same size. */
@@ -22,7 +22,7 @@ const sorted = (rows: Row[], by: (row: Row) => unknown[]) => {
 export const LEAD = testId('9', 1)
 
 /**
- * A batch with one photo, its observations and their lots. The statements the table store cannot
+ * A batch with two photos, its observations and their lots. The statements the table store cannot
  * run are answered from the same rows; no Processing job relies on the batch.
  */
 export function fakePhotoBatch() {
@@ -45,7 +45,9 @@ export function fakePhotoBatch() {
   const count = (rows: Row[]) => [{ count: String(rows.length) }]
   /** By creation then ID, as each read of them is ordered. */
   const visible = () =>
-    removed.photo ? [] : sorted(observations(), (row) => [row.created_at, row.id])
+    sorted(observations(), (row) => [row.created_at, row.id]).filter(
+      (row) => !removed.photo || row.evidence_version_id !== PHOTO,
+    )
   const routes: Route[] = [
     // `selectVisibleEvidenceObservations`, in the columns' order in `schema.ts`
     {

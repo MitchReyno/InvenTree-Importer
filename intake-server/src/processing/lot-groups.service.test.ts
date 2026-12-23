@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { attempt, fakeLotGroup, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { attempt, fakeLotGroup, GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
 import {
   attemptMembers,
   endGroupMembership,
@@ -51,7 +51,7 @@ describe('lot-groups.service', () => {
 
   test('its lots are listed anchor first, those that left only on request', async () => {
     const { client, group, tables } = await world()
-    tables.processing_attempt![0]!.job_id = SECOND.job
+    Object.assign(tables.processing_attempt![0]!, { job_id: SECOND.job, input_id: SECOND.input })
     await endGroupMembership(client, group, THIRD.job, 'finished')
 
     const lots = async (options?: { all: boolean }) =>
@@ -82,6 +82,11 @@ describe('lot-groups.service', () => {
       const { client, group, tables } = await world()
       const earlier = testId('a', 9)
       tables.processing_attempt!.push(attempt(earlier, SECOND.job, { state: 'superseded' }))
+      tables.processing_attempt_lot!.push({
+        ...membership(earlier, SECOND.job, SECOND.input),
+        state: 'released',
+        ended_at: 'now',
+      })
       tables.processing_question!.push(
         question(1),
         question(2, { state: 'answered' }),

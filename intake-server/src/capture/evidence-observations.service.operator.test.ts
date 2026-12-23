@@ -84,7 +84,7 @@ describe('evidence-observations.service', () => {
       for (const decision of ['accept', 'dismiss'] as const) {
         const { edit, find, kept, lot, lotOf, observe, record } = fakeLead()
         const id = observe(1, FIRST, { operator_edited: true })
-        const suggestion = await record({ observation_id: id })
+        const suggestion = await record({ observation_id: id, visible_count: 3 })
         assert(suggestion.ok)
 
         await edit({ kind: 'observation_suggestion', observation_id: suggestion.id, decision })
@@ -93,8 +93,8 @@ describe('evidence-observations.service', () => {
         assert.deepInclude(
           find(id),
           decision === 'accept'
-            ? { readings: readings('NEW'), region: region(5) }
-            : { readings: readings('M1'), region: region(1) },
+            ? { readings: readings('NEW'), region: region(5), visible_count: 3 }
+            : { readings: readings('M1'), region: region(1), visible_count: 1 },
         )
         assert.strictEqual(lotOf(id), FIRST)
         assert.strictEqual(lot(FIRST).operator_edited, decision === 'accept')

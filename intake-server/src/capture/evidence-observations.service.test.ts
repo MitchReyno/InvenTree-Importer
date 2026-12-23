@@ -318,7 +318,8 @@ describe('evidence-observations.service', () => {
     })
 
     test('names each observation once, as it was read', async () => {
-      const { move, observe } = fakeLead()
+      const { move, observe, tables } = fakeLead()
+      tables.capture_batch![0]!.revision = '2'
       const id = observe(1, FIRST, { revision: '2' })
 
       await expect(

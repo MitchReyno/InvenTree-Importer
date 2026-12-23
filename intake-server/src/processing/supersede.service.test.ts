@@ -66,6 +66,7 @@ describe('supersede.service', () => {
       membership(testId('a', 7), FIRST.job, FIRST.input),
     ]
     tables.processing_lot_group = []
+    tables.agent_session = []
     tables.processing_job = tables.processing_job!.slice(0, 2)
     tables.processing_job[0]!.current_attempt_id = testId('a', 7)
     tables.processing_job[1]!.current_attempt_id = OWN
