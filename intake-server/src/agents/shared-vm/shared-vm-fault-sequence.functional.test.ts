@@ -25,6 +25,7 @@ import {
   type LaneKind,
   type StartedLane,
 } from '#test/support/vm-lanes.ts'
+import { RunnerFrameError } from './frames.ts'
 import { recordedOutcome } from './journal.ts'
 import type { nativeTurn } from './turns/native-turn.ts'
 import { readInboxReply, TURN_FAULTS_FIELD } from './turns/turn-faults.ts'
@@ -50,6 +51,8 @@ describe('shared-vm-fault-sequence', () => {
     // The coordinator's own reply is over the frame limit.
     'oversized_reply',
     'inbox_failure',
+    // The guest gives the turn up with its connection open, over a frame its worker sent.
+    'refused_turn',
   ] as const
   type Fault = (typeof FAULTS)[number]
 
@@ -100,13 +103,13 @@ describe('shared-vm-fault-sequence', () => {
   async function faultWorld(t: TestHooks) {
     let plan = PLAN
     let cancel = () => {}
-    let runs = 0
+    const runs = new Map<string, number>()
     const guests: Promise<unknown>[] = []
 
     const runNative =
       (lane: StartedLane): typeof nativeTurn =>
-      async (_context, _opening, request) => {
-        runs += 1
+      async ({ identity }, _opening, request) => {
+        runs.set(identity.attemptId, (runs.get(identity.attemptId) ?? 0) + 1)
         await request({ provider: { providerSessionId: 'p', actualModel: 'm' } })
         for (let poll = 0; poll < POLLS; poll++) {
           if (poll === plan.at) {
@@ -139,6 +142,9 @@ describe('shared-vm-fault-sequence', () => {
         const header = Buffer.alloc(4)
         header.writeUInt32BE(data.length)
         lane.socket.write(Buffer.concat([header, data]))
+      } else if (fault === 'refused_turn') {
+        // As `tool-client.ts` rejects when it can't take its worker's frame.
+        throw new ResearchReapPendingError({ cause: new RunnerFrameError('runner_frame_limit') })
       }
     }
 
@@ -164,10 +170,15 @@ describe('shared-vm-fault-sequence', () => {
     await world.offer('claude', 'plain')
     await world.offer('claude', 'tools')
 
-    /** Runs one attempt to its end and checks what every attempt must keep. */
-    const attempt = async (next: Plan) => {
+    /**
+     * Runs one attempt to its end and checks what every attempt must keep. `meanwhile` runs beside
+     * it, and is given what removes the attempt's run.
+     */
+    const attempt = async (
+      next: Plan,
+      meanwhile?: (removeRun: () => Promise<void>) => Promise<void>,
+    ) => {
       plan = next
-      runs = 0
       const stop = new AbortController()
 
       cancel = () => stop.abort()
@@ -214,11 +225,15 @@ describe('shared-vm-fault-sequence', () => {
         world.keeper.holdRemovals = false
         await world.keeper.remove(command().credential.run_id)
       }
+      await meanwhile?.(async () => {
+        world.keeper.holdRemovals = false
+        await world.keeper.remove(command().credential.run_id)
+      })
       const settled = await running
 
       assert.strictEqual(context.children.length, 1, 'one command is ever recorded')
-      assert.ok(runs <= 1, 'the provider runs at most once')
       const sent = command()
+      assert.ok((runs.get(sent.attemptId) ?? 0) <= 1, 'the provider runs at most once')
       const journal = await recordedOutcome(
         join(world.sessionsRoot, sent.lineage, `${sent.attemptId}-${sent.turn}`),
         sent,
@@ -257,6 +272,7 @@ describe('shared-vm-fault-sequence', () => {
     malformed_frame: 'agent_protocol_invalid',
     unknown_frame: 'agent_protocol_invalid',
     oversized_reply: 'agent_frame_capacity',
+    refused_turn: 'agent_frame_capacity',
   }
 
   /** The end each plan must reach, as its code and the stored code of its cause. */
@@ -265,6 +281,10 @@ describe('shared-vm-fault-sequence', () => {
       return plan.succeeds ? ['done'] : ['agent_turn_failed', undefined]
     }
     let cut: Fault = plan.fault
+    if (cut === 'refused_turn' && plan.older) {
+      // It only closes the connection.
+      cut = 'disconnect'
+    }
     if (cut === 'inbox_failure' && !plan.older) {
       if (plan.then === 'none') {
         return ['agent_delivery_failed', undefined]
@@ -306,6 +326,8 @@ describe('shared-vm-fault-sequence', () => {
       { ...PLAN, fault: 'oversized_reply', hold: true, kind: 'tools' },
       { ...PLAN, fault: 'cancel_at_start', hold: true, kind: 'tools' },
       { ...PLAN, fault: 'inbox_failure', older: true },
+      { ...PLAN, fault: 'refused_turn', kind: 'tools', hold: true },
+      { ...PLAN, fault: 'refused_turn', older: true },
       { ...PLAN, fault: 'inbox_failure', then: 'disconnect' },
     ]
     for (const plan of plans) {
@@ -326,6 +348,28 @@ describe('shared-vm-fault-sequence', () => {
         name,
       )
     }
+    await world.close()
+  })
+
+  test('a refused probe is no answer: the next guest is asked, and its proof settles the turn', async (t) => {
+    const logs = captureLogs(t, { keep: ({ event }) => event === 'vm_probe_refused' })
+    const world = await faultWorld(t)
+    const { settled, attemptId } = await world.attempt(
+      { ...PLAN, fault: 'disconnect', hold: true },
+      async (removeRun) => {
+        const giveUp = AbortSignal.timeout(3_000)
+        while (logs.records.length === 0 && !giveUp.aborted) {
+          await delay(10)
+        }
+        // The first guest found neither a journal nor a record; the run is removed only now.
+        await removeRun()
+      },
+    )
+    assert.deepEqual(label(settled), ['agent_process_failed', undefined])
+    assert.deepEqual(
+      logs.records.map((record) => [record.attempt_id, record.refusal]),
+      [[attemptId, 'turn_outcome_missing']],
+    )
     await world.close()
   })
 

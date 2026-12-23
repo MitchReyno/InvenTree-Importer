@@ -1097,3 +1097,10 @@ Each copy runs one probe. No new event class was found.
 - **Tried between the calls of a turn:** a cancel, a disconnect, bytes that aren't a frame, a frame no turn takes, a reply over the limit and a failed inbox read, then a cancel or disconnect after that failure, with and without a removal record and with an older guest. `shared-vm-fault-sequence.functional.test.ts` generates these.
 - **Tried on a refusal:** a peer that has stopped reading, a closed connection, a code outside the list, a probe that takes only its first answer, and a coordinator that never asked.
 - **Found and fixed:** a refused probe would have been taken as a journal probe's first answer, so it counts as none. A guest reported the abort it raised instead of the frame that caused it. An unreadable sealed input had no code of its own.
+
+### Review round 1 (at 092a0f26)
+
+- **Fixed:** no test drove a guest's refusal of a turn through the coordinator, or showed that a refused probe is no answer. `shared-vm-fault-sequence.functional.test.ts` now does both. Its count of provider runs is kept by attempt, so a late start can't count against the next one.
+- **Fixed:** the archived BI-078 proposal quoted the #441 marker, which the closing reference check reads as open work.
+- **Accepted:** the session list's headline is the innermost cause, so an unconfirmed disconnect reads as the VM connection not being available. The category, summary and advice still say the process isn't confirmed stopped.
+- **Impact of the fixes:** tests and docs only; no production line moved.
