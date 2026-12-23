@@ -2,7 +2,7 @@ import type { CaptureSnapshotDto, RecordFieldDto, RecordOriginDto } from '@invim
 import { SourceChip, UndeterminedValue } from '#/components/ui'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
-import { valueWhy } from '#/records/outcome-words'
+import { sentence, valueWhy } from '#/records/outcome-words'
 import { evidenceWords, knownSources } from '#/operator/value-evidence'
 
 type StepOrigin = Extract<RecordOriginDto, { kind: 'step' }>
@@ -23,9 +23,9 @@ function agentWhy(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }
     return origin.chosen_because ?? origin.stated_reason
   }
   const use = estimateWhy(STEP_LABELS[origin.step], origin.used)
-  const reason = origin.stated_reason?.trim().replace(/\.$/, '')
+  const reason = origin.stated_reason?.trim()
 
-  return reason ? `${reason}. ${use}` : use
+  return reason ? `${sentence(reason)} ${use}` : use
 }
 
 /** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */

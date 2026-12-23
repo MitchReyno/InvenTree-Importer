@@ -482,7 +482,7 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
-test('a proposed category and parameter keep the reason Research chose them, at its full length', () => {
+test('a proposed category, manufacturer and parameter keep Research’s reasons, at full length', () => {
   const reason = 'The other crystals are here.'
   // The longest a proposal can give, which the read must still carry.
   const chosen = 'x'.repeat(2048)
@@ -490,6 +490,18 @@ test('a proposed category and parameter keep the reason Research chose them, at 
   const reasoned = research(crystalLot, {
     category: { choice: 'existing', reference: ref(901, 'category'), sources: [note], reason },
     parameters: [{ ...frequency, chosen_because: chosen }],
+    manufacturer: {
+      company: {
+        choice: 'existing',
+        reference: ref(909, 'company'),
+        sources: [note],
+        confidence: 'high',
+        reason: 'The logo is theirs.',
+      },
+      mpn: 'HC49-16',
+      sources: [note],
+      confidence: 'high',
+    },
   })
   const result = project({
     processing: processing([
@@ -497,13 +509,10 @@ test('a proposed category and parameter keep the reason Research chose them, at 
     ]),
   })
   const values = byKey(result, `part:${crystalPart}`).proposed_values
-  assert.deepEqual(
-    values?.map((value) => [value.field, value.stated_reason]),
-    [
-      ['category', reason],
-      ['parameter', chosen],
-    ],
-  )
+  const said = (field: string) => values?.find((value) => value.field === field)
+  assert.strictEqual(said('category')?.stated_reason, reason)
+  assert.strictEqual(said('parameter')?.stated_reason, chosen)
+  assert.strictEqual(said('mpn')?.manufacturer?.stated_reason, 'The logo is theirs.')
   validate('BatchRecords', result)
 })
 

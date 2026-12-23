@@ -21,7 +21,7 @@ const PAIR = { mpn: 'MPN', manufacturer: 'manufacturer' }
 const joined = (words: string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
 
-const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
+export const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
 
 export type Outcome = {
   used?: ValueUse

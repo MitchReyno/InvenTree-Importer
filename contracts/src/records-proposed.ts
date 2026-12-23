@@ -652,6 +652,7 @@ function mpnCandidate(
             proposal_id: research.id,
             step: 'research' as const,
             ...(own.company.confidence ? { confidence: own.company.confidence } : {}),
+            ...(own.company.reason ? { reason: own.company.reason } : {}),
             entries: own.company.sources.map((source) => citedEntry(source, input.media)),
           },
           ...(own.source_kind ? { source_kind: own.source_kind } : {}),
