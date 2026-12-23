@@ -1,10 +1,11 @@
 import type { PoolClient } from 'pg'
+import { failureRun } from '#/events/failure-run.ts'
 import { log } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { clock } from '#/time/clock.ts'
 import { stored, randomValue, type AccessContext } from './context.ts'
 import type { IdentityBinding } from './identities.repository.ts'
-import type { IssuedTokens, RefreshOutcome } from './provider.ts'
+import { ProviderError, type IssuedTokens, type RefreshOutcome } from './provider.ts'
 import type { IdentityRow, SessionRow } from './schema.ts'
 import {
   clearRefreshStarted,
@@ -146,11 +147,17 @@ export async function endSession({ pool, keys }: AccessContext, idHash: Buffer) 
 export function sessionTokens(context: AccessContext) {
   const { pool, keys, provider } = context
   const refreshing = new Map<string, Promise<void>>()
+  // Every request in a token's last hour tries again, so a run of failures is logged once.
+  const refreshes = failureRun({
+    failed: 'sign_in_refresh_failed',
+    recovered: 'sign_in_refresh_recovered',
+  })
 
   async function settle(idHash: Buffer, startedAt: Date, outcome: RefreshOutcome): Promise<void> {
     switch (outcome.kind) {
       case 'refreshed': {
         const { tokens } = outcome
+        refreshes.succeeded()
         const kept = await storeRefreshed(pool, idHash, startedAt, {
           sealedTokens: keys.seal(tokens, idHash),
           tokenExpiresAt: tokens.expiresAt,
@@ -166,6 +173,7 @@ export function sessionTokens(context: AccessContext) {
         log.info({ event: 'sign_in_refresh_refused' })
         return
       case 'unspent':
+        refreshes.failed({ reason: outcome.reason })
         await clearRefreshStarted(pool, idHash, startedAt)
         return
       case 'unknown':
@@ -183,7 +191,11 @@ export function sessionTokens(context: AccessContext) {
       }
     } catch (error) {
       // The caller goes on with the token it has; InvenTree decides whether that still works.
-      log.warn({ event: 'sign_in_refresh_failed', error })
+      if (error instanceof ProviderError) {
+        refreshes.failed({ error })
+      } else {
+        log.warn({ event: 'sign_in_refresh_failed', error })
+      }
     }
   }
 

@@ -40,6 +40,14 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T06:40+11:00, impact check of the round 1 fixes:** Every reader of `RefreshOutcome` (`settle` only), every caller of `completeSignIn`, `exchange` and `userId` (the callback only), and every awaited `revokeTokens` (only a refresh that finishes after sign-out, where no browser waits) was read. Startup clears sign-ins before the server listens, so none can start in between.
 
+- **2026-12-24T07:20+11:00, PR-B review round 2 (`0a525b8a7`):** One finding met the bar. After a refresh, `openid-client` fetched the signing keys, and a failure to connect then looked like a refresh never sent, so the spent token was sent again.
+  - Round 1 also had findings about proving a refresh was never sent, so the design changed instead of the case: a refresh now makes one request, and a test holds it to that. The sequence test fails every request for the keys.
+  - Also fixed: a run of unsent refreshes is logged once with its reason, a failure storing the session revokes its tokens, and a failure ending the replaced session no longer refuses the sign-in.
+  - Left: when an ID token fails its checks, the library doesn't return the tokens that came with it, so they can't be revoked. Nobody holds them.
+  - The redactor's growth from sign-in attempts was added to #830.
+
+- **2026-12-24T07:20+11:00, impact check of the round 2 fixes:** `client()` has four users. Only `exchange` reads an ID token, and it still checks the signature. `settle` is the only reader of the new reason.
+
 ## Decisions made during implementation
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.

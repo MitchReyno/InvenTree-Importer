@@ -290,6 +290,35 @@ describe('sign-in routes', () => {
     release!()
   })
 
+  test('a failure storing the session revokes its tokens; one ending the old session is only logged', async (t) => {
+    const logs = captureLogs(t)
+    const app = world.start()
+    const tab = await signedIn(world, app)
+    const failing = async (event: string, run: () => Promise<void>) => {
+      await world.db.pool.query(`CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+        CREATE TRIGGER refuse_write BEFORE ${event} ON access_session
+          FOR EACH ROW EXECUTE FUNCTION refuse_write()`)
+      try {
+        await run()
+      } finally {
+        await world.db.pool.query('DROP FUNCTION refuse_write() CASCADE')
+      }
+    }
+    const [first] = world.issuer.pairs.slice(-1)
+    await failing('INSERT', async () => {
+      const reply = await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
+      assert.strictEqual(reply.headers.location, '/?sign_in=failed')
+      await vi.waitFor(() => assert.strictEqual(world.issuer.pairs.at(-1), first))
+    })
+    await failing('DELETE', async () => {
+      const reply = await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
+      assert.strictEqual(reply.headers.location, '/')
+    })
+    assert.strictEqual((await tab.bootstrap()).status, 'access_unverified')
+    assert.ok(logs.records.some((record) => record.event === 'sign_in_replace_failed'))
+  })
+
   test('a callback from any web page leaves the logs readable', async () => {
     const outsider = browser(world.start())
     await outsider.send('GET', `${CALLBACK_PATH}?code=e&code=1&code=somebody-elses-code`)

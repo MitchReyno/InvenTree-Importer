@@ -57,7 +57,10 @@ describe('identity provider', () => {
     assert.notStrictEqual(first.tokens.refreshToken, tokens.refreshToken)
     assert.deepStrictEqual(await refresh(tokens.refreshToken), { kind: 'refused' })
     const wrongSecret = await provider('wrong-secret').prepareRefresh()
-    assert.deepStrictEqual(await wrongSecret(first.tokens.refreshToken), { kind: 'unspent' })
+    assert.deepStrictEqual(await wrongSecret(first.tokens.refreshToken), {
+      kind: 'unspent',
+      reason: 'client_refused',
+    })
     for (const fail of [
       (res: { writeHead(status: number): { end(body: string): unknown } }) =>
         res.writeHead(429).end('{"error":"rate_limited"}'),
@@ -73,17 +76,36 @@ describe('identity provider', () => {
     }
   })
 
+  test('a refresh makes one request, so nothing after its answer can lose the new pair', async () => {
+    const from = provider()
+    const { tokens } = await signIn(from)
+    const refresh = await from.prepareRefresh()
+    const before = issuer.requests.length
+    issuer.faults.intercept = (path, res) => {
+      if (path === '/o/token/') {
+        return false
+      }
+      res.destroy()
+      return true
+    }
+    assert.strictEqual((await refresh(tokens.refreshToken)).kind, 'refreshed')
+    assert.deepStrictEqual(
+      issuer.requests.slice(before).map(({ path }) => path),
+      ['/o/token/'],
+    )
+  })
+
   test('an unreachable network counts as unsent only while connecting', async () => {
     const from = provider()
     const refresh = await from.prepareRefresh()
     const failure = (syscall: string) =>
       Object.assign(new Error('unreachable'), { code: 'EHOSTUNREACH', syscall })
     const joined = Object.assign(new AggregateError([failure('connect')]), { code: 'EHOSTUNREACH' })
-    for (const [cause, kind] of [
-      [failure('connect'), 'unspent'],
-      [joined, 'unspent'],
-      [failure('read'), 'unknown'],
-      [failure('write'), 'unknown'],
+    for (const [cause, expected] of [
+      [failure('connect'), { kind: 'unspent', reason: 'EHOSTUNREACH' }],
+      [joined, { kind: 'unspent', reason: 'EHOSTUNREACH' }],
+      [failure('read'), { kind: 'unknown' }],
+      [failure('write'), { kind: 'unknown' }],
     ] as const) {
       const fetching = vi
         .spyOn(globalThis, 'fetch')
@@ -91,7 +113,7 @@ describe('identity provider', () => {
       const outcome = await refresh('unspent-refresh-token')
       assert.strictEqual(fetching.mock.calls.length, 1)
       fetching.mockRestore()
-      assert.deepStrictEqual(outcome, { kind })
+      assert.deepStrictEqual(outcome, expected)
     }
   })
 

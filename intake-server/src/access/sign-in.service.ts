@@ -115,6 +115,7 @@ export async function completeSignIn(
 
   const callback = new URL(`${login.publicOrigin}${CALLBACK_PATH}?${parameters}`)
   let tokens: IssuedTokens | undefined
+  let sessionId: string
   const deadline = timeoutSignal(CALLBACK_LIMIT_MS)
   try {
     const exchanged = await context.provider.exchange(
@@ -128,6 +129,7 @@ export async function completeSignIn(
       revokeLater(tokens.refreshToken)
       return refused('access_denied', 'not_the_owner')
     }
+    sessionId = await ownerSession(context, tokens)
   } catch (error) {
     if (tokens) {
       revokeLater(tokens.refreshToken)
@@ -137,15 +139,27 @@ export async function completeSignIn(
     deadline.cancel()
   }
 
-  const sessionId = await ownerSession(context, tokens)
-  // Checked first, so another InvenTree's tokens are never sent to this one.
-  const previous = await authenticate(context, request.sessionId)
-  const replaced = previous && (await endSession(context, previous.idHash))
-  if (replaced) {
-    revokeLater(replaced.refreshToken)
-  }
+  await endPrevious(context, request.sessionId, revokeLater)
   log.info({ event: 'signed_in' })
   return { kind: 'signed_in', sessionId, returnPath: login.returnPath }
+}
+
+/** Ends the session the browser had. The new one is stored, so a failure here can't refuse it. */
+async function endPrevious(
+  context: AccessContext,
+  sessionId: string | undefined,
+  revokeLater: (refreshToken: string) => void,
+) {
+  try {
+    // Checked first, so another InvenTree's tokens are never sent to this one.
+    const previous = await authenticate(context, sessionId)
+    const replaced = previous && (await endSession(context, previous.idHash))
+    if (replaced) {
+      revokeLater(replaced.refreshToken)
+    }
+  } catch (error) {
+    log.warn({ event: 'sign_in_replace_failed', error })
+  }
 }
 
 async function usedLogin(

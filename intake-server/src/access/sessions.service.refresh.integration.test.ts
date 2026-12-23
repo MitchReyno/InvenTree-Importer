@@ -119,8 +119,8 @@ describe('session token refresh', () => {
     assert.isUndefined(await row())
   })
 
-  test('a refresh that was never sent is tried again', async (t) => {
-    captureLogs(t)
+  test('a refresh that was never sent is tried again, and logged once', async (t) => {
+    const logs = captureLogs(t)
     const advance = movingClock(t)
     const context = world.context()
     const id = await signIn(context)
@@ -130,10 +130,18 @@ describe('session token refresh', () => {
       ...context,
       provider: {
         ...context.provider,
-        prepareRefresh: async () => async () => ({ kind: 'unspent' }),
+        prepareRefresh: async () => async () => ({ kind: 'unspent', reason: 'ECONNREFUSED' }),
       },
     }
-    assert.strictEqual(await sessionTokens(unsent).accessToken(id), before)
+    const tokens = sessionTokens(unsent)
+    assert.strictEqual(await tokens.accessToken(id), before)
+    assert.strictEqual(await tokens.accessToken(id), before)
+    assert.deepStrictEqual(
+      logs.records
+        .filter(({ level }) => level === 'warn')
+        .map(({ event, reason }) => [event, reason]),
+      [['sign_in_refresh_failed', 'ECONNREFUSED']],
+    )
     assert.isNull((await row())!.refresh_started_at)
     assert.notStrictEqual(await sessionTokens(context).accessToken(id), before)
   })
@@ -147,7 +155,10 @@ describe('session token refresh', () => {
     })
     const refresh = await provider.prepareRefresh()
     await stopping.close()
-    assert.deepStrictEqual(await refresh('unspent-refresh-token'), { kind: 'unspent' })
+    assert.deepStrictEqual(await refresh('unspent-refresh-token'), {
+      kind: 'unspent',
+      reason: 'ECONNREFUSED',
+    })
   })
 
   test('InvenTree being down before a refresh leaves the token unspent', async (t) => {
@@ -283,6 +294,11 @@ describe('session token refresh', () => {
       trace.push(`${event}/${meanwhile}`)
       const during: Promise<unknown>[] = []
       world.issuer.faults.intercept = async (path, res) => {
+        if (path === '/o/.well-known/jwks.json') {
+          // A refresh must not depend on a second request.
+          res.destroy()
+          return true
+        }
         if (path !== '/o/token/') {
           return false
         }

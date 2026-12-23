@@ -27,7 +27,7 @@ export type RefreshOutcome =
   /** InvenTree refused the refresh token. */
   | { kind: 'refused' }
   /** The request never reached InvenTree, or was refused before it read the token. */
-  | { kind: 'unspent' }
+  | { kind: 'unspent'; reason: string }
   /** Sent, with no usable answer: the token may be spent. */
   | { kind: 'unknown' }
 
@@ -121,8 +121,6 @@ export function identityProvider(settings: {
 
   const configured = (config: oidc.Configuration, timeout: number) => {
     config.timeout = timeout
-    // Without this the library trusts the TLS connection instead of the ID token's signature.
-    oidc.enableNonRepudiationChecks(config)
     if (issuer.protocol === 'http:') {
       oidc.allowInsecureRequests(config)
     }
@@ -201,6 +199,8 @@ export function identityProvider(settings: {
      */
     async exchange(callback: URL, login: LoginSecrets, limit: AbortSignal) {
       const config = await client()
+      // Without this the library trusts the TLS connection instead of the ID token's signature.
+      oidc.enableNonRepudiationChecks(config)
       config[oidc.customFetch] = (url, { signal, ...options }) =>
         fetch(url, {
           ...options,
@@ -243,7 +243,11 @@ export function identityProvider(settings: {
       }
     },
 
-    /** Finds the provider first, so a refresh isn't marked as sent when it can't be. */
+    /**
+     * Finds the provider first, so a refresh isn't marked as sent when it can't be. Sending makes
+     * one request and no other, so a failure to connect proves the token wasn't sent. Checking the
+     * new ID token's signature would add a second, for its keys, and nothing reads that ID token.
+     */
     async prepareRefresh() {
       const config = await client(REFRESH_TIMEOUT_S)
 
@@ -258,8 +262,12 @@ export function identityProvider(settings: {
           if (isRefusal(error) && (error as oidc.ResponseBodyError).error === 'invalid_grant') {
             return { kind: 'refused' }
           }
-          const unspent = isClientRefusal(error) || neverSent(error)
-          return { kind: unspent ? 'unspent' : 'unknown' }
+          if (isClientRefusal(error)) {
+            return { kind: 'unspent', reason: 'client_refused' }
+          }
+          return neverSent(error)
+            ? { kind: 'unspent', reason: reasonOf(error) }
+            : { kind: 'unknown' }
         }
       }
     },
