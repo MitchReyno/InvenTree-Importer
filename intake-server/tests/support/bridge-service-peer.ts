@@ -6,9 +6,9 @@ import { once } from 'node:events'
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net'
 import { setImmediate as turn } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
-import type { BridgePeers } from '../../src/agents/shared-vm/bridge/peers.ts'
-import { Frames } from '../../src/agents/shared-vm/frames.ts'
-import type { StatusProvider } from '../../src/agents/shared-vm/provider-status.ts'
+import type { BridgePeers } from '#/agents/shared-vm/bridge/peers.ts'
+import { Frames } from '#/agents/shared-vm/frames.ts'
+import type { StatusProvider } from '#/agents/shared-vm/provider-status.ts'
 import type { manualClock } from './clocks.ts'
 
 /** The greeting deadline the coordinator arms before it reads a greeting (`coordinator.ts`). */
@@ -40,7 +40,8 @@ export async function loopbackPair(t: TestHooks) {
 /**
  * Connects a guest and hands it to `service` as the coordinator's TLS handler does: its peer is
  * counted and its close listener added first, then the error listener, the greeting deadline and
- * `Frames`. `refusal` is what admission threw, on which the handler destroys the connection.
+ * `Frames`. `refusal` is what admission threw; as the handler does, that destroys the connection,
+ * and this waits for its close. `idleTimeout` is the socket's timeout as admission left it.
  */
 export async function connectServicePeer(
   t: TestHooks,
@@ -59,7 +60,13 @@ export async function connectServicePeer(
   } catch (error) {
     refusal = (error as Error).message
   }
-  return { socket, refusal, guest: new Frames(guest), guestSocket: guest }
+  const idleTimeout = socket.timeout
+  if (refusal !== undefined) {
+    const closed = once(socket, 'close')
+    socket.destroy()
+    await closed
+  }
+  return { socket, refusal, idleTimeout, guest: new Frames(guest), guestSocket: guest }
 }
 
 /** Closes the guest's end and waits until the bridge's end has closed too. */

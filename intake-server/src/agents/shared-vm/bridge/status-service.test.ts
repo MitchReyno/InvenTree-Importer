@@ -38,16 +38,18 @@ describe('status-service', () => {
   }
 
   test('two connections per provider are admitted, and a closed one makes room', async (t) => {
-    const { connect } = setup(t)
+    const { peers, connect } = setup(t)
     const first = await connect('claude')
     const second = await connect('claude')
     assert.isUndefined(first.refusal)
     assert.isUndefined(second.refusal)
-    assert.strictEqual(first.socket.timeout, 0)
+    assert.strictEqual(first.idleTimeout, 0)
 
     const third = await connect('claude')
     assert.strictEqual(third.refusal, 'runner_capacity')
-    assert.strictEqual(third.socket.timeout, GREETING_TIMEOUT_MS)
+    assert.strictEqual(third.idleTimeout, GREETING_TIMEOUT_MS)
+    // The refused connection is gone, and took no admitted one's place.
+    assert.strictEqual(peers.size, 2)
     assert.isUndefined((await connect('codex')).refusal)
 
     await closePeer(first)

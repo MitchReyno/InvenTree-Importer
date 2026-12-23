@@ -48,7 +48,7 @@ describe('command-service', () => {
     })
     const first = await connect('claude')
     assert.isUndefined(first.refusal)
-    assert.strictEqual(first.socket.timeout, 0)
+    assert.strictEqual(first.idleTimeout, 0)
     const running = service.credentialCommand(LIST_TOKENS, BUDGET_MS)
     await first.guest.read()
     assert.isUndefined((await connect('claude')).refusal)
@@ -56,7 +56,7 @@ describe('command-service', () => {
 
     const third = await connect('claude')
     assert.strictEqual(third.refusal, 'runner_capacity')
-    assert.strictEqual(third.socket.timeout, GREETING_TIMEOUT_MS)
+    assert.strictEqual(third.idleTimeout, GREETING_TIMEOUT_MS)
     assert.strictEqual(available, 2)
     assert.isUndefined((await connect('codex')).refusal)
 
