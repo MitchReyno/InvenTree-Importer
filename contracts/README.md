@@ -43,10 +43,13 @@ A fragment is shared only if it declares its own type and every property it requ
 
 A shared validator accepts and rejects exactly what the inlined schema does, but inside `anyOf` a referenced schema stops at its first error, so its issue list can be shorter.
 A contract registers only the shared schemas it reaches, and falls back to its original schema if its shared form fails to register or compile; if the rewrite itself fails, every contract uses its original schema.
-`validate` therefore uses the shared validators, while `validationIssues` takes its list from a validator compiled from the original schema, only when a value is rejected.
-When the shared validator rejects a value, a second, original validator therefore runs, and compiles on that contract's first rejection; contracts that reach no shared schema use their original validator throughout.
+`validate` therefore uses the shared validators, while `validationIssues` takes its list from a listing validator, compiled from the original schema on that contract's first rejection, which reports every fault rather than the first.
+A value of more than 1,000 nodes is listed by an original validator that stops at each shape's first fault, because the listing validator would check a list past its limit. So is one whose malformed list items make the listing validator throw as it compares them.
+`src/validation-issues.ts` turns those errors into at most eight issues. Where a contract offers several shapes, it answers only for the shape the value selects, by JSON type and then by any field that every shape requires with fixed values, such as `schema_version` or `kind`.
+When that field is missing or unknown, the one issue names it and the values it takes. Shapes with no such field are answered by the one with the fewest faults, so no reply mixes the demands of two shapes.
+One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
 `conforms` answers with the shared validator alone, so a caller inside a database transaction can refuse a value there and list its issues once the transaction has ended.
-`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues` for the contracts in its `ISSUE_CONTRACTS` list.
+`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
 The exported `schemas` are unchanged, so OpenAPI generation, Fastify route schemas and issue paths still use the original objects.
 Keep the walker's keyword lists current if a contract starts using another schema keyword.
 

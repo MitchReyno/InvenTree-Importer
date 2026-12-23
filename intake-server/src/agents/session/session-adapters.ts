@@ -717,6 +717,7 @@ function requireAppItem(
     tools.includes(item.tool)
   if (!appCall) {
     // TODO(#1199): the failure doesn't record which item type was refused.
+    // TODO(#1237): Codex's own empty resource listings (server `codex`) end the turn here too.
     throw new NativeSessionError('agent_tool_refused')
   }
 }

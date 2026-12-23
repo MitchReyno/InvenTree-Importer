@@ -6,10 +6,10 @@ import { validInt64 } from '../../src/scalars.ts'
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type SchemaNode = Record<string, unknown>
 
-export function ajv() {
+export function ajv({ allErrors = false } = {}) {
   const instance = new Ajv2020({
     strict: true,
-    allErrors: false,
+    allErrors,
     coerceTypes: false,
     useDefaults: false,
     removeAdditional: false,
