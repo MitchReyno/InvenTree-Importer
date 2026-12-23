@@ -29,7 +29,7 @@ import {
 useSystemClock()
 
 describe('deleted-part-effects', () => {
-  const VERSIONS: readonly PartEffectsVersion[] = [3, 4]
+  const VERSIONS: readonly PartEffectsVersion[] = [3, 4, 5]
   /** The conflict once both are gone: one for files, one for the Part's image and parameters. */
   const REASONS: Record<PartEffectKind, 'attachment_parent_missing' | 'part_missing'> = {
     part_attachment: 'attachment_parent_missing',

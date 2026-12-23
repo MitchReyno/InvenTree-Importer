@@ -7,7 +7,7 @@ import {
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fourthEffectsFixture } from './fourth-effects.ts'
+import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
 import { stageEffectsFixture } from './stage-effects.ts'
 
 /** The existing Part whose effects are left unknown before someone deletes it. */
@@ -21,7 +21,12 @@ export const PART_EFFECT_KINDS = [
   'parameter_create',
 ] as const
 export type PartEffectKind = (typeof PART_EFFECT_KINDS)[number]
-export type PartEffectsVersion = 3 | 4
+export type PartEffectsVersion = 3 | 4 | 5
+
+/** An image upload is refused without its type's signature (`/5`'s fake), and nothing reads further. */
+export function pngOf(text: string) {
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from(text)])
+}
 
 /** Answers that don't say the record read was deleted (`detailReadFault`). */
 const UNPROVING = [
@@ -45,14 +50,29 @@ export function ownModel(kind: string): 'attachment' | 'parameter' | null {
   return kind === 'parameter_fill' || kind === 'parameter_create' ? 'parameter' : 'attachment'
 }
 
-/** A `/3` or `/4` fixture with an existing Part that has one empty parameter row and no image. */
+const FIXTURES = { 3: stageEffectsFixture, 4: fourthEffectsFixture, 5: fifthEffectsFixture }
+
+/** A fixture with an existing Part that has one empty parameter row and no image. */
 export async function partEffectsFixture(version: PartEffectsVersion) {
-  const f = version === 3 ? await stageEffectsFixture() : await fourthEffectsFixture()
+  const f = await FIXTURES[version]()
   await f.fixture.fake.seedMatch({
-    // The `/4` fixture seeds the Part itself.
+    // The later fixtures seed the Part themselves.
     parts: version === 3 ? [{ pk: Number(PART), name: 'RES-0144', image: null }] : [],
     parameters: [{ pk: 5501, model_type: 'part', model_id: Number(PART), template: 202, data: '' }],
   })
+  if (version === 5) {
+    // `/5`'s fake takes a parameter or company part only of a template or company it holds.
+    await f.fixture.fake.seedCatalogue({
+      templates: [
+        { pk: 201, name: 'Frequency' },
+        { pk: 202, name: 'Tolerance' },
+      ],
+      companies: [
+        { pk: 601, name: 'Maker', is_manufacturer: true, is_supplier: false },
+        { pk: 602, name: 'Seller', is_manufacturer: false, is_supplier: true },
+      ],
+    })
+  }
   return f
 }
 
@@ -90,7 +110,7 @@ export async function partEffect(
     return { plan: { gapsFills: [fill] }, key: gapsFillKey(fill), uncertain: 'parameter_malformed' }
   }
   if (kind === 'part_image') {
-    const evidence = await f.seedVersion('image/png', Buffer.from('synthetic Part image'))
+    const evidence = await f.seedVersion('image/png', pngOf('synthetic Part image'))
     const image = {
       ...target,
       partOperationKey: null,
@@ -148,6 +168,27 @@ export async function offer(f: PartEffects, runId: string, key: string) {
     { inactive: true, recoveryRequired },
     states,
   )
+}
+
+/**
+ * No reply of the run came from the fake's refusal to guess (`fake_unmodelled`), but for the
+ * `unrecorded` ones the test knows it can reach.
+ */
+export async function assertModelled(
+  f: Pick<PartEffects, 'fixture'>,
+  runId: string,
+  unrecorded: string[] = [],
+) {
+  const { rows } = await f.fixture.db.pool.query<{ request: string; reply: string }>(
+    `SELECT convert_from(i.request_bytes, 'UTF8') AS request,
+            convert_from(r.response_bytes, 'UTF8') AS reply
+     FROM executor_supported_result r JOIN executor_supported_intent i ON i.id = r.intent_id
+     WHERE i.run_id = $1 AND r.status = 501`,
+    [runId],
+  )
+  const known = unrecorded.map((reason) => JSON.stringify({ fake_unmodelled: reason }))
+  const guessed = rows.filter(({ reply }) => !known.includes(reply))
+  assert.deepEqual(guessed, [], 'the fake models every request the run sent')
 }
 
 export async function writes(f: PartEffects) {

@@ -12,6 +12,8 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { SettingsPorts } from '#/capture/types'
 import type { CatalogueClient } from '#/catalogue/types'
 import { fixtureScope, render } from '#/test/render'
+import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import { CaptureWorkspace } from './CaptureWorkspace'
 import { ApiClientsProvider, UpdateHealthContext, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
@@ -1370,10 +1372,24 @@ test('a default the operator changed that was saved since can be taken in place 
   })
 })
 
-test('stock defaults say they are not applied by this deployment yet', () => {
-  const { panel } = setup()
-  const stock = within(panel).getByRole('group', { name: 'Stock defaults for every lot' })
-  expect(stock).toHaveTextContent(/Not applied by this deployment yet/)
+test('stock defaults say they are not applied only when the deployment reports so', () => {
+  const note = (stock_details?: boolean) => {
+    const cache = createServerQueryClient()
+    if (stock_details !== undefined) {
+      cache.setQueryData(serverQueryKey(fixtureScope, 'header-connection'), {
+        target: { writes: 'owned_test', stock_details },
+      })
+    }
+    const view = render(<Host />, { cache })
+    const text = view.getByRole('group', { name: 'Stock defaults for every lot' }).textContent
+    view.unmount()
+    return text
+  }
+
+  expect(note(false)).toContain('Not applied by this deployment yet')
+  expect(note(true)).not.toContain('Not applied')
+  // Until the connection has answered, it isn't known.
+  expect(note()).not.toContain('Not applied')
 })
 
 test('clearing a default currency a lot’s price uses is held back with its reason', async () => {

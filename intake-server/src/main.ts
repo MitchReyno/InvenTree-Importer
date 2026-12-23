@@ -38,7 +38,11 @@ import { registerMediaRoutes } from './media/routes.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
-import { catalogueDraftsDeployed, stageEffectsDeployed } from './review/authority.service.ts'
+import {
+  catalogueDraftsDeployed,
+  stageEffectsDeployed,
+  stockDetailsDeployed,
+} from './review/authority.service.ts'
 import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.service.ts'
 import { registerRecords } from './records/routes.ts'
@@ -305,6 +309,7 @@ async function main(configure: typeof processingConfig) {
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
+        stockDetails: stockDetailsDeployed(manualConfig),
         catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
       })
       registerAttention(

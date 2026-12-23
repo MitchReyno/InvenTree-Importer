@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
 import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
+import { INBOX_READ_FAILED } from './turns/turn-faults.ts'
+import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
 
@@ -74,6 +76,43 @@ describe('shared-vm-tool-client', () => {
   test("a tool worker's effort report reaches the coordinator through the supervisor", async () => {
     const { forwarded } = await relay([{ sentEffort: 'max' }])
     assert.deepEqual(forwarded, [{ sentEffort: 'max' }])
+  })
+
+  test("a failed inbox read's reply reaches the tool worker as the coordinator sent it", async () => {
+    const { received } = await relay([{ nextDelivery: true }], () => INBOX_READ_FAILED)
+    assert.deepEqual(received, [INBOX_READ_FAILED])
+  })
+
+  test('a tool worker gone without a result is unconfirmed, with how its frame ended', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tool-client-'))
+    const socketPath = join(root, 'worker.sock')
+    const worker = createServer((socket: Socket) => {
+      // A frame's header, then nothing.
+      socket.end(Buffer.from([0, 0, 0, 9]))
+    })
+    worker.listen(socketPath)
+    await once(worker, 'listening')
+    try {
+      const context = {
+        manifest: { agent: { provider: 'claude' } } as unknown as SessionInputDto,
+        cwd: root,
+        signal: AbortSignal.timeout(5000),
+        identity: { attemptId: 'a', turn: '1', lineage: 'l' },
+      }
+      const error = await isolatedToolTurnAt(socketPath, {
+        route: 'claude',
+        version_id: '1'.repeat(32),
+        run_id: '00000000-0000-4000-8000-000000000000',
+      })(context, { text: 'Opening', instructions: 'Rules', tools: [] }, async () => ({})).then(
+        () => assert.fail('the turn ended'),
+        (value: unknown) => value,
+      )
+      assert.ok(error instanceof ResearchReapPendingError, String(error))
+      assert.match(String(error.cause), /runner_frame_truncated/)
+    } finally {
+      worker.close()
+      await rm(root, { recursive: true, force: true })
+    }
   })
 
   test('a tool worker operation outside the turn operations is refused', async () => {

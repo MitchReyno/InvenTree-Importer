@@ -103,7 +103,7 @@ describe('effects plan', () => {
     }
   }
 
-  function deployment(version: 1 | 2): EffectsDeployment {
+  function deployment(version: 1 | 2 | 4 | 5): EffectsDeployment {
     return {
       deploymentId: testId('a', 4),
       epoch: testId('a', 5),
@@ -123,7 +123,7 @@ describe('effects plan', () => {
   }
 
   /** The plan for one lot, read back as the executor reads it. */
-  async function decodedPlan(version: 1 | 2, value: ManualMaterial) {
+  async function decodedPlan(version: 1 | 2 | 4 | 5, value: ManualMaterial) {
     const plan = supportedPlan(
       deployment(version),
       reviewVectorSnapshot.source_id,
@@ -170,5 +170,42 @@ describe('effects plan', () => {
     assert.strictEqual(plan.operations[0].location, '43')
     assert.notProperty(plan, 'locations')
     assert.notProperty(plan, 'companies')
+  })
+
+  test('a /5 plan adds each lot with its details, and sets its tags after its link', async () => {
+    const snapshot = plainSnapshot()
+    snapshot.stock = {
+      defaults: { tags: { mode: 'set', value: ['NOS'] } },
+      lots: [
+        {
+          lot_id: VECTOR_LOT_A,
+          packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
+          price: { mode: 'unknown' },
+        },
+      ],
+    }
+    validate('CaptureSnapshot', snapshot)
+    const plan = await decodedPlan(5, material(snapshot))
+
+    assert(plan.version === 'bench-effects-plan/5')
+    assert.deepEqual(plan.operations[0].details, { packaging: 'Tube, sealed' })
+    assert.deepEqual(plan.operations[0].tags, ['NOS'])
+    assert.deepEqual(
+      plan.effects.map((effect) => effect.kind),
+      ['link_stock_barcode', 'stock_tags'],
+    )
+  })
+
+  test('a lot without details is planned with none on /5, and without the fields on /4', async () => {
+    const fifth = await decodedPlan(5, material(plainSnapshot()))
+    assert.deepInclude(fifth.operations[0], { details: {}, tags: [] })
+    const fourth = await decodedPlan(4, material(plainSnapshot()))
+    assert.notProperty(fourth.operations[0], 'details')
+    for (const plan of [fifth, fourth]) {
+      assert.deepEqual(
+        plan.effects.map((effect) => effect.kind),
+        ['link_stock_barcode'],
+      )
+    }
   })
 })

@@ -8,7 +8,7 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { decodeEffectsPlan, type EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import {
-  buildFourthEffectsPlan,
+  buildRealServerPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
@@ -21,12 +21,12 @@ export function keyHash(data: string) {
 }
 
 /**
- * Builds and reserves `bench-effects-plan/4` plans directly against the owned fake answering as
- * InvenTree 1.5.0, and applies them in process as the runner's child does. Each fixture is a
+ * Builds and reserves plans of one real-server version directly against the owned fake answering
+ * as InvenTree 1.5.0, and applies them in process as the runner's child does. Each fixture is a
  * fresh target, since the `0065` indexes bind one owned listener to one target.
  */
-export async function fourthEffectsFixture() {
-  const fixture = await manualFixture({ media: true, fourth: true })
+async function realServerFixture(version: 4 | 5) {
+  const fixture = await manualFixture({ media: true, fourth: version === 4, fifth: version === 5 })
   try {
     const capture = await fixture.seedCapture()
     const batch = capture.batch
@@ -66,6 +66,7 @@ export async function fourthEffectsFixture() {
         locationOperationKey: null,
         quantity: lot === 'a' ? '17' : '23',
         barcode: contributionBarcode(source.original_key, seeded.contribution_key),
+        ...(version === 5 ? { details: {}, tags: [] } : {}),
         ...fields,
       }
     }
@@ -105,7 +106,7 @@ export async function fourthEffectsFixture() {
     }
 
     async function reserve(fields: Partial<StageEffectsPlanInput> = {}) {
-      const built = buildFourthEffectsPlan(input(fields), 'owned-fake-effects/4')
+      const built = buildRealServerPlan(input(fields), `owned-fake-effects/${version}`)
       const runId = randomUUID()
       await transaction(fixture.db.pool, (client) =>
         reserveApprovedStock(client, {
@@ -174,4 +175,7 @@ export async function fourthEffectsFixture() {
   }
 }
 
-export type FourthEffects = Awaited<ReturnType<typeof fourthEffectsFixture>>
+export const fourthEffectsFixture = () => realServerFixture(4)
+export const fifthEffectsFixture = () => realServerFixture(5)
+
+export type FourthEffects = Awaited<ReturnType<typeof realServerFixture>>

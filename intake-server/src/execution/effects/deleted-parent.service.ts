@@ -30,7 +30,10 @@ export interface OwnRecordRead {
   bytes: Buffer
 }
 
-/** The record each effect makes or fills. An image has none: it is a field of the Part. */
+/**
+ * The record each effect makes, fills or tags. An image has none here: it is a field of its Part,
+ * whose 404 `settleDeletedParent` reads.
+ */
 const OWN_MODELS: Readonly<Record<string, GoneModel>> = {
   create_part: 'Part',
   create_stock: 'StockItem',
@@ -43,6 +46,7 @@ const OWN_MODELS: Readonly<Record<string, GoneModel>> = {
   part_attachment: 'Attachment',
   datasheet_fill: 'Attachment',
   stock_attachment: 'Attachment',
+  stock_tags: 'StockItem',
 }
 
 /** Whether InvenTree said the effect's own record is deleted, which its parent's never proves. */
@@ -52,8 +56,8 @@ function ownRecordGone(kind: string, own: OwnRecordRead | null): own is OwnRecor
 }
 
 /**
- * A create left unknown settles as a conflict, never sent again, once InvenTree has said the record
- * it made is deleted. A confirmed create stays confirmed: it happened.
+ * A create or tags update left unknown settles as a conflict, never sent again, once InvenTree has
+ * said the record it made or tagged is deleted. A confirmed one stays confirmed: it happened.
  */
 export async function settleDeletedCreate(
   deps: Pick<ApplyDependencies, 'pool'>,

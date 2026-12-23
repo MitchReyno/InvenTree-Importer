@@ -27,6 +27,7 @@ import {
   type AgentSessionListDto,
 } from '@invimport/contracts'
 import { codexRequestRefused } from '#/agents/session/codex-items.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 
 useSystemClock()
@@ -64,7 +65,8 @@ describe('session-failures', () => {
     'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.'
 
   for (const mode of ['retained', 'storage_failure', 'reap_pending'] as const) {
-    test(`session failure ${mode} preserves settlement, scope and safe details`, async () => {
+    test(`session failure ${mode} preserves settlement, scope and safe details`, async (t) => {
+      const logs = captureLogs(t, { keep: ({ event }) => event === 'session_reap_pending' })
       const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
       const root = await mkdtemp(join(tmpdir(), 'session-diagnostics-'))
       try {
@@ -94,7 +96,10 @@ describe('session-failures', () => {
             'synthetic-session/1': async () => {
               if (mode === 'reap_pending') {
                 eventsBefore = await eventCount()
-                throw new ResearchReapPendingError()
+                throw new ResearchReapPendingError({
+                  cause: new Error(secret),
+                  interruption: new NativeSessionError('agent_frame_capacity'),
+                })
               }
               throw new NativeSessionError('agent_tool_refused', { cause: new Error(secret) })
             },
@@ -108,6 +113,11 @@ describe('session-failures', () => {
             await eventCount(),
             eventsBefore + 1,
             'An open panel learns of the diagnostic',
+          )
+          assert.deepEqual(
+            logs.records.map((record) => record.attempt_id),
+            [session.attempt],
+            'The interruption is logged once, by its attempt',
           )
         } else {
           assert.strictEqual(
@@ -136,6 +146,11 @@ describe('session-failures', () => {
         assert.strictEqual(stored.rowCount, 1)
         const failure = stored.rows[0].diagnostic
         assert.strictEqual(failure.turn, '1')
+        // What cut the turn short is kept by its code; the original error is only logged.
+        assert.deepEqual(
+          failure.causes.map((cause) => cause.code),
+          mode === 'reap_pending' ? ['agent_frame_capacity'] : ['agent_unknown'],
+        )
         assert.strictEqual(
           failure.category,
           mode === 'reap_pending' ? 'interrupted' : 'tool_policy',

@@ -6,7 +6,7 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
-import { fourthEffects, isFourthEffectKind, type FourthEffectKind } from './fourth-effects-scope.ts'
+import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { Quantity, validate, type InventoryPartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
@@ -18,6 +18,13 @@ import {
 } from '#/execution/media-plan.ts'
 import { logicalEffectKey, planRecord as record } from './effects-keys.ts'
 import {
+  FIFTH_EFFECTS_VERSION,
+  FOURTH_EFFECTS_VERSION,
+  isRealServerVersion,
+  type RealServerVersion,
+} from './effects-version.ts'
+import { checkStockLineDetails, type StockLineDetails } from './stock-line-details.ts'
+import {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
   decodeStageScope,
   stageEffects,
@@ -26,7 +33,7 @@ import {
   type StageEffectKind,
 } from './stage-effects-scope.ts'
 
-export { logicalEffectKey }
+export { logicalEffectKey, FIFTH_EFFECTS_VERSION }
 
 export const EFFECTS_BUILD = 'bench-effects/1'
 export const EFFECTS_CAPABILITY = 'owned-fake-effects/1'
@@ -39,23 +46,32 @@ export const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
 export const OWNED_FOURTH_EFFECTS_CAPABILITY = 'owned-fake-effects/4'
 export const DESIGNATED_EFFECTS_BUILD = FOURTH_EFFECTS_BUILD
 export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/1'
-export const FOURTH_EFFECTS_VERSION = 'bench-effects-plan/4'
+/** `bench-effects-plan/5`'s one build, held as `/4`'s is. */
+export const FIFTH_EFFECTS_BUILD = 'bench-effects/5'
+export const OWNED_FIFTH_EFFECTS_CAPABILITY = 'owned-fake-effects/5'
+export const DESIGNATED_FIFTH_EFFECTS_CAPABILITY = 'inventree-effects/2'
 export type EffectsVersion =
-  | 'bench-effects-plan/1'
-  | 'bench-effects-plan/2'
-  | 'bench-effects-plan/3'
-  | typeof FOURTH_EFFECTS_VERSION
+  'bench-effects-plan/1' | 'bench-effects-plan/2' | 'bench-effects-plan/3' | RealServerVersion
 export type EffectsBuild =
   | typeof EFFECTS_BUILD
   | typeof RECORD_EFFECTS_BUILD
   | typeof STAGE_EFFECTS_BUILD
   | typeof FOURTH_EFFECTS_BUILD
+  | typeof FIFTH_EFFECTS_BUILD
 export type EffectsCapability =
   | typeof EFFECTS_CAPABILITY
   | typeof RECORD_EFFECTS_CAPABILITY
   | typeof STAGE_EFFECTS_CAPABILITY
   | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
   | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
+/** The capabilities whose own manifest their plans seal. */
+export type RealServerCapability =
+  | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
 export type EffectKind =
   | 'create_part'
   | 'parameter'
@@ -65,11 +81,11 @@ export type EffectKind =
   | 'create_location'
   | 'create_company'
   | StageEffectKind
-  | FourthEffectKind
+  | StockStepKind
 
 /**
  * Each plan version keeps its own build and capabilities; a deployment and its runner run one.
- * `/4` has two capabilities on one build, so the fake runs the executor a real server does.
+ * `/4` and `/5` have two capabilities on one build, so the fake runs the executor a real server does.
  */
 export const EFFECTS_VERSIONS = {
   'bench-effects-plan/1': { build: EFFECTS_BUILD, capabilities: [EFFECTS_CAPABILITY] },
@@ -81,6 +97,10 @@ export const EFFECTS_VERSIONS = {
   [FOURTH_EFFECTS_VERSION]: {
     build: FOURTH_EFFECTS_BUILD,
     capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_EFFECTS_CAPABILITY],
+  },
+  [FIFTH_EFFECTS_VERSION]: {
+    build: FIFTH_EFFECTS_BUILD,
+    capabilities: [OWNED_FIFTH_EFFECTS_CAPABILITY, DESIGNATED_FIFTH_EFFECTS_CAPABILITY],
   },
 } as const satisfies Record<
   EffectsVersion,
@@ -108,10 +128,10 @@ export function effectsBuildFor(capability: string | undefined): EffectsBuild | 
   return version ? EFFECTS_VERSIONS[version].build : undefined
 }
 
-/** The manifest a plan seals: its version's for `/1`–`/3`, its capability's for `/4`. */
+/** The manifest a plan seals: its version's for `/1`–`/3`, its capability's for later ones. */
 function manifestDigest(version: EffectsVersion, capability: EffectsCapability) {
-  return version === FOURTH_EFFECTS_VERSION
-    ? effectsManifestDigestFor(capability as typeof OWNED_FOURTH_EFFECTS_CAPABILITY)
+  return isRealServerVersion(version)
+    ? effectsManifestDigestFor(capability as RealServerCapability)
     : effectsManifestDigestFor(version)
 }
 
@@ -126,9 +146,9 @@ export function effectsCapable(capability: string | undefined) {
   return versionHolding(capability) !== undefined
 }
 
-/** The catalogue effects a plan's budget counts; a `/4` plan's derived stock steps are apart. */
+/** The catalogue effects a plan's budget counts; steps derived from its stock lines are apart. */
 export function catalogueEffects(plan: Pick<EffectsPlan, 'effects'>) {
-  return plan.effects.filter((effect) => !isFourthEffectKind(effect.kind))
+  return plan.effects.filter((effect) => !isStockStepKind(effect.kind))
 }
 
 export function isEffectsPlan<T extends { version: string }>(
@@ -190,6 +210,10 @@ export interface EffectsStockOperation {
   locationOperationKey?: string | null
   quantity: string
   barcode: string
+  /** `/5` only: what the create sends besides Part, quantity and location. */
+  details?: StockLineDetails
+  /** `/5` only: the tags set after the link; none derives no step. */
+  tags?: string[]
 }
 export interface EffectsPlan extends Omit<
   StockPlan,
@@ -329,13 +353,21 @@ export function partEffects(binding: PartBinding): EffectOperation[] {
 }
 
 export const MAX_PLAN_PARTS = 10
-export const MAX_PLAN_EFFECTS = 100
+
+/** The catalogue effects one plan holds, apart from the steps its stock lines derive. */
+export function maxCatalogueEffects(version: EffectsVersion) {
+  return version === FIFTH_EFFECTS_VERSION ? 300 : 100
+}
+
 export const MAX_PLAN_OPERATIONS = 10
 
-/** A `/4` plan's derived steps: one link per stock line and its uploads. A function, as the
- * attachment bound's module imports this one. */
-export function maxFourthDerivedEffects() {
-  return MAX_PLAN_OPERATIONS * (1 + MAX_STOCK_ATTACHMENTS_PER_STOCK)
+/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags. */
+function maxStockSteps(version: EffectsVersion) {
+  if (!isRealServerVersion(version)) {
+    return 0
+  }
+  const own = version === FIFTH_EFFECTS_VERSION ? 2 : 1
+  return MAX_PLAN_OPERATIONS * (own + MAX_STOCK_ATTACHMENTS_PER_STOCK)
 }
 
 /** Retained evidence versions per plan, each derived crop and its original counted. */
@@ -352,8 +384,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   if (!isEffectsVersion(version)) {
     throw new Error('unsupported_effects_plan')
   }
-  const fourth = version === FOURTH_EFFECTS_VERSION
-  const stage = version === 'bench-effects-plan/3' || fourth
+  const real = isRealServerVersion(version)
+  const detailed = version === FIFTH_EFFECTS_VERSION
+  const stage = version === 'bench-effects-plan/3' || real
   const records = version === 'bench-effects-plan/2' || stage
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
@@ -408,7 +441,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     !Array.isArray(value.parts) ||
     value.parts.length > MAX_PLAN_PARTS ||
     !Array.isArray(value.effects) ||
-    value.effects.length > MAX_PLAN_EFFECTS + (fourth ? maxFourthDerivedEffects() : 0) ||
+    value.effects.length > maxCatalogueEffects(version) + maxStockSteps(version) ||
     !Array.isArray(value.operations) ||
     !value.operations.length ||
     value.operations.length > MAX_PLAN_OPERATIONS
@@ -446,6 +479,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   for (const item of value.operations) {
     const operation = record(item, [
       ...(records ? ['locationOperationKey'] : []),
+      ...(detailed ? ['details', 'tags'] : []),
       'operationKey',
       'contributionKey',
       'part',
@@ -461,6 +495,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       !new RegExp(Quantity.pattern!).test(operation.quantity)
     ) {
       throw new Error('invalid_stock_quantity')
+    }
+    if (detailed) {
+      checkStockLineDetails(operation.details, operation.tags)
     }
     if (operation.location !== null) {
       pk(operation.location)
@@ -666,7 +703,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     )
     expectedEffects.push(...stageEffects(scope.partImages, scope.gapsFills))
   }
-  if (!fourth && canonical(value.effects) !== canonical(expectedEffects)) {
+  if (!real && canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')
   }
   const perStock = new Map<string, Set<string>>()
@@ -710,10 +747,10 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     perStock.set(stockOperationKey, onStock)
     artifactKeys.add(artifactKey)
   }
-  if (fourth) {
-    // `/4`'s links and uploads derive from the stock lines and attachments checked above.
+  if (real) {
+    // Links, tags and uploads derive from the stock lines and attachments checked above.
     expectedEffects.push(
-      ...fourthEffects(
+      ...stockSteps(
         value.operations as EffectsStockOperation[],
         value.attachments as AttachmentOperation[],
       ),
@@ -721,7 +758,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     if (canonical(value.effects) !== canonical(expectedEffects)) {
       throw new Error('effect_index_mismatch')
     }
-    if (catalogueEffects(value as unknown as EffectsPlan).length > MAX_PLAN_EFFECTS) {
+    if (catalogueEffects(value as unknown as EffectsPlan).length > maxCatalogueEffects(version)) {
       throw new Error('invalid_effects_scope')
     }
   }

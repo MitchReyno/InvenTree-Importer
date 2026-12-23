@@ -39,6 +39,7 @@ const VERIFICATION_READS: ReadonlySet<string> = new Set([
   'readPartAttachmentMetadata',
   'readPartImageFile',
   'readSupported',
+  'readTaggedStock',
   'scanOwnKey',
   'serverVersion',
   'verifyCandidate',

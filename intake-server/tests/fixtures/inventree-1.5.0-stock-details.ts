@@ -64,7 +64,9 @@ function statusFields(value: unknown): FieldResult {
 function textField(name: string, value: unknown): FieldResult {
   // Only notes keep their line breaks (`CleanMixin.clean_string`, InvenTree/mixins.py).
   const oneLine = name !== 'notes'
-  if (!plainText(value) || (oneLine && value.includes('\n'))) {
+  // InvenTree refuses most of these as HTML (`strip_html_tags`, `clean_markdown`), unrecorded.
+  const html = typeof value === 'string' && /<[a-z/!?]|&#?[a-z0-9]{2}|\u00a0| {2}\n/i.test(value)
+  if (html || !plainText(value) || (oneLine && value.includes('\n'))) {
     return { unmodelled: `stock_${name}` }
   }
   if (name === 'notes' && textLength(value) > MAX_NOTES_LENGTH) {
@@ -336,6 +338,25 @@ export async function commitDeferredTags(pool: Pool) {
 /** Drops each held-back update, as a request lost on the way changes nothing. */
 export async function dropDeferredTags(pool: Pool) {
   return (await pool.query('DELETE FROM fake_deferred_tags')).rowCount ?? 0
+}
+
+/** Someone else's update, stored as a `PATCH` stores it. A deleted item takes nothing. */
+export async function tagItem(pool: Pool, item: string, tags: string[]) {
+  return transaction(pool, async (client) => {
+    const found = await client.query('SELECT 1 FROM fake_stock WHERE pk = $1', [item])
+    if (!found.rowCount) {
+      return false
+    }
+    if (!(await patchStockTags(client, item, tags, false))) {
+      throw new Error('fake_unmodelled_tag_spelling')
+    }
+    return true
+  })
+}
+
+/** An item's stored tags; none once it is deleted. */
+export async function itemTags(pool: Pool, item: string) {
+  return transaction(pool, (client) => stockTags(client, item))
 }
 
 /** Another record on the server holds this tag, in this spelling. */

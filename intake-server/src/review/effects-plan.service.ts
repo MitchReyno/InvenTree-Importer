@@ -6,7 +6,9 @@ import {
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { capabilityAdmits, stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
-import { fourthEffects } from '#/execution/effects/fourth-effects-scope.ts'
+import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
+import { plannedStockDetails } from './stock-details.ts'
+import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import type { PoolClient } from 'pg'
 import {
   selectSourcePartIdentity,
@@ -15,7 +17,7 @@ import {
 import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
-  FOURTH_EFFECTS_VERSION,
+  FIFTH_EFFECTS_VERSION,
   effectsPlanManifestDigest,
   effectsVersionFor,
   companyCreateKey,
@@ -185,6 +187,7 @@ export function supportedPlan(
         : {}),
       quantity: effect.quantity,
       barcode: effect.barcode,
+      ...(version === FIFTH_EFFECTS_VERSION ? plannedStockDetails(effect.stock_details) : {}),
     }
   })
   const attachments = [
@@ -196,7 +199,7 @@ export function supportedPlan(
     ...parts.flatMap(partEffects),
     ...partTransferEffects(partAttachments),
     ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
-    ...(version === FOURTH_EFFECTS_VERSION ? fourthEffects(operations, attachments) : []),
+    ...(isRealServerVersion(version) ? stockSteps(operations, attachments) : []),
   ]
   return {
     version,

@@ -7,14 +7,13 @@ import {
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import {
-  FOURTH_EFFECTS_BUILD,
-  FOURTH_EFFECTS_VERSION,
+  EFFECTS_VERSIONS,
+  FIFTH_EFFECTS_VERSION,
   STAGE_EFFECTS_BUILD,
   STAGE_EFFECTS_CAPABILITY,
   decodeEffectsPlan,
   effectsPlanManifestDigest,
-  type DESIGNATED_EFFECTS_CAPABILITY,
-  type OWNED_FOURTH_EFFECTS_CAPABILITY,
+  effectsVersionFor,
   partEffects,
   recordEffects,
   type CompanyBinding,
@@ -22,9 +21,10 @@ import {
   type EffectsStockOperation,
   type LocationBinding,
   type PartBinding,
+  type RealServerCapability,
 } from './effects-plan.ts'
 import { stageEffects, type GapsFill, type PartImageBinding } from './stage-effects-scope.ts'
-import { fourthEffects } from './fourth-effects-scope.ts'
+import { stockSteps } from './stock-steps.ts'
 
 export {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
@@ -94,30 +94,32 @@ export function buildStageEffectsPlan(input: StageEffectsPlanInput) {
 }
 
 /**
- * Builds `bench-effects-plan/4` bytes from the same input under either `/4` capability: the `/3`
- * scope plus each stock line's barcode link and its stock attachments as effects.
+ * Builds `/4` or `/5` bytes from the same input, as the capability's version: the `/3` scope plus
+ * the steps each stock line derives. A `/5` line also holds its details and tags.
  */
-export function buildFourthEffectsPlan(
+export function buildRealServerPlan(
   input: StageEffectsPlanInput,
-  capability: typeof OWNED_FOURTH_EFFECTS_CAPABILITY | typeof DESIGNATED_EFFECTS_CAPABILITY,
+  capability: RealServerCapability,
 ) {
-  const operations = input.operations.map((operation) => ({
+  const version = effectsVersionFor(capability)
+  const operations = input.operations.map(({ details, tags, ...operation }) => ({
     ...operation,
     locationOperationKey: operation.locationOperationKey ?? null,
+    ...(version === FIFTH_EFFECTS_VERSION ? { details: details ?? {}, tags: tags ?? [] } : {}),
   }))
   const plan: EffectsPlan = {
     ...input,
-    version: FOURTH_EFFECTS_VERSION,
-    build: FOURTH_EFFECTS_BUILD,
+    version,
+    build: EFFECTS_VERSIONS[version].build,
     capability,
-    manifestDigest: effectsPlanManifestDigest(FOURTH_EFFECTS_VERSION, capability),
+    manifestDigest: effectsPlanManifestDigest(version, capability),
     operations,
     effects: [
       ...recordEffects(input.locations, input.companies),
       ...input.parts.flatMap(partEffects),
       ...partTransferEffects(input.partAttachments),
       ...stageEffects(input.partImages, input.gapsFills),
-      ...fourthEffects(operations, input.attachments),
+      ...stockSteps(operations, input.attachments),
     ],
   }
   const bytes = Buffer.from(canonical(plan))
