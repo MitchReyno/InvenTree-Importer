@@ -8,7 +8,7 @@
 
 ## App-to-guest dispatch
 
-Set `INTAKE_PROCESSING_PROFILE=shared-vm-agent/4` on the API and session coordinator. Set `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` on the coordinator.
+Set `INTAKE_PROCESSING_PROFILE=shared-vm-agent/4` on the API and session coordinator. Set `INTAKE_VM_PAIR`, `INTAKE_VM_PORT` and [`INTAKE_AGENT_PROTECTED_ORIGINS`](#shared-vm-sessions-with-native-tools) on the coordinator.
 The pairing directory contains a dedicated installation CA certificate in `ca.pem`, the coordinator certificate in `cert.pem` with DNS SAN `bench-coordinator`, and its private key in `key.pem`.
 The guest identity uses the same filenames with SAN `bench-guest`. Keep the CA signing key offline and the private keys readable only by their owners.
 The bridge listens on IPv4 loopback inside the coordinator's network namespace.
@@ -36,7 +36,7 @@ limactl shell --workdir=/ "$vm" sudo bench-turn open "$digest"
 The smoke script starts disposable PostgreSQL and issues disposable pairing certificates. It calls the application's Processing HTTP route, lets DBOS deliver each command, and checks retained provider session IDs and MCP status events for Claude and Codex.
 When testing from the checkout, it requires the pinned Node runtime and installed pnpm workspace dependencies.
 
-For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with none refuses to start.
+For a relay, run `node tooling/deployment/bridge/relay.mjs VM PORT GUEST_DIRECTORY IMAGE` where the coordinator's loopback listener is reachable, with `INTAKE_VM_BUILTIN_TOOLS=1` and one route flag: `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, `INTAKE_VM_CODEX_SUBSCRIPTION=1` or `INTAKE_VM_API_KEY_PROVIDER=<claude|codex>`. A relay with no route flag refuses to start. One without `INTAKE_VM_BUILTIN_TOOLS=1` starts, but every turn on it fails with `agent_vm_unavailable`.
 The operator-side relay requires Lima management access. Each relay carries up to `INTAKE_VM_RELAY_TURNS` turns at once (1–8, default 8), each in a bounded, network-disabled container in the shared VM reusing its guest session storage.
 The VM's turn keeper (below) creates and removes every turn container; the relay only asks it to. It starts no guest until a turn needs one: each lane connects to the coordinator and offers itself with a line naming its provider, sign-in method and kind (`bench-lane/2 claude subscription tools`), and the coordinator answers with a start line when a turn or a check of that route needs a connection: `go default` for the route's guest default, `go <version>` for one credential version, or `go probe` for a guest that mounts no credential and only answers checks.
 The relay reads the whole start line even when it spans packets. It refuses an invalid line and forwards any bytes following a valid line to the guest connection.

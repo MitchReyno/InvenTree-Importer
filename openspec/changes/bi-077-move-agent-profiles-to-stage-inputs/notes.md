@@ -713,7 +713,7 @@ The launcher table, the retired switch and `processingConfig` changed first, wit
 
 - **An empty switch** (`INTAKE_VM_AGENT_TOOLS=`) counts as unset, like every retired name.
 - **The shell sets `INTAKE_VM_BUILTIN_TOOLS=0`:** the launcher's value wins, and a test covers it.
-- **An unmanaged VM with a relay started without tools:** it offers a plain lane that no profile asks for, so turns fail with `agent_vm_unavailable`. The guide gives only tool commands now.
+- **An unmanaged VM with a relay started without tools:** it offers a plain lane that no profile asks for, so turns fail with `agent_vm_unavailable`. Every documented relay command carries the flag (round 2 found three that did not).
 - **A lead already sealed `/6`:** its successors still ask for `/6` and are refused. The wipe removes it (design D8).
 - **The flow test passing on the wrong session:** it reads the session through the started job's current attempt, and checks its profile and input version.
 - **The slot test missing the queue:** all four sessions exist before the worker does, so only the worker's slot claim decides which wait.
@@ -728,6 +728,16 @@ One blocking finding, two others.
 - **Open until row O1 runs:** the default smoke's turns now carry tools, so they wait 45 s for a guest, not the 15 s in #1293. O1's result decides whether this PR closes it.
 
 **Impact and adversarial pass.** `failureLine` has two callers. `dev.cjs` handles a settings refusal before it calls it, so its output is unchanged. `settings.cjs` loads no launcher module, so the new import makes no cycle. A refusal never prints a value: `settingsRefusalLines` writes names and hints only.
+
+### 2026-12-24T01:34:42+11:00: Review round 2 (Opus 5.6, on `bee04e40`)
+
+One blocking finding, two others. No code defect.
+
+- **Fixed:** both subscription relay commands in `credentials.md`, and the relay sentence in `dispatch.md`, left out `INTAKE_VM_BUILTIN_TOOLS=1`. A relay started that way fails every turn. The first search looked for retired names, which these commands never mentioned.
+- **Fixed:** the first section of `dispatch.md` selected `/4` without naming `INTAKE_AGENT_PROTECTED_ORIGINS`, which the coordinator needs to start.
+- **Fixed:** the PR text named round 1's commit and said no round had run.
+
+**Impact and adversarial pass.** Searched every Markdown file, script, compose file and env example outside `openspec/` for `relay.mjs` and the three route flags. Each command that starts a relay now sets the tool flag, or runs under a script that exports it (`smoke.sh`, `live-tools.sh`). `personal-codex.sh` sets a route flag on a management container, not a relay.
 
 ## Open items
 

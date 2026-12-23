@@ -32,7 +32,8 @@ Removing the credential blocks future launches. An already running provider proc
 Start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
 
 ```sh
-INTAKE_VM_CLAUDE_SUBSCRIPTION=1 node tooling/deployment/bridge/relay.mjs \
+INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
+  node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
 
@@ -58,7 +59,8 @@ Start a dedicated Codex subscription relay alongside any other relays. The guest
 Keep it private and exclude it from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
-INTAKE_VM_CODEX_SUBSCRIPTION=1 node tooling/deployment/bridge/relay.mjs \
+INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
+  node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
 
