@@ -1182,6 +1182,8 @@ Checks on this branch: `pnpm test:known-issues`, `pnpm lint:markdown`, `pnpm for
 
 - **2026-12-23T21:30+11:00, review of the task 9 decision, round 1, Codex, on `67891746e`:** two blocking findings, both valid and fixed. `.openspec.yaml` still said no other item was a prerequisite, and the proposal's scope and impact left task 9 out. Impact check: re-read the proposal, design, tasks and `.openspec.yaml` for every statement of scope or prerequisites.
 
+- **2026-12-23T21:32+11:00, round 2, Codex, on `d0b02105a`:** one blocking finding, valid and fixed: BI-080's `.openspec.yaml` still called the task optional. Impact check: searched every active plan across line breaks. BI-077's proposal is fixed too. Its `tasks.md` line 6 is left for #1164, which edits that file; the other matches are dated history.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after #419). If another branch takes them first, this one moves to the next free IDs when it merges:
