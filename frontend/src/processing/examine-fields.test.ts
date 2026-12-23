@@ -40,12 +40,10 @@ describe('examineRecords', () => {
     })
   })
 
-  it('takes the newest record of each kind, and says why a stale one stopped being current', () => {
-    const older = { ...examinedFacts, quantity: { ...examinedFacts.quantity!, value: '400' } }
+  it('says why a record stopped being current when none has replaced it', () => {
     const records = examineRecords(
       [
-        proposal('newer', examinedFacts, { state: 'stale', reason: 'source_superseded' }),
-        proposal('older', older, { state: 'current' }),
+        proposal('facts', examinedFacts, { state: 'stale', reason: 'evidence_removed' }),
         proposal('other-lot', { ...examinedIdentity, subject_id: 'elsewhere' }),
       ],
       examineIds.lot,
@@ -53,7 +51,7 @@ describe('examineRecords', () => {
     )
 
     expect(records).toHaveLength(1)
-    expect(records[0]).toMatchObject({ proposalId: 'newer', stale: 'source_superseded' })
+    expect(records[0]).toMatchObject({ proposalId: 'facts', stale: 'evidence_removed' })
     expect(records[0].fields[0]).toMatchObject({ value: '500' })
   })
 
@@ -104,6 +102,43 @@ describe('examineRecords', () => {
       ['Candidate', 'ST · LM337T · TO-220 · Negative regulator'],
       ['Other candidate', 'ON Semi'],
     ])
+  })
+
+  it('shows the current record, wherever the read places it', () => {
+    const [identity] = examineRecords(
+      [
+        proposal('older', examinedIdentity, { state: 'stale', reason: 'source_superseded' }),
+        proposal('newer', examinedIdentity, { state: 'current' }),
+      ],
+      examineIds.lot,
+      photos,
+    )
+    expect(identity).toMatchObject({ proposalId: 'newer' })
+    expect(identity.stale).toBeUndefined()
+  })
+
+  it('says which candidate the lot takes each identity field from', () => {
+    const [{ sources }] = examinedIdentity.candidates
+
+    const picksOf = (value: object) =>
+      examineRecords(
+        [proposal('i', { ...examinedIdentity, ...value }, { state: 'current' })],
+        examineIds.lot,
+        photos,
+      )[0].fields.map((field) => field.kind === 'value' && field.picks)
+
+    const candidates = [
+      { type: 'Regulator', confidence: 'low', sources },
+      { mpn: 'LM337T', manufacturer: ' ST  Micro ', confidence: 'low', sources },
+      { mpn: 'LM317T', confidence: 'low', sources },
+    ]
+    expect(picksOf({ candidates })).toEqual([{}, { mpn: 'LM337T', manufacturer: 'ST Micro' }, {}])
+    expect(
+      picksOf({
+        candidates,
+        maker: { name: 'ON Semi', method: 'text', confidence: 'high', sources },
+      }),
+    ).toEqual([{}, { mpn: 'LM337T' }, {}, { manufacturer: 'ON Semi' }])
   })
 
   it('keeps the lot’s identity when a newer record only reads its markings', () => {

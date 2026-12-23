@@ -100,7 +100,7 @@ const records = [
 ] as unknown as BatchRecordDto[]
 
 describe('ParameterMatrix', () => {
-  it('shows each agent value’s level and sources as a compact chip', () => {
+  it('shows each agent value’s level and sources as a compact chip', async () => {
     const part = batch.parts[0]
     const parts = ['c', 'd', 'e'].map((partId, index) => ({
       ...part,
@@ -164,10 +164,17 @@ describe('ParameterMatrix', () => {
             proposal_id: 'p',
             confidence: said[index][0],
             sources: said[index][1],
+            ...(index === 1 ? { used: 'provisional', reasons: ['medium', 'no_sources'] } : {}),
           },
         },
       ],
     })) as unknown as BatchRecordDto[]
+    // An unconfirmed value is on its record only, never in the Part's own spec.
+    const unconfirmed = parts[1].choice
+    parts[1] = {
+      ...parts[1],
+      choice: { ...unconfirmed, spec: { ...unconfirmed.spec, parameters: [] } },
+    }
     render(
       <ParameterMatrix
         batch={{ ...batch, parts } as unknown as CaptureSnapshotDto}
@@ -185,6 +192,11 @@ describe('ParameterMatrix', () => {
       ['Medium!0', 'Medium confidence · No sources'],
       ['Medium×2', 'Medium confidence · 2 values conflict'],
     ])
+    // An unconfirmed value is marked in its cell, and says in words that nothing imports it yet.
+    const cell = screen.getByRole('button', { name: 'CAP-0102, Voltage: 35 V, unconfirmed' })
+    expect(within(cell).getByText('35 V')).toHaveAttribute('data-used', 'provisional')
+    await userEvent.click(chips[1])
+    expect(screen.getByText(/^Unconfirmed .*Not imported unless confirmed\.$/)).toBeVisible()
   })
 
   it('marks a disputed value and a template the category needs, and resolves the dispute', async () => {

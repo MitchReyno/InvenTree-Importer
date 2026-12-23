@@ -10,6 +10,8 @@ import { parameterMatrix, type MatrixConflict } from '#/records/parameter-matrix
 import { STEP_LABELS } from '#/records/model'
 import { color, font, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import { Button, Pill, Small, VisuallyHidden, raisedOnField } from '#/components/ui'
+import { OutcomeValue } from '#/components/operator/OutcomeValue'
+import { valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { knownSources } from '#/operator/value-evidence'
 import { AskControl } from './AskControl'
@@ -119,10 +121,10 @@ export function ParameterMatrix({
                         <Button
                           size="sm"
                           variant="link"
-                          aria-label={`${row.label}, ${template.label}: ${cell.value}${cell.conflict ? ', sources disagree' : ''}`}
+                          aria-label={`${row.label}, ${template.label}: ${cell.value}${cell.conflict ? ', sources disagree' : ''}${cell.outcome?.used === 'provisional' ? ', unconfirmed' : ''}`}
                           onClick={() => open(cell.recordKey!)}
                         >
-                          {cell.value}
+                          <OutcomeValue used={cell.outcome?.used}>{cell.value}</OutcomeValue>
                           {cell.conflict && !said && <Conflict aria-hidden="true"> ◆</Conflict>}
                         </Button>
                       ) : (
@@ -143,6 +145,7 @@ export function ParameterMatrix({
                                 step={said.step}
                                 confidence={said.confidence}
                                 sources={said.sources}
+                                why={valueWhy(undefined, cell.outcome ?? {})}
                                 compact
                               />
                             )}
@@ -214,8 +217,9 @@ export function ParameterMatrix({
       ))}
       <Small>
         <Added>underline</Added>: your edit · the chip: the agent’s confidence and its sources · ◆
-        sources disagree · missing: another Part in the category has this template · ! missing: the
-        category needs it.
+        sources disagree · <OutcomeValue used="provisional">value</OutcomeValue>: not imported
+        unless confirmed on its Part · missing: another Part in the category has this template · !
+        missing: the category needs it.
       </Small>
     </Matrix>
   )

@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -198,7 +199,7 @@ export function ProcessingWorkspace({
   edit,
   displayOnly = false,
 }: Props) {
-  const { agents, media } = useApiClients()
+  const { agents, media, records } = useApiClients()
   // Match questions are the app's own, read and answered by the Match page, not by these forms.
   const questionId = view === 'match' ? undefined : routeQuestionId
   // Without Batch's store, as in a standalone mount, this mount keeps its own.
@@ -278,6 +279,12 @@ export function ProcessingWorkspace({
     client,
     batch.id,
     view === 'examine' && snapshot?.pipeline === 'match',
+  )
+  // Examine's values show how their lots use them, as Review does, from the same records.
+  const lotRecords = useBatchRecords(
+    view === 'examine' && snapshot?.pipeline === 'match' ? records : undefined,
+    batch.id,
+    batch.revision,
   )
   // The batch's own session list: one row per session with its earlier attempts, a page at a time.
   const batchSessions = useSessionList(agents?.sessions ?? NO_SESSIONS, {
@@ -1520,6 +1527,8 @@ export function ProcessingWorkspace({
                               askSharper={askSharper}
                               askSharperReason={revisionlessReason}
                               requestStore={sharperRequests}
+                              records={lotRecords.data?.records}
+                              questions={fieldQuestions}
                               onDirtyChange={drafts.forSource('correction')}
                             />
                           )}

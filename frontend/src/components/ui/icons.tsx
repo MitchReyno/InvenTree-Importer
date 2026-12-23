@@ -83,6 +83,36 @@ export function BackIcon(props: IconProps) {
   )
 }
 
+/** A closed padlock: a choice the app fixes. */
+export function LockIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2} {...props}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+  )
+}
+
+/** Two bars: work or approval waits for an answer. */
+export function HoldIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden focusable={false} {...props}>
+      <rect x="6.5" y="5" width="4" height="14" rx="1.2" />
+      <rect x="13.5" y="5" width="4" height="14" rx="1.2" />
+    </svg>
+  )
+}
+
+/** A question mark in a ring: the app asks about a value. */
+export function QuestionIcon(props: IconProps) {
+  return (
+    <svg {...outline} strokeWidth={2.2} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01" />
+    </svg>
+  )
+}
+
 /** A clock face: something waits, such as an answer the agent hasn't read yet. */
 export function ClockIcon(props: IconProps) {
   return (

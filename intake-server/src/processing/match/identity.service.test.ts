@@ -15,6 +15,7 @@ import {
   amendedFields,
   amendmentKind,
   identifiedLabel,
+  identityFull,
   identityKeys,
   mergeIdentity,
   pinsOf,
@@ -247,6 +248,20 @@ describe('identity.service', () => {
     assert.deepEqual(pinsOf(grown), [PROPOSAL, AMENDMENT, testId('b', 4)])
     assert.deepEqual(pinsOf(base), [PROPOSAL])
     assert.deepEqual(pinsOf(withNote({ kind: 'operator', revision: '1' }, NOTED)), [])
+  })
+
+  test('an identity takes in no proposal past its bounds, and a strong key past the search’s', () => {
+    const ids = (count: number) => Array.from({ length: count }, (_, at) => testId('c', at + 1))
+    const base = { kind: 'examine' as const, proposal_id: PROPOSAL }
+    const keys = (count: number): MatchKeyDto[] =>
+      Array.from({ length: count }, (_, at) => ({ kind: 'ipn', ipn: `P-${at}` }))
+    const batchCode = { kind: 'batch_code' as const, batch_code: '9124' }
+    assert.isUndefined(identityFull({ ...base, notes: ids(31) }, 'note', keys(40)))
+    assert.isUndefined(identityFull({ ...base, notes: ids(32) }, 'amendment', keys(40)))
+    assert.isUndefined(identityFull(base, 'note', [...keys(40), batchCode]))
+    expect(identityFull({ ...base, notes: ids(32) }, 'note', keys(1))).toMatch(/match notes/)
+    expect(identityFull({ ...base, amendments: ids(15) }, 'amendment', [])).toMatch(/amendments/)
+    expect(identityFull(base, 'note', keys(41))).toMatch(/41 search keys/)
   })
 
   test("a search is pinned to the identity's own keys, with its notes' keys beside them", async () => {

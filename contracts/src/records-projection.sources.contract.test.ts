@@ -286,6 +286,8 @@ test('two stages that disagree on the manufacturer show both values with their s
     value: 'Motorola',
     step: 'research',
     confidence: 'high',
+    used: 'provisional',
+    reasons: ['unsearched', 'edit_refuses', 'conflict'],
     sources: {
       count: 1,
       kinds: [{ kind: 'web_page', count: 1 }],
