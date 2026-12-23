@@ -290,7 +290,7 @@ it.each([
   [
     'retained_evidence_required',
     '6',
-    /add a photo in Capture and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
+    /add a photo in Capture and choose this lot under “This evidence supports”.* “Write a note” also works, but that note counts for every lot/,
   ],
 ] as const)(
   'tells the operator what keeps a waiting lot from a session: %s',

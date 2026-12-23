@@ -55,7 +55,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   unsupported_processing_input:
     'A session can’t take the attachment chosen for this lot’s Part. The lot waits until that attachment is set to Not chosen in Review.',
   retained_evidence_required:
-    'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. A note also works, but it counts for every lot in the batch.',
+    'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. “Write a note” also works, but that note counts for every lot in the batch.',
 }
 
 export function ProcessingJobCard({

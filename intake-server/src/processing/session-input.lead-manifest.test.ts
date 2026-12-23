@@ -1,5 +1,14 @@
 import { assert, describe, test } from 'vitest'
-import type { SessionBriefDto } from '@invimport/contracts'
+import type { MediaSnapshotDto, SessionBriefDto } from '@invimport/contracts'
+import {
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  checked,
+  nextCapture,
+  TEST_IDS,
+  testId,
+} from '@invimport/contracts/testing'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
@@ -97,9 +106,25 @@ describe('session lead input manifest', () => {
   })
 
   test('a batch whose photo notes alone pass the input limit is refused for its size', () => {
-    const { capture, media } = notedMedia()
-    const evidence = withPhotoNotes(linkedPhotos(29, capture.lots[0].id), 8000)
-    const inputs = scopeMediaInputs({ ...media, revision: '88', evidence }, BATCH_MEDIA_SCOPE)
+    const lot = captureLot()
+    const added = captureSnapshot({
+      revision: '2',
+      lots: [lot],
+      notes: [captureNote(), captureNote({ id: testId('4', 1), subject_id: lot.id })],
+      cursor: { stream_id: TEST_IDS.stream, sequence: '2' },
+    })
+    // An event each for a photo's upload, preparation, link and note; all but the preparation
+    // raise the media revision.
+    const capture = nextCapture(added, { events: 29 * 4 })
+    const media = checked('MediaSnapshot', {
+      batch_id: capture.id,
+      revision: String(1 + 29 * 3),
+      evidence: withPhotoNotes(linkedPhotos(29, lot.id), 8000),
+      groups: [],
+      attachments: [],
+      derivations: [],
+    } satisfies MediaSnapshotDto)
+    const inputs = scopeMediaInputs(media, BATCH_MEDIA_SCOPE)
     const long = { manifest: inputs.bytes.toString(), sha256: inputs.digest.toString('hex') }
 
     assert.throws(

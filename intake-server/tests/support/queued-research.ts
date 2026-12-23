@@ -61,13 +61,14 @@ export async function waitedFor(fixture: Fixture, job: ResearchJob, ms: number) 
   assert.strictEqual(moved.rowCount, 1)
 }
 
-/** Links `count` ready photos to the lot, each with a note of its own saying `text`. */
+/** Links `count` ready photos to the lot, each with a note of its own saying `text`; returns their IDs. */
 export async function seedNotedPhotos(
   fixture: Fixture,
   batchId: string,
   lotId: string,
   { count, text }: { count: number; text: string },
 ) {
+  const evidenceIds: string[] = []
   for (let index = 0; index < count; index += 1) {
     const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
     await fixture.db.pool.query(
@@ -80,7 +81,9 @@ export async function seedNotedPhotos(
        VALUES($1,$2,$3,1,$4,$5)`,
       [randomUUID(), batchId, photo.evidence, text, fixture.identity.actor],
     )
+    evidenceIds.push(photo.evidence)
   }
+  return evidenceIds
 }
 
 /**

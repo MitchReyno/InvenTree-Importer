@@ -9,10 +9,15 @@ import {
   waitedFor,
   type ResearchJob,
 } from '#test/support/queued-research.ts'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { grantMedia } from '#/media/grants.ts'
+import { mediaEditor } from '#test/support/media-removal.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
+import { lockCaptureForOperatorCommand } from '#/capture/capture.service.ts'
+import { recordInstruction } from '#/capture/operator-commands.service.ts'
 import { WORKER_CLAIM_PACING } from './lot-claim.service.ts'
 
 useSystemClock()
@@ -113,14 +118,51 @@ describe('lot claim pacing', () => {
     )
   })
 
+  /** Links noted photos to the lot in an evidence group of their own, and returns the group. */
+  async function groupedPhotos(
+    fixture: Fixture,
+    batchId: string,
+    lotId: string,
+    notes: { count: number; text: string },
+  ) {
+    const evidenceIds = await seedNotedPhotos(fixture, batchId, lotId, notes)
+    const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
+    const before = new Set((await media.snapshot()).groups.map((group) => group.id))
+    const { groups } = await media.applied({ kind: 'group', label: 'Bag' })
+    const groupId = groups.find((group) => !before.has(group.id))!.id
+    await media.applied({ kind: 'move_many', evidence_ids: evidenceIds, group_id: groupId })
+    return groupId
+  }
+
+  /** Saves a group's instruction as Review's command does (`operator-review.service.ts`). */
+  async function instruct(fixture: Fixture, batchId: string, groupId: string, text: string) {
+    const current = await fixture.http(`/batches/${batchId}`)
+    const { revision } = current.value as CaptureSnapshotDto
+    const input = { expected_revision: revision, group_id: groupId, text }
+    await transaction(fixture.api.pool, async (client) => {
+      const scope = await lockCaptureForOperatorCommand(client, fixture.config, batchId, revision)
+      await recordInstruction(client, scope, input)
+      await scope.commit(input)
+    })
+  }
+
   test('lots whose media fits no one session wait for the quiet period, but no longer than 60 seconds', async (t) => {
     // A cap of three, so the count of lots alone never makes the claim wait.
     const { fixture, batchId } = await threeLots(t, { research: 3, images: 8 })
+    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const [first, second, third] = await researchJobs(fixture, batchId)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
-    for (const job of [first, second, third]) {
-      // Four 24 kB notes: each lot fits one input, but three such lots don't.
-      await seedNotedPhotos(fixture, batchId, job.subject_id, { count: 4, text: '袋'.repeat(8000) })
+    const jobs = [first, second, third]
+    const text = '袋'.repeat(8000)
+    const groups: string[] = []
+    for (const job of jobs) {
+      groups.push(await groupedPhotos(fixture, batchId, job.subject_id, { count: 3, text }))
+    }
+    // Four 24 kB notes a lot, each group's instruction last: a media edit can't return this much.
+    for (const groupId of groups) {
+      await instruct(fixture, batchId, groupId, text)
+    }
+    for (const job of jobs) {
       await requeue(fixture, batchId, job)
     }
     await waitedFor(fixture, first, 50_000)

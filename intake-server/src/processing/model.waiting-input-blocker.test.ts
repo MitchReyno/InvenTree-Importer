@@ -117,18 +117,21 @@ describe('waiting input blocker', () => {
   })
 
   test('media notes too long for a session input are left to sealing, which refuses them for their size', () => {
-    const { snapshot, lotId } = linkedLot()
+    const { snapshot: linked, lotId } = linkedLot()
+    // An event each for a photo's upload, preparation, link and note.
+    const snapshot = nextCapture(linked, { events: 29 * 4 })
     const photos = withPhotoNotes(linkedPhotos(29, lotId), 8000)
     const media = mediaOf(snapshot, '88', { evidence: photos })
     assert.strictEqual(waitingInputBlocker(snapshot, lotId, media), undefined)
     assert.throws(() => sessionCaptureFields(snapshot, lotId, media), /^processing_input_capacity$/)
 
     // The attachment is named first here too.
-    const held = mediaOf(snapshot, '89', {
+    const chosen = nextCapture(snapshot, { events: 1 })
+    const held = mediaOf(chosen, '89', {
       evidence: photos,
       attachments: [selected(photos[0].versions[0].id)],
     })
-    assert.strictEqual(waitingInputBlocker(snapshot, lotId, held), 'unsupported_processing_input')
+    assert.strictEqual(waitingInputBlocker(chosen, lotId, held), 'unsupported_processing_input')
   })
 
   test('a broken descriptor is thrown', () => {
