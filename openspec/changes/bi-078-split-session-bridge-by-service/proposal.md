@@ -36,7 +36,7 @@ In scope:
 - Move the limits, the peer bookkeeping and the status, catalogue and command services out of the closure into their own modules under `intake-server/src/agents/shared-vm/bridge/`, each with its state as named fields and its dependencies as constructor arguments.
 - Keep `startSessionBridge`'s signature, options and returned object unchanged, so `session-worker-main.ts`, the test support modules (`tests/support/vm-hops.ts`, `vm-lanes.ts`, `guest-turn.ts`, `vm-smoke-world.ts`) and every test keep their calls.
 - Ship colocated unit tests for each new unit (in-process fake guests over plain loopback TCP, the installed test clock). `coordinator.ts` keeps its gap entry for the TLS composition, which only functional tests can reach (design, verification).
-- Update the docs that describe the moved service code (`intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md`) and `docs/tech-debt.md`'s entry.
+- Update the docs that describe the moved service code (`intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md`) and [#1190](https://github.com/MitchReyno/InvenTree-Importer/issues/1190).
 
 Non-goals:
 
@@ -71,7 +71,7 @@ None. `skip_specs: true`: the change is a behaviour-preserving refactor, which t
 ## Impact and dependencies
 
 - **Code:** `intake-server/src/agents/shared-vm/coordinator.ts` and new files under `intake-server/src/agents/shared-vm/bridge/`. Importers of `coordinator.ts` keep their imports.
-- **Docs:** `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they name moved functions; `docs/tech-debt.md`.
+- **Docs:** `intake-server/src/agents/ARCHITECTURE.md`, `worker.md` and `credentials.md` where they name moved functions.
 - **State:** none persisted. In-memory state moves between modules; the design lists each item's new owner.
 - **Ordering:** PR-A (peers and services) can start now; no pending change touches the service code.
 
