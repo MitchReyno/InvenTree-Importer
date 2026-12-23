@@ -106,5 +106,9 @@
   {
     "file": "intake-server/tests/agents/qualification-trace.test.ts",
     "issue": 1101
+  },
+  {
+    "file": "intake-server/src/agents/session/synthetic-lead/synthetic-lead.removal.test.ts",
+    "issue": 1101
   }
 ]

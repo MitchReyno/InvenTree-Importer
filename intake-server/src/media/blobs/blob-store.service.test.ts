@@ -1,7 +1,17 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, expect, describe, test } from 'vitest'
-import { mkdtemp, mkdir, chmod, readFile, writeFile, symlink, rm, realpath } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  chmod,
+  readFile,
+  writeFile,
+  symlink,
+  rm,
+  realpath,
+  utimes,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -9,7 +19,7 @@ import { BlobStore, MAX_BLOB_BYTES } from './blob-store.service.ts'
 
 useSystemClock()
 
-describe('blob-store', async () => {
+describe('blob-store.service', async () => {
   // This records the transaction-lock request only; PostgreSQL exclusion has a separate PG test.
   const locks: string[] = []
   const { pool } = fakePool([
@@ -85,6 +95,23 @@ describe('blob-store', async () => {
         false,
       )
       assert.strictEqual((await store.read(blob.digest)).toString(), 'retained')
+    })
+  })
+
+  test('an old blob nothing references is collected, and a young one is kept', async () => {
+    await fixture(async (root, store) => {
+      const blob = await store.publish(client, Buffer.from('released'))
+      const path = join(root, 'objects', blob.digest.slice(0, 2), blob.digest)
+      const cutoff = new Date(Date.now() - 172800000)
+      const collect = () => store.collect(client, blob.digest, cutoff, async () => false)
+
+      assert.isFalse(await collect())
+      assert.isTrue(await store.has(blob.digest))
+      await utimes(path, new Date(0), new Date(0))
+      assert.isTrue(await collect())
+      assert.isFalse(await store.has(blob.digest))
+      // Nothing is left to collect a second time.
+      assert.isFalse(await collect())
     })
   })
 
