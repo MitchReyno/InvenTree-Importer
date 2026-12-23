@@ -86,7 +86,12 @@ describe('prepare-selection.service', () => {
       const { counting, prepare, seen, tables } = await reviewed()
       await prepare()
       // Its reads began, and the process ended before the outcome was kept.
-      tables.manual_prepare_outcome = []
+      Object.assign(tables, {
+        manual_prepare_outcome: [],
+        manual_preparation: [],
+        manual_preparation_review: [],
+        manual_preparation_lot: [],
+      })
 
       await expect(prepare(counting())).rejects.toMatchObject({ code: 'preparation_in_progress' })
       assert.lengthOf(seen, 0)
@@ -96,7 +101,7 @@ describe('prepare-selection.service', () => {
   describe('nothing is prepared', () => {
     test('until each lot is reviewed as it now stands', async () => {
       const { counting, prepare, recount, review, scope, seen, tables } = await reviewed()
-      recount(LOTS[0]!, '12')
+      await recount(LOTS[0]!, '12')
       const now = { ...scope, expected_batch_revision: '2' }
 
       assert.deepEqual(codes(await prepare(counting(), 'key', now)), ['current_review_required'])
@@ -175,7 +180,7 @@ describe('prepare-selection.service', () => {
 
     test('when the batch or the target’s deployment changed while it was read', async () => {
       type World = ReturnType<typeof fakeManualBatch>
-      const changes: Record<string, (world: World) => void> = {
+      const changes: Record<string, (world: World) => unknown> = {
         'another quantity': ({ recount }) => recount(LOTS[0]!, '12'),
         'another target revision': ({ tables }) => {
           tables.target![0]!.revision = '2'
@@ -186,7 +191,7 @@ describe('prepare-selection.service', () => {
         const { prepare, tables } = world
         const read: CaptureRead = async (request) => {
           if (request.model === 'part') {
-            change(world)
+            await change(world)
           }
           return targetReads()(request)
         }

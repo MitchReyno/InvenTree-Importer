@@ -273,16 +273,24 @@ describe('runner.service', () => {
         dispatches: run.tables.manual_dispatch,
         tables: run.tables,
         routes: [
+          // `selectCancelledQueuedDispatches`
           {
-            match: 'exists (select',
-            reply: (values) =>
-              run.tables
-                .manual_dispatch!.filter(
-                  (row) =>
-                    row.state === 'queued' &&
-                    BigInt(row.sequence as string) > BigInt(values.at(-2) as string),
-                )
-                .map((row) => [row.id, row.command_id, row.sequence]),
+            match: /from "manual_dispatch" .* exists \(select/,
+            reply: ([deployment, target, context, state, after, limit]) => {
+              const { manual_dispatch, manual_prepare_command, executor_cancel } = run.tables
+              const [command] = manual_prepare_command!
+              const ours =
+                command!.deployment_id === deployment &&
+                command!.target_id === target &&
+                command!.context_id === context
+              return manual_dispatch!
+                .filter((row) => ours && row.state === state)
+                .filter((row) => Number(row.sequence) > Number(after))
+                .filter((row) => executor_cancel!.some((found) => found.run_id === row.run_id))
+                .sort((a, b) => Number(a.sequence) - Number(b.sequence))
+                .slice(0, limit as number)
+                .map((row) => [row.id, row.command_id, row.sequence])
+            },
           },
         ],
       })

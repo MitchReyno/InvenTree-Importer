@@ -49,8 +49,15 @@ function manualRows(plan: ExecutablePlan): Tables {
   // Each lot and their shared Part is reviewed, and the preparation is of all of them.
   const subjects = [...plan.operations.map((line) => line.operationKey), PART]
   const reviews = subjects.map((subjectId, index) => {
-    // A reviewed subject's facts (`model.ts`); only a location draft's presence is read back.
-    const facts = Buffer.from(canonical({ subject_id: subjectId, facts: {} }))
+    // A review as `model.ts` writes it. Of its facts, only a location draft's presence is read back.
+    const facts = Buffer.from(
+      canonical({
+        version: 'manual-subject-review/3',
+        facts: { subjectId },
+        dispositions: [],
+        predecessorLotIds: [],
+      }),
+    )
     return { subjectId, reviewId: review(index + 1), facts, digest: sha256(facts) }
   })
   const reviewBytes = Buffer.from(
@@ -203,7 +210,7 @@ const EMPTY = [
 ]
 
 /** What the database gives a new lot (`capture_lot`'s defaults). */
-export const LOT: Row = {
+const LOT: Row = {
   kind: 'lot',
   origin: 'operator',
   agent_session_id: null,
@@ -218,13 +225,48 @@ export const LOT: Row = {
   changed_revision: '1',
 }
 
-/** The dispatch a start leaves (`insertStartDispatch`), or one whose recoveries are `recoveryIds`. */
+/** The batch's lots, one for each line of `plan`, and the Part they share. */
+function subjectRows(plan: ExecutablePlan): Tables {
+  const subject = (id: string, kind: string, label: string): Row => ({
+    batch_id: BATCH,
+    id,
+    kind,
+    label,
+    revision: '1',
+    agent_session_id: null,
+  })
+  return {
+    capture_subject: [
+      subject(PART, 'part', 'Resistor'),
+      ...plan.operations.map((line, index) =>
+        subject(line.operationKey, 'lot', `Lot ${index + 1}`),
+      ),
+    ],
+    capture_part: [{ batch_id: BATCH, id: PART, kind: 'part' }],
+    capture_lot: plan.operations.map((line) => ({
+      ...LOT,
+      batch_id: BATCH,
+      id: line.operationKey,
+      source_id: plan.sourceId,
+      contribution_key: line.contributionKey,
+      part_subject_id: PART,
+    })),
+  }
+}
+
+/** The dispatch a start leaves (`insertStartDispatch`), or a later one, of a recovery. */
 export function dispatchRow({
   state = 'queued',
-  safeCode = null as string | null,
-  recoveryIds = [] as string[],
-  commandId = RUN.commandId,
+  safeCode = null,
   sequence = 1,
+  recoveryIds = sequence > 1 ? [testId('9', 90 + sequence)] : [],
+  commandId = sequence > 1 ? testId('7', 70 + sequence) : RUN.commandId,
+}: {
+  state?: string
+  safeCode?: string | null
+  sequence?: number
+  recoveryIds?: string[]
+  commandId?: string
 } = {}): Row {
   const recovery = Buffer.from(canonical(recoveryIds))
   return {
@@ -241,9 +283,19 @@ export function dispatchRow({
   }
 }
 
+/** The tables whose rows raise their run's revision (`manual_projection_event`, migration 0004). */
+const PROJECTED = [
+  'executor_intent',
+  'executor_result',
+  'executor_effect',
+  'executor_cancel',
+  'executor_recovery',
+  'manual_dispatch',
+]
+
 /**
  * One approved manual run of a stock plan: its batch, preparation, reviews, target reads and the
- * executor's own rows. Its lots' own capture is `fakeManualBatch`'s.
+ * executor's own rows. What its lots chose is `fakeManualBatch`'s.
  */
 export function fakeManualRun({
   plan = STOCK_PLAN,
@@ -252,11 +304,31 @@ export function fakeManualRun({
   routes = [],
   ...state
 }: FakeExecutor & { dispatches?: Row[] } = {}) {
+  const written = (table: string, row: Row) => {
+    if (!PROJECTED.includes(table)) {
+      return
+    }
+    const { tables: now } = db
+    const intent = now.executor_intent!.find((found) => found.id === row.intent_id)
+    const run = now.manual_run!.find((found) => found.id === (row.run_id ?? intent?.run_id))
+    const stream = run && now.ui_stream!.find((found) => found.id === run.stream_id)
+    if (run && stream) {
+      run.revision = String(Number(run.revision) + 1)
+      stream.head = String(Number(stream.head) + 1)
+      now.ui_event!.push({
+        stream_id: stream.id,
+        sequence: stream.head,
+        kind: 'manual_run_changed',
+        public_bytes: Buffer.from(JSON.stringify({ run_id: run.id, revision: run.revision })),
+      })
+    }
+  }
   const db = fakeExecutor({
     ...state,
     plan,
     tables: {
       ...Object.fromEntries(EMPTY.map((name) => [name, [] as Row[]])),
+      ...subjectRows(plan),
       ...manualRows(plan),
       capture_batch: [
         {
@@ -301,9 +373,10 @@ export function fakeManualRun({
       manual_preparation_review: ['preparation_id', 'subject_id'],
       manual_preparation_lot: ['preparation_id', 'lot_id'],
     },
-    defaults: (table, written) => ({
+    written,
+    defaults: (table, count) => ({
       ...(table === 'manual_dispatch'
-        ? { sequence: String(100 + written), state: 'queued', safe_code: null }
+        ? { sequence: String(100 + count), state: 'queued', safe_code: null }
         : {}),
       ...(table === 'manual_run' || table === 'capture_subject' ? { revision: '1' } : {}),
       ...(table === 'capture_lot' ? LOT : {}),
@@ -333,7 +406,10 @@ export function fakeManualRun({
     deploymentId: plan.deploymentId,
     readOrigin: ORIGIN,
   } as ManualConfig
+  /** What the code published; a trigger's own events name the run's revision and no batch. */
   const events = () =>
-    db.tables.ui_event!.map((row) => [row.kind, JSON.parse(String(row.public_bytes))])
+    db.tables
+      .ui_event!.map((row) => [row.kind, JSON.parse(String(row.public_bytes))])
+      .filter(([, body]) => 'batch_id' in body)
   return { ...db, config, events, dispatches: () => db.tables.manual_dispatch! }
 }

@@ -1,12 +1,13 @@
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import type { ManualPreparationResultDto, ManualScopeDto } from '@invimport/contracts'
+import { captureService } from '#/capture/capture.service.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { approvePreparation, type ApprovalInput } from '#/review/approve-preparation.service.ts'
 import { markReviewed } from '#/review/mark-reviewed.service.ts'
 import { prepareSelection } from '#/review/prepare-selection.service.ts'
 import { RUN, STOCK_PLAN, type FakeExecutor } from './fake-executor.ts'
-import { BATCH, fakeManualRun, LOT, PART } from './fake-manual-run.ts'
+import { BATCH, fakeManualRun, PART } from './fake-manual-run.ts'
 import type { Row, Tables } from './fake-tables.ts'
 
 export const LOTS = STOCK_PLAN.operations.map((line) => line.operationKey)
@@ -52,33 +53,9 @@ export const chosen = (observation_id: string, model: 'part' | 'location', pk: s
   value: { observation_id, target_context_id: STOCK_PLAN.contextId, model, pk },
 })
 
-const lot = (id: string, contributionKey: string): Row => ({
-  ...LOT,
-  batch_id: BATCH,
-  id,
-  source_id: STOCK_PLAN.sourceId,
-  contribution_key: contributionKey,
-  part_subject_id: PART,
-})
-
-const subject = (id: string, kind: string, label: string): Row => ({
-  batch_id: BATCH,
-  id,
-  kind,
-  label,
-  revision: '1',
-  agent_session_id: null,
-})
-
 /** The operator's two lots of one existing Part, at an existing location. */
 function captureTables(): Tables {
   return {
-    capture_subject: [
-      subject(PART, 'part', 'Resistor'),
-      ...LOTS.map((id, index) => subject(id, 'lot', `Lot ${index + 1}`)),
-    ],
-    capture_part: [{ batch_id: BATCH, id: PART, kind: 'part' }],
-    capture_lot: STOCK_PLAN.operations.map((line) => lot(line.operationKey, line.contributionKey)),
     // Without a photo, what supports each lot is what the operator noted about it.
     capture_note: LOTS.map((id, index) => ({
       id: testId('8', 200 + index),
@@ -157,21 +134,13 @@ export function fakeManualBatch({ plan, routes = [] }: Pick<FakeExecutor, 'plan'
     input = scope,
   ): Promise<ManualPreparationResultDto> =>
     prepareSelection(pool, config, read, BATCH, key, input, undefined)
-  /** The operator counts the lot again: the capture edit's selection and its new revisions. */
-  const recount = (lotId: string, quantity: string) => {
-    const [batch] = tables.capture_batch!
-    const edited = tables.capture_subject!.find((row) => row.id === lotId)!
-    batch!.revision = String(Number(batch!.revision) + 1)
-    edited.revision = String(Number(edited.revision) + 1)
-    tables.capture_selection!.push(
-      selection(
-        50 + Number(batch!.revision),
-        lotId,
-        'quantity',
-        { mode: 'set', value: quantity },
-        batch!.revision as string,
-      ),
-    )
+  /** The operator counts the lot again. */
+  const recount = (id: string, value: string) => {
+    const expected_revision = String(tables.capture_batch![0]!.revision)
+    return captureService(pool, config).edit(BATCH, `recount ${expected_revision}`, {
+      expected_revision,
+      change: { kind: 'lot', id, quantity: { mode: 'set', value } },
+    })
   }
   /** Reviewed and prepared, with the approval of exactly what was shown. */
   const prepared = async (input = scope) => {

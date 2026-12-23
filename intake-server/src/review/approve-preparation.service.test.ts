@@ -83,7 +83,7 @@ describe('approve-preparation.service', () => {
   })
 
   test('nothing is approved once what was prepared has changed', async () => {
-    const changes: Record<string, [(world: World) => void, string]> = {
+    const changes: Record<string, [(world: World) => unknown, string]> = {
       'another quantity': [({ recount }) => recount(LOTS[0]!, '12'), 'stale_preparation'],
       'another target revision': [
         ({ tables }) => {
@@ -107,7 +107,7 @@ describe('approve-preparation.service', () => {
     for (const [name, [change, code]] of Object.entries(changes)) {
       const batch = fakeManualBatch()
       const { approve } = await batch.prepared()
-      change(batch)
+      await change(batch)
 
       await expect(approve(), name).rejects.toMatchObject({ code })
       nothingApproved(batch)

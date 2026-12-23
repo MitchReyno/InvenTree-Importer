@@ -67,6 +67,8 @@ export interface Schema {
   keys?: Record<string, readonly string[]>
   /** The columns the database fills in for a row that leaves them out. */
   defaults?: (table: string) => Row
+  /** What the database does after each row a statement writes: its triggers. */
+  written?: (table: string, row: Row) => void
   /** What `now()` answers. */
   now?: () => string
 }
@@ -390,7 +392,8 @@ class Statement {
         const read = this.operand()
         const sign = this.take('desc') ? -1 : 1
         this.take('asc')
-        const nulls = this.take('nulls', 'first') ? -sign : sign
+        // Unless told, nulls follow the direction, as the highest value.
+        const nulls = this.take('nulls', 'first') ? -1 : this.take('nulls', 'last') ? 1 : sign
         return { read, sign, nulls }
       })
       const order = (a: Scope, b: Scope) =>
@@ -459,6 +462,7 @@ class Statement {
       return !taken
     })
     rows.push(...kept)
+    kept.forEach((row) => this.schema.written?.(table, row))
     return this.returning(kept, table)
   }
 
@@ -481,6 +485,7 @@ class Statement {
       // Every value is worked out from the row as it was.
       const set = changes.map(({ column, read }) => [column, read({ [table]: row }, this.values)])
       Object.assign(row, Object.fromEntries(set))
+      this.schema.written?.(table, row)
     }
     return this.returning(rows, table)
   }

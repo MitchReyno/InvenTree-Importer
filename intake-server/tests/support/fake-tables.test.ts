@@ -1,5 +1,17 @@
 import type { PoolClient } from 'pg'
-import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import { assert, describe, expect, test } from 'vitest'
 import { queryDatabase } from '#/db/database.ts'
@@ -143,6 +155,11 @@ describe('fake-tables', () => {
       .orderBy(sql`${lots.bag} ASC NULLS FIRST`, desc(lots.id))
 
     assert.deepEqual(ids(latest), [4, 3])
+    const order = async (by: SQL) =>
+      ids(await db.select({ id: lots.id }).from(lots).orderBy(by, lots.id))
+    assert.deepEqual(await order(sql`${lots.bag} DESC NULLS FIRST`), [2, 4, 1, 3])
+    assert.deepEqual(await order(sql`${lots.bag} DESC NULLS LAST`), [1, 3, 2, 4])
+    assert.deepEqual(await order(sql`${lots.bag} ASC NULLS LAST`), [1, 3, 2, 4])
   })
 
   test('a case and a coalesce give the value they choose for each row', async () => {

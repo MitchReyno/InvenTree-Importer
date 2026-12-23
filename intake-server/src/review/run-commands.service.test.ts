@@ -63,7 +63,11 @@ describe('run-commands.service', () => {
 
       await command('start')
       assert.deepEqual(await command('start'), ACCEPTED, 'the same request')
-      assert.deepEqual(await command('start', {}, 'another key'), ACCEPTED)
+      await expect(command('start', {}, 'another key')).rejects.toMatchObject({
+        code: 'revision_conflict',
+      })
+      const now = { expected_run_revision: '2' }
+      assert.deepEqual(await command('start', now, 'another key'), ACCEPTED)
 
       assert.lengthOf(dispatches(), 1)
       assert.lengthOf(events(), 1)

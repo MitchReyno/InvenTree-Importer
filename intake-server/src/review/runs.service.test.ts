@@ -2,7 +2,7 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { cancelRun } from '#/execution/authority.service.ts'
+import { cancelRun, selectRecovery } from '#/execution/authority.service.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
 import type { Row, Tables } from '#test/support/fake-tables.ts'
@@ -206,12 +206,11 @@ describe('runs.service', () => {
     })
 
     test('says why its dispatch is waiting, from the latest one', async () => {
-      const run = fakeManualRun({
-        dispatches: [
-          dispatchRow({ sequence: 2, safeCode: 'writer_identity_unreadable' }),
-          dispatchRow({ state: 'interrupted' }),
-        ],
-      })
+      const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'interrupted' })] })
+      const recoveryIds = [await selectRecovery(run.client, RUN.runId, SECOND, RUN.actorId)]
+      run
+        .dispatches()
+        .push(dispatchRow({ sequence: 2, safeCode: 'writer_identity_unreadable', recoveryIds }))
 
       assert.deepInclude(await at(run), {
         state: 'queued',

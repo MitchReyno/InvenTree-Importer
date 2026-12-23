@@ -259,6 +259,8 @@ export interface FakeExecutor {
   /** The primary keys and defaults of tables `tables` adds. */
   keys?: Record<string, readonly string[]>
   defaults?: (table: string, written: number) => Row
+  /** The triggers of tables `tables` adds. */
+  written?: (table: string, row: Row) => void
 }
 
 /**
@@ -276,6 +278,7 @@ export function fakeExecutor({
   routes = [],
   keys = {},
   defaults = () => ({}),
+  written: trigger,
 }: FakeExecutor = {}) {
   const deployment = {
     id: plan.deploymentId,
@@ -458,6 +461,7 @@ export function fakeExecutor({
   const fake = fakeTables(tables, [...routes, ...raw], {
     keys: { ...PRIMARY_KEYS, ...keys },
     now: () => '2026-01-01T00:02:00.000Z',
+    written: trigger,
     defaults: (table) => {
       written += 1
       const at = new Date(MANUAL_WALL_START + written).toISOString()
