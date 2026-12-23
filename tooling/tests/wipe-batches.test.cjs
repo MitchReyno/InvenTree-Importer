@@ -104,6 +104,23 @@ test('the plan empties batches and the rows linked to them', () => {
   assert.deepEqual(plan.left, ['public.spare_note'])
 })
 
+test('the actor lane is wiped while its row can name an attempt, and left alone once it cannot', () => {
+  // Migration 0088 drops the lane's attempt, and may refuse until this wipe has run before it.
+  const before = sampleCatalog()
+  before.tables.push(table('public', 'processing_lane'))
+  before.foreignKeys.push(foreignKey('public', 'processing_lane', 'public', 'operator'))
+  const after = structuredClone(before)
+  before.foreignKeys.push(foreignKey('public', 'processing_lane', 'public', 'processing_attempt'))
+
+  const earlier = batchWipePlan(before)
+  assert.deepEqual(earlier.conflicts, [])
+  assert.ok(earlier.wipe.includes('public.processing_lane'))
+
+  const current = batchWipePlan(after)
+  assert.deepEqual(current.conflicts, [])
+  assert.ok(current.left.includes('public.processing_lane'))
+})
+
 test('configuration that points at a batch blocks the wipe', () => {
   const catalog = sampleCatalog()
   catalog.foreignKeys.push(foreignKey('public', 'agent_settings', 'public', 'capture_batch'))

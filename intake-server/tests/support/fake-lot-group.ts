@@ -17,11 +17,7 @@ const LIVE = 'active'
  * A lot group running Research for three lots, over the Processing tables. The statements the
  * table store cannot run are answered from the same rows.
  */
-export function fakeLotGroup(
-  added: Tables = {},
-  routes: readonly Route[] = [],
-  defaults?: (table: string) => Row,
-) {
+export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) {
   const tables: Tables = {
     capture_batch: [{ id: BATCH, revision: '7', archived: false }],
     processing_job: LOTS.map(({ job, lot }) => ({
@@ -262,7 +258,6 @@ export function fakeLotGroup(
         )
       : []
   const fake = fakeTables(tables, [...routes, ...known], {
-    ...(defaults ? { defaults } : {}),
     keys: {
       processing_attempt_lot: ['attempt_id', 'job_id'],
       processing_lot_group: ['attempt_id'],

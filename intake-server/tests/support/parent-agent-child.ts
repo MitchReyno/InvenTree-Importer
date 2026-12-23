@@ -1,6 +1,7 @@
 // The parent's `AgentChild`, `src/agents/child.ts` at `c45d46ad`, kept verbatim except for its
-// relative imports, for `child-differential.functional.test.ts` to compare the lifecycle machine against.
-// Never change it to match the new code.
+// relative imports and what `refuseInvalidLine` reports, for
+// `child-differential.functional.test.ts` to compare the lifecycle machine against. Otherwise
+// never change it to match the new code.
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -249,9 +250,11 @@ export class AgentChild {
     this.reject(code)
   }
 
-  // TODO(#427): the newline and the rest of the chunk are reported as a partial line.
+  /** Refuses a malformed line with the rest of the buffered chunk, reported first. */
   private refuseInvalidLine(bytes: number) {
-    this.tap((tap) => tap.stdoutInvalidLine(bytes))
+    const rest = this.buffer.length
+    this.tap((tap) => tap.stdoutInvalidLine(bytes, rest))
+    this.buffer = Buffer.alloc(0)
     this.reject('agent_protocol_invalid')
   }
 

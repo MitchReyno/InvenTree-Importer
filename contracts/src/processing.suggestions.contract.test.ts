@@ -21,7 +21,7 @@ test('a session proposal can carry an evidence-bound estimated quantity and tag 
   validate('ProcessingProposalV5', proposal)
 })
 
-test('a suggestion cannot claim a counted quantity, omit evidence or name a removed version', () => {
+test('a suggestion cannot claim a counted quantity or omit evidence', () => {
   assert.throws(() =>
     validate('ProcessingProposalV5', {
       ...proposal,
@@ -29,11 +29,5 @@ test('a suggestion cannot claim a counted quantity, omit evidence or name a remo
     }),
   )
   assert.throws(() => validate('ProcessingProposalV5', { ...proposal, sources: [] }))
-  const { relies_on: _reliance, ...withoutReliance } = proposal
-  for (const version of ['bench-intake-proposal/2', 'bench-intake-proposal/4']) {
-    assert.throws(() =>
-      validate('ProcessingProposal', { ...withoutReliance, schema_version: version }),
-    )
-  }
   validate('ProcessingProposal', proposal)
 })

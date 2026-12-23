@@ -141,7 +141,6 @@ export const HeaderWork = object({
         stage: ProcessingStageV2,
         state: ProcessingState,
         input_current: Type.Union([Type.Boolean(), Type.Null()]),
-        occupies_lane: Type.Boolean(),
         blocked_code: Type.Union([ProcessingBlocker, Type.Null()]),
         /** Waiting for Match or its group's continuation, not the operator: show it queued. */
         parked: Type.Optional(Type.Literal(true)),
@@ -234,7 +233,6 @@ export const HeaderWork = object({
   match_batches: Type.Optional(Type.Array(Id, { maxItems: 200 })),
   work_truncated: Type.Boolean(),
   sessions_truncated: Type.Boolean(),
-  lane_occupied: Type.Boolean(),
 })
 export type HeaderWorkDto = Static<typeof HeaderWork>
 export type HeaderWorkQueryDto = Static<typeof HeaderWorkQuery>

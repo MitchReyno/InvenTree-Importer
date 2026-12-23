@@ -1,6 +1,6 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { GROUP, fakeLotGroup } from '../../tests/support/fake-lot-group.ts'
+import { fakeLotGroup } from '../../tests/support/fake-lot-group.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { commandScope, lockLane } from './scope.service.ts'
 
@@ -22,14 +22,18 @@ describe('scope.service', () => {
     })
   })
 
-  test('an actor has one lane, made when first locked', async () => {
-    const { pool, tables } = fakeLotGroup({ processing_lane: [] }, [], () => ({ attempt_id: null }))
+  test('an actor’s lane is made once, and locked each time', async () => {
+    const { pool, queries, tables } = fakeLotGroup({ processing_lane: [] })
     const client = await pool.connect()
 
-    assert.deepEqual(await lockLane(client, ACTOR), { attempt_id: null })
-    tables.processing_lane![0]!.attempt_id = GROUP.attempt
-    assert.deepEqual(await lockLane(client, ACTOR), { attempt_id: GROUP.attempt })
+    await lockLane(client, ACTOR)
+    await lockLane(client, ACTOR)
 
-    assert.lengthOf(tables.processing_lane!, 1)
+    assert.deepEqual(tables.processing_lane, [{ actor_id: ACTOR }])
+    const locks = queries.filter(({ text }) => text.endsWith(' for update'))
+    assert.deepEqual(
+      locks.map(({ values }) => values),
+      [[ACTOR], [ACTOR]],
+    )
   })
 })

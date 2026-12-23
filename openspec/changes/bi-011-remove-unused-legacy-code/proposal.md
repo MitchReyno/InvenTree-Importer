@@ -102,7 +102,7 @@ None.
 
 Deltas written now, for requirements no other active change holds:
 
-- `header-workflow-status`: "An idle summary needs proof" (PR-B), "Stage rows in workflow details" (PR-E).
+- `header-workflow-status`: "An idle summary needs proof" and "The summary names what needs attention" (PR-B), "Stage rows in workflow details" (PR-E).
 - `batch-navigation`: "Second tab row" (PR-E).
 - `capture-media`: "Media full-resolution crop source" (PR-M).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).
