@@ -17,13 +17,16 @@ Neither role can rewrite a sealed native selection.
 
 Set the following on the separate worker; do not load the original inventory environment file:
 
-- `INTAKE_PROCESSING_PROFILE=native-agent/2` on both web and worker.
+- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access), or `native-agent/2` for version 6 inputs.
 - Matching actor, target, target-context and Processing channel-secret configuration.
 - `INTAKE_AGENT_DATABASE_URL` and `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, both explicit local databases.
-- `INTAKE_AGENT_WRITER_DATABASE_URL` (optional): an `agent_writer` login for the Examine lead session's lot-forming tools. Without it those tools refuse with `tool_not_allowed`.
+- `INTAKE_AGENT_WRITER_DATABASE_URL`: an `agent_writer` login for the Examine lead session's lot-forming tools, which refuse with `tool_not_allowed` without it.
+  Optional under `native-agent/2`. Under `native-agent/3` the worker also queues leads and groups lots with it, so no lot session starts without it.
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
 - Optional `INTAKE_CODEX_EXECUTABLE` and `INTAKE_CLAUDE_EXECUTABLE`; defaults are `codex` and `claude` on the worker PATH.
 - Optional `INTAKE_BLOB_ROOT` for authorized image content; absent storage is explicitly unavailable evidence.
+- For the image tools stage sessions use, `INTAKE_MEDIA_DECODER_IMAGE`, the pinned decoder image, with `INTAKE_MEDIA_DISPATCH_SOCKET`, the [media dispatcher](../../../tooling/deployment/host-runner-media.compose.yaml)'s socket.
+  `pnpm dev` sets `INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared` in place of the socket. Without the image and one of these, or without `INTAKE_BLOB_ROOT`, those tools refuse as `tool_unavailable` and an Images session can't inspect or preview its crops.
 - `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` only for the selected API-key route. API-key variables are omitted from subscription child environments.
 
 For Codex subscription, create the private `codex` directory beneath the state root and run `CODEX_HOME="$INTAKE_AGENT_STATE_ROOT/codex" codex login` as the worker user.
@@ -31,6 +34,7 @@ Keep that dedicated home free of configuration, hooks, plugins and skills; prefl
 Never export or copy subscription tokens.
 
 Start the worker from `intake-server/` with `node --import tsx src/agents/session/session-worker-main.ts`, as `tooling/deployment/host-runner.compose.yaml` does, then save a provider/authentication/model default in Agent settings.
+A host session receives photos inline within one run budget, so an Examine of many photos can end in `capacity_reached` where the VM's file delivery would not.
 Start work explicitly from a batch's Processing controls. Keep worker and web supervision separate. Stopping either process is not an inventory rollback.
 
 ## Shared VM session driver

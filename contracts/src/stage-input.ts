@@ -31,7 +31,7 @@ const lotScope = {
     }),
   ),
 }
-/** The route and provider selection sealed by the two stage profiles. */
+/** The route and provider selection sealed by each stage profile. */
 const syntheticProfile = {
   session_route: Type.Literal('local'),
   profile_id: Type.Literal('synthetic-session/1'),
@@ -43,6 +43,15 @@ const stageProfile = {
   session_route: Type.Literal('bridge'),
   profile_id: Type.Literal('shared-vm-agent/4'),
   instruction_version: Type.Literal('shared-vm-agent/4'),
+  agent: AgentSelection,
+  settings_revision: Revision,
+}
+
+/** Provider sessions on the host: the local route, with a selection as the VM profile has. */
+const hostProfile = {
+  session_route: Type.Literal('local'),
+  profile_id: Type.Literal('native-agent/3'),
+  instruction_version: Type.Literal('native-agent/3'),
   agent: AgentSelection,
   settings_revision: Revision,
 }
@@ -69,10 +78,14 @@ export const ProcessingInputV7 = Type.Union([
   inputV7(syntheticProfile, lotScope),
   inputV7(stageProfile, leadScope),
   inputV7(stageProfile, lotScope),
+  inputV7(hostProfile, leadScope),
+  inputV7(hostProfile, lotScope),
 ])
 
 export const stageInputSchemas = { ProcessingInputV7 }
 
 export type ProcessingInputV7Dto = Static<typeof ProcessingInputV7>
+/** The profiles that seal a `/7` input. */
+export type StageProfileId = ProcessingInputV7Dto['profile_id']
 /** Every session input a session handler decodes; validated by the version it names. */
 export type SessionInputDto = ProcessingInputV6Dto | ProcessingInputV7Dto

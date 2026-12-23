@@ -9595,7 +9595,7 @@ export interface components {
             attempt_id: string;
             input_id: string;
             input_sha256: string;
-            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/4" | "synthetic-session/1";
+            profile_id: "native-agent/2" | "native-agent/3" | "shared-vm-agent/1" | "shared-vm-agent/4" | "synthetic-session/1";
             /** @constant */
             handler_version: "processing/5";
             command_id: string;
@@ -14437,7 +14437,7 @@ export interface components {
             to: string | null;
             ref: string;
         };
-        SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable";
+        SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable" | "web_source_unavailable";
         SessionToolResult: {
             /** @constant */
             ok: true;
@@ -17046,6 +17046,148 @@ export interface components {
             profile_id: "shared-vm-agent/4";
             /** @constant */
             instruction_version: "shared-vm-agent/4";
+            agent: components["schemas"]["AgentSelection"];
+            /** Format: int64 */
+            settings_revision: string;
+            /** @constant */
+            tool_profile_version: "native-session-stage-tools/1";
+            stage_instructions_sha256: string;
+            brief: components["schemas"]["SealedBrief"];
+            stage: "research" | "images";
+            subject_id: string;
+            subject: {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                contribution_key: string;
+                part_subject_id: string | null;
+                quantity: components["schemas"]["CaptureQuantity"];
+                location: components["schemas"]["CaptureLocation"];
+                /** @constant */
+                retired?: true;
+                /** @constant */
+                origin?: "agent";
+                agent_session_id?: string;
+                /** @constant */
+                operator_edited?: true;
+                /** @constant */
+                reexamine?: true;
+                excluded?: {
+                    reason: string;
+                    at: string;
+                };
+                formed_at?: string;
+                estimated_quantity?: string;
+                quantity_basis?: string;
+                evidence_observation_ids?: string[];
+                /** Format: int64 */
+                observation_set_version?: string;
+            } | {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                choice: components["schemas"]["CapturePartChoice"];
+                location?: components["schemas"]["CaptureAssignedLocation"];
+            };
+            linked_part: {
+                id: string;
+                label: string;
+                /** Format: int64 */
+                revision: string;
+                choice: components["schemas"]["CapturePartChoice"];
+                location?: components["schemas"]["CaptureAssignedLocation"];
+            } | null;
+            match: components["schemas"]["SealedMatch"];
+            group?: {
+                lot_ids: string[];
+                lots_per_session: number;
+            };
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-input/7";
+            batch_id: string;
+            source_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            defaults: components["schemas"]["CaptureDefaults"];
+            notes: {
+                id: string;
+                subject_id: string | null;
+                text: string;
+                actor_id: string;
+                created_at: string;
+                /** @constant */
+                producer: "human";
+            }[];
+            observations: components["schemas"]["CaptureObservation"][];
+            instruction_sha256: string;
+            media: {
+                manifest: string;
+                sha256: string;
+            };
+            pinned_proposal_ids: string[];
+            web: {
+                public_pages: boolean;
+                prefer_datasheets: boolean;
+            };
+            part_description_style?: string;
+            stage_instructions?: string;
+            /** @constant */
+            session_route: "local";
+            /** @constant */
+            profile_id: "native-agent/3";
+            /** @constant */
+            instruction_version: "native-agent/3";
+            agent: components["schemas"]["AgentSelection"];
+            /** Format: int64 */
+            settings_revision: string;
+            /** @constant */
+            tool_profile_version: "native-session-stage-tools/1";
+            stage_instructions_sha256: string;
+            brief: components["schemas"]["SealedBrief"];
+            /** @constant */
+            stage: "examine";
+            subject_id: null;
+            subject: null;
+            linked_part: null;
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-input/7";
+            batch_id: string;
+            source_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            defaults: components["schemas"]["CaptureDefaults"];
+            notes: {
+                id: string;
+                subject_id: string | null;
+                text: string;
+                actor_id: string;
+                created_at: string;
+                /** @constant */
+                producer: "human";
+            }[];
+            observations: components["schemas"]["CaptureObservation"][];
+            instruction_sha256: string;
+            media: {
+                manifest: string;
+                sha256: string;
+            };
+            pinned_proposal_ids: string[];
+            web: {
+                public_pages: boolean;
+                prefer_datasheets: boolean;
+            };
+            part_description_style?: string;
+            stage_instructions?: string;
+            /** @constant */
+            session_route: "local";
+            /** @constant */
+            profile_id: "native-agent/3";
+            /** @constant */
+            instruction_version: "native-agent/3";
             agent: components["schemas"]["AgentSelection"];
             /** Format: int64 */
             settings_revision: string;

@@ -1,3 +1,4 @@
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
@@ -19,7 +20,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 import { briefScope, decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
-import { stagePacks } from '#/processing/stage-policy.service.ts'
+import { expectedToolProfile, stagePacks } from '#/processing/stage-policy.service.ts'
 import {
   closeWithin,
   openingText,
@@ -44,6 +45,8 @@ describe('stage-profile', () => {
       next_page_token?: string
     }
   }
+
+  const STAGE_ONLY_PROFILES = ['shared-vm-agent/4', 'native-agent/3'] as const
 
   const EXAMINE_GUIDE = [
     'transcription',
@@ -338,52 +341,63 @@ describe('stage-profile', () => {
     )
   })
 
-  test('a /4 session seals its stage pack under the switch, and the claim checks it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
-    const { fixture, leadAttempt } = batch
-    const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
-    assert.strictEqual(lead.profile_id, 'shared-vm-agent/4')
-    assert.strictEqual(lead.instruction_version, 'shared-vm-agent/4')
-    assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
-    assert.strictEqual(lead.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.examine)
+  for (const profileId of STAGE_ONLY_PROFILES) {
+    test(`a ${profileId} session seals its stage pack, and the claim checks it`, async (t) => {
+      // Registered before the batch, so a stalled turn is joined before its database goes.
+      const own = ownedResources(t)
+      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const { fixture, leadAttempt } = batch
+      const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
+      assert.strictEqual(lead.profile_id, profileId)
+      assert.strictEqual(lead.instruction_version, profileId)
+      assert.strictEqual(
+        lead.tool_profile_version,
+        expectedToolProfile(profileId, lead.schema_version),
+      )
+      assert.strictEqual(lead.stage_instructions_sha256, stagePacks[profileId]!.examine)
+      if (profileId === 'native-agent/3') {
+        assert.strictEqual(lead.session_route, 'local')
+        assert.deepEqual(lead.web, { public_pages: false, prefer_datasheets: false })
+      }
 
-    const seen: { instructions: string; tools: string[] }[] = []
-    const deps = { ...batch.deps, drivers: { 'shared-vm-agent/4': recording(seen) } }
-    const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
-    const sealed = stageInput((await sealedInput(fixture, research.attempt_id)).manifest)
-    assert.strictEqual(sealed.stage_instructions_sha256, stagePacks['shared-vm-agent/4']!.research)
-    await runSessionTurn(deps, research.attempt_id, new AbortController().signal)
-    const base = await profileText(fixture, 'shared-vm-agent/4')
-    assert.strictEqual(
-      seen[0].instructions,
-      `${base}\n\n${await packText(fixture, 'shared-vm-agent/4', 'research')}`,
-    )
-    assert.ok(seen[0].tools.includes('read_lot'))
-    assert.ok(seen[0].tools.includes('read_guide'))
-    assert.ok(seen[0].tools.includes('read_vocabulary'))
+      const seen: { instructions: string; tools: string[] }[] = []
+      const deps = { ...batch.deps, drivers: { [profileId]: recording(seen) } }
+      const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
+      const sealed = stageInput((await sealedInput(fixture, research.attempt_id)).manifest)
+      assert.strictEqual(sealed.stage_instructions_sha256, stagePacks[profileId]!.research)
+      await ownedTask(own, (signal) => runSessionTurn(deps, research.attempt_id, signal))
+      const base = await profileText(fixture, profileId)
+      assert.strictEqual(
+        seen[0].instructions,
+        `${base}\n\n${await packText(fixture, profileId, 'research')}`,
+      )
+      assert.ok(seen[0].tools.includes('read_lot'))
+      assert.ok(seen[0].tools.includes('read_guide'))
+      assert.ok(seen[0].tools.includes('read_vocabulary'))
 
-    // A sealed pack digest that doesn't match the stored pack is refused at claim.
-    const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
-    const input = await sealedInput(fixture, images.attempt_id)
-    const tampered = {
-      ...stageInput(input.manifest),
-      stage_instructions_sha256: stagePacks['shared-vm-agent/4']!.research,
-    }
-    const bytes = Buffer.from(canonicalRecord(tampered))
-    await fixture.db.pool.query(
-      'ALTER TABLE processing_input DISABLE TRIGGER processing_input_immutable',
-    )
-    await fixture.db.pool.query(
-      'UPDATE processing_input SET manifest_bytes=$2,manifest_digest=$3 WHERE id=$1',
-      [input.inputId, bytes, createHash('sha256').update(bytes).digest()],
-    )
-    await fixture.db.pool.query(
-      'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
-    )
-    await expect(
-      runSessionTurn(batch.deps, images.attempt_id, new AbortController().signal),
-    ).rejects.toThrow(/agent_input_invalid/)
-  })
+      // A sealed pack digest that doesn't match the stored pack is refused at claim.
+      const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
+      const input = await sealedInput(fixture, images.attempt_id)
+      const tampered = {
+        ...stageInput(input.manifest),
+        stage_instructions_sha256: stagePacks[profileId]!.research,
+      }
+      const bytes = Buffer.from(canonicalRecord(tampered))
+      await fixture.db.pool.query(
+        'ALTER TABLE processing_input DISABLE TRIGGER processing_input_immutable',
+      )
+      await fixture.db.pool.query(
+        'UPDATE processing_input SET manifest_bytes=$2,manifest_digest=$3 WHERE id=$1',
+        [input.inputId, bytes, createHash('sha256').update(bytes).digest()],
+      )
+      await fixture.db.pool.query(
+        'ALTER TABLE processing_input ENABLE TRIGGER processing_input_immutable',
+      )
+      await expect(
+        ownedTask(own, (signal) => runSessionTurn(batch.deps, images.attempt_id, signal)),
+      ).rejects.toThrow(/agent_input_invalid/)
+    })
+  }
 
   test('the VM stage profile seals /7 independently of the synthetic route and refuses a /6 attempt', async (t) => {
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
@@ -460,65 +474,68 @@ describe('stage-profile', () => {
     }
   })
 
-  test('read_guide serves the stage’s sealed sections, the same for every session of the profile', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
-    const { fixture, deps, leadAttempt } = batch
-    const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
-    const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
-    const { row: other } = await successorOf(batch, '16 mhz crystal', 'research')
-    const leadToken = await running(fixture, leadAttempt)
-    const researchToken = await running(fixture, research.attempt_id)
-    const imagesToken = await running(fixture, images.attempt_id)
-    const otherToken = await running(fixture, other.attempt_id)
-    const examineGuide = await guideRows(fixture, 'shared-vm-agent/4', 'examine')
-    await withClients(async (open) => {
-      const lead = await open(deps.toolUrl, leadToken)
-      const researcher = await open(deps.toolUrl, researchToken)
-      const imager = await open(deps.toolUrl, imagesToken)
-      const peer = await open(deps.toolUrl, otherToken)
-      assert.ok((await toolNames(lead)).includes('read_guide'))
-      assert.ok((await toolNames(imager)).includes('read_guide'))
+  for (const profileId of STAGE_ONLY_PROFILES) {
+    test(`read_guide serves ${profileId}’s sealed sections, the same for every session of the profile`, async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true, profileId })
+      const { fixture, deps, leadAttempt } = batch
+      const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
+      const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
+      const { row: other } = await successorOf(batch, '16 mhz crystal', 'research')
+      const leadToken = await running(fixture, leadAttempt)
+      const researchToken = await running(fixture, research.attempt_id)
+      const imagesToken = await running(fixture, images.attempt_id)
+      const otherToken = await running(fixture, other.attempt_id)
+      const examineGuide = await guideRows(fixture, profileId, 'examine')
+      await withClients(async (open) => {
+        const lead = await open(deps.toolUrl, leadToken)
+        const researcher = await open(deps.toolUrl, researchToken)
+        const imager = await open(deps.toolUrl, imagesToken)
+        const peer = await open(deps.toolUrl, otherToken)
+        assert.ok((await toolNames(lead)).includes('read_guide'))
+        assert.ok((await toolNames(imager)).includes('read_guide'))
 
-      const listed = await call(lead, 'read_guide', {})
-      assert.strictEqual(listed.ok, true)
-      assert.deepEqual(
-        listed.sections!.map((item) => item.section),
-        EXAMINE_GUIDE,
-      )
-      assert.ok(listed.sections!.every((item) => item.title.length > 0))
+        const listed = await call(lead, 'read_guide', {})
+        assert.strictEqual(listed.ok, true)
+        assert.deepEqual(
+          listed.sections!.map((item) => item.section),
+          EXAMINE_GUIDE,
+        )
+        assert.ok(listed.sections!.every((item) => item.title.length > 0))
 
-      const lookAlikes = await call(lead, 'read_guide', { section: 'logo-look-alikes' })
-      assert.strictEqual(
-        lookAlikes.section!.text,
-        examineGuide.find((item) => item.section === 'logo-look-alikes')!.text,
-      )
-      assert.match(lookAlikes.section!.text, /dtc1/)
-      // Two Research sessions of the profile read the same text, and it is Examine's too.
-      const first = await call(researcher, 'read_guide', { section: 'logo-look-alikes' })
-      const second = await call(peer, 'read_guide', { section: 'logo-look-alikes' })
-      assert.strictEqual(first.section!.text, lookAlikes.section!.text)
-      assert.strictEqual(second.section!.text, first.section!.text)
+        const lookAlikes = await call(lead, 'read_guide', { section: 'logo-look-alikes' })
+        assert.strictEqual(
+          lookAlikes.section!.text,
+          examineGuide.find((item) => item.section === 'logo-look-alikes')!.text,
+        )
+        assert.match(lookAlikes.section!.text, /dtc1/)
+        // Two Research sessions of the profile read the same text, and it is Examine's too.
+        const first = await call(researcher, 'read_guide', { section: 'logo-look-alikes' })
+        const second = await call(peer, 'read_guide', { section: 'logo-look-alikes' })
+        assert.strictEqual(first.section!.text, lookAlikes.section!.text)
+        assert.strictEqual(second.section!.text, first.section!.text)
 
-      // A section of another stage's guide, or none at all, is a correctable refusal.
-      const crop = await call(lead, 'read_guide', { section: 'framing' })
-      assert.strictEqual(crop.ok, false)
-      assert.strictEqual(crop.error, 'validation_failed')
-      assert.strictEqual((await call(imager, 'read_guide', { section: 'framing' })).ok, true)
+        // A section of another stage's guide, or none at all, is a correctable refusal.
+        const crop = await call(lead, 'read_guide', { section: 'framing' })
+        assert.strictEqual(crop.ok, false)
+        assert.strictEqual(crop.error, 'validation_failed')
+        assert.strictEqual((await call(imager, 'read_guide', { section: 'framing' })).ok, true)
 
-      // A section added after the profile was sealed stops the guide being served at all.
-      await fixture.db.pool.query(
-        `INSERT INTO processing_stage_guide(profile_id,stage,section,position,title,text_bytes,text_digest)
-       VALUES('shared-vm-agent/4','examine','extra',8,'Extra',convert_to('Added later.','UTF8'),
-         sha256(convert_to('Added later.','UTF8')))`,
-      )
-      for (const args of [{}, { section: 'extra' }, { section: 'logos' }]) {
-        const refused = await call(lead, 'read_guide', args)
-        assert.strictEqual(refused.ok, false)
-        assert.strictEqual(refused.error, 'tool_failed')
-      }
-      assert.strictEqual((await call(researcher, 'read_guide', { section: 'logos' })).ok, true)
+        // A section added after the profile was sealed stops the guide being served at all.
+        await fixture.db.pool.query(
+          `INSERT INTO processing_stage_guide(profile_id,stage,section,position,title,text_bytes,text_digest)
+         VALUES($1,'examine','extra',8,'Extra',convert_to('Added later.','UTF8'),
+           sha256(convert_to('Added later.','UTF8')))`,
+          [profileId],
+        )
+        for (const args of [{}, { section: 'extra' }, { section: 'logos' }]) {
+          const refused = await call(lead, 'read_guide', args)
+          assert.strictEqual(refused.ok, false)
+          assert.strictEqual(refused.error, 'tool_failed')
+        }
+        assert.strictEqual((await call(researcher, 'read_guide', { section: 'logos' })).ok, true)
+      })
     })
-  })
+  }
 
   test('a stage session’s propose description writes out every source kind a proposal may rely on', async (t) => {
     const { fixture, deps, leadAttempt } = await formedBatch(t, { stageInputs: true })

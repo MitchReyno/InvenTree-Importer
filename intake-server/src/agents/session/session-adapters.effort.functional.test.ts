@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
+import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import {
   deliveryLoop,
@@ -232,6 +233,56 @@ describe('session-effort', () => {
     assert.ok(!(await h.events()).some((event) => event.event === 'turn-start'))
     assert.deepEqual(reported.order, ['started'])
   })
+
+  // Each place a gated send can fail. Once the opening is written, every report is still made.
+  for (const [provider, run, selection, reports] of [
+    ['claude', runClaudeSession, claude, ['effort']],
+    ['codex', runCodexSession, codex, ['effort', 'started']],
+  ] as const) {
+    for (const [failing, expected] of [
+      ['gate_refused', []],
+      ['gate_commit_lost', reports],
+      ['effort', reports],
+      ...(provider === 'codex' ? ([['started', reports]] as const) : []),
+    ] as const) {
+      test(`${provider}: a gated turn whose ${failing} fails reports ${expected.join(' and ') || 'nothing'}`, async (t) => {
+        const own = ownedResources(t)
+        const h = await harness(t)
+        await h.useMode('normal')
+        const { turn, reported } = sessionTurn(h)
+        const { onEffortSent, onStarted } = turn
+
+        const failAt = (step: string) => {
+          if (step === failing) {
+            throw new Error(`${step}_failed`)
+          }
+        }
+
+        const gated: SessionTurn = {
+          ...turn,
+          sendGate: async (send) => {
+            failAt('gate_refused')
+            await send()
+            failAt('gate_commit_lost')
+          },
+          onEffortSent: async (effort) => {
+            await onEffortSent(effort)
+            failAt('effort')
+          },
+          onStarted: async (started) => {
+            await onStarted(started)
+            failAt('started')
+          },
+        }
+        await expect(
+          ownedTask(own, (stop) =>
+            run(h.host, selection('high'), gated, h.cwd, h.env, AbortSignal.any([stop, signal()])),
+          ),
+        ).rejects.toThrow(`${failing}_failed`)
+        assert.deepEqual(reported.order, [...expected])
+      })
+    }
+  }
 
   test("an effort the model refuses is still sent as saved, and the provider's refusal ends the turn", async (t) => {
     const h = await harness(t)
