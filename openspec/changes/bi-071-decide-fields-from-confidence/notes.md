@@ -1127,6 +1127,14 @@ A scratch server over a `/7` batch, with one lot Examine is unsure about, was ch
 - **The identity form opened under Manufacturer** when only the MPN was asked. It opens under the line chosen.
 - **"Something else" with nothing to choose from.** With no options the button now reads "Check and answer".
 
+### PR-C: my pass before round 1
+
+- **Tried on answers:** a question that closes, changes or moves to the other identity field while an answer is typed; two unsaved answers; a refused save; an answer needing two saves, across Examine's reload; a Part that becomes an existing one with the form open.
+- **Tried on values:** every pair of outcomes for an MPN and its manufacturer; a value the operator replaced since Examine gave it; a Part's unconfirmed company, template and category, none of which may be listed as used or planned.
+- **Tried on the approval check:** a lot with several kinds of issue, a lot only waiting for review, an excluded lot, and an InvenTree target not yet known (from the merge of `main`).
+- **Readers of the outcome,** found by searching for `outcomeFor`, `usedValues`, `agentOrigin`, `waits_on` and `reasons`: Confirm all, the catalogue choice, the projection's origins, the chip, the proposed values, the record's rows and Examine. All agree.
+- **Found and fixed:** the five differences above, and those already listed under "PR-C: the display".
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
