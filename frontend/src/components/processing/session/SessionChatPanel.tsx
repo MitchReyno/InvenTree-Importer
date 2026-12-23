@@ -141,6 +141,9 @@ async function deliver(
  */
 export const CHAT_CONFIRMATION = 'Queued.'
 
+/** The contract's limit (`SessionInboxSubmission`); a refused message put back can pass it. */
+const MAX_MESSAGE = 4096
+
 /**
  * The line above the message box: how the session continues now, and whether Start fresh goes
  * with it. Absent where nothing needs saying.
@@ -202,7 +205,8 @@ export function SessionChatPanel({
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
   const closed = cancelled || continuationEnded(continuation)
   const next = nextStep(state, continuation, lotLabel)
-  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
+  const tooLong = draft.length > MAX_MESSAGE
+  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined || tooLong
 
   const retryBlocked = writesBlocked !== null || retryUnavailable !== undefined
 
@@ -214,9 +218,10 @@ export function SessionChatPanel({
   ) => {
     if (outcome === 'refused') {
       setRefused(item)
-      // Back in the box ahead of anything typed since, where it outlives this page.
-      const typed = pendingMessage(draftKey).text
-      editPending(draftKey, typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`)
+      // Back in its own lot's box ahead of anything typed since, where it outlives this page.
+      const box = chatDraftKey(storeKey, item.jobId)
+      const typed = pendingMessage(box).text
+      editPending(box, typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`)
     }
     if (outcome === 'saved') {
       setMessage(CHAT_CONFIRMATION)
@@ -319,7 +324,7 @@ export function SessionChatPanel({
         sendDisabled={closed || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}
-        maxLength={4096}
+        maxLength={MAX_MESSAGE}
       />
       {closed && draft.trim() !== '' && (
         <Paragraph>
@@ -331,6 +336,7 @@ export function SessionChatPanel({
       {!closed && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
+      {!closed && tooLong && <Small>Shorten this to {MAX_MESSAGE} characters to send it.</Small>}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
       {!closed && message && <Small role="status">{message}</Small>}
     </Panel>

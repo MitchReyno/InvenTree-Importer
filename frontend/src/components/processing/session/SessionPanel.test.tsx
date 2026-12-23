@@ -593,6 +593,13 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
   const [first, second] = chat.mock.calls
   expect(first[1]).toBe(H.job)
   expect(second).toEqual(first)
+
+  // The text is lot A's, so it waits in that lot's box, ahead of its draft.
+  expect(screen.getByLabelText('Message Research')).toHaveValue('')
+  view.rerender(panel(H.job))
+  expect(await screen.findByLabelText('Message Research')).toHaveValue(
+    'Check the reel\n\nFor lot A',
+  )
 })
 
 test('a stopped group’s drawer says Start fresh moves only this lot’s messages', async () => {
@@ -647,6 +654,25 @@ test('a refused send goes back in the box, ahead of what was typed since', async
 
   await screen.findByRole('alert')
   expect(box).toHaveValue('Check the reel label\n\nAnd the back')
+})
+
+test('text too long once a refused send is back can’t be sent until it is shortened', async () => {
+  const refused = deferred<never>()
+  const client = mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => refused.promise,
+  )
+  const box = await screen.findByLabelText('Message Research')
+  send('a'.repeat(3000))
+  await waitFor(() => expect(box).toHaveValue(''))
+  fireEvent.change(box, { target: { value: 'b'.repeat(3000) } })
+  refused.reject(new IntakeRequestError(409, 'session_not_reading'))
+
+  expect(await screen.findByText('Shorten this to 4096 characters to send it.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  fireEvent.change(box, { target: { value: 'b'.repeat(4096) } })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  expect(client.chat).toHaveBeenCalledOnce()
 })
 
 test('with every lot of its group held, the drawer says no lot can message the session, and nothing else', async () => {
