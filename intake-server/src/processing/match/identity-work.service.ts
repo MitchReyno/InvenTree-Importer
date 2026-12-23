@@ -25,7 +25,9 @@ import {
   amendedFields,
   amendmentKind,
   identifiedLabel,
+  identityFull,
   identityKeys,
+  MAX_AMENDMENTS,
   identityProposals,
   mergeIdentity,
   operatorFields,
@@ -34,8 +36,7 @@ import {
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { MAX_MATCH_KEYS } from '@invimport/contracts'
-import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
+import { operatorKeys, noteKeys, searchable } from './keys.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
@@ -45,8 +46,7 @@ import {
   currentBinding,
   decodeIdentity,
   lockMatch,
-  requestKeysDigest,
-  keysDigest,
+  operatorKeysOf,
   requestSearch,
   sameBinding,
   type MatchRow,
@@ -70,13 +70,6 @@ import {
 import { updateQuestionBinding } from './questions.repository.ts'
 import { updateMatchAsked } from './match.repository.ts'
 
-/** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
-const MAX_IDENTITY_PROPOSALS = 32
-/**
- * Amendments a lot's identity takes in: successors pin Examine's identity and every amendment,
- * and an input pins at most 16 proposals.
- */
-const MAX_AMENDMENTS = 15
 /** Pending work the writer loop applies per pass, oldest first. */
 export const IDENTITY_WORK_LIMIT = 10
 
@@ -85,8 +78,6 @@ type Settlement = 'merged' | 'question' | 'superseded' | 'ignored'
 
 /** The session publishing the work, as the tool handler knows it. */
 interface Publisher {
-  /** The batch as the publication's capture lock read it, for an operator lot's identifiers. */
-  snapshot: CaptureSnapshotDto
   batchId: string
   lineageId: string
   attemptId: string
@@ -156,6 +147,21 @@ export async function recordIdentityWork(
       'Match has not searched this lot yet; read your inbox and retry.',
     )
   }
+  const identity = decodeIdentity(row)
+  const operator = await operatorKeysOf(client, lotId, identity)
+  const proposals = await identityProposals(client, identity)
+  // Counted past the search's bound, so a key that wouldn't fit is refused, not cut short.
+  const held = identityKeys(proposals, operator, Number.POSITIVE_INFINITY)
+  if (proposal.schema_version === 'research-identity/1') {
+    proposals.amendments.push({ id: proposalId, value: proposal })
+  } else if (proposal.schema_version === 'research/1') {
+    proposals.notes.push({ id: proposalId, value: proposal })
+  }
+  const carried = identityKeys(proposals, operator, Number.POSITIVE_INFINITY)
+  // Notes only add keys: one that adds none changes nothing in the lot's identity.
+  if (kind === 'note' && carried.length === held.length) {
+    return
+  }
   const pending = await pendingWork(client, lotId)
   if (pending) {
     throw new ToolRefusal(
@@ -163,24 +169,9 @@ export async function recordIdentityWork(
       `Your earlier proposal ${pending} for this lot is still being applied. Wait for the revision that names its identity revision, then publish again.`,
     )
   }
-  const amendments = decodeIdentity(row).amendments?.length ?? 0
-  if (kind === 'amendment' && amendments >= MAX_AMENDMENTS) {
-    throw new ToolRefusal(
-      'capacity_reached',
-      "This lot's identity already holds as many amendments as it can; publish research/1 instead.",
-    )
-  }
-  // Every strong key must reach the search: an update past the bound is refused, not cut short.
-  const identity = decodeIdentity(row)
-  const next =
-    kind === 'amendment' ? withAmendment(identity, proposalId) : withNote(identity, proposalId)
-  const operator = await operatorKeysOf(client, publisher.snapshot, row, identity)
-  const strong = (await strongKeysOf(client, next, proposal, proposalId, operator)).length
-  if (strong > MAX_MATCH_KEYS) {
-    throw new ToolRefusal(
-      'capacity_reached',
-      `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Publish fewer aliases or notes.`,
-    )
+  const full = identityFull(identity, kind, carried)
+  if (full) {
+    throw new ToolRefusal('capacity_reached', full)
   }
   // Nothing it rests on was published under an outcome or identity the lot has moved on from.
   const relied = proposal.relies_on.sources.flatMap((source) =>
@@ -233,33 +224,6 @@ export async function recordIdentityWork(
   })
 }
 
-/**
- * The strong keys an identity with this proposal added would search with, the proposal read
- * from what is being published (it isn't committed yet, so it is substituted for its id).
- */
-async function strongKeysOf(
-  client: PoolClient,
-  identity: MatchIdentityDto,
-  proposal: RetainedSessionProposalDto,
-  proposalId: string,
-  operatorKeys: readonly MatchKeyDto[],
-) {
-  const without: MatchIdentityDto = {
-    ...identity,
-    ...(identity.amendments
-      ? { amendments: identity.amendments.filter((id) => id !== proposalId) }
-      : {}),
-    ...(identity.notes ? { notes: identity.notes.filter((id) => id !== proposalId) } : {}),
-  }
-  const proposals = await identityProposals(client, without)
-  if (proposal.schema_version === 'research-identity/1') {
-    proposals.amendments.push({ id: proposalId, value: proposal })
-  } else if (proposal.schema_version === 'research/1') {
-    proposals.notes.push({ id: proposalId, value: proposal })
-  }
-  return identityKeys(proposals, operatorKeys, Number.POSITIVE_INFINITY).filter(strongKey)
-}
-
 async function settleWork(
   client: PoolClient,
   work: WorkRow,
@@ -283,23 +247,6 @@ async function proposalOf(client: PoolClient, proposalId: string) {
     throw new Error('identity_work_proposal_corrupt')
   }
   return strictJson(found.value_bytes.toString('utf8'))
-}
-
-/** The operator's confirmed identifiers, for a lot whose identity is theirs. */
-async function operatorKeysOf(
-  client: PoolClient,
-  snapshot: CaptureSnapshotDto,
-  row: MatchRow,
-  identity: MatchIdentityDto,
-) {
-  if (
-    identity.kind !== 'operator' ||
-    (await requestKeysDigest(client, row.lotId, row.searchGeneration))?.equals(keysDigest([]))
-  ) {
-    return []
-  }
-  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-  return lot ? operatorKeys(snapshot, lot) : []
 }
 
 /**
@@ -468,7 +415,7 @@ async function applyAmendment(
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const operator = await operatorKeysOf(client, snapshot, row, identity)
+  const operator = await operatorKeysOf(client, row.lotId, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
   // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
   // the identity's origin and whatever earlier amendments merged over them.
@@ -543,11 +490,12 @@ async function stillBuildsOn(client: PoolClient, row: MatchRow, work: WorkRow) {
   if (!sameBinding(binding, row.binding) || !sameBinding(binding, work.binding)) {
     return false
   }
-  // The work itself, and everything the identity rests on, must still be current: a note it
-  // cites replaced since it was published makes it stale, as for any `/7` output.
+  // What the lot is must still be current, an amendment itself included: a note it cites replaced
+  // since makes it stale. A match note's keys stand when its own output goes stale, as they do
+  // once merged.
   const current = await pinnedIdentityCurrent(client, [
     ...pinsOf(decodeIdentity(row)),
-    work.proposalId,
+    ...(work.kind === 'amendment' ? [work.proposalId] : []),
   ])
   return current && !(await reliesOnMovedOutcome(client, [work.proposalId]))
 }
@@ -608,7 +556,7 @@ export async function applyIdentityWork(
   const outcome =
     work.kind === 'amendment'
       ? await applyAmendmentValue(client, config, snapshot, row, work, value)
-      : await applyNote(client, snapshot, row, work, value)
+      : await applyNote(client, row, work, value)
   if (outcome.settlement === 'merged' && outcome.revision !== work.baseRevision) {
     const amendment = value as ResearchIdentityV1Dto
     const fields = amendedFields(amendment)
@@ -675,22 +623,20 @@ async function applyAmendmentValue(
  */
 async function applyNote(
   client: PoolClient,
-  snapshot: CaptureSnapshotDto,
   row: MatchRow,
   work: WorkRow,
   value: unknown,
 ): Promise<{ settlement: Settlement; revision: bigint; label?: string; questionId?: string }> {
   validate('ResearchV1', value)
   const identity = decodeIdentity(row)
-  const awaitingAmendment = row.state === 'identifying' && !identity.amendments?.length
-  if (awaitingAmendment || (identity.notes?.length ?? 0) >= MAX_IDENTITY_PROPOSALS) {
+  if (row.state === 'identifying' && !identity.amendments?.length) {
     return { settlement: 'ignored', revision: row.identityRevision }
   }
   const noted = withNote(identity, work.proposalId)
   const { keys, coreKeys } = await searchKeysOf(
     client,
     noted,
-    await operatorKeysOf(client, snapshot, row, identity),
+    await operatorKeysOf(client, row.lotId, identity),
   )
   const added = noteKeys((value as ResearchV1Dto).match_notes, undefined)
   if (!added.length) {

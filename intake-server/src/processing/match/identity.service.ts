@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import {
+  MAX_MATCH_KEYS,
   validate,
   type ExamineIdentityV2Dto,
   type MatchIdentityDto,
@@ -18,9 +19,17 @@ import {
   keyText,
   mpnKey,
   noteKeys,
+  strongKey,
 } from './keys.ts'
 import { proposalValueBytes } from '#/processing/reads.service.ts'
 
+/** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
+const MAX_NOTED = 32
+/**
+ * Amendments a lot's identity takes in: successors pin Examine's identity and every amendment,
+ * and an input pins at most 16 proposals.
+ */
+export const MAX_AMENDMENTS = 15
 /** Most merged fields a Match read carries, as its contract bounds them. */
 const MAX_MERGED_FIELDS = 64
 /** Aliases a label names after the part number. */
@@ -347,6 +356,27 @@ export function identifiedLabel(fields: readonly MergedIdentityFieldDto[]) {
   const words = [mpn, ...(maker ? [companyWords(maker).join(' ')] : [])].filter(Boolean)
   const label = aliases.length ? `${words.join(' ')} (${aliases.join(', ')})` : words.join(' ')
   return [...label].slice(0, LABEL_MAX_CHARACTERS).join('')
+}
+
+/**
+ * Why an identity can't take in one more proposal, as the publishing session is told: its
+ * proposals or its strong keys would pass their bound. `carried` is every key it would then give.
+ */
+export function identityFull(
+  identity: MatchIdentityDto,
+  kind: 'amendment' | 'note',
+  carried: readonly MatchKeyDto[],
+) {
+  if (kind === 'amendment' && (identity.amendments?.length ?? 0) >= MAX_AMENDMENTS) {
+    return "This lot's identity already holds as many amendments as it can; publish research/1 instead."
+  }
+  if (kind === 'note' && (identity.notes?.length ?? 0) >= MAX_NOTED) {
+    return "This lot's identity already holds as many match notes as it can. Publish again without the match notes that add an identifier."
+  }
+  const strong = carried.filter(strongKey).length
+  return strong > MAX_MATCH_KEYS
+    ? `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Earlier ones stay, so publish fewer new aliases or notes.`
+    : undefined
 }
 
 /** An identity with one more applied amendment. */
