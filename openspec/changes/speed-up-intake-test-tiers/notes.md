@@ -264,3 +264,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Finding 1 (blocking) — Examine proposals cited `obsSource` in value-level `sources` without declaring `{ ...obsSource, revision: '1' }` in `relies_on.sources` (`brief.service.test.ts:295,302`):**
   - **Fix:** Added `{ ...obsSource, revision: '1' }` to both `relies_on.sources` arrays.
 - **Pre-round-5 impact check:** Verified `brief.service.test.ts` (4/4), `typecheck:intake`, and `remark`.
+
+### Round 5 — Codex (`gpt-6.2-sol`) on `599327ca0` (2026-12-23T22:23+11:00)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Round 4 finding verified fixed; no new findings within scope and bar.
