@@ -310,6 +310,30 @@ test('an input the session has not read says so, and an app notice is marked as 
   expect(list).toHaveTextContent('Not read yet')
 })
 
+test('a revision expands to whose change it was, from the notice’s own source', async () => {
+  const reason = 'Match settled the lot; carry on with it.'
+  show([
+    input(
+      2,
+      2,
+      {
+        kind: 'revision',
+        fields: ['identity'],
+        reason,
+        revision_source: { kind: 'match' },
+        change_kinds: ['match'],
+      },
+      { who: 'app', summary: `Revision: ${reason}` },
+    ),
+  ])
+  const details = await expand(`Revision: ${reason}`)
+
+  expect(details).toHaveTextContent(
+    `The app told the session about Match’s change (Match outcome): ${reason}`,
+  )
+  expect(details).not.toHaveTextContent('your')
+})
+
 test('a photo view expands to the recut region with its delivered size, linking to Capture', async () => {
   setDebugMode(true)
   // The drawer folds photo views; the session page renders each one.

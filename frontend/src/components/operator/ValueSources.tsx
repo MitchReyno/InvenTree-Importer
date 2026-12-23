@@ -1,12 +1,11 @@
 import styled from 'styled-components'
 import type { RecordSourceEntryDto, RecordSourcesDto } from '@invimport/contracts'
-import { PhotoStage } from '#/components/ui'
 import { WebPageLink } from '#/components/processing/WebPageLink'
-import { observationCrop } from '#/media/types'
 import { batchHref } from '#/navigation/batch-route'
 import type { KnownSources } from '#/operator/value-evidence'
 import { STEP_LABELS } from '#/records/model'
-import { color, radius, space, type } from '#/theme/generated/tokens'
+import { color, space, type } from '#/theme/generated/tokens'
+import { ObservationSource } from './ObservationSource'
 
 const stepLabel = (step: string) => STEP_LABELS[step] ?? step
 
@@ -15,43 +14,17 @@ type EntryProps = { known: KnownSources; entry: RecordSourceEntryDto }
 /** One source: its kind, then what it is, linked to where the operator can see it. */
 function SourceEntry({ known, entry }: EntryProps) {
   switch (entry.kind) {
-    case 'observation': {
-      const observation = known.observations.find(
-        (item) => item.id === entry.evidence_observation_id,
-      )
-      // A reading corrected or moved since it was cited is not what the value relied on.
-      const changed = observation && observation.revision !== entry.revision
+    case 'observation':
       return (
         <Item>
           <Kind>Observation</Kind>
-          {observation && changed ? (
-            <Observed>
-              <Gone>Changed since; now reads</Gone>
-              <a href={batchHref(known.batchId, { tab: 'processing', step: 'examine' })}>
-                {observation.words}
-              </a>
-            </Observed>
-          ) : observation ? (
-            <Observed>
-              {observation.crop && (
-                <Crop>
-                  <PhotoStage
-                    image={{ src: observationCrop(known.batchId, observation.id) }}
-                    alt={`Crop of the observation: ${observation.words}`}
-                    fit="contain"
-                  />
-                </Crop>
-              )}
-              <a href={batchHref(known.batchId, { tab: 'processing', step: 'examine' })}>
-                {observation.words}
-              </a>
-            </Observed>
-          ) : (
-            <Gone>No longer in the batch</Gone>
-          )}
+          <ObservationSource
+            known={known}
+            observationId={entry.evidence_observation_id}
+            revision={entry.revision}
+          />
         </Item>
       )
-    }
     // TODO(#1110): two versions of one file read alike and open the same file.
     case 'photo':
     case 'document':
@@ -184,23 +157,6 @@ const Item = styled.li`
 
 const Kind = styled.span`
   color: ${color.muted};
-`
-
-const Observed = styled.span`
-  display: flex;
-  align-items: center;
-  gap: ${space[3]};
-  min-width: 0;
-`
-
-const Crop = styled.span`
-  display: block;
-  flex: none;
-  width: 48px;
-  height: 36px;
-  overflow: hidden;
-  border-radius: ${radius.sm};
-  background: ${color.photoStage};
 `
 
 const Gone = styled.span`
