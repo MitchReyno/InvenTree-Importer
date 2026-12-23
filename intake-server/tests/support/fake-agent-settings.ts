@@ -187,6 +187,7 @@ export async function fakeAgentSettings(added: Tables = {}, routes: readonly Rou
       agent_settings: SCOPE,
       agent_provider_settings: [...SCOPE, 'provider'],
       agent_settings_save_receipt: ['save_id'],
+      idempotency_record: ['actor_id', 'action', 'resource_key', 'key'],
     },
     defaults: (table) => (table === 'agent_settings' ? SETTINGS_DEFAULTS : {}),
   })
