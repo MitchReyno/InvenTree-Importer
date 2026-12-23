@@ -104,13 +104,17 @@ const treeNodes = [
   }),
 ]
 
+const OWNED: ApprovalTarget = { writes: 'owned_test', label: null, writer: null }
+const DESTINATION_WAIT = /Approval waits until the connection check says where approvals write/
+
 function setup(
   options: {
     shown?: ManualPreviewDto | null
     current?: ManualPreviewDto[]
     tree?: PreparationNodeDto[] | null
     complete?: boolean
-    writesTo?: ApprovalTarget
+    /** Null while the connection read has not said where approvals write. */
+    writesTo?: ApprovalTarget | null
   } = {},
 ) {
   const shown = options.shown === undefined ? preview(lots) : options.shown
@@ -132,7 +136,7 @@ function setup(
     prepareLots,
     approve,
     readTree,
-    writesTo: options.writesTo ?? { writes: 'owned_test' as const, label: null, writer: null },
+    writesTo: options.writesTo === undefined ? OWNED : (options.writesTo ?? undefined),
   }
   const view = render(<ReadyToAdd {...props} />)
   return { ...view, props, prepareLots, approve }
@@ -153,6 +157,32 @@ describe('ReadyToAdd', () => {
     const footer = screen.getByRole('region', { name: 'Approve' })
     await waitFor(() => expect(footer).toHaveTextContent('3 new · 1 update'))
     expect(footer).not.toHaveTextContent(/Test InvenTree|owned test/)
+  })
+
+  it('waits to approve until it knows where approvals write, and says so', async () => {
+    const user = userEvent.setup()
+    const { props, rerender, approve } = setup({ writesTo: null })
+    // The full list has been read, so only the unknown destination holds approval.
+    expect(await screen.findByRole('button', { name: 'Tree' })).toBeVisible()
+    const waiting = screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' })
+    expect(waiting).toBeDisabled()
+    expect(screen.getByText(DESTINATION_WAIT)).toBeVisible()
+    await user.click(waiting)
+    expect(approve).not.toHaveBeenCalled()
+
+    rerender(
+      <ReadyToAdd
+        {...props}
+        writesTo={{ writes: 'designated_server', label: 'Workshop InvenTree', writer: 'writer' }}
+      />,
+    )
+    const ready = screen.getByRole('button', {
+      name: 'Approve 3 lots and add to Workshop InvenTree',
+    })
+    expect(ready).toBeEnabled()
+    expect(screen.queryByText(DESTINATION_WAIT)).not.toBeInTheDocument()
+    await user.click(ready)
+    expect(approve).toHaveBeenCalledTimes(1)
   })
 
   it('lists each lot as a row with its thumbnail and what it adds', () => {

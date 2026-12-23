@@ -332,7 +332,6 @@ frontend/src/forms/DescribedInput.tsx unit-test
 frontend/src/forms/InlineEdit.tsx unit-test
 frontend/src/forms/OptionRow.tsx unit-test
 frontend/src/forms/SearchablePicker.tsx unit-test
-frontend/src/header/approval-target.ts unit-test
 frontend/src/header/useCachedBatchReads.ts unit-test
 frontend/src/header/useHeaderObservations.ts unit-test
 frontend/src/header/useTargetNavigation.ts unit-test
