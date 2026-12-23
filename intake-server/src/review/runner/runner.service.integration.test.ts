@@ -2,22 +2,31 @@ import type { Pool } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { manualFixture } from '#test/support/manual.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
 import {
   attemptDispatch,
+  chooseLink,
   dispatchRow,
+  dispatchRows,
   guardHolder,
   hostClaimed,
+  linkDispatch,
+  linkEffect,
   readRun,
   recoveryDispatch,
   requestCancel,
+  selectedRecoveries,
   sentSince,
   startedDispatch,
   writer,
+  type Fixture,
+  type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
 import { attemptManualDispatch, settleRevokedDispatches } from './runner.service.ts'
 import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
 import { lockTarget } from '#/execution/cutover-policy.service.ts'
+import { ExternalGate } from '#/execution/ownership.service.ts'
 import { settlesWithin } from '@invimport/test-kit/owned'
 
 useSystemClock()
@@ -34,6 +43,18 @@ async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   throw new Error(`fewer than ${count} lock waits`)
+}
+
+const LINK_CHOICES = ['resend_link', 'settle_without_link'] as const
+
+/** The run's newest dispatch as stored. */
+async function newestRow(fixture: Fixture, runId: string) {
+  return (await dispatchRows(fixture, runId)).at(-1)
+}
+
+/** The dispatch, counting only what the fake serves from now on. */
+async function servedFromNow(fixture: Fixture, dispatch: StartedDispatch) {
+  return { ...dispatch, served: (await fixture.fake.records()).length }
 }
 
 // The runner's attempts that launch nothing: waits, a cancel while waiting, inspection of a claimed
@@ -425,6 +446,139 @@ describe('runner.service', () => {
         switcher.release()
       }
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a chosen link resend or settle waits for the writer, then is claimed', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      for (const choice of LINK_CHOICES) {
+        const dispatch = await linkDispatch(fixture, choice)
+        assert.deepEqual(
+          await attemptDispatch(fixture, dispatch, writer('writer_identity_changed')),
+          { kind: 'waiting', reason: 'writer_identity_changed' },
+          choice,
+        )
+        assert.deepEqual(await newestRow(fixture, dispatch.runId), {
+          state: 'queued',
+          safe_code: 'writer_identity_changed',
+        })
+        // Another writer's host claim refuses the launch, so the claim shows with no child started.
+        const held = await new ExternalGate(fixture.gateRoot).claim()
+        try {
+          await expect(attemptDispatch(fixture, dispatch, writer('ok'))).rejects.toThrow(
+            'apply_interrupted_inspect_original_run',
+          )
+        } finally {
+          await held.releaseAfterReap()
+        }
+        assert.deepEqual(
+          await newestRow(fixture, dispatch.runId),
+          { state: 'interrupted', safe_code: 'original_run_inspection_required' },
+          choice,
+        )
+        // Nothing was sent, so the run still offers the same choice and holds its source.
+        assert.deepEqual(await sentSince(fixture, dispatch), [])
+        assert.strictEqual((await linkEffect(fixture, dispatch.runId)).recovery_action, choice)
+        assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a cancelled link resend or settle is settled unsent, and the run offers it again', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      for (const choice of LINK_CHOICES) {
+        const dispatch = await linkDispatch(fixture, choice)
+        await requestCancel(fixture, dispatch.runId)
+        assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+        assert.deepEqual(
+          await newestRow(fixture, dispatch.runId),
+          { state: 'finished', safe_code: 'dispatch_cancelled' },
+          choice,
+        )
+        assert.strictEqual((await readRun(fixture, dispatch.runId)).state, 'recovery_required')
+        assert.strictEqual((await linkEffect(fixture, dispatch.runId)).recovery_action, choice)
+        // The link is still unknown, so nothing may be added from this source yet.
+        assert.strictEqual(await guardHolder(fixture, dispatch.runId), 1)
+        assert.deepEqual(await sentSince(fixture, dispatch), [])
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a link settle the run no longer offers is settled, not left queued', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      const cases = [
+        { fault: '', state: 'settled_incomplete', offered: null, held: 0 },
+        { fault: 'scan_unreadable', state: 'recovery_required', offered: 'verify_effect', held: 1 },
+      ]
+      for (const { fault, state, offered, held } of cases) {
+        // A runner killed with its apply child mid-scan: the next one only inspects the claim, and
+        // the operator chooses the settle again before that child's scan is recorded.
+        const killed = await linkDispatch(fixture, 'settle_without_link')
+        await fixture.db.pool.query(
+          "UPDATE manual_dispatch SET state='running' WHERE run_id=$1 AND state='queued'",
+          [killed.runId],
+        )
+        await attemptDispatch(fixture, killed, writer('ok'))
+        const again = await chooseLink(fixture, killed.runId, 'settle_without_link')
+        await fixture.fake.fault(fault)
+        await applyInProcess(fixture, killed.runId, { recoveryIds: selectedRecoveries(killed) })
+        await fixture.fake.fault('')
+        // The child ended before its own release of the source.
+        await fixture.db.pool.query(
+          `UPDATE executor_guard g SET active_run=r.id FROM executor_run r
+            WHERE r.id=$1 AND g.target_id=r.target_id AND g.original_key=r.original_key`,
+          [killed.runId],
+        )
+        const dispatch = await servedFromNow(fixture, again)
+        // Whatever the writer check says: nothing will be sent for it.
+        const attempt = await attemptDispatch(fixture, dispatch, writer('writer_identity_changed'))
+        assert.strictEqual(attempt.kind, 'decided', state)
+        assert.deepEqual(await newestRow(fixture, killed.runId), {
+          state: 'finished',
+          safe_code: 'dispatch_not_offered',
+        })
+        assert.strictEqual((await readRun(fixture, killed.runId)).state, state)
+        assert.strictEqual((await linkEffect(fixture, killed.runId)).recovery_action, offered)
+        assert.strictEqual(await guardHolder(fixture, killed.runId), held)
+        assert.deepEqual(await sentSince(fixture, dispatch), [])
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  // No sequence of the app's own steps reaches this; it is the gate's safe default.
+  test('a queued start whose run already has a result is settled, not left queued', async () => {
+    const fixture = await manualFixture({ media: true, fourth: true })
+    try {
+      const cases = [
+        { fault: '', state: 'settled_complete', held: 0 },
+        { fault: 'link_deferred', state: 'recovery_required', held: 1 },
+      ]
+      for (const { fault, state, held } of cases) {
+        const started = await startedDispatch(fixture)
+        await fixture.fake.fault(fault)
+        await applyInProcess(fixture, started.runId)
+        await fixture.fake.fault('')
+        const dispatch = await servedFromNow(fixture, started)
+        assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+        assert.deepEqual(await dispatchRow(fixture, started.runId), {
+          state: 'finished',
+          safe_code: 'dispatch_not_offered',
+        })
+        assert.strictEqual((await readRun(fixture, started.runId)).state, state)
+        assert.strictEqual(await guardHolder(fixture, started.runId), held)
+        assert.deepEqual(await sentSince(fixture, dispatch), [])
+      }
     } finally {
       await fixture.dispose()
     }
