@@ -217,6 +217,7 @@ CI fails while a `TODO(#n)` names an issue that is closed, missing, or not label
 Only the pull request that delivers the fix uses a closing keyword: `fix`, `close` or `resolve` in any form or case (`fixes`, `closed`, `Resolves`), with or without a colon, before `#n`, `owner/repo#n` or an issue URL.
 GitHub closes the issue on merge when the keyword is in the PR body (outside code blocks) or in a commit message that lands on `main`, even in a sentence about future work.
 This repository's squash merges use the PR title as the commit title, so the title counts too. A plan, docs or partial PR writes `Planned fix for #n` or `Related: #n` instead.
+When docs alone fix the issue, write `Related: #n` and close it by hand after the merge (`gh issue close <n>`), because CI rejects a closing keyword on a docs-only PR.
 `Planned fix: #n` is itself a closing keyword. CI enforces this on pull requests; see [Checks](#checks).
 
 The check looks at the issues as they are now, not at a copy stored in the commit. A branch that still has a `TODO(#n)` after that issue was closed fails until the TODO is removed.
