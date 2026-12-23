@@ -1032,7 +1032,8 @@ describe('shared-vm-raw-output', () => {
     })
     const frames = new Frames(socket)
     // No read is waiting: without the reader's own listener this would be an uncaught error.
-    socket.emit('error', new Error('reset by peer'))
-    await expect(frames.read()).rejects.toThrow(/reset by peer/)
+    const reset = new Error('reset by peer')
+    socket.emit('error', reset)
+    await expect(frames.read()).rejects.toMatchObject({ code: 'runner_disconnected', cause: reset })
   })
 })

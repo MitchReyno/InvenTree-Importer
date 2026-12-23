@@ -1,5 +1,6 @@
 // Length-prefixed, sequential messages. Reject the declared length before allocating a frame.
 import type { Duplex } from 'node:stream'
+import { IntakeError } from '#/errors/intake-error.ts'
 
 // An authorized 8 MiB image expands to 10.7 MiB in base64, plus MCP metadata.
 export const evidenceReplyLimit = 12 * 1024 * 1024
@@ -21,7 +22,36 @@ export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'previ
 }
 
 export const protocol = 'bench-vm-turn/1'
-// TODO(#442): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
+
+/**
+ * How a frame or its connection failed: a frame or bounded body over its limit, bytes that aren't
+ * a frame, a peer gone part-way through a frame, and a peer gone between frames.
+ */
+export type FrameFault =
+  'runner_frame_limit' | 'invalid_runner_frame' | 'runner_frame_truncated' | 'runner_disconnected'
+
+/**
+ * A failed frame, named by a fixed code. A frame over its limit also carries the limit and the
+ * size, for a body the size read when it was refused. No byte of the frame is ever kept.
+ */
+export class RunnerFrameError extends IntakeError {
+  constructor(
+    readonly code: FrameFault,
+    options?: ErrorOptions & { size?: { limitBytes: number; sizeBytes: number } },
+  ) {
+    const size = options?.size
+    super(code, {
+      ...(options?.cause === undefined ? {} : { cause: options.cause }),
+      ...(size ? { context: { limit_bytes: size.limitBytes, size_bytes: size.sizeBytes } } : {}),
+    })
+  }
+
+  /** The peer went away, rather than one side refusing what the other sent. */
+  get connectionLost() {
+    return this.code === 'runner_disconnected' || this.code === 'runner_frame_truncated'
+  }
+}
+
 export class Frames {
   /** The socket's error, kept from when it happened until a read reports it. */
   private failure: Error | undefined
@@ -37,9 +67,10 @@ export class Frames {
   /**
    * Exactly `size` bytes, taken from the socket's buffer no more than are needed, so bytes past
    * this frame, such as a trailer's, stay unread there until their own read. `beforeCopy` runs
-   * before each piece is taken, so a caller can pace the copying.
+   * before each piece is taken, so a caller can pace the copying. `begun` says the frame's header
+   * was already read, so a peer that goes now cut the frame.
    */
-  private async bytes(size: number, beforeCopy?: () => Promise<void>) {
+  private async bytes(size: number, begun: boolean, beforeCopy?: () => Promise<void>) {
     const result = Buffer.allocUnsafe(size)
     let offset = 0
     while (offset < size) {
@@ -54,18 +85,21 @@ export class Frames {
         offset += piece.length
         continue
       }
-      await this.readable()
+      await this.readable(begun || offset > 0)
     }
     return result
   }
 
   /** Resolves when more bytes may be read; rejects when the socket has ended, closed or failed. */
-  private readable() {
+  private readable(midFrame: boolean) {
+    const gone = (cause?: Error) =>
+      new RunnerFrameError(midFrame ? 'runner_frame_truncated' : 'runner_disconnected', { cause })
+
     if (this.failure) {
-      return Promise.reject(this.failure)
+      return Promise.reject(gone(this.failure))
     }
     if (this.socket.readableEnded || this.socket.destroyed) {
-      return Promise.reject(new Error('runner_disconnected'))
+      return Promise.reject(gone(this.socket.errored ?? undefined))
     }
     return new Promise<void>((resolve, reject) => {
       const cleanup = () => {
@@ -82,12 +116,12 @@ export class Frames {
 
       const onEnd = () => {
         cleanup()
-        reject(new Error('runner_disconnected'))
+        reject(gone())
       }
 
       const onError = (error: Error) => {
         cleanup()
-        reject(error)
+        reject(gone(error))
       }
 
       this.socket.on('readable', onReadable)
@@ -99,11 +133,14 @@ export class Frames {
 
   /** One frame's bytes, unparsed, for a caller that parses them when it chooses. */
   async readBytes(maxBytes = limit, beforeCopy?: () => Promise<void>): Promise<Buffer> {
-    const size = (await this.bytes(4, beforeCopy)).readUInt32BE()
-    if (size === 0 || size > maxBytes) {
-      throw new Error('invalid_runner_frame')
+    const size = (await this.bytes(4, false, beforeCopy)).readUInt32BE()
+    if (size === 0) {
+      throw new RunnerFrameError('invalid_runner_frame')
     }
-    return this.bytes(size, beforeCopy)
+    if (size > maxBytes) {
+      throw overLimit(maxBytes, size)
+    }
+    return this.bytes(size, true, beforeCopy)
   }
 
   async read(maxBytes = limit): Promise<Record<string, unknown>> {
@@ -117,25 +154,38 @@ export class Frames {
   /** Sends a frame already serialized, so a caller that checked these bytes sends them. */
   async sendBytes(data: Buffer, maxBytes = limit) {
     if (data.length > maxBytes) {
-      throw new Error('runner_frame_limit')
+      throw overLimit(maxBytes, data.length)
     }
     const header = Buffer.allocUnsafe(4)
     header.writeUInt32BE(data.length)
     await new Promise<void>((resolve, reject) =>
       this.socket.write(Buffer.concat([header, data]), (error) =>
-        error ? reject(error) : resolve(),
+        error ? reject(new RunnerFrameError('runner_disconnected', { cause: error })) : resolve(),
       ),
     )
   }
 }
 
+function overLimit(limitBytes: number, sizeBytes: number) {
+  return new RunnerFrameError('runner_frame_limit', { size: { limitBytes, sizeBytes } })
+}
+
 /** A frame's bytes as the object they must hold. */
 export function parseFrame(bytes: Buffer): Record<string, unknown> {
-  const value = JSON.parse(bytes.toString('utf8'))
+  const value = parsedJson(bytes)
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('invalid_runner_frame')
+    throw new RunnerFrameError('invalid_runner_frame')
   }
-  return value
+  return value as Record<string, unknown>
+}
+
+/** The bytes' JSON value, or undefined: a `SyntaxError` quotes the frame, so none is kept. */
+function parsedJson(bytes: Buffer): unknown {
+  try {
+    return JSON.parse(bytes.toString('utf8'))
+  } catch {
+    return undefined
+  }
 }
 
 export async function readBounded(stream: AsyncIterable<Uint8Array>, maxBytes = limit / 2) {
@@ -144,7 +194,7 @@ export async function readBounded(stream: AsyncIterable<Uint8Array>, maxBytes = 
   for await (const chunk of stream) {
     size += chunk.length
     if (size > maxBytes) {
-      throw new Error('runner_frame_limit')
+      throw overLimit(maxBytes, size)
     }
     chunks.push(chunk)
   }
