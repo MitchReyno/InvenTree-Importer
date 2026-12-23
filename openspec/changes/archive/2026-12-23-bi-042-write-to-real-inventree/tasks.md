@@ -87,7 +87,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 1.7 Check the two suspected CLI defects (dotted attachment `model_type` in `backend/src/invimport/execution/stock_evidence.py`, and `received` on order lines) against the recorded behaviour. File a `known-issue` for each one confirmed, per `docs/KNOWN_ISSUES.md`, and list them in the PR body.
 
-- [ ] 1.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 1.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 2. Designated profile and manifest gating
 
@@ -200,7 +200,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 4.4 Refactor shared fake helpers and verify the `/1`–`/3` tests unchanged.
 
-- [ ] 4.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 4.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 5. `bench-effects-plan/4` execution
 
@@ -261,7 +261,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 5.6 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/4` section.
 
-- [ ] 5.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 5.7 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 6. Mock on `/4`
 
@@ -279,7 +279,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - Prerequisites: task 5.
 
-- Acceptance: "Owned fake moves to the fourth version"; the existing `/2`→`/3` cutover scenarios still pass.
+- Acceptance: "Owned fake on the current version"; the existing `/2`→`/3` cutover scenarios still pass.
 
 - TDD approach: RED with a dev state test that accepts `/4` and fails a `/3` capability, a setup process test (a new namespace lands on `/4` and its fake answers the reader token as 1.5.0) and the launcher's API-environment test. GREEN by moving setup, state, fake and launcher to `/4`.
 
@@ -295,7 +295,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 6.4 Record what removing the remaining cutover machinery would take in `notes.md`, as a candidate follow-up.
 
-- [ ] 6.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 6.5 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 7. Writable local profile, readiness and labels
 
@@ -333,7 +333,7 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 7.5 Update `docs/development.md` (writable local profile, external designation) and `frontend/ARCHITECTURE.md` if labels move.
 
-- [ ] 7.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 7.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 8. Local qualification and documentation
 
@@ -370,11 +370,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - [x] 8.3 Run the crash-between-create-and-link case and its recovery; confirm one stock item with one linked key.
 
-- [ ] 8.4 Attach the evidence to the PR in a collapsed section.
+- [x] 8.4 Attach the evidence to the PR in a collapsed section.
 
 - [x] 8.5 Update the architecture documents, keeping qualified and unqualified behaviour distinct.
 
-- [ ] 8.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 8.6 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 9. Sync specs and archive
 
@@ -386,11 +386,11 @@ PR-B and PR-C can proceed in parallel after PR-A.
 
 - Verification: `pnpm openspec:overlap --change bi-042-write-to-real-inventree`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
-- [ ] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [x] 9.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
-- [ ] 9.2 Rebase the MODIFIED blocks onto the current main specs if BI-022's sync changed them, run `pnpm openspec:overlap --change bi-042-write-to-real-inventree`, then sync the delta specs into the main specs. Edit the `inventory-target-protection` Purpose by hand, since a sync doesn't change it: it must no longer say only owned fakes are writable.
+- [x] 9.2 Rebase the MODIFIED blocks onto the current main specs if BI-022's sync changed them, run `pnpm openspec:overlap --change bi-042-write-to-real-inventree`, then sync the delta specs into the main specs. Edit the `inventory-target-protection` Purpose by hand, since a sync doesn't change it: it must no longer say only owned fakes are writable.
 
-- [ ] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
+- [x] 9.3 Record the final open items in `notes.md`, archive the change and repair active links to the archive.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

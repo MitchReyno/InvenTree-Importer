@@ -184,7 +184,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 ## 11. Effects cutover and activation
 
 - PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: batches and the cutover tables.
-- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays.
+- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes \#1250, whose cause goes with the switch.
 - Invariants and traps: design D8.
 - Spec obligations: writes the "Apply single physical writer" delta; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 

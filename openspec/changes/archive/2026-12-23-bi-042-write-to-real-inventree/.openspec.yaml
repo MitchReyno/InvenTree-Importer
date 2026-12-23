@@ -5,18 +5,12 @@ x-planning:
   type: Feature
   priority: Unassessed
   size: XL
-  decision: In progress
+  decision: Done
   conditions: "BI-009 (Done) supplies the local InvenTree. BI-022 PR-G2c
     (activation, which switches on the `/3` effects deployment) before PR-E, and
     BI-022's archive (its PR-Z) before this change syncs, because both modify
     the same requirements. Any external write needs Mitch's go-ahead at the
     time. Related: BI-043, BI-005."
-  evidence: "In progress. The plan merged in #587. PR-A (InvenTree 1.5.0
-    recordings) merged in #596. PR-B (designated profile and designation) merged
-    in #608. PR-C (the fake follows InvenTree 1.5.0) merged in #613. PR-D
-    (`bench-effects-plan/4` with barcode attribution) merged in #649. PR-F
-    (writable local profile, local media proxy and approval target labels) is in
-    progress."
   prerequisites:
     - bi-009-local-inventree-dev
     - bi-022-agent-stage-inputs-outputs
@@ -33,3 +27,10 @@ x-planning:
     and the local server is qualified before any external write."
   id: BI-042
   previousName: write-to-real-inventree
+  delivery:
+    mergedImplementation: "#1150"
+    acceptance: "PR-A to PR-G merged in #596, #608, #613, #649, #1145, #687 and
+      #1150. The local qualification in #1150 applied and recovered real writes
+      to InvenTree 1.5.0. Defects found on the way merged in #1161, #1239 and
+      #1243. No external InvenTree has been written to; Mitch authorizes that
+      separately."

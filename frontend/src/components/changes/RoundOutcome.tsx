@@ -271,6 +271,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
   /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */
+  // TODO(#1252): a refused gaps fill or Part image falls through to Capture.
   const fixPlace = (effect: NonNullable<ManualRunDto['supported_effects']>[number]) =>
     !effect.rejected
       ? undefined
