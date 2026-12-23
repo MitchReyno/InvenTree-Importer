@@ -333,3 +333,10 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Finding 3 (blocking) — Migration `0004_manual_review.sql` test placed in `src/review/manual.integration.test.ts` instead of `tests/review/` (`manual.integration.test.ts:475`):**
   - **Fix:** Extracted the `0004_manual_review.sql` test into `intake-server/tests/review/manual-review-migration.integration.test.ts` and registered its `outside-src` subject (`intake-server/migrations/0004_manual_review.sql`) in `intake-server/tests/placement.json`.
 - **Pre-round-11 impact check:** Verified `brief-pages.service.test.ts` (11/11), `src/review/manual.integration.test.ts` (7/7), `tests/review/manual-review-migration.integration.test.ts` (1/1), `pnpm lint:tests`, `pnpm test:obligations`, `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark`.
+
+### Round 11 — Codex (`gpt-6.2-sol`) on `1b1600b2c` (2026-12-24T00:41+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 0`. All three Round 10 fixes verified.
+- **Finding 1 (blocking) — Match validation unit-test scenarios from pre-merge `599327ca0` dropped during merge (`validation.service.test.ts:45`):**
+  - **Fix:** Restored all four distinct scenarios from `599327ca0` alongside `main`'s 7 tests: readable contribution hit alongside a resolved chosen Part; combined validation producing changed-stock, uncovered-stock, uncovered-Part (both IPN and name fallback), and missing-target findings together; and disagreement between two different existing Parts.
+- **Pre-round-12 impact check:** Verified `validation.service.test.ts` (7/7), `pnpm typecheck:intake`, `pnpm lint:readability`, Prettier, and `remark`.
