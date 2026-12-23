@@ -138,6 +138,9 @@ In both branches, never create the root as a side effect: do not run `openspec i
      and leave it unset when sizing would need investigation. Leave Start
      date and Target date empty unless a real date applies. Link a related issue, and add a
      sub-issue when the new one is part of an existing one, as that guide says.
+   - Technical debt the change leaves in merged code has a Tech Debt issue, and
+     each one the change planned to clear is closed or now describes only what
+     is left, as `docs/tech-debt.md` says.
    - Each one about behaviour still unbuilt is not a known issue: the final
      notes link the follow-up plan or backlog item that owns it. Add any
      missing links.

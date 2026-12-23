@@ -4,7 +4,7 @@
 
 An agent turn's lifecycle is spread across flags, timers and call sites that have to agree with each other. Recent fixes in these files took many review rounds, mostly over the order of events: the out-of-memory fix (#322) took ten, its timer follow-up (#332) four, and the synthetic lead's Review-edit fix (#334) fifteen. Relay, admission and capacity failures were found by running real batches, not by any automated test. Each new edge case is a potential race that reviewers have to find by reading.
 
-The intended outcome, from ranked item 2 of the [technical debt register](../../../docs/tech-debt.md#2-agent-turn-lifecycle-state-is-implicit):
+The intended outcome, whose remaining technical debt is [#1179](https://github.com/MitchReyno/InvenTree-Importer/issues/1179):
 
 - `AgentChild` has an explicit lifecycle state with one transition function, so the order of exit, close, output, input and timer events is decided in one place and can be tested without processes or real timers.
 - The synthetic lead's persisted state has one transition function in place of its interdependent flags and hand-placed checkpoint writes, and its read, record, form and publish phases are separate named steps.
@@ -21,7 +21,7 @@ Linked item: [BI-031](.openspec.yaml), planned here.
 Related items:
 
 - [BI-029](https://github.com/MitchReyno/InvenTree-Importer/pull/329) (`bi-029-capture-agent-raw-output`, plan merged in #329; its PR-A, the recorder in `AgentChild`, merged in [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362); its PR-B, storage at settlement, is still to come) adds a recorder to `AgentChild` and stores a record per settlement path. Two slices of this change follow it; see [Impact and dependencies](#impact-and-dependencies).
-- Register item 3 ("Failure causes are lost or reported generically") keeps two related gaps; see [Scope and non-goals](#scope-and-non-goals).
+- BI-032 (failure causes) keeps two related gaps; see [Scope and non-goals](#scope-and-non-goals).
 - [BI-022](../archive/2026-12-13-bi-022-agent-stage-inputs-outputs/) (`bi-022-agent-stage-inputs-outputs`) changes the session claim at activation (PR-G2). This change stays independent of it; see [Open decisions and assumptions](#open-decisions-and-assumptions).
 
 ## Current behavior and evidence
@@ -54,15 +54,15 @@ Included:
 - One settlement-path classification and one retention decision in the session runner, covering failure diagnostics and BI-029's raw-output records.
 - The refused-write fix in `AgentChild`, as an option only the Claude session adapter turns on, with its spec delta.
 - Relay capacity, admission and two cancellation scenarios in the opt-in smoke suite on a real paired VM, a hard deadline for the smoke script, and a manual memory measurement procedure.
-- Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README, the debt register and `.openspec.yaml`.
+- Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README and `.openspec.yaml`.
 
 Not included:
 
-- **The `deliveryFailure` flag replacing an earlier error.** Assigned to register item 3, whose direction is "decide error precedence in one place". The refused-write fix stops setting the flag for a refused write but leaves a failed inbox poll's precedence as it is.
-- **Journal recovery losing the failure cause.** Assigned to register item 3 ("journal the cause with the outcome"). It needs a journal format change across guest and coordinator versions.
+- **The `deliveryFailure` flag replacing an earlier error.** Assigned to BI-032, which decides error precedence in one place. The refused-write fix stops setting the flag for a refused write but leaves a failed inbox poll's precedence as it is.
+- **Journal recovery losing the failure cause.** Assigned to BI-032 ([#1180](https://github.com/MitchReyno/InvenTree-Importer/issues/1180)). It needs a journal format change across guest and coordinator versions.
 - **The coordinator's turn lifecycle** (`runTurn`'s `dispatched` flag and its reap and journal probes). BI-029 PR-C changes the same code, and item 3 owns the outcome frame codec across the VM hops. The new smoke scenarios exercise it as it is.
 - **The refused-write fix for other `AgentChild` users.** Only the Claude session adapter opts in. The Codex adapter doesn't read the out-of-memory count or guard its delivery on the CLI's exit, and probes, logins and catalogue reads keep reporting a refused write at once.
-- **Synthetic lead behaviour.** The refactor keeps the lead's behaviour, including its open known issues (#393, #394, #396, #397, #410, #411 and #412), which stay with their own follow-ups. The stateful fake server proposed under the register's other findings is separate work.
+- **Synthetic lead behaviour.** The refactor keeps the lead's behaviour, including its open known issues (#393, #394, #396, #397, #410, #411 and #412), which stay with their own follow-ups. The stateful fake server is separate work, [#1196](https://github.com/MitchReyno/InvenTree-Importer/issues/1196).
 - **Running the smoke suite in CI.** CI has no Lima VM or paired guest. CI runs the fast suite and, when a change selects the intake checks, the PG and process tiers (`.github/workflows/test.yml`); only the real-VM smoke modes stay opt-in and local.
 - **Changing the VM capacity constants.** The measurement informs a later decision by the user.
 
@@ -102,6 +102,6 @@ None.
 - **Order against the synthetic lead follow-ups.** Settled: `synthetic-lead-removal-and-notes` merged first (#349), so PR-A characterizes and refactors the lead as it left it, including its removal, Undo and note-correction state.
 - **BI-022 sealing.** BI-022's activation may move agent settings sealing from queue time to claim. Nothing here reads settings or the sealing path; the retired-profile diagnostic takes provider and model from the sealed manifest, as today. Recorded as an open item, to recheck when PR-G2 lands.
 - **A controlled memory-kill scenario.** Exercising the kernel's out-of-memory kill on the real VM needs a fake Claude CLI that exceeds the tool worker's memory limit on the subscription route; the `controlled-provider` fake CLI this change uses doesn't. Recommendation: leave it out; the manual sampler gives sizing evidence only, not kill coverage, and the gap is recorded as #421. Needs the user if wanted.
-- **Priority.** BI-031 is filed under Maintenance, High, beside BI-030, the register's first item. Assumption.
+- **Priority.** BI-031 is filed under Maintenance, High, beside BI-030. Assumption.
 - **Known issues.** Left open by this change: #420 (a refused write loses a finished turn today; this change fixes Claude only) and #421 (no real-VM memory-kill coverage). Overlapping register entries: #390 (an intermittent hang in `child.functional.test.ts`, which PR-B and PR-C run in their Linux loops); #391 (an intermittent failure in `session-adapters.effort.functional.test.ts`, a task 4 check); and the lead's #386, #387, #388, #393, #394, #396, #397 and #398 to #401 and #410 to #412, whose behaviour PR-A preserves. The scope and bar for review are in [notes](notes.md).
 - **Smoke scenarios use controlled workers and fake CLIs.** They prove control flow on the real VM, relay, containers and transport, not provider behaviour or memory pressure. Assumption, stated in the design's limits.

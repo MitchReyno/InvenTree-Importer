@@ -2,7 +2,7 @@
 
 ## Plan context
 
-- Change: `bi-031-explicit-agent-turn-state`, delivering [BI-031](.openspec.yaml) and ranked item 2 of the [technical debt register](../../../docs/tech-debt.md#2-agent-turn-lifecycle-state-is-implicit).
+- Change: `bi-031-explicit-agent-turn-state`, delivering [BI-031](.openspec.yaml) and the technical debt in [#1179](https://github.com/MitchReyno/InvenTree-Importer/issues/1179) (what a settled turn keeps, PR-E) and part of [#1192](https://github.com/MitchReyno/InvenTree-Importer/issues/1192) (task 9).
 - Plan: [proposal](proposal.md), [design](design.md), and the [`processing-agent-sessions` delta](specs/processing-agent-sessions/spec.md) for the one behaviour change (task 5). The reuse recommendation is custom transition functions with no new dependency.
 - Every branch and commit or PR subject contains `bi-031-explicit-agent-turn-state`.
 - Before writing, changing or reviewing code, read `AGENTS.md`, `CODE_GUIDELINES.md` and `intake-server/CODE_GUIDELINES.md` in the same session, and `intake-server/TESTING.md` for test work. Name them in any delegated brief.
@@ -337,7 +337,7 @@ For each PR, before publication: update `notes.md` with departures and surprises
 - [ ] PR-G (optional, task 9) reviewed independently at its exact head, CI green, merged. Removed with task 9.2 and 9.3 if Mitch declines the task.
   Two steps after the six PRs (and optional PR-G unless declined), owned outside them:
 
-- [ ] Status closeout, a docs-only change raised once all six merges, and PR-G's unless declined, are evidenced (each PR's merge commit recorded here): set item 2's status in `docs/tech-debt.md` and BI-031's in `.openspec.yaml` to Done.
+- [ ] Status closeout, a docs-only change raised once all six merges, and PR-G's unless declined, are evidenced (each PR's merge commit recorded here): set BI-031's status in `.openspec.yaml` to Done, and check that #1179 is closed and #1192 describes only what is left.
 
 - [ ] Spec sync and archive, a separate step run only when the user authorizes it: sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and repair active links to the archive.
 
