@@ -32,7 +32,7 @@ const CURRENT_OFFER = /^(claude|codex) (subscription|api_key) (tools|plain)$/
 const EARLIER_OFFER = /^(claude|codex) (tools|plain)$/
 
 /**
- * The route key a relay lane's offer names, as `routeKey` in the coordinator spells it, or
+ * The route key a relay lane's offer names, as `routeKey` in `guest-route.ts` spells it, or
  * undefined. The offer is the first line a lane writes, before any guest exists: `bench-lane/2`,
  * the provider, its sign-in method and whether its guests have tools.
  */

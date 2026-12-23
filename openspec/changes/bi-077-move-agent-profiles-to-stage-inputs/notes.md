@@ -579,6 +579,16 @@ PR-B merged as `4f86918a`. The merge kept its host profile and this branch's sin
 
 **Adversarial pass.** Dropping the pairing branch could have lost the only paired start of the worker: the VM modes start the production worker paired, and `shared-vm-policy.functional` covers its refusals. `hostAgentProfile` could send a scripted profile to the host reader: the admission test checks every profile. The moved test could have kept a path relative to its old folder: each path was resolved, and the file typechecks. CI runs its cases.
 
+### 2026-12-23T23:06:26+11:00: Guest routes in their own module
+
+The written-lines rule found that unit tests ran 8 of the 39 lines this change writes. Most of the rest were in the coordinator, which only functional tests start.
+
+- `shared-vm/guest-route.ts` now holds which guest a manifest needs, a route's key and whether an earlier command can be asked about. It has unit tests. The coordinator keeps its earlier function signatures, so its diff is almost only removals.
+- `guestRoute` throws `runner_profile_refused` for a manifest no guest runs, so no caller can carry on without a route. `reapCommand` is the one place that expects it, and answers "not confirmed".
+- New unit cases run a provider turn through the guest and check which catalogue readers each profile gets.
+
+**Adversarial pass.** `reapCommand` returns the recorded command with its keys in the same order, since the guest compares the command's digest. `routeKey` of a connection that has greeted without a provider matches no route, and only greeted turn connections are looked up. `git grep -n "guestRoute\|routeKey" -- intake-server/src` shows the coordinator as the only caller; `lane-offers.ts` builds the same keys from an offer's route and kind.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.

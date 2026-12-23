@@ -6,7 +6,6 @@ import {
   TurnEvidenceReleases,
 } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
-import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { createServer as createTcpServer, type Socket } from 'node:net'
 import { once } from 'node:events'
@@ -38,9 +37,9 @@ import {
   commandCredential,
   turnCredential,
   type LaneBinding,
-  type LaneRoute,
   type LaneSelector,
 } from './lane-binding.ts'
+import { guestRoute, reapCommand, routeKey, type GuestRoute } from './guest-route.ts'
 import { StartupGate } from './startup-gate.ts'
 import {
   launchFields,
@@ -166,7 +165,7 @@ export async function startSessionBridge(
   const rich = new WeakSet<TLSSocket>()
   const reapPeers = new WeakSet<TLSSocket>()
   const probePeers = new WeakSet<TLSSocket>()
-  const providerRoutes = new WeakMap<TLSSocket, LaneRoute>()
+  const providerRoutes = new WeakMap<TLSSocket, string>()
   const peers = new BridgePeers()
   const turnSockets = new Set<TLSSocket>()
   const offers = new LaneOffers(
@@ -302,7 +301,7 @@ export async function startSessionBridge(
           // Only an admitted guest's report counts, so a refused greeting changes no capacity.
           noteMemory(greeting.memoryBytes)
           admittedTurns.add(socket)
-          const key = startedFor!.route
+          const key = socketRouteKey(socket)
           routeAdmissions.set(key, (routeAdmissions.get(key) ?? 0) + 1)
           lanes.set(socket, { waiter: startedFor!, binding })
           idle.set(socket, frames)
@@ -517,10 +516,16 @@ export async function startSessionBridge(
   }
 
   /**
-   * The idle turn connection started for `waiter`, of its route; `probe` and `reap`
+   * The idle turn connection started for `waiter`, of the manifest's route; `probe` and `reap`
    * ask for those proofs.
    */
-  function idlePeer(waiter: LaneWaiter, route: GuestRoute, probe = false, reap = false) {
+  function idlePeer(
+    waiter: LaneWaiter,
+    manifest: Record<string, unknown>,
+    probe = false,
+    reap = false,
+  ) {
+    const route = guestRoute(manifest)
     return [...idle].find(
       ([socket]) =>
         lanes.get(socket)?.waiter === waiter &&
@@ -539,8 +544,7 @@ export async function startSessionBridge(
   }
 
   function socketRouteKey(socket: TLSSocket) {
-    const route = providerRoutes.get(socket)
-    return route && routeKey({ providerRoute: route, toolWorker: rich.has(socket) })
+    return routeKey({ providerRoute: providerRoutes.get(socket), toolWorker: rich.has(socket) })
   }
 
   /** Whether an admitted turn connection of the route is open, so its turns are busy. */
@@ -554,17 +558,18 @@ export async function startSessionBridge(
   }
 
   /**
-   * An idle connection of the route for a probe, started with `go probe` on one of its
+   * An idle connection of the manifest's route for a probe, started with `go probe` on one of its
    * relay's offers when there is none: it mounts no credential, so it serves a command of any
    * version, after a sign-out or a deleted version too. `reap` asks for a tool supervisor's
    * removal receipt, which only a command that names no run still needs. `leave` ends the probe's
    * claim on a guest started for it.
    */
-  function probeConnections(route: GuestRoute, reap: boolean) {
+  function probeConnections(manifest: Record<string, unknown>, reap: boolean) {
+    const route = guestRoute(manifest)
     const waiter = offers.wait(routeKey(route), 'probe')
 
     const available = () => {
-      const peer = idlePeer(waiter, route, true, reap)
+      const peer = idlePeer(waiter, manifest, true, reap)
       if (!peer) {
         demand(waiter, { kind: 'probe' })
       }
@@ -580,23 +585,14 @@ export async function startSessionBridge(
    * unreadable command, one of a profile no guest runs or no peer before `signal` ends, does not.
    */
   async function confirmReaped(commandText: string, signal: AbortSignal) {
-    let command: unknown
-    try {
-      command = JSON.parse(commandText)
-    } catch {
-      return false
-    }
-    if (!isRecord(command) || !isRecord(command.manifest)) {
-      return false
-    }
-    const route = guestRoute(command.manifest)
-    if (!route) {
+    const command = reapCommand(commandText)
+    if (!command) {
       return false
     }
     // A command that names its run is confirmed by the keeper's removal record, which any probe
     // guest of the route reads; an older one only by a tool supervisor's receipt.
     // TODO(#806): a plain command without a run ID can occupy multiple lanes waiting for a tool receipt.
-    const probe = probeConnections(route, !namesRun(command))
+    const probe = probeConnections(command.manifest, !namesRun(command))
     try {
       const proof = await probeTerminal(
         probe.available,
@@ -617,6 +613,7 @@ export async function startSessionBridge(
    */
   async function turnConnection(
     route: GuestRoute,
+    manifest: Record<string, unknown>,
     selector: LaneSelector,
     deadline: number,
     signal: AbortSignal,
@@ -634,7 +631,7 @@ export async function startSessionBridge(
       let relaySeen = routeConnected(route)
       for (;;) {
         // TODO(#1000): a peer taken here is used even when the deadline has just passed.
-        const connection = idlePeer(waiter, route)
+        const connection = idlePeer(waiter, manifest)
         if (connection) {
           idle.delete(connection[0])
           return connection
@@ -668,10 +665,8 @@ export async function startSessionBridge(
 
   const driver: SessionDriver = async (turn, context) => {
     const route = guestRoute(context.manifest)
-    if (!route) {
-      throw new Error('runner_profile_refused')
-    }
-    if (route.toolWorker && !options) {
+    const toolWorker = route.toolWorker
+    if (toolWorker && !options) {
       throw new Error('protected_hosts_required')
     }
     const recordChild = context.recordChild
@@ -730,6 +725,7 @@ export async function startSessionBridge(
     timingEvent('vm_turn_acquiring', { sample_id: sampleId, route: routeKey(route) })
     const [socket, frames] = await turnConnection(
       route,
+      context.manifest,
       turnSelector(context),
       deadline,
       context.signal,
@@ -978,7 +974,7 @@ export async function startSessionBridge(
           // removal record of the command's run, independently bounded from the cancelled
           // operation.
           admitted()
-          const probe = probeConnections(route, false)
+          const probe = probeConnections(context.manifest, false)
           const proofTimeout = timeoutSignal(45_000, { signal: closing.signal })
           const proof = await probeTerminal(
             probe.available,
@@ -999,7 +995,7 @@ export async function startSessionBridge(
           // interrupted with its worker gone. Neither leaves the original interruption path in
           // control.
           admitted()
-          const probe = probeConnections(route, false)
+          const probe = probeConnections(context.manifest, false)
           const probeTimeout = timeoutSignal(turnTiming.journalProbeMs ?? JOURNAL_PROBE_MS, {
             signal: AbortSignal.any([context.signal, closing.signal]),
           })
@@ -1081,10 +1077,6 @@ function turnSelector(context: SessionDriverContext): LaneSelector {
   return version
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
  * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
@@ -1098,33 +1090,6 @@ function noConnection(route: GuestRoute, relaySeen: boolean) {
     return new NativeSessionError('agent_login_required')
   }
   return new NativeSessionError('agent_vm_unavailable')
-}
-
-type GuestRoute = NonNullable<ReturnType<typeof guestRoute>>
-
-function routeKey(route: { providerRoute: LaneRoute; toolWorker: boolean }) {
-  return `${route.providerRoute}:${route.toolWorker ? 'tools' : 'plain'}`
-}
-
-/**
- * The guest route a manifest needs: a tool worker for `/4`, and its provider's relay. Undefined
- * for a manifest no guest runs.
- */
-function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
-  const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  if (
-    !vmAgentProfile(manifest.profile_id) ||
-    (agent?.provider !== 'claude' && agent?.provider !== 'codex') ||
-    (agent.authentication !== 'api_key' && agent.authentication !== 'subscription')
-  ) {
-    return undefined
-  }
-  const kind = { provider: agent.provider, authentication: agent.authentication } as const
-  return {
-    toolWorker: vmToolProfile(manifest.profile_id),
-    kind,
-    providerRoute: providerRoute(kind.provider, kind.authentication),
-  }
 }
 
 async function probeTerminal(
