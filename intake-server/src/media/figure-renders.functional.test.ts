@@ -34,7 +34,8 @@ import { grantFoundation } from '#/operations/grants.ts'
 import { grantProcessing } from '#/processing/grants.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
+import type { SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 
 useSystemClock()
 

@@ -13,11 +13,11 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import {
   AGENT_IMAGE_MAX_BYTES,
-  sessionTools,
   type SessionToolOutput,
-} from '#/agents/tools/handlers.service.ts'
+} from '#/agents/tools/session-tool-context.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 

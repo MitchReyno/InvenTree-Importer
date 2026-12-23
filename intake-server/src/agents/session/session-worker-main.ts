@@ -58,7 +58,7 @@ import {
   SETTLED_REAP_RECHECK_MS,
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.service.ts'
-import { evidenceImageMode } from '#/agents/tools/handlers.service.ts'
+import { evidenceImageMode } from '#/agents/tools/image-delivery.service.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { configuredImageOperations } from '#/agents/tools/image-tools.service.ts'

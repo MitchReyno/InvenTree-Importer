@@ -6,7 +6,6 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Pool } from 'pg'
-import type { DeliveredMedia } from './handlers.service.ts'
 import { McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server'
 import {
   NodeStreamableHTTPServerTransport,
@@ -20,7 +19,8 @@ import {
   resolveSessionCapability,
   type SessionPrincipal,
 } from './capability.service.ts'
-import { sessionTools, type SessionToolOutput } from './handlers.service.ts'
+import { sessionTools } from './handlers.service.ts'
+import type { DeliveredMedia, SessionToolOutput } from './session-tool-context.ts'
 import { hostReleases } from './host-releases.ts'
 import { recordPhotoRelease } from './photo-release.service.ts'
 import { hostStageInput } from '#/processing/sessions/session-policy.ts'
