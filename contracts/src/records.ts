@@ -442,6 +442,16 @@ const proposedUse = {
   blocks: Type.Optional(Type.Literal(true)),
 }
 
+/** An agent's MPN or manufacturer for a lot, with how the lot uses it. */
+export const RecordIdentityValue = object({
+  value: text,
+  step: choice(['examine', 'research']),
+  proposal_id: Id,
+  ...valueSaid,
+  ...agentUse,
+  used: choice(['accepted', 'provisional', 'held', 'shown']),
+})
+
 /**
  * A value a `/7` stage proposed for a record, shown with its stage and source until the
  * operator confirms it. `proposed`: the record has no value of its own for the field yet;
@@ -587,6 +597,16 @@ export const BatchRecord = object({
       }),
       { minItems: 1, maxItems: 6 },
     ),
+  ),
+  /**
+   * On a `/7` lot's stock item: the agents' MPN and manufacturer, each as the lot uses it. They
+   * fill its Part, not the stock item, and one can stand here before the Part has a pair to show.
+   */
+  identity: Type.Optional(
+    object({
+      mpn: Type.Optional(RecordIdentityValue),
+      manufacturer: Type.Optional(RecordIdentityValue),
+    }),
   ),
   /** `/7` values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),

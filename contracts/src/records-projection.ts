@@ -43,6 +43,7 @@ import {
   estimateUse,
   agentIssues,
   lotAgentUse,
+  lotIdentity,
   outcomeFor,
   pairOrigin,
   usedValues,
@@ -1716,6 +1717,7 @@ export function projectRecords({
       (value) => value.field === 'quantity' || filled.some((item) => item.name === value.field),
     )
     const asked = askedLines(outcomes)
+    const identity = lotIdentity(outcomes)
     records.push({
       key: `stock_item:${lot.id}`,
       type: 'stock_item',
@@ -1727,6 +1729,7 @@ export function projectRecords({
       lot_ids: [lot.id],
       decision,
       ...(asked ? { asked } : {}),
+      ...(identity ? { identity } : {}),
       ...(values.length ? { proposed_values: values } : {}),
       ...(stockDetails ? {} : { stock_details_unapplied: true as const }),
       ...(stock.confirmAll

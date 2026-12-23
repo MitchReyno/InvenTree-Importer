@@ -22,10 +22,12 @@ import {
   existingTargets,
   inheritsEstimate,
   lotEstimate,
+  identitySaid,
   mergedOf,
   mergedValue,
   proposalsBySubject,
   type Candidate,
+  type Evidence,
   type ExistingTarget,
   type FillConfirmation,
   type IdentityValue,
@@ -39,7 +41,7 @@ import {
 } from './records-stock.ts'
 import { outcomeFor, sourceOf, type AgentValueSource } from './records-outcomes.ts'
 import { targetAgrees } from './match-target.ts'
-import type { MediaKinds } from './records-sources.ts'
+import { referencedEntries, type MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
 import type { ConfidenceDto } from './value-evidence.ts'
 
@@ -128,6 +130,8 @@ export interface LotField extends LotFieldValue {
   operator: boolean
   shownOnly?: ShownOnlyReason
   notImportable: NotImportableReason[]
+  /** An MPN's or manufacturer's level and sources, as records show them. */
+  said?: Evidence
   /** For an agent stock tag: the tag, and whether the lot's tags already hold it. */
   tag?: { tag: string; present: boolean }
 }
@@ -545,7 +549,10 @@ interface IdentityPick {
   confidence?: ConfidenceDto
   sources: number
   conflict: boolean
+  said: Evidence
 }
+
+const COMPARES = { mpn: 'part_number', manufacturer: 'company' } as const
 
 /**
  * Review's MPN and manufacturer for the lot's Part: Research's catalogue choice when it applies,
@@ -553,10 +560,13 @@ interface IdentityPick {
  * same rule.
  */
 function identityPicks(context: LotContext, candidates: readonly Candidate[], examine?: Examine) {
+  // The manufacturer rides on its MPN's evidence, and is given apart.
   const picks: Partial<Record<'mpn' | 'manufacturer', IdentityPick>> = {}
   const mpn = candidates.find((candidate) => candidate.field === 'mpn')
   if (mpn) {
+    const { manufacturer: maker, ...said } = mpn.evidence
     picks.mpn = {
+      said,
       value: mpn.value,
       step: mpn.step === 'research' ? 'research' : 'examine',
       proposal_id: mpn.proposal_id,
@@ -564,11 +574,12 @@ function identityPicks(context: LotContext, candidates: readonly Candidate[], ex
       sources: mpn.evidence.sources?.count ?? 0,
       conflict: mpn.evidence.sources?.conflict ?? false,
     }
-    const maker = mpn.evidence.manufacturer
     if (maker && mpn.maker) {
+      const { value, step, ...makerSaid } = maker
       picks.manufacturer = {
-        value: maker.value,
-        step: maker.step === 'research' ? 'research' : 'examine',
+        said: makerSaid,
+        value,
+        step: step === 'research' ? 'research' : 'examine',
         proposal_id: mpn.maker.proposal_id,
         ...(maker.confidence ? { confidence: maker.confidence } : {}),
         sources: maker.sources?.count ?? 0,
@@ -579,6 +590,7 @@ function identityPicks(context: LotContext, candidates: readonly Candidate[], ex
   const merged = mergedOf(context.matchLot)
 
   const fromValue = (given: IdentityValue): IdentityPick => ({
+    said: identitySaid(given.value, 'company', given),
     value: given.value,
     step: given.step,
     proposal_id: given.proposal_id,
@@ -601,6 +613,10 @@ function identityPicks(context: LotContext, candidates: readonly Candidate[], ex
     const given = value ? examineEvidence(examine, field, value) : undefined
     if (value && given && !picks[field]) {
       picks[field] = {
+        said: identitySaid(value, COMPARES[field], {
+          confidence: given.confidence,
+          entries: referencedEntries(given.sources, examine.value.relies_on, context.part.media),
+        }),
         value,
         step: 'examine',
         proposal_id: examine.id,
@@ -708,6 +724,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       ...base,
       value: pick.value,
       text: pick.value,
+      said: pick.said,
       ...(pick.confidence ? { confidence: pick.confidence } : {}),
       sources: pick.sources,
       ...identityPlace(context, pick, field),

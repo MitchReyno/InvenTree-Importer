@@ -8418,6 +8418,38 @@ export interface components {
                 field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
                 line: "question" | "holds_stages" | "holds_approval";
             }[];
+            identity?: {
+                mpn?: {
+                    value: string;
+                    step: "examine" | "research";
+                    proposal_id: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                    sources?: components["schemas"]["RecordSources"];
+                    used: "accepted" | "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                    waits_on?: "mpn" | "manufacturer";
+                    /** @constant */
+                    blocks?: true;
+                };
+                manufacturer?: {
+                    value: string;
+                    step: "examine" | "research";
+                    proposal_id: string;
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence?: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, or a distributor page. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page";
+                    sources?: components["schemas"]["RecordSources"];
+                    used: "accepted" | "provisional" | "held" | "shown";
+                    reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
+                    waits_on?: "mpn" | "manufacturer";
+                    /** @constant */
+                    blocks?: true;
+                };
+            };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */

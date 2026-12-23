@@ -168,13 +168,7 @@ describe('LotFields', () => {
   })
 
   it('shows a held MPN with its hold, and its question in place', async () => {
-    const part = {
-      ...stock(),
-      type: 'part',
-      proposed_values: [
-        { field: 'mpn', value: 'LM337T', step: 'examine', proposal_id: 'i', used: 'held' },
-      ],
-    } as unknown as BatchRecordDto
+    const identity = { mpn: { value: 'LM337T', step: 'examine', proposal_id: 'i', used: 'held' } }
     show(
       [
         {
@@ -188,7 +182,7 @@ describe('LotFields', () => {
           ],
         },
       ],
-      [stock({ asked: [{ field: 'mpn', line: 'holds_stages' }] }), part],
+      [stock({ asked: [{ field: 'mpn', line: 'holds_stages' }], identity })],
       [{ ...question('mpn', 'Is it LM337T?'), identity: { options: [], mpn: 'LM337T' } }],
     )
     expect(screen.getByText('LM337T · TO-220')).toHaveAttribute('data-used', 'held')
@@ -199,6 +193,26 @@ describe('LotFields', () => {
     const answer = screen.getByRole('group', { name: 'Answer: identity' })
     await userEvent.click(within(answer).getByRole('button', { name: 'Check and answer' }))
     expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('LM337T')
+  })
+
+  it('marks a manufacturer held when no MPN could be read', () => {
+    const maker = { value: 'ST', step: 'examine', proposal_id: 'i', used: 'held' }
+    show(
+      [
+        {
+          kind: 'identity',
+          proposalId: 'i',
+          fields: [value('maker', 'Manufacturer', 'ST', { picks: { manufacturer: 'ST' } })],
+        },
+      ],
+      [
+        stock({
+          asked: [{ field: 'manufacturer', line: 'holds_stages' }],
+          identity: { manufacturer: maker },
+        }),
+      ],
+    )
+    expect(screen.getByText('ST')).toHaveAttribute('data-used', 'held')
   })
 
   it('shows no outcome for a value the lot no longer uses from this record', () => {

@@ -64,39 +64,21 @@ export type FieldRow = {
 const overlaps = (left: readonly string[], right: readonly string[]) =>
   left.some((id) => right.includes(id))
 
-/** The MPN proposed for a lot, with its manufacturer, from the record of the lot's Part. */
-export function proposedIdentity(record: BatchRecordDto, records: readonly BatchRecordDto[]) {
-  return records
-    .filter(
-      (item) =>
-        item.type === 'part' &&
-        (overlaps(item.part_ids, record.part_ids) || overlaps(item.lot_ids, record.lot_ids)),
-    )
-    .flatMap((item) => item.proposed_values ?? [])
-    .find((value) => value.field === 'mpn')
-}
-
-function identityWaiting(proposed: RecordProposedValueDto | undefined): {
-  mpn?: WaitingValue
-  manufacturer?: WaitingValue
-} {
-  if (!proposed) {
-    return {}
-  }
-  const { manufacturer } = proposed
-  return { mpn: proposed, ...(manufacturer ? { manufacturer } : {}) }
+/** The record of a lot's Part, or of the Part its agents propose, where its identity is confirmed. */
+export function partRecordOf(record: BatchRecordDto, records: readonly BatchRecordDto[]) {
+  return records.find(
+    (item) =>
+      item.type === 'part' &&
+      (overlaps(item.part_ids, record.part_ids) || overlaps(item.lot_ids, record.lot_ids)),
+  )
 }
 
 /**
  * A record's fields as rows, with each question on the row of its field. A held value fills no
- * field, so it shows in its row as waiting; a lot's MPN and manufacturer, which its Part holds,
- * get rows while either is asked. `kept` keeps the row of a field with an unsaved answer.
+ * field, so it shows in its row as waiting; a lot's MPN and manufacturer, which fill its Part,
+ * get rows while either is asked or stops approval. `kept` keeps the row of a field with an unsaved answer.
  */
-export function fieldRows(
-  record: BatchRecordDto,
-  records: readonly BatchRecordDto[],
-  kept: ReadonlySet<AskingField>,
-): FieldRow[] {
+export function fieldRows(record: BatchRecordDto, kept: ReadonlySet<AskingField>): FieldRow[] {
   const askedOn = (field: AskingField) => record.asked?.find((item) => item.field === field)
 
   const needed = (field: AskingField) => askedOn(field) !== undefined || kept.has(field)
@@ -124,10 +106,13 @@ export function fieldRows(
       rows.push(rowOf(ROW_OF[field]))
     }
   }
-  if (!needed('mpn') && !needed('manufacturer')) {
+  const waiting = record.identity ?? {}
+  const unsettled = [waiting.mpn, waiting.manufacturer].some(
+    (value) => value?.blocks || value?.used === 'held',
+  )
+  if (!needed('mpn') && !needed('manufacturer') && !unsettled) {
     return rows
   }
-  const waiting = identityWaiting(proposedIdentity(record, records))
   const identity = (['mpn', 'manufacturer'] as const).map((field) => ({
     id: field,
     label: FIELD_LABELS[field],

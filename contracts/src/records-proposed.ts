@@ -113,7 +113,7 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
-type Evidence = Pick<RecordProposedValueDto, 'confidence' | 'source_kind' | 'sources'>
+export type Evidence = Pick<RecordProposedValueDto, 'confidence' | 'source_kind' | 'sources'>
 type Cited = ProcessingSourceDto | WebPageSourceDto
 
 /** A value that cites its own sources, as Research's values do. */
@@ -584,11 +584,11 @@ function earlierValues(
   return earlier.map(asOther)
 }
 
-function identitySaid(
+export function identitySaid(
   value: string,
   compare: ValueComparison,
   shown: Pick<IdentityValue, 'confidence' | 'entries'>,
-  others: { alternatives?: OtherValue[]; earlier: OtherValue[] },
+  others: { alternatives?: OtherValue[]; earlier: OtherValue[] } = { earlier: [] },
 ): Evidence {
   return said(
     shown.confidence,

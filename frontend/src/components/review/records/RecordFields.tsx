@@ -4,7 +4,8 @@ import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { OutcomeValue } from '#/components/operator/OutcomeValue'
 import { DataTable, Small, type DataColumn } from '#/components/ui'
 import { knownSources } from '#/operator/value-evidence'
-import { fieldRows, type FieldRow } from '#/records/field-rows'
+import { batchHref } from '#/navigation/batch-route'
+import { fieldRows, partRecordOf, type FieldRow } from '#/records/field-rows'
 import { STEP_LABELS } from '#/records/model'
 import { valueWhy } from '#/records/outcome-words'
 import { space } from '#/theme/generated/tokens'
@@ -24,7 +25,7 @@ const COLUMNS: DataColumn[] = [
 type Props = {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
-  /** Every record in the batch: a lot's MPN and manufacturer are on its Part's. */
+  /** Every record in the batch: a lot's MPN and manufacturer are confirmed on its Part's. */
   records?: readonly BatchRecordDto[]
   /** The lots' field questions as Processing serves them; absent until read. */
   questions?: readonly FieldQuestionDto[]
@@ -63,7 +64,16 @@ export function RecordFields({
     compact: true,
   })
 
-  const rows = fieldRows(record, records, kept)
+  const rows = fieldRows(record, kept)
+  const partRecord = partRecordOf(record, records)
+  const part =
+    partRecord &&
+    batchHref(batch.id, {
+      tab: 'review',
+      view: 'records',
+      recordType: 'part',
+      recordId: partRecord.key.slice(partRecord.key.indexOf(':') + 1),
+    })
   if (!rows.length) {
     return null
   }
@@ -76,6 +86,11 @@ export function RecordFields({
       return (
         <Under>
           {identity.line(row.asks)}
+          {row.waiting?.blocks && !row.asked && part && (
+            <Small>
+              <a href={part}>Confirm it on the lot’s Part</a>
+            </Small>
+          )}
           {identity.under === row.asks && identity.form}
         </Under>
       )

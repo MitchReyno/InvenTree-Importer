@@ -1107,7 +1107,7 @@ Drawn on the design canvas, artboard "Unsure values" beside the confidence board
 ### PR-C: the display
 
 - **A Part's provisional values fill their own fields.** The projection reads two specs: the accepted one, which shared records, Confirm all and the plan still use, and a shown one with provisional values too. A company or template only an unconfirmed value uses is therefore not listed as one the batch uses.
-- **MPN and manufacturer rows.** The lot's stock item carries their questions but not their values, which are on its Part. While either is asked, the lot's record gets a row for each, read from the Part's proposed identity.
+- **MPN and manufacturer rows.** The lot's stock item carries their questions and, since round 4, their values as `identity`. The lot's record gets a row for each while either is asked or stops approval.
 - **One form answers both identity questions.** Each has its line under its own row, and the form opens under the line chosen.
 - **Two saves in one go.** Answering with a manufacturer InvenTree lacks drafts it, then starts the Part. That second save waited for the page to show the first. Processing reloads on each revision, so in Examine it would have been lost. The first save's reply now gives the batch and revision the second is planned on.
 - **Examine reads the batch's records** for outcomes and questions, so it can't differ from Review. It marks a value only while that very record gave the value the lot uses.
@@ -1176,6 +1176,21 @@ Two findings, both blocking and both fixed.
 - **Readers of `blocks`:** `outcomeWords` alone, reached from the chip, the proposed values, the rows, the parameter table and Examine. Research's values never carry it, unless saved with a doubtful Examine manufacturer.
 - **Where the form can move:** `under` is the only thing that places it. It can change only while nothing is held, when there is no answer to lose.
 - **Others taking the first proposal as newest:** searched `proposals.find`, `proposals[0]` and "newest first". The Images review orders its own; nothing else does.
+
+### PR-C: review round 4 (GPT-6.2 Sol, `153331f41`)
+
+Two findings, one blocking and one not, with one cause and both fixed: screens read a lot's identity from its Part's proposed pair, which exists only when an MPN was read.
+
+1. **Blocking: a maker read without its MPN showed no outcome,** in Examine or Records.
+2. **Not blocking: "Review values" opened a record that didn't list the unconfirmed MPN,** since the identity rows showed only while asked.
+
+The projection now puts the identity on the lot's stock item, from the same field model that decides its use. Records lists it while it is asked or stops approval, and an unasked one links to the Part, where it is confirmed. Examine reads the same place, and the code that searched the Part's proposals is gone.
+
+**Impact check of the fix**
+
+- **Readers of a lot's identity:** `fieldRows` and `outcomeOf`, both moved. The Part's own proposed values are unchanged, for Confirm and Confirm all.
+- **The question's basis** names the value and proposal only, so the evidence now carried beside them changes no basis.
+- **An operator's identity** gives no agent outcome, so nothing is listed.
 
 ## Open items
 

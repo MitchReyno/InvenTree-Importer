@@ -222,6 +222,28 @@ describe('a /7 lot’s identity', () => {
       { field: 'manufacturer', line: 'holds_stages' },
     ])
   })
+
+  test('a maker read without its MPN is on the lot’s record with how it is used', () => {
+    const maker = { name: 'Lite-On', method: 'text', confidence: 'low', sources: [photoRef] }
+    const record = stockRecord(
+      examineFacts(quantity('high')),
+      HOLDING,
+      onPart(),
+      examineIdentity({
+        candidates: [],
+        maker,
+        undetermined: { mpn: { why: 'The label is worn.' } },
+        questions: { mpn: material, manufacturer: material },
+      }),
+      { state: 'searching', settled: false },
+    )
+    const { manufacturer, mpn } = record.identity ?? {}
+    assert.isUndefined(mpn)
+    assert.strictEqual(manufacturer?.value, 'Lite-On')
+    assert.strictEqual(manufacturer?.used, 'held')
+    assert.strictEqual(manufacturer?.confidence, 'low')
+    assert.strictEqual(manufacturer?.sources?.count, 1)
+  })
 })
 
 describe('an earlier batch', () => {

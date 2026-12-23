@@ -274,6 +274,25 @@ export function usedValues(
   })
 }
 
+/** The agents' MPN and manufacturer for a lot, each with its evidence and how the lot uses it. */
+export function lotIdentity(outcomes: readonly FieldOutcome[]): BatchRecordDto['identity'] {
+  const identity: NonNullable<BatchRecordDto['identity']> = {}
+  for (const name of ['mpn', 'manufacturer'] as const) {
+    const field = outcomes.find((item) => item.field.key === name)?.field
+    const use = pairFields(outcomes, name)
+    if (field?.determined && field.text && use && use.used !== 'blank') {
+      identity[name] = {
+        value: field.text,
+        step: field.step,
+        proposal_id: field.proposal_id,
+        ...field.said,
+        ...use,
+      } as NonNullable<typeof identity.mpn>
+    }
+  }
+  return identity.mpn || identity.manufacturer ? identity : undefined
+}
+
 /** Each asked field's line under its row. */
 export function askedLines(outcomes: readonly FieldOutcome[]): BatchRecordDto['asked'] {
   const lines = outcomes

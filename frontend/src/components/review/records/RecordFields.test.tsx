@@ -459,30 +459,49 @@ describe('RecordFields by outcome', () => {
     expect(screen.queryByText('Question')).toBeNull()
   })
 
-  it('gives a held MPN its own row, read from the lot’s Part, with its line under it', () => {
-    const part = {
-      ...record,
-      key: 'part',
-      type: 'part',
-      proposed_values: [
-        {
-          field: 'mpn',
-          label: 'MPN',
-          value: 'LTST-C191KRKT',
-          step: 'examine',
-          state: 'proposed',
-          confirm: null,
-          confidence: 'low',
-          sources,
-          manufacturer: { value: 'Lite-On', step: 'examine', confidence: 'high', sources },
-          used: 'held',
-        },
-      ],
-    } as unknown as BatchRecordDto
-    showRecord({ asked: [{ field: 'mpn', line: 'holds_stages' }] }, [part])
+  const identityValue = (value: string, use: object) => ({
+    value,
+    step: 'examine',
+    proposal_id: lotId,
+    confidence: 'low',
+    sources,
+    ...use,
+  })
+
+  it('gives a held MPN its own row, with its line under it', () => {
+    showRecord({
+      asked: [{ field: 'mpn', line: 'holds_stages' }],
+      identity: {
+        mpn: identityValue('LTST-C191KRKT', { used: 'held' }),
+        manufacturer: identityValue('Lite-On', { used: 'held', waits_on: 'mpn' }),
+      } as unknown as BatchRecordDto['identity'],
+    })
     expect(within(row('MPN')).getByText('LTST-C191KRKT')).toHaveAttribute('data-used', 'held')
     expect(within(row('Manufacturer')).getByText('Lite-On')).toBeVisible()
     expect(row('MPN').nextElementSibling).toHaveTextContent('Holds Research and Images')
+  })
+
+  it('lists an unconfirmed MPN that stops approval unasked, and links to where it is confirmed', () => {
+    const part = { ...record, key: 'part:p-1', type: 'part' } as BatchRecordDto
+    const use = { confidence: 'medium', used: 'provisional', reasons: ['medium'], blocks: true }
+    const identity = {
+      mpn: identityValue('LTST-C191KRKT', use),
+    } as unknown as BatchRecordDto['identity']
+    showRecord({ identity }, [part])
+    expect(within(row('MPN')).getByText('Unconfirmed')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Confirm it on the lot’s Part' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/review\/records\/part\/p-1$/),
+    )
+  })
+
+  it('lists no identity the lot’s Part already takes', () => {
+    showRecord({
+      identity: {
+        mpn: identityValue('LTST-C191KRKT', { confidence: 'high', used: 'accepted' }),
+      } as unknown as BatchRecordDto['identity'],
+    })
+    expect(screen.queryByRole('row', { name: 'MPN as saved' })).toBeNull()
   })
 
   it('shows a question’s pictures from the record that gave them', async () => {

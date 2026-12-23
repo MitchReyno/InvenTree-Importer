@@ -1,5 +1,5 @@
 import type { AskingField, BatchRecordDto, RecordOriginDto } from '@invimport/contracts'
-import { ROW_OF, type Asked, proposedIdentity } from '#/records/field-rows'
+import { ROW_OF, type Asked } from '#/records/field-rows'
 import type { Outcome } from '#/records/outcome-words'
 import type { ExamineField, ExamineRecord } from './examine-fields'
 
@@ -50,16 +50,11 @@ export function outcomeOf(
   if (!lot || !asks || examined.stale || field.kind !== 'value') {
     return undefined
   }
-  const { record, records } = lot
+  const { record } = lot
   if (asks === 'mpn' || asks === 'manufacturer') {
-    const proposed = proposedIdentity(record, records)
-    const value = asks === 'mpn' ? proposed : proposed?.manufacturer
-    // A manufacturer names its stage only, so its name tells whether it is this one.
-    const same =
-      asks === 'mpn'
-        ? proposed?.proposal_id === examined.proposalId
-        : proposed?.manufacturer?.step === 'examine'
-    return same && field.picks?.[asks] === value?.value ? value : undefined
+    const value = record.identity?.[asks]
+    const same = value?.proposal_id === examined.proposalId
+    return same && field.picks?.[asks] === value.value ? value : undefined
   }
   const name = ROW_OF[asks]
   const filled = record.fields
