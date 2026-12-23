@@ -465,6 +465,7 @@ function identityAlternatives(
       origin: originOf(examine.id, `/candidates/${index}`),
       ...(candidate.reason ? { reason: candidate.reason } : {}),
       ...(own ? { manufacturer: own } : {}),
+      // TODO(#1257): Capture refuses a new manufacturer's name over 100 characters, offered here.
       editable: true,
     })
   }

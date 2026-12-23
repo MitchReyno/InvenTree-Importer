@@ -1067,11 +1067,19 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 **Impact check.** This is round 10's second finding again, one layer down, so I checked every kind of option. Only an identity candidate has a reason in the records (design D5); a maker, a stock fact and its alternatives have a level and sources, which their options show. A field's `reason` is read only for an option's detail, which the question's basis covers.
 
+### PR-B: review round 12 on `808e9e00d` (Codex, gpt-6.2-sol)
+
+1 finding, called blocking; filed as #1257 (Medium), not blocking. An identity question can offer a new manufacturer's name over 100 characters, which Capture refuses. Nothing is saved and the form stays open to shorten it, and company names that long are rare. No blocking finding is left, so the loop ends here.
+
+Three tests timed out at their limits in the local run on this commit while the machine was loaded. Each passed when its file ran alone.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 
-- Low: an identity answer on a Part shared by several lots (through the Part-start form or Review's `set_mpn`) checks only the answering lot's basis (rounds 54 and 56). PR-B fixes it or files the known issue.
+- \#1142 (Low): an identity answer on a Part shared by several lots checks only the answering lot's basis.
+
+- \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
 
 - DF-8 and DF-9, before the interface PR (task 7).
 
