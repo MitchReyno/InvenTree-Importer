@@ -19,7 +19,7 @@
     "test-kit test:unit": 10,
     "intake-server test:unit": 238,
     "frontend unit": 26,
-    "frontend unit-dom": 26,
+    "frontend unit-dom": 60,
     "frontend policy": 10,
     "frontend scripts": 5,
     "frontend component": 516,
