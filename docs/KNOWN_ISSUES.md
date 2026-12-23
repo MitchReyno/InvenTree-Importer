@@ -1,15 +1,16 @@
 # Known issues
 
-**Purpose** — Track defects and small pieces of technical debt in merged code from discovery through closure.
+**Purpose** — Track defects and technical debt in merged code from discovery through closure.
 
 **Include** — How to check for duplicates, set issue type, priority and effort, link related work and keep code markers in sync.
 
 **Exclude** — Keep proposed behaviour and limits of unbuilt changes in the [OpenSpec plan](openspec.md).
 
-Known issues are defects, unhandled cases and single pieces of technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
+Known issues are defects, unhandled cases and technical debt that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped.
 Each one is a GitHub issue labelled `known-issue`. A finding fixed before its change merges is recorded in that change, not here.
 Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour opens its issue (see [Filing an issue](#filing-an-issue)).
-File a piece of debt as a Tech Debt issue when it sits in known code and one change can clear it. Recurring or cross-cutting design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [OpenSpec changes](openspec.md); issues cross-link where they overlap.
+File technical debt of any size as a Tech Debt issue, from one awkward helper to a cost that crosses modules, and [connect it to related debt](#connecting-technical-debt).
+The [technical debt register](tech-debt.md) ranks the largest recurring costs and explains their trade-offs. When a cost has both a register entry and an issue, link each to the other. Planned features belong in the [OpenSpec changes](openspec.md).
 
 The `known-issue` label is the fence. Anything without it is not part of this list, and CI does not treat its number as a known issue.
 
@@ -151,9 +152,26 @@ File one when the problem exists in the branch you will merge into, or arrives w
 
    `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
 
+   For Tech Debt, do this whenever another debt issue is related; see [Connecting technical debt](#connecting-technical-debt).
+
 5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same problem; the search in step 1 is what keeps the list to one issue each.
+
+## Connecting technical debt
+
+Debt is easier to rank and clear when related pieces are visible together. Before filing a Tech Debt issue, search for debt in the same code or with the same cause, then connect what you find:
+
+- **Part of a larger piece:** make it a sub-issue. File large debt as a parent that states the overall cost and direction, with a sub-issue for each part that can be cleared on its own.
+- **Several issues with one cause:** when no parent exists, file one for the shared cause and add them as sub-issues.
+- **Overlapping, but neither contains the other:** relate them.
+- **One has to be cleared first:** use a blocked-by link.
+
+Leave an issue unconnected when nothing is related. Do not invent a parent for a single issue. [Filing an issue](#filing-an-issue) gives the commands for each link.
+
+```sh
+gh issue list --state all --search 'type:"Tech Debt" session bridge' --limit 20
+```
 
 ## Starting a fix
 

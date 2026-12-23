@@ -1,6 +1,6 @@
 ---
 name: Known issue
-about: A defect, or debt one change can clear, in merged code or arriving with your pull request, left for follow-up
+about: A defect or technical debt in merged code, or arriving with your pull request, left for follow-up
 title: ''
 labels: known-issue
 assignees: ''
@@ -10,6 +10,7 @@ assignees: ''
 <!--
 Set these on the issue, not only in the text below:
 - Type: Bug, or change it to Performance, Missing Functionality, Testing or Tech Debt. Required.
+- Links: for Tech Debt, link related debt issues, and make this a sub-issue when it is part of a larger piece of debt.
 - Priority: one of Critical, High, Medium, Low. Required. Set the Priority field to the same value. Do not add a priority label.
 - Effort: XS, S, M, L or XL. Set the Effort field when the size is clear from what you already know. Leave it unset when sizing would need investigation. docs/KNOWN_ISSUES.md gives the scale.
 - Start date and Target date: set those fields only when a real date applies. Leave both empty on most issues.
