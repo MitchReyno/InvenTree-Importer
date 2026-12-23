@@ -1,0 +1,191 @@
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+import type { DeletedRecords, TargetRecord } from './deleted-records.ts'
+import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import type { SupportedState } from './effects-state.service.ts'
+import { stockAttachmentKey } from './fourth-effects-scope.ts'
+import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
+
+/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
+export function fileExpectation(
+  plan: EffectsPlan,
+  operation: { operationKey: string; kind: string },
+) {
+  if (operation.kind === 'part_attachment') {
+    const transfer = plan.partAttachments.find(
+      (item) => partTransferKey(item) === operation.operationKey,
+    )
+    return transfer
+      ? {
+          part: transfer.part,
+          partOperationKey: transfer.partOperationKey,
+          blobDigest: transfer.version.blobDigest,
+        }
+      : undefined
+  }
+  if (operation.kind === 'part_image') {
+    const binding = plan.partImages?.find((item) => partImageKey(item) === operation.operationKey)
+    return binding
+      ? {
+          part: binding.part,
+          partOperationKey: binding.partOperationKey,
+          blobDigest: binding.version.blobDigest,
+        }
+      : undefined
+  }
+  if (operation.kind === 'stock_attachment') {
+    const attachment = plan.attachments.find(
+      (item) => stockAttachmentKey(item.artifactKey) === operation.operationKey,
+    )
+    // The expected item is the one the stock line's own create was confirmed as.
+    return attachment
+      ? {
+          part: null,
+          partOperationKey: attachment.stockOperationKey,
+          blobDigest: attachment.blobDigest,
+        }
+      : undefined
+  }
+  if (operation.kind === 'datasheet_fill') {
+    const fill = plan.gapsFills?.find((item) => gapsFillKey(item) === operation.operationKey)
+    return fill?.kind === 'datasheet'
+      ? { part: fill.part, partOperationKey: null, blobDigest: fill.version.blobDigest }
+      : undefined
+  }
+  return undefined
+}
+
+/** The one Part or stock item a create made, or null for any other effect. */
+export function createdRecord(
+  state: Pick<SupportedState, 'kind' | 'remotePks'>,
+): TargetRecord | null {
+  if (state.remotePks.length !== 1) {
+    return null
+  }
+  const [pk] = state.remotePks
+  if (state.kind === 'create_part') {
+    return { model: 'Part', pk }
+  }
+  return state.kind === 'create_stock' ? { model: 'StockItem', pk } : null
+}
+
+/**
+ * The Part or stock item an effect is written to: the one the plan names, or the one an earlier
+ * create of this run made. Null while that isn't known, and for a create that is written to none.
+ * A link is left out: its own item read settles it as `link_item_missing`.
+ */
+export function writtenTo(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+): TargetRecord | null {
+  const made = (key: string | null | undefined) => {
+    const create = states.find((item) => item.operationKey === key)
+    return create ? createdRecord(create) : null
+  }
+
+  const part = (pk: string | null, key: string | null): TargetRecord | null =>
+    pk === null ? made(key) : { model: 'Part', pk }
+
+  if (state.kind === 'create_stock') {
+    const line = plan.operations.find((item) => item.operationKey === state.operationKey)
+    return line ? part(line.part, line.partOperationKey) : null
+  }
+  if (state.kind === 'parameter_fill') {
+    const fill = plan.gapsFills?.find((item) => gapsFillKey(item) === state.operationKey)
+    return fill ? part(fill.part, null) : null
+  }
+  if (['parameter', 'manufacturer', 'supplier'].includes(state.kind)) {
+    const subject = plan.effects.find(
+      (item) => item.operationKey === state.operationKey,
+    )!.partSubjectId
+    const prior = plan.parts.find((item) => item.subjectId === subject)?.prior
+    return part(prior?.pk ?? null, logicalEffectKey(subject, 'create_part'))
+  }
+  const file = fileExpectation(plan, state)
+  return file ? part(file.part, file.partOperationKey) : null
+}
+
+/** Marks each effect never sent whose Part or stock item is proven deleted. */
+export function withDeletedTargets(
+  plan: EffectsPlan,
+  states: SupportedState[],
+  deleted: DeletedRecords,
+) {
+  return states.map((state) => {
+    const waiting = state.certainty === 'none' && !state.conflict
+    return waiting && deleted.has(writtenTo(plan, state, states))
+      ? { ...state, targetDeleted: true }
+      : state
+  })
+}
+
+/** Whether a step never sent may still be: the rule its offer, its selection and the cutover share. */
+export function resumable(
+  state: Pick<SupportedState, 'certainty' | 'conflict' | 'dependencyUnconfirmed' | 'targetDeleted'>,
+) {
+  return (
+    state.certainty === 'none' &&
+    !state.conflict &&
+    !state.dependencyUnconfirmed &&
+    !state.targetDeleted
+  )
+}
+
+/**
+ * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
+ * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing.
+ */
+export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
+  if (plan.version !== 'bench-effects-plan/4') {
+    return states
+  }
+  return states.map((state) => {
+    if (state.kind !== 'link_stock_barcode' && state.kind !== 'stock_attachment') {
+      return state
+    }
+    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+    const unconfirmed = (effect?.dependencies ?? []).some(
+      (key) =>
+        !dependencyMet(
+          state.kind,
+          states.find((item) => item.operationKey === key),
+        ),
+    )
+    return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
+  })
+}
+
+/**
+ * Whether a `/4` step of this kind may be sent on this dependency. Apply's gates, `linkRecovery`
+ * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link's
+ * own item read sees what the item holds now, so it needs only an attributed line; a stock
+ * attachment also needs records still usable (`recordUsable`).
+ */
+export function dependencyMet(kind: string, dependency: CreatedRecord | undefined) {
+  if (kind === 'link_stock_barcode') {
+    return dependencyAttributed(dependency)
+  }
+  return recordUsable(dependency)
+}
+
+type CreatedRecord = Pick<
+  SupportedState,
+  'certainty' | 'remotePks' | 'verification' | 'recordDeleted'
+>
+
+/**
+ * Whether later work may use the record a create made: confirmed with one PK, not proven deleted,
+ * and not inspected as missing, changed or unreadable. Every use of a created Part asks this.
+ */
+export function recordUsable(create: CreatedRecord | undefined): create is CreatedRecord {
+  const inspectedBad =
+    create?.verification === 'missing_or_changed' || create?.verification === 'unavailable'
+  return dependencyAttributed(create) && !inspectedBad && !create?.recordDeleted
+}
+
+/** Confirmed as one record, whatever an inspection found since. */
+function dependencyAttributed(
+  dependency: Pick<SupportedState, 'certainty' | 'remotePks'> | undefined,
+) {
+  return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1
+}

@@ -661,7 +661,6 @@ intake-server/src/execution/deployments.repository.ts unit-test
 intake-server/src/execution/deployments.service.ts unit-test
 intake-server/src/execution/designation.service.ts unit-test
 intake-server/src/execution/effects/effects-apply.service.ts unit-test
-intake-server/src/execution/effects/effects-body.service.ts unit-test
 intake-server/src/execution/effects/effects-evidence.ts unit-test
 intake-server/src/execution/effects/effects-index.service.ts unit-test
 intake-server/src/execution/effects/effects-journal.service.ts unit-test
@@ -672,7 +671,6 @@ intake-server/src/execution/effects/effects-recovery.service.ts unit-test
 intake-server/src/execution/effects/effects-request.service.ts unit-test
 intake-server/src/execution/effects/effects-sent-body.service.ts unit-test
 intake-server/src/execution/effects/effects-source.service.ts unit-test
-intake-server/src/execution/effects/effects-state.service.ts unit-test
 intake-server/src/execution/effects/effects-step.ts unit-test
 intake-server/src/execution/effects/fourth-effects-scope.ts unit-test
 intake-server/src/execution/effects/identities.repository.ts integration-test
@@ -680,13 +678,11 @@ intake-server/src/execution/effects/identities.repository.ts unit-test
 intake-server/src/execution/effects/identities.service.ts unit-test
 intake-server/src/execution/effects/link-facts.service.ts unit-test
 intake-server/src/execution/effects/link-recovery.ts unit-test
-intake-server/src/execution/effects/stage-effects-apply.service.ts unit-test
 intake-server/src/execution/effects/stage-effects-scope.ts unit-test
 intake-server/src/execution/effects/stock-attribution.service.ts unit-test
 intake-server/src/execution/effects/stock-scan.ts unit-test
 intake-server/src/execution/effects/supported-assessments.repository.ts integration-test
 intake-server/src/execution/effects/supported-assessments.repository.ts unit-test
-intake-server/src/execution/effects/supported-journal.repository.ts integration-test
 intake-server/src/execution/effects/supported-journal.repository.ts unit-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts integration-test
 intake-server/src/execution/effects/supported-recoveries.repository.ts unit-test
@@ -1054,7 +1050,6 @@ intake-server/src/review/runs.repository.ts unit-test
 intake-server/src/review/runs.service.ts unit-test
 intake-server/src/review/selection.service.ts unit-test
 intake-server/src/review/stage-plan.service.ts unit-test
-intake-server/src/review/supported-effect-result.ts unit-test
 intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts unit-test
 intake-server/src/time/install.ts unit-test

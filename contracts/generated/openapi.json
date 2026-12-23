@@ -65208,6 +65208,10 @@
           {
             "const": "link_item_missing",
             "type": "string"
+          },
+          {
+            "const": "part_missing",
+            "type": "string"
           }
         ]
       },
@@ -65370,6 +65374,10 @@
             }
           },
           "usable": {
+            "type": "boolean"
+          },
+          "deleted": {
+            "const": true,
             "type": "boolean"
           },
           "verification": {
@@ -65613,6 +65621,10 @@
               {
                 "const": "link_item_missing",
                 "type": "string"
+              },
+              {
+                "const": "part_missing",
+                "type": "string"
               }
             ]
           },
@@ -65626,6 +65638,10 @@
             "type": "string"
           },
           "attribution_unreadable": {
+            "const": true,
+            "type": "boolean"
+          },
+          "target_deleted": {
             "const": true,
             "type": "boolean"
           },
@@ -68779,6 +68795,10 @@
                 "usable": {
                   "type": "boolean"
                 },
+                "deleted": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "verification": {
                   "anyOf": [
                     {
@@ -69024,6 +69044,10 @@
                     {
                       "const": "link_item_missing",
                       "type": "string"
+                    },
+                    {
+                      "const": "part_missing",
+                      "type": "string"
                     }
                   ]
                 },
@@ -69037,6 +69061,10 @@
                   "type": "string"
                 },
                 "attribution_unreadable": {
+                  "const": true,
+                  "type": "boolean"
+                },
+                "target_deleted": {
                   "const": true,
                   "type": "boolean"
                 },
@@ -69906,6 +69934,10 @@
                       "usable": {
                         "type": "boolean"
                       },
+                      "deleted": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "verification": {
                         "anyOf": [
                           {
@@ -70151,6 +70183,10 @@
                           {
                             "const": "link_item_missing",
                             "type": "string"
+                          },
+                          {
+                            "const": "part_missing",
+                            "type": "string"
                           }
                         ]
                       },
@@ -70164,6 +70200,10 @@
                         "type": "string"
                       },
                       "attribution_unreadable": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "target_deleted": {
                         "const": true,
                         "type": "boolean"
                       },

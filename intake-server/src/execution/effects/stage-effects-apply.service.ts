@@ -21,6 +21,7 @@ import {
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
+import { settleDeletedParent, type OwnRecordRead } from './deleted-parent.service.ts'
 import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
 import {
   recordSupportedAssessment,
@@ -79,13 +80,24 @@ function stageEffect(plan: EffectsPlan, step: StageStep): StageEffect {
   throw new Error('stage_effect_binding_missing')
 }
 
-/** The Part the effect changes: an existing PK, or this run's confirmed create (else it waits). */
-async function targetPart(context: SupportedJournalContext, effect: StageEffect) {
+/**
+ * The Part the effect changes: an existing PK, or this run's confirmed create (else it waits). A
+ * verification keeps to the Part its write was sent to, even once that Part reads as missing.
+ */
+async function targetPart(
+  context: SupportedJournalContext,
+  effect: StageEffect,
+  current: SupportedState,
+  verifying: boolean,
+) {
   if (effect.kind !== 'part_image') {
     return effect.fill.part
   }
   if (effect.binding.part !== null) {
     return effect.binding.part
+  }
+  if (verifying && current.remotePks.length === 1) {
+    return current.remotePks[0]
   }
   return confirmedPartPk(context.pool, context.runId, context.plan, effect.binding.partSubjectId)
 }
@@ -106,12 +118,23 @@ export async function applyStageEffect(
   states: SupportedState[],
 ): Promise<'continue' | 'stop'> {
   const effect = stageEffect(context.plan, step)
-  const part = await targetPart(context, effect)
+  const verifying = recovery?.kind === 'verify_effect'
+  const part = await targetPart(context, effect, current, verifying)
   if (!part) {
     return 'continue'
   }
-  if (recovery?.kind === 'verify_effect') {
-    await verifyStageEffect(deps, context, transport, step, effect, part, recovery, current)
+
+  const settle = (own: OwnRecordRead | null) =>
+    settleDeletedParent(deps, context, step, recovery, own, {
+      kind: 'get_part',
+      pk: part,
+      read: () => transport.read(context.plan, { kind: 'get_part', pk: part }),
+    })
+
+  if (verifying) {
+    await settle(
+      await verifyStageEffect(deps, context, transport, step, effect, part, recovery, current),
+    )
     return 'continue'
   }
   if (current.conflict || current.certainty === 'confirmed') {
@@ -142,7 +165,7 @@ export async function applyStageEffect(
     )
     return 'continue'
   }
-  await sendStageWrite(deps, context, transport, step, effect, part, recovery)
+  await settle(await sendStageWrite(deps, context, transport, step, effect, part, recovery))
   return 'continue'
 }
 
@@ -284,6 +307,7 @@ function parameterDestination(plan: EffectsPlan, fill: ParameterFill, part: stri
   return { template: fill.template, model_type: parameterModelType(plan), model_id: part }
 }
 
+/** Sends the write once, then checks a file; returns the read of its own record, if it made one. */
 async function sendStageWrite(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
@@ -292,7 +316,7 @@ async function sendStageWrite(
   effect: StageEffect,
   part: string,
   recovery: SupportedRecovery | undefined,
-) {
+): Promise<OwnRecordRead | null> {
   if (effect.kind === 'parameter_fill') {
     const fill = effect.fill
     if (fill.expected.row === null) {
@@ -306,7 +330,7 @@ async function sendStageWrite(
         () => transport.sendParameterFill(context.plan, { mode: 'create' }, canonical(body)),
         recovery,
       )
-      return
+      return null
     }
     const row = fill.expected.row
     const sent = { data: fill.value }
@@ -325,7 +349,7 @@ async function sendStageWrite(
       () => transport.sendParameterFill(context.plan, { mode: 'update', pk: row }, canonical(sent)),
       recovery,
     )
-    return
+    return null
   }
   if (!deps.mediaStore) {
     throw new Error('media_storage_unavailable')
@@ -356,7 +380,7 @@ async function sendStageWrite(
     )
     // As with an attachment, only the downloaded image can confirm the upload.
     await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
-    return
+    return null
   }
   const fill = effect.fill
   const multipart = partAttachmentMultipart(
@@ -387,7 +411,7 @@ async function sendStageWrite(
     recovery,
   )
   // A datasheet is confirmed only by its downloaded bytes, so verify it now when its PK came back.
-  await verifyDatasheet(deps, context, transport, step, fill, part, recovery)
+  return verifyDatasheet(deps, context, transport, step, fill, part, recovery)
 }
 
 async function verifyDatasheet(
@@ -398,12 +422,12 @@ async function verifyDatasheet(
   fill: DatasheetFill,
   part: string,
   recovery: SupportedRecovery | undefined,
-) {
+): Promise<OwnRecordRead | null> {
   const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
     (item) => item.operationKey === step.operationKey,
   )!
   if (state.remotePks.length !== 1 || !state.createIntentId) {
-    return
+    return null
   }
   const verification = await verifyPartAttachment({
     transfer: { version: fill.version },
@@ -427,10 +451,13 @@ async function verifyDatasheet(
       verification,
     )
   }
+  return verification?.record ?? null
 }
 
-/** An explicit check of the one record an uncertain write could have changed; never a resend. */
-// TODO(#632): an unknown stage effect whose Part was deleted never settles, under `/3` and `/4`.
+/**
+ * An explicit check of the one record an uncertain write could have changed; never a resend.
+ * Returns the read of the effect's own record; a Part image has none.
+ */
 async function verifyStageEffect(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
@@ -440,17 +467,16 @@ async function verifyStageEffect(
   part: string,
   recovery: SupportedRecovery,
   current: SupportedState,
-) {
+): Promise<OwnRecordRead | null> {
   if (current.remotePks.length !== 1 || !current.createIntentId) {
     throw new Error('unattributed_effect_not_verifiable')
   }
   if (effect.kind === 'datasheet_fill') {
-    await verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
-    return
+    return verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
   }
   if (effect.kind === 'part_image') {
     await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
-    return
+    return null
   }
   const remotePk = current.remotePks[0]
   const result = await performSupportedRequest(
@@ -463,7 +489,7 @@ async function verifyStageEffect(
     recovery,
   )
   if (!result) {
-    return
+    return null
   }
   let outcome: 'matches' | 'missing_or_changed' | 'unavailable' = 'unavailable'
   try {
@@ -488,6 +514,7 @@ async function verifyStageEffect(
     outcome,
     remotePk,
   )
+  return result
 }
 
 function samePk(value: unknown, expected: string) {

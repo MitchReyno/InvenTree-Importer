@@ -297,12 +297,12 @@ Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm type
 | `sessionCaptureFields` version test | Removed (D4); the Part-attachment refusal stays. An earlier manifest now fails decoding with `invalid_media_input_manifest` |
 | Other readers of whole documents: preparation publication and currency (`prepare-selection.service.ts`, `manual.service.ts`), locked media command replay (`locked-inputs.service.ts`), retained preparation media (`media-preparation.service.ts`), `provenance.ts` | Keep: they compare or decode the one version |
 | Frontend, tooling, e2e, grants | No hit |
-| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0081` (review rounds 1 to 3) |
+| `manual_review.dependency_bytes` CHECK (240 KiB) | Raised to 256 KiB by migration `0082` (review rounds 1 to 3) |
 
 - **Tests.** Pinning, rewritten: `review/model.vectors.test.ts` (digests computed from hand-built documents by a separate Python script, not by this code), `model.operator-review.test.ts`, `processing-model.test.ts`, and one case in each of `stage-preparation.functional` and `media-removal-processing.integration`. Fixtures moved to `/3`: six files. None was dedicated to a retired version.
 - **Specs.** `approval-preparation` holds: a review is current only while its facts are byte-identical, and a dismissal still binds to the fact digest. No delta, and no new hit in another change's delta.
 - **Write level.** `contracts/generated/` is unchanged by regeneration, so `CLIENT_LEVEL` does not move.
-- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0081` raises that limit to 256 KiB, the JSON reader's own limit (`MAX_REVIEW_BYTES`). It refuses no row.
+- **Migration, not planned in D6.** The parts always written add about 150 bytes to a lot's facts, which already repeat most of a snapshot of up to 240 KiB and add images, fills and dismissals. A nearly full batch could therefore fail the row's CHECK. `0082` raises that limit to 256 KiB, the JSON reader's own limit (`MAX_REVIEW_BYTES`). It refuses no row.
 - **Fills are held by digest, not planned in D2.** `stageInputs` holds `fillsSha256` in place of the fill values. A lot keeps the fills confirmed for every Part it was matched to, so their number has no limit. Nothing reads them back from a review, and `capture_fill_confirmation` is append-only, so the values stay on record.
 - **Wipe.** Batches: nothing refuses an older document at startup; an older review reads as changed after review, and an older media manifest fails to decode.
 - **Adversarial pass before review.** Tried: a dismissal on a Part and its lot (the lot dismissal still holds, the lot review goes stale); a lot with a draft location against one without at apply; group notes with no photo versions (still no media digest); a declined Part attachment; an empty brief context when the scope is unreadable. Found the unwrapped branch in `usesLocationDraft`, removed.
@@ -313,7 +313,7 @@ Prerequisites: none. Base: `45cd9fda`. Found by the trial removal and `pnpm type
 
 | # | Finding | Verdict | Fix |
 | - | ------- | ------- | --- |
-| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0081` and a boundary test on the real table (sizing settled in round 3) |
+| B1 | A nearly full batch's lot facts can exceed the review row's limit | Valid; the margin was already thin on `main` | Migration `0082` and a boundary test on the real table (sizing settled in round 3) |
 | B2 | Capture README still says legacy fact bytes are unchanged | Valid | States the null source |
 | B3 | Task 8.4 ticked before review and CI | Valid | Unticked until both are done |
 | N1 | Derivation omits several whole-document readers | Valid | Row added |
@@ -411,6 +411,12 @@ Round 9 had 2 blocking and 2 non-blocking findings; round 10 had 1 blocking. All
 | 10-B1 | `c1efc9a4` recorded round 9 from an interim answer, as one non-blocking finding | This record replaces it |
 
 - **Sibling search for the fixture fixes.** `grep -rl noted-media` over `src` and `tests` gives three files. `brief.service.test.ts` and `session-input.lead-manifest.test.ts` use `notedMedia()`, so the separate counters, the lot, its formation time and the batch note's text apply to both. `model.operator-review.test.ts` uses only `decodedPhoto()`, so only the decoder build applies to it. The creation note applies to that file and to `effects-plan.service.test.ts`, and the supplier context only to the latter.
+
+## PR-H merged with `main` (#1161)
+
+#1161 took migration `0081` first, so the review limit's migration is now `0082`. Its statements are unchanged. The merge had no text conflict.
+
+- **Pre-review check.** The two migrations alter CHECKs on different tables. Three files changed on both sides: `effects-plan.service.ts`, `runs.service.ts` and `gaps.txt`; each keeps both changes. #1161's new plan builder and unit fakes build effects plans directly, without Review material, so the fields this PR makes mandatory don't reach them.
 
 ## Open items
 
