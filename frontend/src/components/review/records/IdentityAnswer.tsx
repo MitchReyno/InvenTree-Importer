@@ -6,7 +6,7 @@ import { ChoicePicker, Input, Label } from '#/forms'
 import { categoryChoices } from '#/records/catalogue-drafts'
 import { identityAnswerEdits, identityAnswerKind } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
-import { SaveRow, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 import { QuestionChanged } from './QuestionChanged'
 
 type Props = {
@@ -18,6 +18,7 @@ type Props = {
   proposedCategoryId?: string
   save: Save
   disabled: boolean
+  report: (dirty: boolean) => void
 }
 
 /** What an open form answers and starts from, as the operator saw it when they opened it. */
@@ -44,6 +45,7 @@ export function IdentityAnswer({
   proposedCategoryId,
   save,
   disabled,
+  report,
 }: Props) {
   const mpnQuestion = questions.find((item) => item.field === 'mpn')
   const makerQuestion = questions.find((item) => item.field === 'manufacturer')
@@ -60,32 +62,31 @@ export function IdentityAnswer({
 
   const start = () => setAnswering((held) => held ?? current)
 
-  // What the operator chose or typed; until then, the agent's value, which may not be asked about.
-  const [chosenMpn, setMpn] = useState<string | null>(null)
-  const [chosenMaker, setMaker] = useState<string | null>(null)
-  const mpn = chosenMpn ?? identity?.mpn ?? ''
-  const maker = chosenMaker ?? identity?.manufacturer ?? ''
-  const [name, setName] = useState(lot?.label ?? '')
-  const [chosenCategory, setCategoryId] = useState<string | null>(null)
+  const categories = categoryChoices(batch)
+  // Until the operator changes it, the form holds the agent's values, asked about or not.
+  const [draft, setDraft, , reset] = useDraft(
+    {
+      mpn: identity?.mpn ?? '',
+      manufacturer: identity?.manufacturer ?? '',
+      name: lot?.label ?? '',
+      categoryId: categories.find((category) => category.value === startCategory)?.value ?? '',
+    },
+    report,
+  )
+
+  const edit = (values: Partial<typeof draft>) => setDraft({ ...draft, ...values })
+
   const [problem, setProblem] = useState('')
   // The revision a new manufacturer was drafted from: the start follows once the batch is newer.
   const [draftedAt, setDraftedAt] = useState<string | null>(null)
   const { send, problem: saveProblem, busy, retry } = useRecordSave(batch, save)
   const off = disabled || busy
-  const categories = categoryChoices(batch)
-  const categoryId =
-    chosenCategory ?? categories.find((category) => category.value === startCategory)?.value ?? ''
 
   const confirm = async () => {
     if (!answering || changed) {
       return
     }
-    const planned = identityAnswerEdits(
-      batch,
-      lotId,
-      { mpn, manufacturer: maker, name, categoryId },
-      () => crypto.randomUUID(),
-    )
+    const planned = identityAnswerEdits(batch, lotId, draft, () => crypto.randomUUID())
     if ('problem' in planned) {
       setProblem(planned.problem)
       return
@@ -101,6 +102,7 @@ export function IdentityAnswer({
       return
     }
     if (await send(first, { lot_id: lotId, basis: answering.basis })) {
+      reset()
       setAnswering(null)
     }
   }
@@ -128,7 +130,7 @@ export function IdentityAnswer({
           key={`mpn:${option.id}`}
           disabled={off}
           onClick={() => {
-            setMpn(option.value)
+            edit({ mpn: option.value })
             start()
           }}
         >
@@ -140,7 +142,7 @@ export function IdentityAnswer({
           key={`maker:${option.id}`}
           disabled={off}
           onClick={() => {
-            setMaker(option.value)
+            edit({ manufacturer: option.value })
             start()
           }}
         >
@@ -157,19 +159,19 @@ export function IdentityAnswer({
           <Label>
             MPN
             <Input
-              value={mpn}
+              value={draft.mpn}
               maxLength={256}
               disabled={off}
-              onChange={(event) => setMpn(event.target.value)}
+              onChange={(event) => edit({ mpn: event.target.value })}
             />
           </Label>
           <Label>
             Manufacturer
             <Input
-              value={maker}
+              value={draft.manufacturer}
               maxLength={256}
               disabled={off}
-              onChange={(event) => setMaker(event.target.value)}
+              onChange={(event) => edit({ manufacturer: event.target.value })}
             />
           </Label>
           {kind !== 'set_mpn' && (
@@ -177,10 +179,10 @@ export function IdentityAnswer({
               <Label>
                 New Part name
                 <Input
-                  value={name}
+                  value={draft.name}
                   maxLength={256}
                   disabled={off}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => edit({ name: event.target.value })}
                 />
               </Label>
               <ChoicePicker
@@ -189,9 +191,9 @@ export function IdentityAnswer({
                 noun="categories"
                 placeholder="Choose a category…"
                 choices={categories.map(({ value, label }) => ({ value, label }))}
-                value={categoryId}
+                value={draft.categoryId}
                 disabled={off}
-                onChange={setCategoryId}
+                onChange={(categoryId) => edit({ categoryId })}
               />
             </>
           )}
@@ -201,7 +203,13 @@ export function IdentityAnswer({
               : 'Confirming starts the lot’s Part with this MPN and manufacturer, as the operator’s.'}{' '}
             A manufacturer not in InvenTree is added as a new one.
           </Small>
-          {changed && <QuestionChanged disabled={off} onCheck={() => setAnswering(current)} />}
+          {changed && (
+            // The operator checked the values shown, so those stay; only the question moves on.
+            <QuestionChanged
+              disabled={off}
+              onCheck={() => setAnswering({ ...answering, basis: current.basis })}
+            />
+          )}
           <SaveRow
             label="Confirm identity"
             disabled={off || changed}

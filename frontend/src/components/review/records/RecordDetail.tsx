@@ -79,6 +79,9 @@ const EDITED_ELSEWHERE: Partial<Record<BatchRecordDto['type'], string>> = {
   tag: 'Tags are set per Part. Open a Part to change its tags.',
 }
 
+/** Shared records whose edit rewrites the operator's values on every Part using them. */
+const BULK_EDITED: ReadonlySet<BatchRecordDto['type']> = new Set(['company', 'parameter_template'])
+
 type Props = {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
@@ -227,6 +230,13 @@ export function RecordDetail({
   const target = record.target
   const spec = target && 'part_subject_id' in target ? specOf(batch, target.part_subject_id) : null
   const report = reportFor(record.key)
+  // Only an accepted agent value uses the record, so no edit of the operator's values reaches it.
+  const agentOnly =
+    (!target && record.mapped !== undefined && BULK_EDITED.has(record.type)) ||
+    (target?.kind === 'parameter' &&
+      'template_pk' in target &&
+      spec !== null &&
+      !spec.parameters.some((item) => referenceKey(item.template) === `pk:${target.template_pk}`))
   const stockLot =
     record.type === 'stock_item'
       ? batch.lots.find((lot) => lot.id === record.lot_ids[0] && !lot.retired)
@@ -368,6 +378,7 @@ export function RecordDetail({
         proposedCategoryId={startCategory(records, record)}
         save={save}
         disabled={disabled}
+        reportFor={(source) => reportFor(`${record.key}:${source}`)}
       />
       {stockLot && (
         <StockDetailsEditor
@@ -515,6 +526,9 @@ export function RecordDetail({
           />
         )}
       {!target && EDITED_ELSEWHERE[record.type] && <Small>{EDITED_ELSEWHERE[record.type]}</Small>}
+      {agentOnly && (
+        <Small>This comes from an agent’s accepted value. Open its Part to replace it.</Small>
+      )}
     </Card>
   )
 }

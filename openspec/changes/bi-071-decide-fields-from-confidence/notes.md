@@ -981,6 +981,18 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 **Sequence test time.** Two `ci` runs of `field-outcomes-sequence` hit the five-minute limit after 3 of 4 sequences, on a machine at a load average above 14; the same count takes about 80 seconds when it is quiet. No sequence failed. Its limit is now two minutes a sequence.
 
+### PR-B: review round 4 on `b4126d236` (Codex, gpt-6.2-sol)
+
+3 findings called blocking: two valid and fixed, one declined.
+
+1. **Fixed: shared records missed accepted values.** The company or parameter template that only an accepted value uses was not listed, because shared records read the captured spec. `records-projection.ts` now works out each created Part's spec once (`specs`), and every record is read from it. I then searched every reader of a created Part's spec in contracts, server and frontend, which found two more:
+   - The **Parameters matrix** read the captured spec, so an accepted parameter was missing from it. It now takes those cells from the records.
+   - The **bulk edits** of a shared record rewrite captured specs, so one that only an accepted value uses would always be refused. It now has no `target`, and says to open its Part instead. An accepted parameter's own record says the same.
+   - The other readers are right to use the captured spec: Capture's editors, Match's keys and `operatorIdentity`, where an agent's value must not count as the operator's.
+2. **Fixed: moving to another record lost a typed answer.** Both answer forms now use `useDraft`, so they count as unsaved until the answer is saved or discarded.
+   - Found with it: "I've checked my answer" took the new question's values for any field left alone. The values on screen now stay, and only the question moves on.
+3. **Declined: a confirmed stock value still shows the agent's level and sources.** This is BI-070's rule, already on `main` and enforced by its review rounds 2 and 3: a confirmed value shows the same evidence as when it was proposed. The chip says where a value came from. Ownership is separate: the outcome is the operator's, nothing asks or blocks, and later agent values do not replace it.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

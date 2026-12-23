@@ -49,11 +49,13 @@ import {
 } from './records-outcomes.ts'
 import {
   RECORD_TYPES,
+  recordScope,
   type BatchRecordDto,
   type BatchRecordsDto,
   type RecordDraftOfferDto,
   type RecordOriginDto,
   type RecordProposedValueDto,
+  type RecordRefDto,
 } from './records.ts'
 
 type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
@@ -914,6 +916,28 @@ export function projectRecords({
         leftOutOfConfirmAll(partOutcomes(part.id), candidate, fills(candidate)),
     })
 
+  /**
+   * Each created Part's spec with the accepted agent values it lacks, as the plan holds it
+   * (design D9). Every record a Part needs is read from this, not from its captured spec.
+   */
+  const specs = new Map(
+    parts.flatMap((part) => {
+      if (part.choice.mode !== 'create') {
+        return []
+      }
+      const lead = partLeadLot(capture, part.id)
+      const filled =
+        lead && match && processing?.pipeline === 'match'
+          ? acceptedPartSpec(
+              { capture, processing, match, fillConfirmations, mediaKinds },
+              lead,
+              outcomesOf(lead),
+            )
+          : undefined
+      return [[part.id, filled ?? part.choice.spec] as const]
+    }),
+  )
+
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (
     part: (typeof parts)[number],
@@ -986,9 +1010,6 @@ export function projectRecords({
       ...value,
     })
 
-  const created = parts.flatMap((part) =>
-    part.choice.mode === 'create' ? [{ id: part.id, spec: part.choice.spec }] : [],
-  )
   // Shared records: one per category, company role and template, listing every Part using it.
   const shared = new Map<
     string,
@@ -1043,7 +1064,12 @@ export function projectRecords({
     shareDraft({ draft_id: draft.draft_id, kind: draft.kind }, null)
   }
 
-  for (const { id, spec } of created) {
+  // An edit of a shared record rewrites captured specs, so one that only accepted agent values use
+  // has no target: the value is replaced on its own Part.
+  const editable = (target: RecordRefDto) =>
+    recordScope(capture, target).partIds.length ? target : null
+
+  for (const [id, spec] of specs) {
     const category = spec.category
     if (isDraftReference(category)) {
       shareDraft(category, id)
@@ -1070,7 +1096,7 @@ export function projectRecords({
         `company:${role}:${company.pk}`,
         'company',
         label(company.observation_id, `Company ${company.pk}`),
-        { kind: 'company', role, pk: company.pk },
+        editable({ kind: 'company', role, pk: company.pk }),
         id,
         { model: 'company', pk: company.pk },
       )
@@ -1088,7 +1114,7 @@ export function projectRecords({
         `parameter_template:${template.pk}`,
         'parameter_template',
         label(template.observation_id, `Template ${template.pk}`),
-        { kind: 'parameter_template', pk: template.pk },
+        editable({ kind: 'parameter_template', pk: template.pk }),
         id,
         { model: 'parameter_template', pk: template.pk },
       )
@@ -1115,18 +1141,7 @@ export function projectRecords({
   for (const part of parts) {
     if (part.choice.mode === 'create') {
       const own = part.choice.spec
-      const lead = partLeadLot(capture, part.id)
-      // Accepted agent values the spec lacks fill it, as the plan holds them (design D9).
-      const spec =
-        (lead &&
-          match &&
-          processing?.pipeline === 'match' &&
-          acceptedPartSpec(
-            { capture, processing, match, fillConfirmations, mediaKinds },
-            lead,
-            outcomesOf(lead),
-          )) ||
-        own
+      const spec = specs.get(part.id) ?? own
 
       const addedDescription = own.description === undefined && spec.description !== undefined
       const addedMpn = !own.manufacturer && Boolean(spec.manufacturer)
@@ -1383,7 +1398,7 @@ export function projectRecords({
     if (!catalogue) {
       continue
     }
-    const spec = part.choice.mode === 'create' ? part.choice.spec : null
+    const spec = specs.get(part.id) ?? null
 
     // A proposed-new company becomes its own decision record only on a Part being created that
     // has no company in that role; anywhere else it is listed as not supported.

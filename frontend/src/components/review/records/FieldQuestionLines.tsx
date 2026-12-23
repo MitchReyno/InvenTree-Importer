@@ -11,7 +11,7 @@ import { Button, Small } from '#/components/ui'
 import { Input, Label } from '#/forms'
 import { useBatchCommands } from '#/context'
 import { space } from '#/theme/generated/tokens'
-import type { Save } from './draft'
+import { useDraft, type Save } from './draft'
 import { IdentityAnswer } from './IdentityAnswer'
 import { QuestionChanged } from './QuestionChanged'
 
@@ -46,6 +46,7 @@ type Props = {
   proposedCategoryId?: string
   save: Save
   disabled: boolean
+  reportFor: (source: string) => (dirty: boolean) => void
 }
 
 /** A `/7` lot's open field questions, each with what it holds and, where it can, Answer. */
@@ -56,6 +57,7 @@ export function FieldQuestionLines({
   proposedCategoryId,
   save,
   disabled,
+  reportFor,
 }: Props) {
   if (!record.asked) {
     return null
@@ -83,7 +85,12 @@ export function FieldQuestionLines({
             {HOLDS[item.line] && <Small>{HOLDS[item.line]}</Small>}
             {question?.read_as && <Small>Read as {question.read_as.join(', ')}.</Small>}
             {question && answered(item.field) && (
-              <AnswerForm question={question} field={item.field} disabled={disabled} />
+              <AnswerForm
+                question={question}
+                field={item.field}
+                disabled={disabled}
+                report={reportFor(`question:${item.field}`)}
+              />
             )}
             {item.field === identityAt && identity.length > 0 && lotId && (
               <IdentityAnswer
@@ -93,6 +100,7 @@ export function FieldQuestionLines({
                 proposedCategoryId={proposedCategoryId}
                 save={save}
                 disabled={disabled}
+                report={reportFor('question:identity')}
               />
             )}
           </li>
@@ -106,13 +114,15 @@ function AnswerForm({
   question,
   field,
   disabled,
+  report,
 }: {
   question: FieldQuestionDto
   field: Answered
   disabled: boolean
+  report: (dirty: boolean) => void
 }) {
   const { answerField } = useBatchCommands()
-  const [typed, setTyped] = useState('')
+  const [typed, setTyped, , reset] = useDraft('', report)
   // The question the typed text answers: a live refresh can replace the one shown meanwhile.
   const [typedFor, setTypedFor] = useState<string | null>(null)
   const changed = typedFor !== null && typedFor !== question.basis
@@ -127,7 +137,10 @@ function AnswerForm({
   const send = async (answer: FieldAnswerDto['answer'], basis = question.basis) => {
     setBusy(true)
     try {
-      await answerField({ lot_id: question.lot_id, field, basis, answer })
+      if (await answerField({ lot_id: question.lot_id, field, basis, answer })) {
+        reset()
+        setTypedFor(null)
+      }
     } finally {
       setBusy(false)
     }

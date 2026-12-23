@@ -43,6 +43,9 @@ function show(
 ) {
   const answerField = vi.fn<FieldAnswerCommand>(async () => false)
   const save = vi.fn<Save>(async () => true)
+  const report = vi.fn<(dirty: boolean) => void>()
+
+  const reportFor = () => report
 
   const at = (shown?: FieldQuestionDto[]) => (
     <BatchCommandsProvider value={batchCommands({ answerField })}>
@@ -52,6 +55,7 @@ function show(
         questions={shown}
         save={save}
         disabled={disabled}
+        reportFor={reportFor}
       />
     </BatchCommandsProvider>
   )
@@ -61,6 +65,7 @@ function show(
   return {
     answerField,
     save,
+    report,
     lines: screen.getByRole('list', { name: 'Open questions' }),
     ask: (shown: FieldQuestionDto[]) => view.rerender(at(shown)),
   }
@@ -113,6 +118,28 @@ describe('FieldQuestionLines', () => {
       basis,
       answer: { kind: 'number', value: '48' },
     })
+  })
+
+  it('is unsaved while an answer is typed, until it is saved', async () => {
+    const { answerField, report, lines } = show([
+      question({
+        id: 'quantity',
+        prompt: 'How many?',
+        assumption: 'Held until answered.',
+        answer: { kind: 'number' },
+      }),
+    ])
+    const input = within(lines).getByRole('textbox', { name: 'Your answer' })
+    await userEvent.type(input, '45')
+    expect(report).toHaveBeenLastCalledWith(true)
+    // A refused answer keeps what was typed.
+    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(input).toHaveValue('45')
+    expect(report).toHaveBeenLastCalledWith(true)
+    answerField.mockResolvedValueOnce(identityBatch())
+    await userEvent.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(input).toHaveValue('')
+    expect(report).toHaveBeenLastCalledWith(false)
   })
 
   it('holds a typed answer when its question changes, until the operator has checked it', async () => {

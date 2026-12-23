@@ -338,6 +338,11 @@ describe('a /7 Part’s values', () => {
     const parameter = records.find((item) => item.type === 'parameter')
     assert.ok(parameter, 'the accepted parameter has no record')
     assert.deepInclude(parameter.fields[0].origin, { kind: 'step', used: 'accepted' })
+    // The template it needs is listed too, as used by the Part.
+    const template = records.find((item) => item.type === 'parameter_template')
+    assert.deepEqual(template?.part_ids, [id(10)])
+    // No captured spec uses it, so a bulk edit of it would have nothing to rewrite.
+    assert.isNull(template!.target)
     const part = records.find((item) => item.key === `part:${id(10)}`)!
     assert.isUndefined(part.proposed_values?.find((value) => value.field === 'parameter'))
   })
@@ -400,6 +405,9 @@ describe('a /7 Part’s values', () => {
     const record = both.find((item) => item.type === 'manufacturer_part')
     assert.ok(record, 'the accepted MPN has no record')
     assert.strictEqual(fieldOf(record, 'mpn')!.value, 'LM337T')
+    const company = both.find((item) => item.type === 'company')
+    assert.deepEqual(company?.part_ids, [id(10)])
+    assert.isNull(company!.target)
     assert.deepInclude(fieldOf(record, 'mpn')!.origin, { used: 'accepted' })
     assert.isUndefined(
       proposedOf(

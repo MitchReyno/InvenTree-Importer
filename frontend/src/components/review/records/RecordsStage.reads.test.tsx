@@ -420,6 +420,11 @@ describe('CompanyDecision', () => {
     expect(await within(lines).findByText('How many resistors are in the bag?')).toBeTruthy()
     expect(within(lines).getByRole('button', { name: 'Answer' })).toBeTruthy()
     expect(processing.read).not.toHaveBeenCalled()
+    // A typed answer is an unsaved change of this record, so another can't open over it.
+    await user.type(within(lines).getByRole('textbox', { name: 'Your answer' }), '45')
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
+    expect(within(lines).getByRole('textbox', { name: 'Your answer' })).toHaveValue('45')
   })
 
   it('sends an identity answer as the record edit with the question’s basis', async () => {

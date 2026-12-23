@@ -47,6 +47,7 @@ describe('IdentityAnswer', () => {
     category?: string,
   ) {
     const save = vi.fn<Save>(async () => true)
+    const report = vi.fn<(dirty: boolean) => void>()
 
     const at = (next: CaptureSnapshotDto, asking = shown) => (
       <IdentityAnswer
@@ -56,6 +57,7 @@ describe('IdentityAnswer', () => {
         proposedCategoryId={category}
         save={save}
         disabled={false}
+        report={report}
       />
     )
 
@@ -63,6 +65,7 @@ describe('IdentityAnswer', () => {
 
     return {
       save,
+      report,
       lines: screen.getByRole('group', { name: 'Answer: identity' }),
       rerender: (next: CaptureSnapshotDto, asking?: FieldQuestionDto[]) =>
         view.rerender(at(next, asking)),
@@ -110,17 +113,35 @@ describe('IdentityAnswer', () => {
     await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
     // A newer Examine identity lands while the form is open.
     const newer = 'e'.repeat(64)
+    const identity = { options: ['OTHER'], mpn: 'OTHER', manufacturer: 'Kingbright' }
     rerender(
       identityBatch(),
-      questions.map((question) => ({ ...question, basis: newer })),
+      questions.map((question) => ({ ...question, identity, basis: newer })),
     )
     const confirm = within(lines).getByRole('button', { name: 'Confirm identity' })
     expect(confirm).toBeDisabled()
     expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
     await user.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
+    // What they checked is what is sent, the manufacturer they left alone included.
+    expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
+    expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
     await user.click(confirm)
     expect(save).toHaveBeenCalledOnce()
     expect(save.mock.calls[0][1]).toEqual({ lot_id: lotId, basis: newer })
+  })
+
+  it('is unsaved from the first change until its answer is saved', async () => {
+    const user = userEvent.setup()
+    const { save, report, lines } = show(identityBatch(), questions, IDENTITY_IDS.category)
+    await user.click(within(lines).getByRole('button', { name: 'Answer' }))
+    expect(report).not.toHaveBeenCalledWith(true)
+    await user.type(within(lines).getByRole('textbox', { name: 'MPN' }), '-A')
+    expect(report).toHaveBeenLastCalledWith(true)
+    save.mockResolvedValueOnce(false)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(report).toHaveBeenLastCalledWith(true)
+    await user.click(within(lines).getByRole('button', { name: 'Confirm identity' }))
+    expect(report).toHaveBeenLastCalledWith(false)
   })
 
   it('starts from the category Research proposes', async () => {

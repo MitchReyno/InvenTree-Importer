@@ -145,6 +145,20 @@ describe('a /7 record’s values by their outcome', () => {
   })
 })
 
+describe('a company only an accepted agent value uses', () => {
+  it('has no bulk edit, and says where to replace it', () => {
+    show({
+      ...lot({}),
+      key: 'company:manufacturer:61',
+      type: 'company',
+      label: 'Lite-On',
+      mapped: { model: 'company', pk: '61' },
+    } as unknown as BatchRecordDto)
+    expect(screen.getByText(/Open its Part to replace it/)).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: 'Use another manufacturer' })).toBeNull()
+  })
+})
+
 describe('starting the Part an agent-made lot proposes', () => {
   const spec = {
     name: 'HC-49 16 MHz crystal',
