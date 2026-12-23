@@ -575,9 +575,7 @@ intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/examine-evidence.service.ts unit-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
-intake-server/src/processing/examine-trigger.service.ts unit-test
 intake-server/src/processing/images-review.service.ts integration-test
-intake-server/src/processing/images-review.service.ts unit-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts unit-test
