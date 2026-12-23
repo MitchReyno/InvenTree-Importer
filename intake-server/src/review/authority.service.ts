@@ -72,7 +72,7 @@ export function stockDetailsDeployed(config: ManualConfig) {
 }
 
 /**
- * Whether this deployment can create catalogue drafts; until `/5` none can. `testSwitch` is
+ * Whether this deployment can create catalogue drafts; none can yet. `testSwitch` is
  * `catalogueCreationSwitch`, which only the owned test fake takes.
  */
 export function catalogueDraftsDeployed(config: ManualConfig, testSwitch = false) {

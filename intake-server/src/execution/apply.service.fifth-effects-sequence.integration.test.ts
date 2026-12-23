@@ -18,9 +18,11 @@ useSystemClock()
  * before the run, between attempts, and between any two calls an attempt makes.
  */
 describe('fifth-effects-sequence', () => {
+  // Twelve seeds from here reach every kind of outcome, each more than once.
+  const FIXED_SEED = 210
   const SEEDS = Number(process.env.FIFTH_SEQUENCE_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
-  const FIRST_SEED = Number(process.env.FIFTH_SEQUENCE_FIRST_SEED ?? 1)
+  const FIRST_SEED = Number(process.env.FIFTH_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
   const ATTEMPTS = 8
   const DRAIN_ROUNDS = 14
 
@@ -462,7 +464,7 @@ describe('fifth-effects-sequence', () => {
         outcomes.push(await sequence(seed))
       }
       // The fixed seeds must reach what they are for: a resend, a confirmation and a conflict.
-      if (FIRST_SEED === 1 && SEEDS >= 12) {
+      if (FIRST_SEED === FIXED_SEED && SEEDS >= 12) {
         assert.ok(
           outcomes.some((outcome) => outcome.updates > 1 && outcome.certainty === 'confirmed'),
         )

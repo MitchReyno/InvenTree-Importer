@@ -230,24 +230,24 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
 
 - Risks and decisions: measure a 20-lot fixture batch's effect count and plan bytes, record them in `notes.md`, and adjust the `/5` limit (D9) before merging if needed.
 
-- [ ] 5.1 Baseline: run the supported-effects, stage-effects and preparation PG tests.
+- [x] 5.1 Baseline: run the supported-effects, stage-effects and preparation PG tests.
 
-- [ ] 5.2 RED: add the preparation, executor and sequence tests above. If `bi-071-decide-fields-from-confidence` PR-B has landed, include an agent-accepted date code: it must block on a deployment that cannot apply stock details, as the operator's does, and a newer agent date code must void the lot's review.
+- [x] 5.2 RED: add the preparation, executor and sequence tests above. If `bi-071-decide-fields-from-confidence` PR-B has landed, include an agent-accepted date code: it must block on a deployment that cannot apply stock details, as the operator's does, and a newer agent date code must void the lot's review.
 
-- [ ] 5.3 GREEN: implement the version, manifests, migration, preparation and steps.
-  - [ ] 5.3.1 `/5` plan encoder and decoder, operation kind and per-version limit.
-  - [ ] 5.3.2 Stock details in the create body and the tags step with read-back.
-  - [ ] 5.3.3 Preparation gates; review fact binding.
-  - [ ] 5.3.4 Transport read for tagged stock, with its allowlist test.
-  - [ ] 5.3.5 Records and Batch settings follow the capability.
+- [x] 5.3 GREEN: implement the version, manifests, migration, preparation and steps.
+  - [x] 5.3.1 `/5` plan encoder and decoder, operation kind and per-version limit.
+  - [x] 5.3.2 Stock details in the create body and the tags step with read-back.
+  - [x] 5.3.3 Preparation gates; review fact binding.
+  - [x] 5.3.4 Transport read for tagged stock, with its allowlist test.
+  - [x] 5.3.5 Records and Batch settings follow the capability.
 
-- [ ] 5.4 Preview and result rows for the new step; contracts regenerated; frontend Changes rows.
+- [x] 5.4 Preview and result rows for the new step; contracts regenerated; frontend Changes rows.
 
-- [ ] 5.5 Measure the fixture batch and record the result in `notes.md`.
+- [x] 5.5 Measure the fixture batch and record the result in `notes.md`.
 
-- [ ] 5.6 Refactor; verify `/1`–`/4` unchanged.
+- [x] 5.6 Refactor; verify `/1`–`/4` unchanged.
 
-- [ ] 5.7 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/5` section.
+- [x] 5.7 Update `intake-server/src/execution/ARCHITECTURE.md` with the `/5` section.
 
 - [ ] 5.8 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 

@@ -623,3 +623,42 @@ One preparation holds at most ten lots, so a 20-lot batch is two. A throwaway sc
 | Existing Parts                       | 0                 | 50        | 39,906     |
 
 A 20-lot batch is twice each figure, over two plans. The notes were ASCII. The limits are 300 catalogue effects and 262,144 bytes. This task adds only stock steps, which don't count towards the 300. The estimate for tasks 10 and 11 is a Part image, four datasheets, three provenance files and three catalogue creates a lot, which gives about 240 with nine parameters. D9 stays as it is, and those tasks measure again.
+
+### Pre-review impact check (2026-12-24)
+
+Each search ran over `contracts/src`, `intake-server/src`, `intake-server/migrations` and `frontend/src`, leaving out tests.
+
+- **Places that name a plan version, build or capability:** `bench-effects`, `owned-fake-effects/4`, `inventree-effects/1`, `FOURTH_`. Each now covers `/5`, except those listed for task 8. `RoundOutcome.tsx` needed only its comments: it lists the plans that search by import reference, and `/5` isn't one.
+- **Places that name a step kind, conflict or recovery:** `link_stock_barcode`, `link_item_missing`, `resend_link`, `settle_without_link`. The tags step is beside each, or the rule is about barcodes only (`link-facts`, `link-recovery`, `stock-attribution`).
+- **Checks separated from their write:** `stepRecovery` is asked by Review's offer, recovery selection, the runner's claim and the journal, in the transaction that authorises the send. `applyStockTags` asks `tagsRecovery`, the same rule. The read before the update is the last thing before its intent.
+- **Second observers of another screen's read:** `skipToken`. Reading the header's connection through `useQuery`, as `useApprovalTarget` and `useTargetNavigation` did, replaced its read function. The next live refresh failed and locked the page's inputs, which cut off typing in Batch settings once this change read the target there. Both now use `useCachedData`, and no `skipToken` is left. Review and Changes had the same fault before this change.
+- **Inputs checked in one route and not its sibling:** `storedStockText`, `approvedTagNamesValid`, `priceFits`. Capture's limits, preparation's issues, the `/5` decoder and the transport use the same constants and functions. Details reach a plan only through `lotStockDetails`, whether an operator, a default or an agent gave them.
+
+### Adversarial pass (2026-12-24)
+
+What can land between the tags step's calls:
+
+| Between                             | Event                            | Result                                                                                    |
+| ----------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
+| Link confirmed, first read          | Someone tags or deletes the item | `tags_conflict`, or shown as deleted. Nothing sent                                        |
+| First read, update                  | Someone tags the item            | Replaced unnoticed: InvenTree has no conditional update (design D3). Needs an issue       |
+| Update's intent, its result         | Crash, stop or lost reply        | Unknown until a check reads the item                                                      |
+| Update, read-back                   | Someone changes or deletes tags  | `tags_conflict` if any remain; none offers `resend_tags`; a deleted item settles the step |
+| Read-back found none, resend chosen | The first update lands           | The resend's own read finds the planned set and only reads back                           |
+| Resend confirmed                    | The first update lands           | Same tags again, unless someone changed them since; then theirs are replaced              |
+
+Also tried:
+
+- **Longest notes, four bytes a character.** Failed on the 8 KiB request limit; fixed in `0089`.
+- **Notes full of tabs.** Grew past InvenTree's limit; now blocked.
+- **An update proven never sent.** Doesn't make tags found later count as this run's.
+- **`resend_tags` chosen, then no longer offered.** The runner withdraws it.
+- **`/5` plan bytes with an unknown field, a number, an unlisted status, a price without a currency, or tags on a `/4` line.** The decoder refuses each.
+
+The sequence test ran on seeds 101 to 265 in three parts. Its fixed seeds, 210 to 221, reach each kind of outcome twice. Seeds 149 and 156 failed on the test's own model: a partial read of a one-tag item read as untagged, which InvenTree never does, and a step with a conflict was taken for unwritten. Both are fixed in the test. Seeds 156 to 265 then passed in one run, reaching an update confirmed at once, one confirmed after resends, a conflict before any update and one after.
+
+### Open items
+
+- **Tags added between the read and the update** are replaced unnoticed, and a late first update can replace someone's later tags. No issue covers it yet (#1245 is about other fields), so it needs one, with a `TODO` in `stock-tags.service.ts`.
+- **Refused creates (#1244)** are easier to reach under `/5`: a currency the server doesn't offer, or notes that read as HTML.
+- **A new Part's long tag list** can exceed the 256 characters a preview input holds. This predates `/5`, whose tags step names its tags by digest.
