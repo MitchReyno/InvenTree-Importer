@@ -41,8 +41,8 @@ function numberValue(node) {
 }
 
 // Stands in for Lima. A turn launch through the keeper's client runs FAKE_LANE; asking the keeper to
-// stop a run succeeds; the status and
-// catalogue pumps fail, which the relay retries apart from its turns. Each guest command is
+// stop a run succeeds; the status and catalogue pumps run FAKE_PUMP with their container and
+// socket, or fail without one, which the relay retries apart from its turns. Each guest command is
 // logged to FAKE_LIMACTL_LOG, when set, before it runs, and its exact arguments to
 // FAKE_LIMACTL_ARGS as one JSON array a line.
 const FAKE_LIMACTL = `#!/bin/sh
@@ -52,7 +52,7 @@ if [ -n "$FAKE_LIMACTL_LOG" ]; then printf '%s %s %s %s\\n' "$1" "$2" "$3" "$4" 
 if [ -n "$FAKE_LIMACTL_ARGS" ]; then node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$@" >> "$FAKE_LIMACTL_ARGS"; fi
 case "$1" in
   bench-turn) case "$2" in launch) exec node -e "$FAKE_LANE" ;; stop) exit 0 ;; esac; exit 2 ;;
-  docker) exit 1 ;;
+  docker) if [ -n "$FAKE_PUMP" ]; then exec node -e "$FAKE_PUMP" "$4" "$8"; fi; exit 1 ;;
 esac
 exit 2
 `
@@ -100,6 +100,12 @@ process.stdin.on('data', (bytes) => {
   if (text.includes('exit\\n')) process.exit(0)
 })
 process.stdin.on('end', () => process.exit(0))
+`
+
+// Stands in for the host's Docker, which reaches a containerized coordinator: FAKE_DOCKER_PUMP
+// runs in place of the relay's own pump, which it gets with its port as arguments.
+const FAKE_DOCKER = `#!/bin/sh
+exec node -e "$FAKE_DOCKER_PUMP" "$6" "$7"
 `
 
 const teardowns = new WeakMap()
@@ -189,14 +195,23 @@ async function coordinator(t, { autoStart = false, offer = OFFER } = {}) {
   }
 }
 
-async function relay(t, port, env = {}) {
+async function relay(t, port, env = {}, { container } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'relay-turns-'))
   afterCase(t, () => rm(root, { recursive: true, force: true }))
   await writeFile(join(root, 'limactl'), FAKE_LIMACTL)
   await chmod(join(root, 'limactl'), 0o755)
+  await writeFile(join(root, 'docker'), FAKE_DOCKER)
+  await chmod(join(root, 'docker'), 0o755)
   const child = spawn(
     process.execPath,
-    [RELAY, 'bench-agent-test', String(port), '/guest', 'runner:test'],
+    [
+      RELAY,
+      'bench-agent-test',
+      String(port),
+      '/guest',
+      'runner:test',
+      ...(container ? [container] : []),
+    ],
     {
       detached: true,
       stdio: ['ignore', 'ignore', 'pipe'],
@@ -554,6 +569,145 @@ test('SIGTERM closes every connection and the relay exits', async (t) => {
   await until(() => server.open().length === 0, 'connections closed')
   assert.equal(server.sockets.length, 2)
 })
+
+/** The status pump of a fake guest runs `script`; every other pump exits. */
+function statusPump(script) {
+  return `if (!process.argv[2].endsWith('status.sock')) process.exit(1);\n${script}`
+}
+
+/** A coordinator connection that isn't a lane offer: the status pump's bytes. */
+function statusConnection(server, text) {
+  return server.sockets.find((socket) => server.received(socket).startsWith(text))
+}
+
+test("a status pump is carried when Lima's warning comes before its ready line", async (t) => {
+  const server = await coordinator(t)
+  const relayed = await relay(t, server.port, {
+    FAKE_PUMP: statusPump(`
+      process.stderr.write('mux_client_request_session: session request failed: Session open refused by peer\\r\\n')
+      setTimeout(() => {
+        process.stderr.write('ControlSocket x already exists, disabling multiplexing\\r\\nready\\n')
+        process.stdout.write('status bytes')
+        process.stdin.pipe(process.stdout)
+      }, 200)`),
+  })
+  await until(() => statusConnection(server, 'status bytes'), 'status connection')
+  const socket = statusConnection(server, 'status bytes')
+  socket.write(' and back')
+  await until(() => server.received(socket) === 'status bytes and back', 'bytes both ways')
+  assert.doesNotMatch(relayed.stderr(), /relay_peer_start_failed.*status\.sock/)
+})
+
+test('a status pump that keeps failing to start is logged once, with its reason', async (t) => {
+  const server = await coordinator(t)
+  const commands = await guestCommands(t)
+  const relayed = await relay(t, server.port, {
+    FAKE_LIMACTL_LOG: commands.log,
+    FAKE_PUMP: statusPump(`
+      console.error('time=' + Date.now() + ' No such container: bench-claude-management')
+      process.exitCode = 1`),
+  })
+  const attempts = async () =>
+    (await commands.read()).match(/bench-claude-management/g)?.length ?? 0
+  // The status and command pumps both use this container, so six are three attempts of each.
+  await until(async () => (await attempts()) >= 6, 'retries')
+  const failures = relayed
+    .stderr()
+    .split('\n')
+    .filter((line) => line.includes('relay_peer_start_failed'))
+    .map((line) => JSON.parse(line))
+  const status = failures.filter((entry) => entry.socket.endsWith('status.sock'))
+  assert.equal(status.length, 1, relayed.stderr())
+  assert.equal(status[0].peer, 'bench-claude-management')
+  assert.equal(status[0].reason, 'exited')
+  assert.equal(status[0].exit, 1)
+  assert.match(status[0].detail, /No such container: bench-claude-management$/)
+  // Both catalogue pumps share a socket, so their one failure is one record.
+  assert.equal(failures.length, 3, relayed.stderr())
+})
+
+// What a stop must get past, in a pump and in a guest launcher: a command that ignores its signal,
+// and one whose own child, as `ssh` is to `limactl`, holds its output open after it has gone.
+const HOLD_OUTPUT = "require('node:child_process').spawn('sleep', ['60'], { stdio: 'inherit' });"
+const STUBBORN = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"
+
+for (const [name, script] of Object.entries({
+  'ignores its signal': STUBBORN,
+  'leaves a process holding its output': HOLD_OUTPUT + 'setInterval(() => {}, 1000);',
+})) {
+  test(`SIGTERM ends the relay when a connected status pump ${name}`, async (t) => {
+    const server = await coordinator(t)
+    const relayed = await relay(t, server.port, {
+      FAKE_PUMP: statusPump(
+        `${script} process.stderr.write('ready\\n'); process.stdout.write('up')`,
+      ),
+    })
+    await until(() => statusConnection(server, 'up'), 'status connection')
+    await exitsInTime(relayed)
+  })
+
+  test(`SIGTERM ends the relay when a starting status pump ${name}`, async (t) => {
+    const server = await coordinator(t)
+    const commands = await guestCommands(t)
+    const relayed = await relay(t, server.port, {
+      FAKE_LIMACTL_LOG: commands.log,
+      FAKE_PUMP: statusPump(
+        `${script} require('node:fs').appendFileSync(process.env.FAKE_LIMACTL_LOG, 'starting')`,
+      ),
+    })
+    await until(async () => (await commands.read()).includes('starting'), 'pump starting')
+    await exitsInTime(relayed)
+  })
+}
+
+test("a containerized coordinator is reached when a warning comes before its pump's ready line", async (t) => {
+  const server = await coordinator(t)
+  await relay(
+    t,
+    server.port,
+    {
+      INTAKE_VM_STATUS_FORWARDING: '0',
+      FAKE_DOCKER_PUMP: `
+        process.stderr.write('WARNING: something about the engine\\n')
+        setTimeout(() => {
+          const pump = process.argv[1]
+          process.argv = [process.argv[0], process.argv[2]]
+          new Function('require', pump)(require)
+        }, 200)`,
+    },
+    { container: 'coordinator' },
+  )
+  await until(() => server.open().length === 1, 'first connection')
+  await until(() => server.received(server.open()[0]) === OFFER, 'lane offer')
+})
+
+test("SIGTERM ends the relay when a containerized coordinator's pump outlives its input", async (t) => {
+  const commands = await guestCommands(t)
+  const relayed = await relay(
+    t,
+    1,
+    {
+      INTAKE_VM_STATUS_FORWARDING: '0',
+      FAKE_LIMACTL_LOG: commands.log,
+      FAKE_DOCKER_PUMP: `${STUBBORN}
+        process.stdin.once('data', () => require('node:fs').appendFileSync(process.env.FAKE_LIMACTL_LOG, 'offered'))
+        process.stderr.write('ready\\n')`,
+    },
+    { container: 'coordinator' },
+  )
+  await until(async () => (await commands.read()).includes('offered'), 'lane offer')
+  await exitsInTime(relayed)
+})
+
+/** Stops the relay and checks it exits well inside the 20 s a guest launcher may take. */
+async function exitsInTime(relayed) {
+  relayed.child.kill('SIGTERM')
+  const code = await Promise.race([
+    relayed.exited.then(([exitCode]) => exitCode),
+    delay(12_000, 'still running', { ref: false }),
+  ])
+  assert.equal(code, 0)
+}
 
 /** The guest commands the relay ran, one line each, as the fake Lima logged them. */
 async function guestCommands(t) {

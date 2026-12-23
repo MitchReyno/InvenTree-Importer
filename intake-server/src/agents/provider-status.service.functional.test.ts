@@ -448,14 +448,14 @@ exec sleep 600
           return false
         }
       }
-      // The turn loop's attempt and two status attempts.
+      // Two attempts each by the turn loop and the status loop, which both give up after 15 s.
       let started: number[] = []
-      for (let i = 0; i < 120 && started.length < 3; i++) {
+      for (let i = 0; i < 120 && started.length < 4; i++) {
         await delay(1000)
         started = await pumps()
       }
-      assert.ok(started.length >= 3, 'the status loop retried')
-      // Only the turn loop's attempt, which waits as before, and the current status one remain.
+      assert.ok(started.length >= 4, 'both loops retried')
+      // Only each loop's current attempt remains.
       await delay(500)
       assert.ok(started.filter(alive).length <= 2, `${started.filter(alive).length} pumps alive`)
     },

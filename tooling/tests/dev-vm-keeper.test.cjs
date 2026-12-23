@@ -2,13 +2,21 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { once } = require('node:events')
-const { chmod, mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdir, mkdtemp, rm, symlink, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 
 const KEEPER = resolve(__dirname, '../dev/vm-keeper.cjs')
-const { claimVmLock, hostRelays, keeperConfig, keeperProbe, parseKeeperProbe } = require(KEEPER)
+const {
+  checkNoRelays,
+  claimVmLock,
+  hostRelays,
+  keeperConfig,
+  keeperProbe,
+  parseKeeperProbe,
+  readProcessEnvironment,
+} = require(KEEPER)
 
 test("relays are found by their VM argument, from any checkout, and other VMs' are not", () => {
   const ps = () => [
@@ -18,7 +26,76 @@ test("relays are found by their VM argument, from any checkout, and other VMs' a
     { pid: 13, command: 'vim relay.mjs.bak bench-agent-m1' },
     { pid: 14, command: 'node /a/tooling/dev.cjs' },
   ]
-  assert.deepEqual(hostRelays('bench-agent-m1', { ps }), [10, 11])
+  assert.deepEqual(hostRelays('bench-agent-m1', { ps, environmentOf: () => '' }), [10, 11])
+})
+
+test('a relay in another Lima home is left out, and one whose home is unknown is kept', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'lima-homes-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const ours = join(root, 'ours')
+  const other = join(root, 'their lima')
+  await mkdir(join(ours, '.lima'), { recursive: true })
+  await mkdir(join(other, '.lima'), { recursive: true })
+  await symlink(join(ours, '.lima'), join(root, 'link'))
+  const relay = 'node /a/relay.mjs bench-agent 14313 /g img'
+  const env = { LIMA_HOME: join(ours, '.lima') }
+  const found = (environment, own = env) =>
+    hostRelays('bench-agent', {
+      env: own,
+      ps: () => [{ pid: 10, command: relay }],
+      environmentOf: () => environment && `${relay} ${environment}`,
+    }).length === 1
+
+  const same = {
+    'the same LIMA_HOME': `PATH=/bin HOME=/nowhere LIMA_HOME=${ours}/.lima LANG=C`,
+    'a symlink to it': `HOME=/nowhere LIMA_HOME=${root}/link`,
+    'the default under HOME': `HOME=${ours} LANG=C`,
+    'an empty LIMA_HOME': `HOME=${ours} LIMA_HOME= LANG=C`,
+  }
+  const unknown = {
+    'no environment': '',
+    'no home in it': 'PATH=/bin LANG=C',
+    'a home that is gone': `HOME=${other} LIMA_HOME=${root}/gone`,
+    'a relative home': `HOME=${other} LIMA_HOME=their`,
+    'two candidate values': `HOME=${other} NOTE=x LIMA_HOME=${other} LIMA_HOME=${ours}/.lima`,
+  }
+  const elsewhere = {
+    'another LIMA_HOME, with a space': `HOME=${ours} LIMA_HOME=${other}/.lima LANG=C`,
+    'the default under another HOME': `MY_LIMA_HOME=${ours}/.lima HOME=${other}`,
+  }
+  for (const [name, environment] of Object.entries({ ...same, ...unknown })) {
+    assert.equal(found(environment), true, name)
+  }
+  for (const [name, environment] of Object.entries(elsewhere)) {
+    assert.equal(found(environment), false, name)
+  }
+  // This setup's own home can't be read either, so nothing is ruled out.
+  assert.equal(
+    found(elsewhere['another LIMA_HOME, with a space'], { LIMA_HOME: join(root, 'no') }),
+    true,
+  )
+})
+
+test("a running process's Lima home is read from the process itself", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'lima-homes-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const [ours, theirs] = [join(root, 'ours'), join(root, 'theirs')]
+  await mkdir(ours)
+  await mkdir(theirs)
+  await writeFile(join(root, 'relay.mjs'), "console.log('up'); setInterval(() => {}, 1000)")
+  const child = spawn(process.execPath, [join(root, 'relay.mjs'), 'bench-agent-fake'], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+    env: { HOME: root, LIMA_HOME: theirs },
+  })
+  t.after(() => child.kill('SIGKILL'))
+  await once(child.stdout, 'data')
+  // Only this child is listed; the machine's own processes are never searched.
+  const ps = () => [{ pid: child.pid, command: 'node relay.mjs bench-agent-fake' }]
+  assert.match(readProcessEnvironment(child.pid), / LIMA_HOME=/)
+  assert.doesNotThrow(() => checkNoRelays('bench-agent-fake', { env: { LIMA_HOME: ours }, ps }))
+  assert.throws(() => checkNoRelays('bench-agent-fake', { env: { LIMA_HOME: theirs }, ps }), {
+    code: 'vm_relays_running',
+  })
 })
 
 async function limaHome(t) {

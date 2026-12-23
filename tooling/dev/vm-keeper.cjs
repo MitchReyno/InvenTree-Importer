@@ -5,10 +5,10 @@
  */
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash, randomUUID } = require('node:crypto')
-const { mkdirSync } = require('node:fs')
+const { mkdirSync, statSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
-const { join } = require('node:path')
+const { isAbsolute, join } = require('node:path')
 
 /** The keeper's files, as `turn-keeper.sh` copies them into the VM. */
 const KEEPER_FILES = [
@@ -154,7 +154,7 @@ async function keeperCurrent(context) {
 async function installKeeper(context) {
   const { exec, plan, env, guestDir, repository, digest, write } = context
   // Again just before the VM changes: a relay may have started while images were prepared.
-  ;(context.checkRelays ?? checkNoRelays)(plan.name)
+  ;(context.checkRelays ?? checkNoRelays)(plan.name, { env })
   await exec(
     'bash',
     [
@@ -183,7 +183,7 @@ function claimedAction(command) {
 
 /** Closes admission and drains the keeper's runs, for a refresh that leaves the keeper as it is. */
 async function fenceTurns({ exec, plan, env, installClaim, checkRelays = checkNoRelays }) {
-  checkRelays(plan.name)
+  checkRelays(plan.name, { env })
   // A force-quit host may have left this shell waiting to close a successor's keeper.
   const fence = claimedAction(FENCE)
   await exec(
@@ -225,12 +225,73 @@ async function openTurns({ exec, plan, env, digest, installClaim }) {
   }
 }
 
-/** The host processes relaying turns for `vm`, from any checkout or release. */
-function hostRelays(vm, { ps = readProcessTable } = {}) {
+/**
+ * The host processes relaying turns for `vm` in this Lima home, from any checkout or release. The
+ * home is the one `claimVmLock` locks under. A relay whose home can't be read counts as this VM's.
+ */
+function hostRelays(
+  vm,
+  { env = process.env, ps = readProcessTable, environmentOf = readProcessEnvironment } = {},
+) {
   const pattern = new RegExp(`(^|/|\\s)relay\\.mjs\\s+${vm}(\\s|$)`)
+  const home = directoryId(limaHome(env))
   return ps()
     .filter(({ command }) => pattern.test(command))
+    .filter(({ pid }) => {
+      const theirs = directoryId(relayLimaHome(environmentOf(pid)))
+      return home === undefined || theirs === undefined || theirs === home
+    })
     .map(({ pid }) => pid)
+}
+
+/** Lima's home for commands run with `env`, as Lima resolves it. */
+function limaHome(env) {
+  return env.LIMA_HOME || join(env.HOME || homedir(), '.lima')
+}
+
+/** A directory's identity however its path is spelled; undefined when it can't be read. */
+function directoryId(path) {
+  if (!path || !isAbsolute(path)) {
+    return undefined
+  }
+  try {
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
+  } catch {
+    return undefined
+  }
+}
+
+/** A process's command and environment on one line, as `ps` prints them; empty when it can't. */
+function readProcessEnvironment(pid) {
+  const result = spawnSync('ps', ['eww', '-o', 'command=', '-p', String(pid)], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', LC_ALL: 'C' },
+  })
+  return result.status === 0 ? result.stdout.trimEnd() : ''
+}
+
+/**
+ * The Lima home in a relay's environment, or undefined when the text doesn't settle it: `ps`
+ * leaves the environment out for a process it may not read, and separates variables with spaces.
+ */
+function relayLimaHome(text) {
+  const valuesOf = (name) => {
+    const assignment = new RegExp(
+      `(?<=\\s)${name}=(.*?)(?=\\s+[A-Za-z_][A-Za-z0-9_]*=|\\s*$)`,
+      'gs',
+    )
+    return [...text.matchAll(assignment)].map(([, value]) => value)
+  }
+  const limaHomes = valuesOf('LIMA_HOME')
+  const homes = valuesOf('HOME')
+  if (limaHomes.length > 1) {
+    return undefined
+  }
+  if (limaHomes[0]) {
+    return limaHomes[0]
+  }
+  return homes.length === 1 && homes[0] ? limaHome({ HOME: homes[0] }) : undefined
 }
 
 function readProcessTable() {
@@ -260,8 +321,7 @@ function checkNoRelays(vm, options) {
 }
 
 function lockPath(vm, env = process.env) {
-  const lima = env.LIMA_HOME || join(env.HOME || homedir(), '.lima')
-  return join(lima, '_bench-intake', `${vm}.lock`)
+  return join(limaHome(env), '_bench-intake', `${vm}.lock`)
 }
 
 /**
@@ -335,4 +395,5 @@ module.exports = {
   lockPath,
   parseKeeperProbe,
   openTurns,
+  readProcessEnvironment,
 }

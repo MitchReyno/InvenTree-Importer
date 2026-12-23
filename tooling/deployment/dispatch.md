@@ -55,6 +55,8 @@ This coordinator refuses an older relay's `bench-lane/1` offer or a guest that g
 A turn guest that connects without an offer is refused without that warning. In all three cases the turn waits as for a VM that isn't ready.
 The guest directory contains `guest/` for the pairing files and `sessions/` writable by UID 1000. Keep it private inside the VM.
 `INTAKE_VM_STATUS_FORWARDING=0` stops a subscription relay carrying its provider's status, credential command and [catalogue connections](credentials.md#model-lists-from-the-guest), so it starts nothing in the provider's containers and the intake API's credential routes cannot reach the guest; the default, `1`, carries them.
+A status, command, catalogue or containerized coordinator pump that doesn't report its socket open within 15 seconds is stopped and retried.
+The relay logs the first of a run of like failures as `{"event":"relay_peer_start_failed","peer":…,"reason":"exited"|"timeout","detail":…}`, with the end of the command's own error output.
 The ordinary relay supports offline controlled execution. The [personal subscription](credentials.md) and [tool worker](#shared-vm-sessions-with-native-tools) instructions configure the selected account and guest egress services.
 
 To exercise the trusted app in its host Docker image as well, pass the app image as a third argument to the smoke script.
