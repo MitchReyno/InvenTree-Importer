@@ -514,6 +514,74 @@ No blocking findings, so the loop stops. The reviewer compared all 21 published 
 
 CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a unit file. Eight of its tests build checked Examine and Capture inputs, which compiles the contract schemas, so they are contract tests. They moved unchanged to `value-in-force.contract.test.ts`. The same 28 tests run, and the budget is unchanged.
 
+## Implementation (PR-B)
+
+### What task 2.1 found (2026-12-23)
+
+`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"` over `intake-server/src`, `intake-server/migrations` and `intake-server/tests`, then each function's own callers. Paths are under `intake-server/src`.
+
+**Callers of `observationCorrected`** (`processing/currentness.service.ts`), all in `capture/evidence-observations.service.ts`:
+
+| Caller               | Reached by                                                                                                                                                | What it passes                                          | After this change                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `retainCorrection`   | The operator's `observation` edit; accepting a suggested revision (`observation_suggestion`); Examine revising its own observation (`record_observation`) | `reading`, `region` and `count`, each only when changed | A count alone leaves the identity; anything with a reading or region stales it |
+| `sameItemChanged`    | The operator's `observation_same_item` edit                                                                                                               | `sameItem` and the other observations it alters         | Leaves the identity                                                            |
+| `bumpObservationSet` | An observation in no lot joining one, by the operator or Examine                                                                                          | `joined`                                                | As before (below)                                                              |
+
+**The basis writer.** `insertIdentityBasis` (`processing/inputs.repository.ts`), through `recordIdentityBasis` (`processing/identity-basis.service.ts`), called once, by `publish` in `agents/tools/handlers.service.ts`.
+
+**Readers of `processing_identity_basis`:**
+
+- `failingSql` (`processing/inputs.repository.ts`) compares `members` and, now, `cited`. It is read through:
+  - `selectFailingProposals`, by `onBrokenBasis` (`read.service.ts`'s `proposalCurrentnessFacts`: Processing, Review and session history), `notCurrent` (publish's reliance check, `brief/brief.service.ts`, `pinnedIdentityCurrent`) and `brokenBases` (`claimPinnedIdentity`, `agents/session/lot-delivery.service.ts`'s `groupNeedsWake`);
+  - `groupMemberPinFailuresSql`, spliced by `match/held.repository.ts` for queue eligibility.
+- `pinnedIdentityCurrent`'s callers: `start-fresh-eligibility.service.ts`, `sessions/session-replacement.service.ts`, `lot-claim.service.ts`, `match/modes.service.ts`, `match/gate.service.ts`, `match/validation.service.ts`, `match/identity-work.service.ts`, `match/answers.service.ts`, `agents/session/group/group-turn.service.ts` and `agents/tools/handlers.service.ts`. They read the answer, not the basis, so none changes.
+- `selectProposalsOnObservations` and `selectProposalsCitingEvidence` (`processing/attempts/attempt-currentness.repository.ts`) read each member's `id`, which the new shape keeps. `selectProposalOwners` there reads `lot_id` only.
+- `processing/grants.ts` grants `INSERT` and `SELECT` on the whole table, so the new column needs no grant.
+
+### The digest
+
+`observationContentSql` (`processing/inputs.repository.ts`): the SHA-256, in hex, of the `jsonb` text of `{readings, region}`. A basis keeps `{id, content}` for each member and each cited observation.
+
+| Column of `capture_evidence_observation`                                              | In         | Why                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `readings` (markings, label text, source kind, confidence)                            | Yes, whole | What the identity was read from. The whole object, because `retainCorrection` calls any change of it a reading change, and a part left out would keep a wrong identity current |
+| `region` (kind, position, size, source size)                                          | Yes, whole | Which item on the page was read                                                                                                                                                |
+| `visible_count`, `same_item_as`                                                       | No         | How many, not what: the facts'                                                                                                                                                 |
+| `revision`, `operator_edited`                                                         | No         | Move on a count, a mark or an edit that changes nothing                                                                                                                        |
+| `status`, `supersedes_observation_id`                                                 | No         | A member or cited observation must be active, which is checked beside the digest                                                                                               |
+| `evidence_version_id`, `page`, `batch_id`, `origin`, `agent_session_id`, `created_at` | No         | The table's guard trigger refuses a change                                                                                                                                     |
+
+**One rule.** The writer and the check share `observationContentSql` through one shape (`keptObservationSql`). The stale write works from the edit in TypeScript, before the row is written, so its half is `leavesIdentity` (`processing/observation-correction.ts`). `inputs.repository.integration.test.ts` runs ten operator edits through Capture and holds the two to the same answer.
+
+**An edit and its exact undo.** A reading corrected and put back leaves the identity stale: the first edit wrote a stale row, which nothing clears, and the lead publishes again. Without a stale row (a path that marks nothing), the digest matches again and the identity reads as current. A count corrected and put back never staled it.
+
+### Readings chosen where the design left something open
+
+- **Research's amendments and match notes are left current too (a gap in D6).** D6 leaves out only proposals with a basis, which are Examine's identities. A lot's Match identity is Examine's with Research's merged amendments and noted `research/1` proposals, and `matchGate` holds the lot while any of them is stale. Built as D6 says, a count correction on an observation an amendment cites held the lot (`held`), with no way out: the lead is told its identity stands, Research may not publish on a held lot, and an amendment waiting to be merged was superseded. Before this change the lead's republished identity cleared it. So `selectProposalsOnObservations` also leaves out every `research-identity/1` and any proposal in the lot's Match `notes`. Other Research outputs citing the observation go stale as D6 says. This reads `processing_match` in that statement, which adds one `joined` entry to `table-ownership.json`.
+- **A first join keeps today's behaviour.** `bumpObservationSet` also calls `observationCorrected` when an observation in no lot joins one. That is neither a reading, a region, a count nor a mark; it changes a lot's observation set, which stales the identity by D6's own list. `leavesIdentity` is false for it.
+- **The lead's notice for a count also names `quantity`.** D6 gives the field for lot sessions; the spec's "naming the quantity" covers both.
+- **Examine revising its own count** follows the same rule. Its sessions are told "Examine revised an observation's count" with the same endings. D6 words only the operator's.
+- **A reading correction's reason to the lead is unchanged** ("look at its lot again"), as D6 says. The spec's scenario says the lead "is told to publish the lot's identity again"; the existing requirement had the same wording against the same text. Left for the change that owns the interim.
+- **`cited` is `NOT NULL` with no default**, so `0083` refuses a database that still holds basis rows instead of leaving rows that read as stale. Nothing is changed when it refuses.
+- **Side effect.** An edit that saves an observation unchanged raises its revision, which used to break the basis with no stale row or notice. It no longer does.
+
+### Rows to remove before running
+
+Every `processing_identity_basis` row, so every batch in which a `/7` Examine identity was published. `pnpm dev:wipe-batches` removes them; run it before starting this version. Settings, credentials, profiles and the inventory binding stay.
+
+### Migration number
+
+`0083` was the next free number on `main`. Draft PR #1138 uses `0083` to `0085`; whichever lands second renumbers. #1138 also edits `attempt-currentness.repository.ts`, `currentness.service.ts`, `facts-identity-sequence.integration.test.ts` and `stage-outputs-stale-edits.integration.test.ts`, in other functions and cases.
+
+### The sequence test
+
+`facts-identity-sequence.integration.test.ts` now draws count, reading, region and mixed edits, and same-item marks, between the lead's calls. A count or mark must leave identities, Match and memberships as they were; a reading or region must leave no identity current that keeps the observation. After every step, no identity without a stale row may fail the basis check, which holds the stale writes and the digest to each other over regroups, removals and restores too. At first no run marked a same item, because each lot starts with one observation, so that event first moves the other lot's observation in and names the lot again.
+
+### Existing tests that broke an identity with a count
+
+A count no longer breaks one, so these now correct a reading: `session-continuation-groups.integration.test.ts`, `stage-outputs-successors.integration.test.ts` (two cases), `lot-groups-more.functional.test.ts` and `image-tools.service.functional.test.ts`. `stage-outputs-stale-edits.integration.test.ts`'s count and same-item cases assert the new rule, and its backstop case changes a count first, as its control, then a reading.
+
 ## Open items
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
@@ -539,3 +607,9 @@ CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a 
 - From review round 3 (N4), for task 5: an override can show null on both sides, Examine's `{ unknown }` against the operator's `{ cleared }`. The server's wording function must say "cleared" or "marked unknown" rather than null.
 
 - From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
+
+- From PR-B, undecided: Match holds a lot while a `research/1` whose match notes it merged, or a merged amendment, is stale, and with Examine's identity still current nobody is asked to clear it. `identity-part-holds.integration.test.ts` reproduces each route, marked `REPRODUCTION` and `HELD`:
+  - New in PR-B: a count or same-item correction, when the noted `research/1` rests on an earlier `research/1` of the same session that cites the observation (the cascade reaches it).
+  - Already on `main`: the operator's quantity edit, or an answered quantity question, when the noted `research/1` or the amendment names `quantity`.
+  - Not reachable: a Research output can't cite the lot's facts proposal (`source_not_delivered`), and an amendment can't rest on the lot's own `research/1`.
+  - The other side: a noted `research/1` that cites the corrected observation is kept current, so its session is never told of the count (case E).

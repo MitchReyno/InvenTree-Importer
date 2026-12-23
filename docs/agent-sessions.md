@@ -50,6 +50,7 @@ A web citation is an agent report. It cannot establish that the app delivered or
 
 - Answer the exact question against its attempt, input and capture revision. The app locks capture before jobs, attempts and questions and commits the answer with its edit, inbox item and events. A reply cannot grant a native tool permission.
 - Editing quantity or answering a quantity question makes the facts stale while preserving identity and Match. Regrouping observations invalidates both the facts and identities that relied on the changed observation set.
+- Correcting an observation’s count or same-item mark makes the facts stale and leaves the identity and lot sessions alone. Correcting its reading or region makes the identity stale too, and Examine’s next identity releases the lot from its sessions until [stale lots are revalidated in session](../openspec/changes/revalidate-stale-lots-in-session/).
 - On an identity or evidence change, check currentness again. A changed Match outcome can hold a queued session without occupying a slot. A running session must acknowledge a current mode change before using it.
 - A group shares a session slot. Check membership and per-lot eligibility before interpreting a waiting lot as a failed turn. A retired lot leaves cancelled.
 - Cancellation or replacement cannot revive an earlier attempt. Check [continuation and diagnostics](../intake-server/src/agents/diagnostics.md) before retrying. Raw output can be retained separately after settlement and may contain sensitive material.

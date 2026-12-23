@@ -835,7 +835,6 @@ intake-server/src/processing/grants.ts integration-test
 intake-server/src/processing/identity-basis.service.ts unit-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/images-review.service.ts unit-test
-intake-server/src/processing/inputs.repository.ts integration-test
 intake-server/src/processing/inputs.repository.ts unit-test
 intake-server/src/processing/jobs/job-queue.service.ts unit-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test

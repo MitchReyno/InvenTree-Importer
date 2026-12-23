@@ -11,6 +11,7 @@ import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
+import { onBrokenBasis } from '#/processing/identity-basis.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { recordsReader } from '#/records/reader.service.ts'
@@ -49,7 +50,15 @@ const event = fc.oneof(
     arbitrary: fc.record({ kind: fc.constant('identity_on_facts' as const), lot: fc.nat(1) }),
     weight: 2,
   },
-  { arbitrary: fc.record({ kind: fc.constant('edit' as const), lot: fc.nat(1) }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('edit' as const),
+      lot: fc.nat(1),
+      what: fc.constantFrom('count', 'reading', 'region', 'reading and count'),
+    }),
+    weight: 3,
+  },
+  { arbitrary: fc.record({ kind: fc.constant('same_item' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('move' as const), from: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('quantity' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'remove' as const }), weight: 1 },
@@ -79,7 +88,10 @@ async function currentFacts(batch: Batch) {
   return byLot
 }
 
-/** What a facts publish must leave as it was: identities, Match and the successors' members. */
+/**
+ * What a facts publish, a count or a same-item mark must leave as it was: identities, Match and
+ * the successors' members.
+ */
 async function identitySide(batch: Batch, lots: readonly Lot[]) {
   const pool = batch.fixture.db.pool
   const identities = await pool.query<{ id: string; stale: string | null }>(
@@ -143,6 +155,13 @@ async function checkInvariants(batch: Batch, trace: string[]) {
   for (const [lotId, current] of facts) {
     assert.isAtMost(current.length, 1, `lot ${lotId} has ${current.length} current facts`)
   }
+  // Every change that breaks an identity's kept lot stales it when it is made.
+  const { identities } = await identitySide(batch, snapshot.lots)
+  const unstaled = identities.filter((identity) => identity.stale === null).map(({ id }) => id)
+  const broken = await transaction(batch.fixture.db.pool, (client) =>
+    onBrokenBasis(client, { proposalIds: unstaled }),
+  )
+  assert.deepEqual([...broken], [], 'an identity with no stale row has a broken basis')
   // No proposal relies on a facts record.
   const onFacts = await batch.fixture.db.pool.query(
     `SELECT p.id FROM processing_proposal p, jsonb_array_elements(p.relies_on->'sources') s
@@ -214,6 +233,20 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       ],
     }
   }
+  const publishIdentity = (relied: NonNullable<ReturnType<typeof reliance>>, onto: object[]) =>
+    result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: relied.lot.id,
+          summary: 'What the lot is.',
+          sources: [note],
+          relies_on: { fields: ['identity'], sources: [...relied.sources, ...onto] },
+          markings: [{ observation_id: relied.observation.id, text: [relied.lot.label] }],
+          candidates: [{ type: relied.lot.label, confidence: 'medium', sources: [relied.reading] }],
+        },
+      }),
+    )
   const operatorEdit = async (change: Record<string, unknown>) => {
     const before = await snapshotOf(fixture, batchId)
     const response = await fixture.http(`/batches/${batchId}/edits`, {
@@ -292,28 +325,9 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           trace.push('  no facts to rely on')
           break
         }
-        const published = await result(
-          session.propose(lead, {
-            proposal: {
-              schema_version: 'examine-identity/2',
-              subject_id: relied.lot.id,
-              summary: 'What the lot is.',
-              sources: [note],
-              relies_on: {
-                fields: ['identity'],
-                sources: [
-                  ...relied.sources,
-                  ...(step.kind === 'identity_on_facts'
-                    ? [{ kind: 'proposal', proposal_id: facts!.id }]
-                    : []),
-                ],
-              },
-              markings: [{ observation_id: relied.observation.id, text: [relied.lot.label] }],
-              candidates: [
-                { type: relied.lot.label, confidence: 'medium', sources: [relied.reading] },
-              ],
-            },
-          }),
+        const published = await publishIdentity(
+          relied,
+          step.kind === 'identity_on_facts' ? [{ kind: 'proposal', proposal_id: facts!.id }] : [],
         )
         trace.push(`  ${published.ok ? `published ${published.id}` : published.error}`)
         saw(`${step.kind} ${published.ok ? 'published' : published.error}`)
@@ -330,14 +344,69 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           break
         }
         const width = observation.region.width > 2 ? observation.region.width - 1 : 2
-        trace.push(
-          `  ${await operatorEdit({
-            kind: 'observation',
-            observation_id: observation.id,
-            evidence_version_id: observation.evidence_version_id,
-            page: observation.page,
-            region: { ...observation.region, width },
-          })}`,
+        // Between two readings, so an edit may put an earlier one back.
+        const marking = observation.readings.markings[0] === 'one' ? 'other' : 'one'
+        const before = await identitySide(batch, fresh.lots)
+        const status = await operatorEdit({
+          kind: 'observation',
+          observation_id: observation.id,
+          evidence_version_id: observation.evidence_version_id,
+          page: observation.page,
+          region: step.what === 'region' ? { ...observation.region, width } : observation.region,
+          ...(step.what.includes('reading') ? { readings: { markings: [marking] } } : {}),
+          ...(step.what.includes('count')
+            ? { visible_count: (observation.visible_count ?? 0) + 1 }
+            : {}),
+        })
+        trace.push(`  ${step.what} ${status}`)
+        const after = await identitySide(batch, fresh.lots)
+        if (step.what === 'count') {
+          assert.deepEqual(after, before, 'a count correction moved them')
+        } else if (status === 200) {
+          const { rows } = await fixture.db.pool.query<{ id: string }>(
+            `SELECT p.id FROM processing_proposal p
+             JOIN processing_identity_basis b ON b.proposal_id=p.id
+             WHERE b.members->b.lot_id::text @> jsonb_build_array(jsonb_build_object('id',$1::text))
+               AND NOT EXISTS (SELECT 1 FROM processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+            [observation.id],
+          )
+          assert.deepEqual(rows, [], `a ${step.what} correction left an identity current`)
+        }
+        break
+      }
+      case 'same_item': {
+        let fresh = await snapshotOf(fixture, batchId)
+        const other = firstObservation(fresh, lotOf(fresh, 1 - step.lot))
+        // Each lot starts with one observation; the lead names the lot again once it has two.
+        if (lotOf(fresh, step.lot).evidence_observation_ids?.length === 1 && other) {
+          await operatorEdit({
+            kind: 'observation_move',
+            observation_id: other.id,
+            lot_id: lotOf(fresh, step.lot).id,
+          })
+          read = await snapshotOf(fixture, batchId)
+          const relied = reliance(step.lot)
+          const named = relied && (await publishIdentity(relied, []))
+          trace.push(`  paired, ${named?.ok ? `published ${named.id}` : named?.error}`)
+          fresh = await snapshotOf(fixture, batchId)
+        }
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        if (!first || !second) {
+          trace.push('  one observation')
+          break
+        }
+        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const before = await identitySide(batch, fresh.lots)
+        const status = await operatorEdit({
+          kind: 'observation_same_item',
+          observation_id: second,
+          same_as: marked ? null : first,
+        })
+        trace.push(`  ${marked ? 'cleared' : 'marked'} ${status}`)
+        assert.deepEqual(
+          await identitySide(batch, fresh.lots),
+          before,
+          'a same-item mark moved them',
         )
         break
       }

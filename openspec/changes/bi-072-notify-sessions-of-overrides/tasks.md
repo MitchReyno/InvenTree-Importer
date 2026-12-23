@@ -88,13 +88,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the basis rows change shape, so the PR states that existing batches must be removed first and names them; `pnpm dev:wipe-batches` removes them.
 
-- [ ] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
+- [x] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
 
-- [ ] 2.2 RED: add the cases above and run them failing for the intended reason.
+- [x] 2.2 RED: add the cases above and run them failing for the intended reason.
 
-- [ ] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
+- [x] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
 
-- [ ] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
+- [x] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
 
 - [ ] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
 

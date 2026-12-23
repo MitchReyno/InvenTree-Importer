@@ -158,7 +158,7 @@ describe('stage-outputs-stale-edits', () => {
     assert.ok(!JSON.stringify(read.items).includes('"kind":"region"'), JSON.stringify(read.items))
   })
 
-  test('a count-only correction stales what relied on the observation; Start fresh keeps a sealed mode', async (t) => {
+  test('a count-only correction leaves the pinned identity current; Start fresh keeps a sealed mode', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
@@ -187,7 +187,7 @@ describe('stage-outputs-stale-edits', () => {
       await transaction(fixture.runner.pool, (client) =>
         pinnedIdentityCurrent(client, [identityId]),
       ),
-      false,
+      true,
     )
 
     // Start fresh on a gaps-mode attempt keeps its sealed Match state, under the lot's outcome.
@@ -251,7 +251,7 @@ describe('stage-outputs-stale-edits', () => {
     assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
   })
 
-  test('marking observations as the same item stales what relied on them', async (t) => {
+  test('marking observations as the same item stales the facts that relied on them, not the identity', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
@@ -268,23 +268,69 @@ describe('stage-outputs-stale-edits', () => {
     const led = await batch.lot('led 0603 red')
     const [first, second] = led.evidence_observation_ids!
     assert.ok(first && second)
-    const pinned = (
-      await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
-    ).manifest.pinned_proposal_ids
+    const research = await stageJob(batch, 'led 0603 red', 'research')
+    const pinned = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
     assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
       true,
     )
+    const session = tools(batch)
+    const lead = await running(fixture, leadAttempt)
+    const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
+    const reading = { kind: 'evidence_observation', evidence_observation_id: second }
+    const counted = await result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-facts/1',
+          subject_id: led.id,
+          summary: 'One reel of red LEDs, seen twice.',
+          sources: [note],
+          relies_on: {
+            fields: ['quantity'],
+            sources: [
+              note,
+              { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
+              {
+                ...reading,
+                revision: (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+                  (item) => item.id === second,
+                )!.revision,
+              },
+            ],
+          },
+          quantity: { value: '500', basis: 'Printed.', confidence: 'high', sources: [reading] },
+        },
+      }),
+    )
+    assert.strictEqual(counted.ok, true, JSON.stringify(counted))
+    const membership = async () =>
+      (
+        await fixture.db.pool.query(
+          'SELECT attempt_id, state FROM processing_attempt_lot WHERE job_id=$1 ORDER BY attempt_id',
+          [research.jobId],
+        )
+      ).rows
+    const before = await membership()
+    const staleReason = async (id: unknown) =>
+      (
+        await fixture.db.pool.query<{ reason: string }>(
+          'SELECT reason FROM processing_proposal_stale WHERE proposal_id=$1',
+          [id],
+        )
+      ).rows[0]?.reason
     await edit(fixture, batchId, {
       kind: 'observation_same_item',
       observation_id: second,
       same_as: first,
     })
-    // The identity relied on both observations as separate items, so its successors can't start.
+    // How many items the photos show says nothing of what the item is.
     assert.strictEqual(
       await transaction(fixture.runner.pool, (client) => pinnedIdentityCurrent(client, pinned)),
-      false,
+      true,
     )
+    assert.strictEqual(await staleReason(pinned[0]), undefined)
+    assert.deepEqual(await membership(), before)
+    assert.strictEqual(await staleReason(counted.id), 'operator_correction')
     const told = (await revisions(fixture, leadJob)).flatMap((item) => item.changes ?? [])
     // Told once, though the mark alters both observations.
     assert.strictEqual(
@@ -298,11 +344,7 @@ describe('stage-outputs-stale-edits', () => {
       1,
       JSON.stringify(told),
     )
-    // An identity resting on the group's root counts its items once; clearing the mark makes it
-    // count them twice, so it is stale too.
-    const session = tools(batch)
-    const lead = await running(fixture, leadAttempt)
-    const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
+    // An identity resting only on the group's root outlives the mark's clearing too.
     const rootRevision = await fixture.db.pool.query<{ revision: string }>(
       'SELECT revision::text FROM capture_evidence_observation WHERE id=$1',
       [first],
@@ -338,11 +380,7 @@ describe('stage-outputs-stale-edits', () => {
       observation_id: second,
       same_as: null,
     })
-    const rootStale = await fixture.db.pool.query(
-      'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
-      [onRoot.id],
-    )
-    assert.strictEqual(rootStale.rowCount, 1)
+    assert.strictEqual(await staleReason(onRoot.id), undefined)
     await edit(fixture, batchId, {
       kind: 'observation_same_item',
       observation_id: first,
@@ -466,11 +504,17 @@ describe('stage-outputs-stale-edits', () => {
     const currentness = () =>
       readOnly((client) => proposalCurrentnessFacts(client, batchId, [identityId]))
     assert.strictEqual((await currentness()).get(identityId)?.stale, null)
-    // A count changed by a path that writes no stale row: here, straight in the database.
-    await fixture.db.pool.query(
-      `UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1`,
-      [crystal.evidence_observation_ids![0]],
-    )
+    // Changed by a path that writes no stale row: here, straight in the database. A count says
+    // nothing of what the item is; a reading does.
+    const change = (set: string) =>
+      fixture.db.pool.query(
+        `UPDATE capture_evidence_observation SET ${set}, revision=revision+1 WHERE id=$1`,
+        [crystal.evidence_observation_ids![0]],
+      )
+    await change('visible_count=7')
+    assert.strictEqual((await currentness()).get(identityId)?.stale, null)
+    assert.strictEqual(await readOnly((client) => pinnedIdentityCurrent(client, pinned)), true)
+    await change(`readings=jsonb_set(readings, '{markings}', '["32 MHz"]')`)
     // Review reads the identity as stale before anything writes it so.
     assert.strictEqual((await currentness()).get(identityId)?.stale, 'source_superseded')
     const rowsBefore = await fixture.db.pool.query(

@@ -1,11 +1,5 @@
 import type { PoolClient } from 'pg'
-import type {
-  EvidenceReadingsDto,
-  EvidenceRegionDto,
-  ProcessingFieldDto,
-  RevisionChangeDto,
-  RevisionSourceDto,
-} from '@invimport/contracts'
+import type { ProcessingFieldDto, RevisionChangeDto, RevisionSourceDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
 import {
@@ -36,6 +30,11 @@ import {
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
 import { StaleReason } from './model.ts'
+import {
+  correctionTold,
+  leavesIdentity,
+  type ObservationCorrection,
+} from './observation-correction.ts'
 
 /** Who made a change, and the brief revision a `/7` session sees it at. */
 export interface RevisionContext {
@@ -678,27 +677,18 @@ export async function evidenceRemoved(
 }
 
 /**
- * The operator corrected an observation's reading at `revision`. For `/7` work, every current
- * `/7` proposal relying on the observation is stale (`operator_correction`), with what relies on
- * it, and the batch's `/7` lead, the observation's lot's sessions and those proposals' sessions
- * are each told once, naming the reading before and after. A `/7` lead is woken by it, as by any
- * unread item. Earlier inputs' proposals and sessions are left as they were.
+ * The operator corrected an observation at `revision`. For `/7` work, every current `/7` proposal
+ * relying on it is stale (`operator_correction`), with what relies on it, and the batch's `/7`
+ * lead, the observation's lot's sessions and those proposals' sessions are each told once, naming
+ * what changed before and after. A count or same-item mark leaves the lot's identity current, and
+ * is told only to the lead and the sessions whose work it staled. A `/7` lead is woken by it, as
+ * by any unread item. Earlier inputs' proposals and sessions are left as they were.
  */
 export async function observationCorrected(
   client: PoolClient,
-  input: {
+  input: ObservationCorrection & {
     batchId: string
     observationId: string
-    /** The reading before and after, when it changed. */
-    reading?: { before: EvidenceReadingsDto; after: EvidenceReadingsDto }
-    /** The region on its page before and after, when it moved. */
-    region?: { before: EvidenceRegionDto; after: EvidenceRegionDto }
-    /** How many items it shows before and after, when that changed. */
-    count?: { before: number | null; after: number | null }
-    /** Same-item marks one edit set or cleared, this observation's first. */
-    sameItem?: readonly { observationId: string; before: string | null; after: string | null }[]
-    /** The lot it joined, when it had none before. */
-    joined?: string
     /** Other observations the change also alters, such as a same-item group's roots. */
     alsoAlters?: readonly string[]
     revision: string
@@ -712,11 +702,13 @@ export async function observationCorrected(
   const origin = input.origin ?? { by: 'operator' as const }
   const reason: StaleReason = origin.by === 'operator' ? 'operator_correction' : 'source_superseded'
   const context: RevisionContext = { origin, briefRevision: input.revision }
+  const identityStands = leavesIdentity(input)
   const relying = await selectProposalsOnObservations(
     client,
     input.batchId,
     input.observationId,
     input.alsoAlters ?? [],
+    identityStands,
   )
   const ids = relying.rows.map((row) => row.id)
   // TODO(#1091): no test reaches this branch; only a `/6` proposal could rely on it unassigned.
@@ -731,10 +723,12 @@ export async function observationCorrected(
   const relied = byLineage(relying.rows)
   const cascaded = ids.length ? await cascadeAll(client, ids, reason, context, relied) : []
   await addPinned(client, input.batchId, [...ids, ...cascaded], relied)
-  const lot = await activeLotsOfObservation(client, input.observationId)
-  for (const row of lot.rows) {
-    for (const lineage of await lotSessions(client, row.lot_id)) {
-      relied.set(lineage, relied.get(lineage) ?? [])
+  if (!identityStands) {
+    const lot = await activeLotsOfObservation(client, input.observationId)
+    for (const row of lot.rows) {
+      for (const lineage of await lotSessions(client, row.lot_id)) {
+        relied.set(lineage, relied.get(lineage) ?? [])
+      }
     }
   }
   const lead = await leadSession(client, input.batchId)
@@ -802,8 +796,11 @@ export async function observationCorrected(
       // A join is told apart from a correction made in the same edit.
       `${input.joined ? 'joined' : 'reading'}:${input.observationId}:${input.revision}:${lineage}`,
       {
-        fields: ['markings', 'identity'],
-        reason: correctionReason(origin, lineage === lead),
+        ...correctionTold({
+          bySession: origin.by === 'session',
+          toLead: lineage === lead,
+          identityStands,
+        }),
         changes: [...corrected, ...(await staleChanges(client, relied.get(lineage)!, reason))],
       },
       context,
@@ -811,15 +808,6 @@ export async function observationCorrected(
     notified.push(lineage)
   }
   return { stale: ids, notified }
-}
-
-function correctionReason(origin: RevisionContext['origin'], lead: boolean) {
-  if (origin.by === 'session') {
-    return 'Examine revised an observation’s reading; revise what relied on its earlier reading.'
-  }
-  return lead
-    ? 'The operator corrected an observation’s reading; look at its lot again.'
-    : 'The operator corrected a reading this lot relies on; revise what relied on it.'
 }
 
 /**

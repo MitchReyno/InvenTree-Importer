@@ -184,6 +184,8 @@ export function selectProposalsOnObservations(
   inputBatchId: string,
   inputObservationId: string,
   inputAlsoAlters: readonly string[],
+  /** Leaves out what makes up the lot's identity, for a correction that doesn't bear on it. */
+  identityStands: boolean,
 ) {
   return client.query<{ id: string; lineage: string }>(
     `SELECT p.id, j.id AS lineage FROM public.processing_proposal p
@@ -203,9 +205,17 @@ export function selectProposalsOnObservations(
                        CROSS JOIN LATERAL jsonb_each(b.members) kept
                        CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
                        WHERE b.proposal_id=p.id AND member->>'id' = altered.id))
+       AND NOT ($3::boolean AND (
+         EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
+         -- The lot's identity is Examine's with Research's amendments and match notes, and Match
+         -- holds the lot while any of them is stale.
+         OR convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research-identity/1'
+         OR EXISTS (SELECT 1 FROM public.processing_match lot
+                    WHERE lot.lot_id=j.subject_id
+                      AND convert_from(lot.identity_bytes,'UTF8')::jsonb->'notes' ? p.id::text)))
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ORDER BY p.id`,
-    [inputBatchId, [inputObservationId, ...inputAlsoAlters]],
+    [inputBatchId, [inputObservationId, ...inputAlsoAlters], identityStands],
   )
 }
 

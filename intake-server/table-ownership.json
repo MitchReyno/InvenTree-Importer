@@ -952,7 +952,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "membersOf",
-          "fingerprint": "b3c39a260444e1dd",
+          "fingerprint": "d8ebe8318be6e808",
           "count": 1
         },
         {
@@ -1036,6 +1036,23 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
+        "name": "citedBy",
+        "fingerprint": "c7cf37cdc28ea11b"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "insertIdentityBasis",
+          "fingerprint": "f23729c03bcdc02e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "groupMemberPinFailuresSql",
         "fingerprint": "11159bd8e8b65d64"
       },
@@ -1060,20 +1077,20 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "membersOf",
-        "fingerprint": "1e19fa1488be3e96"
+        "fingerprint": "d28df16794f815fe"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "97a49ac67701c153",
+          "fingerprint": "856a7b96c7c302c7",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "insertIdentityBasis",
-          "fingerprint": "9aeeee61570a5947",
+          "fingerprint": "f23729c03bcdc02e",
           "count": 1
         }
       ]
@@ -1125,7 +1142,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "97a49ac67701c153",
+          "fingerprint": "856a7b96c7c302c7",
           "count": 1
         }
       ]
@@ -2220,6 +2237,24 @@
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
+      "fingerprint": "a708a156d51c9cbc",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_identity_basis": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
+        "processing_match": "processing/match",
+        "processing_proposal": "processing",
+        "processing_proposal_stale": "processing"
+      },
+      "reason": "Reads the current proposals resting on corrected observations and, for a count or same-item mark, leaves out those the lot's Match identity rests on, so one snapshot decides what goes stale."
+    },
+    {
+      "file": "src/processing/attempts/attempt-currentness.repository.ts",
       "fingerprint": "ee0b3c5d07ef2f7c",
       "count": 1,
       "access": "read",
@@ -2448,7 +2483,7 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "97a49ac67701c153",
+      "fingerprint": "856a7b96c7c302c7",
       "count": 1,
       "access": "read",
       "tables": {

@@ -956,6 +956,84 @@ describe('identify', () => {
     )
   })
 
+  test('a corrected count leaves Research’s amendment and match note in the identity, and a corrected reading doesn’t', async (t) => {
+    const { fixture, batchId, lot } = await identifying(t, REEL)
+    const reader = await fakeReader(t, fixture)
+    const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    const observationNow = async () => {
+      const now = await snapshot(fixture, batchId)
+      const [id] = now.lots.find((item) => item.id === lot.id)!.evidence_observation_ids!
+      return now.evidence_observations!.find((item) => item.id === id)!
+    }
+    /** The proposal, relying on the lot's observation as well. */
+    const onObservation = async (proposal: ReturnType<typeof amendment>) => {
+      const { id, revision } = await observationNow()
+      const source = { kind: 'evidence_observation', evidence_observation_id: id, revision }
+      const { fields, sources } = proposal.relies_on
+      return { ...proposal, relies_on: { fields, sources: [...sources, source] } }
+    }
+    const correct = async (values: Record<string, unknown>) => {
+      const observation = await observationNow()
+      const edited = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: (await snapshot(fixture, batchId)).revision,
+        change: {
+          kind: 'observation',
+          observation_id: observation.id,
+          evidence_version_id: observation.evidence_version_id,
+          page: observation.page,
+          region: observation.region,
+          ...values,
+        },
+      })
+      assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))
+    }
+    const gate = () =>
+      transaction(fixture.writer.pool, (client) => matchGate(client, lot.id, 'images'))
+
+    const amended = await propose(
+      fixture,
+      token,
+      await onObservation(
+        amendment(session.input, {
+          resolution: 'resolved',
+          mpn: '1N4148W-7-F',
+          manufacturer: 'Diodes',
+        }),
+      ),
+    )
+    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
+    // Before the writer merges it: the count supersedes nothing.
+    await correct({ visible_count: 11 })
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
+    const noted = await propose(
+      fixture,
+      token,
+      await onObservation({
+        ...amendment(session.input, {}),
+        schema_version: 'research/1',
+        match_notes: [
+          { kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value: '1N914' } },
+        ],
+      } as ReturnType<typeof amendment>),
+    )
+    assert.strictEqual(noted.ok, true, JSON.stringify(noted))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
+    assert.strictEqual((await gate()).allowed, true)
+
+    await correct({ visible_count: 12 })
+    assert.deepInclude(await gate(), { allowed: true })
+    await correct({ readings: { markings: ['TK-9999'] } })
+    assert.deepInclude(await gate(), { allowed: false, reason: 'held' })
+  })
+
   test('a session that acknowledged its mode and then crashed is woken to continue', async (t) => {
     const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
     const session = await research(fixture, lot.id)
