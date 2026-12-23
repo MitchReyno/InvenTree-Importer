@@ -1,4 +1,4 @@
-import type { CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
+import type { CatalogueModelDto } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import {
@@ -78,23 +78,35 @@ function store(saved?: Saved, agent: { tags?: boolean; instructions?: string } =
   return { ...fake, state, wrote }
 }
 
-const found = (kind: string, name: string): CatalogueRecordLookup => ({
-  status: 'found',
-  record: { kind, name } as unknown as CatalogueRecordDto,
+const location = (pk: string) => ({
+  kind: 'location' as const,
+  pk,
+  name: 'Shelf',
+  description: '',
+  path: 'Room/Shelf',
+  parent_pk: null,
+  structural: false,
+})
+const supplier = (pk: string) => ({
+  kind: 'supplier' as const,
+  pk,
+  name: 'Acme',
+  description: '',
+  manufacturer: false,
 })
 
-function catalogue(answers: Partial<Record<CatalogueModelDto, CatalogueRecordLookup>>) {
+/** The catalogue finding every record asked for, except the models `answers` names. */
+function catalogue(answers: Partial<Record<CatalogueModelDto, CatalogueRecordLookup>> = {}) {
   const asked: string[] = []
   const reader = {
-    async record(model: CatalogueModelDto, pk: string) {
+    async record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup> {
       asked.push(`${model}:${pk}`)
-      return answers[model]!
+      const record = model === 'location' ? location(pk) : supplier(pk)
+      return answers[model] ?? { status: 'found', record }
     },
   } as unknown as CatalogueReader
   return { reader, asked }
 }
-
-const both = { location: found('location', 'Shelf'), supplier: found('supplier', 'Acme') }
 
 describe('batch-defaults.service', () => {
   test('nothing saved reads as revision 0, still fenced to the context', async () => {
@@ -113,7 +125,7 @@ describe('batch-defaults.service', () => {
 
   test('each saved record is named, or said to be gone or unavailable', async () => {
     const saved = { location: '9007199254740993', supplier: '2', revision: '4' }
-    const gone = catalogue({ location: both.location, supplier: { status: 'not_found' } })
+    const gone = catalogue({ supplier: { status: 'not_found' } })
 
     assert.deepEqual(await readBatchDefaults(store(saved).pool, binding, gone.reader), {
       revision: '4',
@@ -130,7 +142,7 @@ describe('batch-defaults.service', () => {
     const reader = {
       async record() {
         moving.state.context = 'moved'
-        return both.location
+        return { status: 'found', record: location('1') }
       },
     } as unknown as CatalogueReader
 
@@ -141,7 +153,7 @@ describe('batch-defaults.service', () => {
 
   test('a first save writes revision 1, and the next replaces it as revision 2', async () => {
     const saves = store()
-    const { reader } = catalogue(both)
+    const { reader } = catalogue()
     const first = await saveBatchDefaults(
       saves.pool,
       binding,
@@ -161,7 +173,7 @@ describe('batch-defaults.service', () => {
 
   test('a stale save is a conflict before the catalogue is asked', async () => {
     const saves = store({ location: '1', supplier: null, revision: '3' })
-    const { reader, asked } = catalogue(both)
+    const { reader, asked } = catalogue()
 
     for (const expected of ['0', '2', '4']) {
       const input = { expected_revision: expected, location_pk: '1', supplier_pk: null }
@@ -179,7 +191,7 @@ describe('batch-defaults.service', () => {
     const reader = {
       async record() {
         saves.state.saved = { location: '7', supplier: null, revision: '4' }
-        return both.location
+        return { status: 'found', record: location('1') }
       },
     } as unknown as CatalogueReader
     const input = { expected_revision: '3', location_pk: '1', supplier_pk: null }
@@ -221,16 +233,16 @@ describe('batch-defaults.service', () => {
     const complete = await resolveCreationDefaults(
       store(saved, agent).pool,
       binding,
-      catalogue(both).reader,
+      catalogue().reader,
     )
 
     assert.deepEqual(complete, {
-      location: (both.location as { record: CatalogueRecordDto }).record,
-      supplier: (both.supplier as { record: CatalogueRecordDto }).record,
+      location: location('1'),
+      supplier: supplier('2'),
       autoTags: true,
       instructions: 'Check the reels.',
       notices: [],
-    } as unknown as typeof complete)
+    })
     const partial = catalogue({
       location: { status: 'not_found' },
       supplier: { status: 'unavailable' },
@@ -246,7 +258,7 @@ describe('batch-defaults.service', () => {
   })
 
   test('with nothing saved a new batch copies nothing and has nothing to note', async () => {
-    const { reader, asked } = catalogue(both)
+    const { reader, asked } = catalogue()
 
     assert.deepEqual(await resolveCreationDefaults(store().pool, binding, reader), {
       autoTags: false,

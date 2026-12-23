@@ -24,7 +24,10 @@ function pages(readable: string[] = []) {
     },
     {
       match: 'FROM manual_preparation_issue_page',
-      reply: ([id]) => (stored.has(id as string) ? [stored.get(id as string)!] : []),
+      reply: ([id, ...scope]) =>
+        stored.has(id as string) && scope.join() === 'actor,target,context'
+          ? [stored.get(id as string)!]
+          : [],
     },
     { match: 'from "executor_run"', reply: () => readable.map((id) => [id]) },
   ])
@@ -32,7 +35,7 @@ function pages(readable: string[] = []) {
     stored,
     blocked: (issues: Parameters<typeof blockedPreparation>[2]) =>
       blockedPreparation(fake.pool as unknown as PoolClient, 'batch', issues),
-    read: (id: string) => readPreparationIssues(fake.pool, binding, id),
+    read: (id: string, reader = binding) => readPreparationIssues(fake.pool, reader, id),
   }
 }
 
@@ -123,10 +126,11 @@ describe('preparation-issues.service', () => {
     const store = pages()
     const { issue_groups: id } = await store.blocked(many(101, LOTS[0]!))
 
-    await expect(store.read(RUN)).rejects.toMatchObject({
-      code: 'preparation_issue_page_missing',
-      statusCode: 404,
-    })
+    const missing = { code: 'preparation_issue_page_missing', statusCode: 404 }
+    await expect(store.read(RUN)).rejects.toMatchObject(missing)
+    for (const change of [{ actorId: 'x' }, { targetId: 'x' }, { targetContextId: 'x' }]) {
+      await expect(store.read(id!, { ...binding, ...change })).rejects.toMatchObject(missing)
+    }
     store.stored.get(id!)!.page_digest = createHash('sha256').update('other').digest()
     await expect(store.read(id!)).rejects.toThrow('retained_bytes_corrupt')
   })

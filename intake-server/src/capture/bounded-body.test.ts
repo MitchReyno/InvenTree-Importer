@@ -5,7 +5,11 @@ import { BoundedBodyError, readBoundedBody } from './bounded-body.ts'
 /** A body sending `chunks`, then staying open or closing, that records its cancellation. */
 function body(
   chunks: Uint8Array[],
-  { close = true, error }: { close?: boolean; error?: Error } = {},
+  {
+    close = true,
+    error,
+    cancelFails,
+  }: { close?: boolean; error?: Error; cancelFails?: Error } = {},
 ) {
   const state = { cancelled: false }
   const stream = new ReadableStream<Uint8Array>({
@@ -24,6 +28,9 @@ function body(
     },
     cancel() {
       state.cancelled = true
+      if (cancelFails) {
+        throw cancelFails
+      }
     },
   })
   return { stream, state }
@@ -78,6 +85,22 @@ describe('bounded-body', () => {
     assert.isTrue(state.cancelled)
   })
 
+  test('a body that also refuses to be cancelled still reports why it was stopped', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const stuck = { close: false, cancelFails: new Error('cancel') }
+    const large = body([bytes('abc')], stuck)
+    const slow = body([bytes('abc')], stuck)
+
+    await expect(readBoundedBody(large.stream, 2, 1000)).rejects.toMatchObject({
+      reason: 'too_large',
+    })
+    const reading = readBoundedBody(slow.stream, 100, 1000)
+    manual.advance(1000)
+    await expect(reading).rejects.toMatchObject({ reason: 'timeout' })
+    assert.deepEqual([large.stream.locked, slow.stream.locked], [false, false])
+  })
+
   test('a body that breaks keeps its own error', async (t) => {
     const manual = manualClock()
     useClock(t, manual.clock)
@@ -85,6 +108,7 @@ describe('bounded-body', () => {
     const { stream } = body([bytes('a')], { close: false, error: broken })
 
     await expect(readBoundedBody(stream, 100, 1000)).rejects.toBe(broken)
+    assert.isFalse(stream.locked)
     assert.deepEqual(manual.pendingTimers(), [])
   })
 })

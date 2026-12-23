@@ -62,6 +62,7 @@ interface Recorded {
   origin: string
   label: string
   gate: string
+  identity: { epoch: unknown; continuity: unknown; build: unknown }
 }
 
 /** One target, and the designation recorded for it. */
@@ -90,8 +91,9 @@ function database(target: Record<string, unknown> | null = {}, claims: object = 
     { match: /^UPDATE target/, reply: () => [] },
     {
       match: 'INSERT INTO executor_deployment',
-      reply: ([deployment, , , , origin]) => {
-        recorded = { deployment, origin, label: '', gate: '' } as Recorded
+      reply: ([deployment, epoch, , , origin, continuity, build]) => {
+        const identity = { epoch, continuity, build }
+        recorded = { deployment, origin, label: '', gate: '', identity } as Recorded
         return []
       },
     },
@@ -111,7 +113,7 @@ function database(target: Record<string, unknown> | null = {}, claims: object = 
     },
     {
       match: 'SELECT epoch, continuity, build',
-      reply: () => [{ epoch: testId('a', 3), continuity: 'kept', build: 'bench-effects/4' }],
+      reply: () => [recorded!.identity],
     },
     {
       match: 'from "deployment_designation"',
@@ -133,7 +135,7 @@ function database(target: Record<string, unknown> | null = {}, claims: object = 
     { match: 'executor_target_claim', reply: () => [{ claim_root: recorded!.gate }] },
   ])
   const wrote = () => fake.queries.some((query) => /^(INSERT|UPDATE)/.test(query.text))
-  return { ...fake, wrote }
+  return { ...fake, wrote, identity: () => recorded!.identity }
 }
 
 describe('designate.service', () => {
@@ -199,7 +201,9 @@ describe('designate.service', () => {
       targetId: TARGET,
       contextId: CONTEXT,
       targetClass: 'designated',
+      ...db.identity(),
     })
+    assert.match(String(db.identity().epoch), /^[0-9a-f-]{36}$/)
     assert.deepEqual(
       [input.gateRoot, join(input.gateRoot, 'witnesses'), file].map(
         (path) => statSync(path).mode & 0o777,

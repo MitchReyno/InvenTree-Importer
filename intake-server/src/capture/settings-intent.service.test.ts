@@ -94,6 +94,10 @@ const withSupplier = (
   return { ...base, intent: { ...base.intent, supplier: { absent: false, selection } } }
 }
 
+/** Whether an observation read names this batch, target and context, and observation `id`. */
+const owned = (values: readonly unknown[], id: string) =>
+  [BATCH, owner.targetId, CONTEXT, id].every((value) => values.includes(value))
+
 /** The batch's settings tables: inserts add versions, and each read gives the latest per key. */
 function settings({ manufacturer }: { manufacturer?: string } = {}) {
   const intents: Stored[] = []
@@ -155,19 +159,23 @@ function settings({ manufacturer }: { manufacturer?: string } = {}) {
     // Location 5 was observed here; company 7 is a supplier and company 8 is not.
     {
       match: /select "id" from "capture_observation"/,
-      reply: (values) => (values.includes('5') ? [[testId('f', 1)]] : []),
+      reply: (values) =>
+        owned(values, testId('f', 1)) && values.includes('5') ? [[testId('f', 1)]] : [],
     },
     {
       match: /select "mapping" from "capture_observation"/,
       reply: (values) =>
         ['7', '8']
-          .filter((pk) => values.includes(pk))
+          .filter((pk) => owned(values, testId('f', 2)) && values.includes(pk))
           .map((pk) => [{ kind: 'company', supplier: pk === '7', manufacturer: true }]),
     },
-    // Only version c1 is a retained image.
+    // Only version c1 of evidence c9 is a retained image.
     {
       match: 'from "media_version"',
-      reply: (values) => (values.includes(testId('c', 1)) ? [[testId('c', 1)]] : []),
+      reply: (values) =>
+        [BATCH, testId('c', 9), testId('c', 1)].every((id) => values.includes(id))
+          ? [[testId('c', 1)]]
+          : [],
     },
   ])
   const client = pool as unknown as PoolClient
@@ -271,10 +279,15 @@ describe('settings-intent.service', () => {
   test('drafts that cannot be kept are refused', async () => {
     const twin = { ...company('Beta'), kind: 'location', value: location().value } as Draft
     const logo = { evidence_id: testId('c', 9), version_id: testId('c', 2) }
+    const elsewhere = { evidence_id: testId('c', 8), version_id: testId('c', 1) }
+    const unseen = supplier('7')
+    unseen.reference.observation_id = testId('f', 9)
     const cases: [Change, string][] = [
+      [withSupplier(unseen), 'invalid_supplier_reference'],
       [change({ drafts: [company('Acme'), company('Beta')] }), 'duplicate_reference_draft'],
       [change({ drafts: [location('6')] }), 'invalid_reference'],
       [change({ drafts: [company('Acme', logo)] }), 'invalid_logo_reference'],
+      [change({ drafts: [company('Acme', elsewhere)] }), 'invalid_logo_reference'],
       [change({ drafts: [company('Maker')] }), 'company_draft_name_taken'],
     ]
     for (const [value, code] of cases) {

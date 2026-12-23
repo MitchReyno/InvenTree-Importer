@@ -12,8 +12,8 @@ function observation(id: string, sameItemAs: string | null = null) {
     batchId: 'batch',
     evidenceVersionId: 'version',
     page: 1,
-    region: { x: 0 },
-    readings: [],
+    region: { kind: 'lines', from_line: 1, to_line: 2 },
+    readings: {},
     visibleCount: 2,
     status: 'active',
     supersedesObservationId: null,
@@ -69,7 +69,7 @@ describe('evidence-observation-read.service', () => {
       [
         ['lot-1', 'kept', 'active'],
         ['lot-1', 'removed', 'active'],
-        ['lot-2', 'removed', 'active'],
+        ['lot-2', 'removed', 'suggested'],
       ],
     )
 
