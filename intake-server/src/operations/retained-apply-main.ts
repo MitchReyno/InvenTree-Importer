@@ -1,6 +1,7 @@
 // One-shot trusted step for an installed Apply runner after migration 0065; see the deployment README.
 import '#/time/install.ts'
 import { database } from '#/db/database.ts'
+import { PACKAGED_DATABASE } from './config.ts'
 import { upgradeRetainedApply } from './retained-apply.service.ts'
 import { writeMarker } from '#/events/interface-lines.ts'
 
@@ -9,7 +10,7 @@ async function main() {
   if (!runnerConfigPath) {
     throw new Error('runner_configuration_required')
   }
-  const db = database('postgresql://postgres@127.0.0.1/intake')
+  const db = database(`postgresql://postgres@127.0.0.1/${PACKAGED_DATABASE}`)
   try {
     const outcome = await upgradeRetainedApply(db.pool, {
       runnerConfigPath,

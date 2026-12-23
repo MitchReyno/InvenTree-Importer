@@ -16,12 +16,34 @@ describe('config', () => {
     }
   })
 
+  test('the packaged database is accepted by its exact name', () => {
+    const named = (name: string) => `postgresql://admin:p@127.0.0.1:5432/${name}`
+    assert.strictEqual(operationalDatabase(named('intake')).name, 'intake')
+    for (const name of [
+      '',
+      'Intake',
+      'intake2',
+      'intakes',
+      'my_intake',
+      'intake-main',
+      'intake%0A',
+    ]) {
+      assert.throws(
+        () => operationalDatabase(named(name)),
+        'explicit_local_operational_database_required',
+        name,
+      )
+    }
+  })
+
   test('another host, database, scheme or anything libpq would expand is refused', () => {
     for (const url of [
       'postgresql://admin:p@db.example/intake_main',
       'postgresql://admin:p@127.0.0.1.example/intake_main',
       'mysql://admin:p@127.0.0.1/intake_main',
       'postgresql://admin:p@127.0.0.1/postgres',
+      'postgresql://admin:p@127.0.0.1/inventree',
+      'postgresql://admin:p@db.example/intake',
       'postgresql://admin:p@127.0.0.1/intake_',
       'postgresql://admin:p@127.0.0.1/intake_a/b',
       'postgresql://admin:p@127.0.0.1/intake_main?host=db.example',

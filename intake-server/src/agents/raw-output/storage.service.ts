@@ -36,7 +36,7 @@ export const PROCESSING_CONNECTION_LIMIT = DEFAULT_POOL_CONNECTIONS + RAW_OUTPUT
 const RAW_OUTPUT_QUEUE_CAPACITY = 8
 /** Live rows kept at most; a store at the cap is skipped until the sweep frees room. */
 export const RAW_OUTPUT_ROW_CAP = 5000
-/** A store gives up this long after it starts, so it holds the worker's turn only briefly. */
+/** A store gives up this long after it starts, so it holds the raw output connection only briefly. */
 export const RAW_OUTPUT_STORE_DEADLINE_MS = 2000
 /** A lock wait never takes more than this of the store's deadline. */
 const LOCK_WAIT_MAX_MS = 1000
@@ -189,9 +189,9 @@ async function connectBy(pool: ConnectionSource, until: number, signal?: AbortSi
 
 /**
  * Runs `work` on a pooled connection that it must finish with by `until`, checkout included. Past
- * it, or once `signal` aborts, no further statement is sent, the one running is cancelled and the
- * connection is destroyed, so an unanswered statement or an uncertain commit never holds the
- * caller, and the call rejects. A connection that failed or was cut is never reused.
+ * it, or once `signal` aborts, `work` sends no further statement, the one running is cancelled and
+ * the call rejects. After any failure the connection goes back healthy if it recovers within
+ * `RECOVER_WAIT_MS`, as it does after a lock wait behind a backup; otherwise it is given up.
  */
 async function boundedClient<T>(
   pool: ConnectionSource,
@@ -199,9 +199,8 @@ async function boundedClient<T>(
   signal: AbortSignal | undefined,
   work: (client: Statements) => Promise<T>,
   /**
-   * For a connection borrowed from another pool's budget: a cut statement is cancelled and its
-   * end awaited, and the connection goes back to its pool healthy, so its slot never moves.
-   * Only a connection that can't recover is closed, waiting for its end.
+   * For a connection borrowed from another pool's budget: recovery outlasts `signal`'s abort, and
+   * a connection that can't recover is closed, waiting for its end, so its slot is free after.
    */
   { confirmClose = false }: { confirmClose?: boolean } = {},
 ): Promise<T> {
@@ -260,22 +259,19 @@ async function boundedClient<T>(
   } finally {
     cancelTimer?.()
     signal?.removeEventListener('abort', cut!)
-    // A statement still running on the server is cancelled, not left holding locks once the
-    // connection is gone.
-    if (broken) {
-      cancelRunningStatement(pool, client)
-    }
-    if (broken && confirmClose) {
-      const recovered = !socketFailed && (await recoverConnection(client, sent))
-      client.removeListener('error', onError)
-      if (recovered && !socketFailed) {
-        client.release()
-      } else {
-        await closeClient(client)
-      }
+    // A statement still running on the server is cancelled, not left holding locks.
+    const cancelled = broken ? cancelSettled(pool, client) : Promise.resolve(true)
+    const stopped = sent.then(() => cancelled)
+    const recoverySignal = confirmClose ? undefined : signal
+    const usable =
+      !broken || (!socketFailed && (await recoverConnection(client, stopped, recoverySignal)))
+    client.removeListener('error', onError)
+    // Read again: the socket can fail while the connection recovers.
+    if (usable && !socketFailed) {
+      client.release()
+    } else if (confirmClose) {
+      await closeClient(client)
     } else {
-      client.removeListener('error', onError)
-      // TODO(#688): an ordinary statement error, such as a lock wait behind a backup, loses it too.
       client.release(broken)
     }
   }
@@ -461,21 +457,43 @@ export class RawOutputConnection implements ConnectionSource {
   }
 }
 
-/** How long a cut statement on a borrowed connection is given to stop after its cancel. */
+/**
+ * Cancels the client's running statement, if any, and resolves to whether no request is left that
+ * could stop a later one: a statement can end by itself as it is cancelled.
+ */
+function cancelSettled(pool: ConnectionSource, client: PoolClient) {
+  return new Promise<boolean>((resolve) => {
+    if (!cancelRunningStatement(pool, client, undefined, resolve)) {
+      resolve(true)
+    }
+  })
+}
+
+/** How long a failed connection is given to stop its statement and roll back. */
 const RECOVER_WAIT_MS = 10_000
 
 /**
- * Whether a connection whose statement was cancelled is usable again: the statement has
- * stopped and a `ROLLBACK` (a no-op outside a transaction) completes, both within the wait.
+ * Whether a connection whose work failed is usable again: `stopped` says its last statement and
+ * any cancel request are over, and a `ROLLBACK` (a no-op outside a transaction) then completes,
+ * all within the wait and before `signal` aborts.
  */
-async function recoverConnection(client: PoolClient, sent: Promise<unknown>) {
+async function recoverConnection(
+  client: PoolClient,
+  stopped: Promise<boolean>,
+  signal: AbortSignal | undefined,
+) {
+  if (signal?.aborted) {
+    return false
+  }
   let cancelTimer: (() => void) | undefined
+  let stop: (() => void) | undefined
   const given = new Promise<false>((resolve) => {
-    cancelTimer = clock.after(RECOVER_WAIT_MS, () => resolve(false))
+    stop = () => resolve(false)
+    cancelTimer = clock.after(RECOVER_WAIT_MS, stop)
+    signal?.addEventListener('abort', stop, { once: true })
   })
   try {
-    const stopped = await Promise.race([sent.then(() => true), given])
-    if (!stopped) {
+    if (!(await Promise.race([stopped, given]))) {
       return false
     }
     return await Promise.race([
@@ -487,6 +505,7 @@ async function recoverConnection(client: PoolClient, sent: Promise<unknown>) {
     ])
   } finally {
     cancelTimer?.()
+    signal?.removeEventListener('abort', stop!)
   }
 }
 
@@ -607,6 +626,7 @@ export async function retainRawOutput(
 export async function rawOutputRetentionAllowed(pool: ConnectionSource, signal?: AbortSignal) {
   try {
     const until = clock.now() + RAW_OUTPUT_STORE_DEADLINE_MS
+    // TODO(#1264): an answer handled after the deadline, before its timer runs, is still accepted.
     if (await boundedClient(pool, until, signal, parametersLogged)) {
       report('raw_output_logging_unsafe')
       return false
