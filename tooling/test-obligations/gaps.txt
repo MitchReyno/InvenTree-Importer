@@ -466,11 +466,9 @@ intake-server/src/agents/shared-vm/credentials/credential-intent.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-rollback.ts unit-test
 intake-server/src/agents/shared-vm/credentials/credential-start.ts unit-test
 intake-server/src/agents/shared-vm/evidence/evidence-request.ts unit-test
-intake-server/src/agents/shared-vm/evidence/stage-evidence.ts unit-test
 intake-server/src/agents/shared-vm/guest-memory.ts unit-test
 intake-server/src/agents/shared-vm/keeper-retire.ts unit-test
 intake-server/src/agents/shared-vm/lane-binding.ts unit-test
-intake-server/src/agents/shared-vm/lane-offers.ts unit-test
 intake-server/src/agents/shared-vm/mcp-proxy.ts unit-test
 intake-server/src/agents/shared-vm/model-catalog.ts unit-test
 intake-server/src/agents/shared-vm/pair.ts unit-test
@@ -489,7 +487,6 @@ intake-server/src/agents/shared-vm/turns/turn-policy.ts unit-test
 intake-server/src/agents/shared-vm/turns/turn-timing.ts unit-test
 intake-server/src/agents/shared-vm/turns/worker-turn.ts unit-test
 intake-server/src/agents/tools/activity.service.ts unit-test
-intake-server/src/agents/tools/brief-read.service.ts integration-test
 intake-server/src/agents/tools/capability.service.ts unit-test
 intake-server/src/agents/tools/evidence-reads.repository.ts integration-test
 intake-server/src/agents/tools/figures.service.ts unit-test
@@ -708,7 +705,6 @@ intake-server/src/processing/attempts/attempt-state.repository.ts integration-te
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.service.ts unit-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
-intake-server/src/processing/brief/brief-pages.service.ts unit-test
 intake-server/src/processing/brief/brief-removal.service.ts unit-test
 intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test

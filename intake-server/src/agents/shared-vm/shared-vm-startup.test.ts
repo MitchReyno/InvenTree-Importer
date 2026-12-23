@@ -6,7 +6,7 @@ import { vmTurnCapacity, reportedMemory } from './turns/turn-capacity.ts'
 import { memTotalBytes } from '#/agents/shared-vm/guest-memory.ts'
 import { EventEmitter } from 'node:events'
 import type { Socket } from 'node:net'
-import { LaneOffers, offerRoute, outdatedOfferRoute } from '#/agents/shared-vm/lane-offers.ts'
+import { LaneOffers } from '#/agents/shared-vm/lane-offers.ts'
 
 useSystemClock()
 
@@ -34,27 +34,6 @@ describe('shared-vm-startup', () => {
     assert.strictEqual(memTotalBytes(meminfo), 4024620 * 1024)
     assert.strictEqual(memTotalBytes('MemFree: 1 kB\n'), undefined)
     assert.strictEqual(memTotalBytes('MemTotal: lots kB\n'), undefined)
-  })
-
-  test('a lane offer names a known route only', () => {
-    assert.strictEqual(offerRoute('bench-lane/2 claude subscription tools'), 'claude:tools')
-    assert.strictEqual(offerRoute('bench-lane/2 codex subscription plain'), 'codex:plain')
-    assert.strictEqual(offerRoute('bench-lane/2 none none plain'), 'none:plain')
-    assert.strictEqual(offerRoute('bench-lane/2 claude api_key plain'), 'claude-key:plain')
-    assert.strictEqual(offerRoute('bench-lane/2 codex api_key tools'), 'codex-key:tools')
-    for (const line of [
-      'bench-lane/1 claude tools',
-      'bench-lane/2 claude tools',
-      'bench-lane/2 none none tools',
-      'bench-lane/2 none subscription plain',
-      'bench-lane/2 x subscription tools',
-      'bench-lane/2 claude subscription tools ',
-    ]) {
-      assert.strictEqual(offerRoute(line), undefined, line)
-    }
-    // An older relay's offer is recognised, so it can be reported, and refused.
-    assert.strictEqual(outdatedOfferRoute('bench-lane/1 claude tools'), 'claude:tools')
-    assert.strictEqual(outdatedOfferRoute('bench-lane/2 claude subscription tools'), undefined)
   })
 
   test('the startup gate admits one at a time, in order', async () => {

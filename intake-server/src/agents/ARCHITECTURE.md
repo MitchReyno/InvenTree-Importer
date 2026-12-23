@@ -115,6 +115,10 @@ The fence is only as good as every writer taking it: an older build's worker doe
 
 A paired guest runs the CLI. Sessions on the shared VM are in one trust domain. Never expose coordinator secrets or use a lost connection as evidence of exit. Read [VM admission and tool limits](worker.md#shared-vm-session-driver) before changing the bridge.
 
+`startSessionBridge` in `shared-vm/coordinator.ts` owns pairing, turn admission, the turn lanes and running turns. The status, catalogue and command services in `shared-vm/bridge/` each own their connections, allowance and answers when no guest can reply.
+Calls go down only, from the coordinator to a service, then `peers.ts`, then `limits.ts`. Services never import each other.
+`BridgePeers` adds one close listener per connection, before any other, and that listener clears the connection from every service and turn pool.
+
 ## Page saves and readiness
 
 A credential check prepares a temporary hold. The paired guest retains the material. A revision-checked page save selects versions together with the settings. Keep API keys and subscriptions separate. Never silently fall back to another billing route.

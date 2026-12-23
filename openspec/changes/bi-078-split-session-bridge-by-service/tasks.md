@@ -13,17 +13,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                                                   | Prerequisites                                               |
-| ---- | ---------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Task | Type             | Outcome                                                                                                       | Prerequisites                      |
+| ---- | ---------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | 1    | Refactor         | Limits, peer bookkeeping and the status, catalogue and command services are their own modules with unit tests | None (BI-011 PR-A merged as #1144) |
-| 2    | Sync and archive | Change archived                                                                           | PR-A merged                                                 |
+| 2    | Sync and archive | Change archived                                                                                               | PR-A merged                        |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage     | Why this boundary is sensible                                                 | Prerequisites and merge order       | Base, branch and subject                                                                                                                                              | Verification and merge gates                                                                                                                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PR-A   | `bridge/limits.ts`, `bridge/peers.ts` and the three service units, with the TLS handler calling them                                         | Task 1                      | Code no pending change touches; can start now                                 | None                                | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-services`; subject `refactor(bi-078-split-session-bridge-by-service): give each guest service its own unit` | Fast suite, typecheck, readability lint, format check, `pnpm test:obligations`; the functional files task 1.1 derives, locally; docs check; review; green CI |
-| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 2                      | Closes the change once all delivered work has merged                         | PR-A merged                         | Base `main`; branch `docs/bi-078-split-session-bridge-by-service-archive`; subject `docs(bi-078-split-session-bridge-by-service): sync specs and archive`                        | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                 |
+| Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                        | Prerequisites and merge order | Base, branch and subject                                                                                                                                                         | Verification and merge gates                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PR-A   | `bridge/limits.ts`, `bridge/peers.ts` and the three service units, with the TLS handler calling them                      | Task 1                  | Code no pending change touches; can start now        | None                          | Base `main`; branch `refactor/bi-078-split-session-bridge-by-service-services`; subject `refactor(bi-078-split-session-bridge-by-service): give each guest service its own unit` | Fast suite, typecheck, readability lint, format check, `pnpm test:obligations`; the functional files task 1.1 derives, locally; docs check; review; green CI |
+| PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | Task 2                  | Closes the change once all delivered work has merged | PR-A merged                   | Base `main`; branch `docs/bi-078-split-session-bridge-by-service-archive`; subject `docs(bi-078-split-session-bridge-by-service): sync specs and archive`                        | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                                  |
 
 ## 1. Limits, peer bookkeeping and the three guest services
 
@@ -49,11 +49,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 1.1 Derive the moved bodies' free variables, reassigned bindings, throws, listeners, timer calls, imports and importers, and the tests that reach (import-graph closure plus process-launch search; obligations decide registrations only) them, with the tools in the design's "Derived, not planned". Record them in `notes.md`, compare them with the design's invariants and dependency direction, and record any departure. Stop and return to design on any of the stop conditions there.
+- [x] 1.1 Derive the moved bodies' free variables, reassigned bindings, throws, listeners, timer calls, imports and importers, and the tests that reach (import-graph closure plus process-launch search; obligations decide registrations only) them, with the tools in the design's "Derived, not planned". Record them in `notes.md`, compare them with the design's invariants and dependency direction, and record any departure. Stop and return to design on any of the stop conditions there.
 
-- [ ] 1.2 Move the limits and peer bookkeeping, with `peers.test.ts`.
+- [x] 1.2 Move the limits and peer bookkeeping, with `peers.test.ts`.
 
-- [ ] 1.3 Move `serviceProvider` and the three services, each with its unit test; update the docs named in the scope.
+- [x] 1.3 Move `serviceProvider` and the three services, each with its unit test; update the docs named in the scope.
 
 - [ ] 1.4 Check with `git diff --color-moved` that moved bodies are unchanged; run every check in the verification list and put the results on the PR.
 

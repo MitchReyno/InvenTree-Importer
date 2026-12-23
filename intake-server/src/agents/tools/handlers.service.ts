@@ -1,3 +1,4 @@
+import { deliveredScale } from './delivered-scale.ts'
 import { clock, sleep } from '#/time/clock.ts'
 import {
   evidenceDescription,
@@ -110,6 +111,7 @@ import {
 import { releasedPages } from './photo-release.service.ts'
 import {
   readBriefPage,
+  requireEstimateEvidenceRead,
   retainBriefView,
   stagePrincipal,
   type BriefRead,
@@ -275,7 +277,6 @@ export const AGENT_IMAGE_MAX_BYTES = 1_310_720
 
 /** JPEG qualities tried in turn until an image fits `AGENT_IMAGE_MAX_BYTES`. */
 const JPEG_QUALITIES = [90, 80, 70, 60]
-const SCALE_DECIMALS = 10_000
 
 interface DeliveredImage {
   bytes: Buffer
@@ -309,8 +310,7 @@ async function boundedImage(
 
   const scale =
     sourceLongEdge > longEdge
-      ? Math.round((Math.max(info.width, info.height) / sourceLongEdge) * SCALE_DECIMALS) /
-        SCALE_DECIMALS
+      ? deliveredScale(Math.max(info.width, info.height), sourceLongEdge)
       : 1
 
   const delivered = (bytes: Buffer, mediaType: DeliveredImage['mediaType']) => ({
@@ -2999,6 +2999,9 @@ export function sessionTools(context: SessionToolContext) {
     const estimate = leadEstimate(principal, proposal)
     if (estimate && !onWriter) {
       refuse('tool_not_allowed', 'This worker cannot write the lot’s estimate.')
+    }
+    if (estimate) {
+      await requireEstimateEvidenceRead(client, context.config, principal, proposal.subject_id)
     }
     // A stable `/7` identity retires the lot's earlier ones and releases their successors in
     // its own transaction, which needs the writer; without it, it isn't stored at all.
