@@ -424,7 +424,6 @@ intake-server/src/agents/session/session-admission.ts functional-test
 intake-server/src/agents/session/session-execution.service.ts integration-test
 intake-server/src/agents/session/session-execution.service.ts unit-test
 intake-server/src/agents/session/session-lots.service.ts unit-test
-intake-server/src/agents/session/session-raw-output.ts unit-test
 intake-server/src/agents/session/session-reads.repository.ts integration-test
 intake-server/src/agents/session/session-runner.service.ts unit-test
 intake-server/src/agents/session/sessions.repository.ts integration-test

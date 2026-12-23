@@ -1,8 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
-import { execFile } from 'node:child_process'
-import { closeSync, constants, openSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -10,7 +8,6 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { promisify } from 'node:util'
 import type { AgentSelectionDto, RawOutputCaptureDto } from '@invimport/contracts'
 import {
   AgentChild,
@@ -30,7 +27,8 @@ import {
   runCodexSession,
   type SessionTurn,
 } from '#/agents/session/session-adapters.ts'
-import { rawOutputRoute } from '#/agents/session/session-raw-output.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.service.ts'
+import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
 
 useSystemClock()
 
@@ -701,102 +699,102 @@ describe('raw-output-capture', () => {
     assert.strictEqual(await sink.take(), undefined)
   })
 
-  /**
-   * A token mount whose token file is a FIFO: the reader blocks opening it, then reading it. Opening a
-   * writer without blocking succeeds only once the reader is inside `open`, which is the barrier;
-   * closing it at teardown lets the reader's thread end.
-   */
-  async function stalledStore(t: TestHooks, root: string) {
-    const store = join(root, 'claude-token')
-    await mkdir(store)
-    const fifo = join(store, 'secret')
-    await promisify(execFile)('mkfifo', [fifo])
-    let writer: number | undefined
+  /** Inert: one token without the `sk-ant-` shape, so only its value can find it. */
+  const MOUNTED_TOKEN = 'mounted-claude-canary-5b0f2c9e71d4'
+  const SAVED_TOKEN = 'sk-ant-oat01-savedDuringTurnCanary0123456789'
+
+  /** A guest root holding the turn's token version where the keeper mounts it. */
+  async function guestRoot(t: TestHooks, h: Harness) {
+    const mount = join(h.root, 'run/claude-token')
+    await mkdir(mount, { recursive: true })
+    await writeFile(join(mount, 'secret'), MOUNTED_TOKEN, { mode: 0o600 })
+    await mkdir(join(h.root, 'home/node/.claude'), { recursive: true })
+    const names = ['INTAKE_CLAUDE_EXECUTABLE', 'INTAKE_VM_CLAUDE_SUBSCRIPTION'] as const
+    const before = names.map((name) => [name, process.env[name]] as const)
+    process.env.INTAKE_CLAUDE_EXECUTABLE = h.executable
+    process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION = '1'
     testCleanup(t).after(() => {
-      if (writer !== undefined) {
-        closeSync(writer)
+      for (const [name, value] of before) {
+        if (value === undefined) {
+          delete process.env[name]
+        } else {
+          process.env[name] = value
+        }
       }
     })
-    return {
-      store,
-      /** Resolves once the reader has entered its blocked read. */
-      entered: async () => {
-        const until = performance.now() + 2000
-        while (writer === undefined) {
-          try {
-            writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK)
-          } catch {
-            assert.ok(performance.now() < until, 'the store reader never started')
-            await new Promise((resolve) => setTimeout(resolve, 5))
+    return h.root
+  }
+
+  for (const { launch, guestTools } of [
+    { launch: 'tool', guestTools: true },
+    { launch: 'plain', guestTools: false },
+  ]) {
+    for (const mode of ['normal', 'claude-api-error'] as const) {
+      const outcome = mode === 'normal' ? 'finished' : 'failed'
+      test(`a ${outcome} Claude VM ${launch} turn redacts its mounted token by value and a saved one by pattern`, async (t) => {
+        const h = await harness(t)
+        const root = await guestRoot(t, h)
+        await writeFile(join(h.cwd, 'saved-token'), SAVED_TOKEN)
+        await writeFile(
+          join(h.cwd, 'fake-session.json'),
+          JSON.stringify({ mode, tools: TOOLS, canary: true, printFiles: ['saved-token'] }),
+        )
+        const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
+        const context = {
+          identity: { attemptId: 'attempt', turn: '1', lineage: 'lineage' },
+          manifest: { agent: selection('claude', 'subscription') },
+          cwd: h.cwd,
+          signal: signal(),
+          rawOutput: sink,
+        } as unknown as SessionDriverContext
+        const request = async (body: Record<string, unknown>) => {
+          if (typeof body.mcp !== 'string') {
+            return {}
           }
+          const reply = await fetch(h.toolUrl, { method: 'POST', body: body.mcp })
+          return { status: reply.status, body: await reply.text() }
         }
-      },
+        const { text, instructions, tools } = sessionTurn(h)
+        const error = await settle(
+          nativeTurn(context, { text, instructions, tools }, request, guestTools, 'file', root),
+        )
+        assert.strictEqual(
+          error === undefined ? 'finished' : codeOf(error),
+          mode === 'normal' ? 'finished' : 'agent_turn_failed',
+        )
+        const printed = JSON.parse(await readFile(join(h.cwd, 'printed'), 'utf8')) as {
+          text: string
+        }
+        assert.ok(printed.text.includes(MOUNTED_TOKEN), 'the CLI printed its token')
+        assert.ok(printed.text.includes(SAVED_TOKEN), 'the CLI printed the saved token')
+        const record = await sink.take()
+        assert.ok(record)
+        assert.strictEqual(record.withheld, undefined)
+        assert.strictEqual(record.incomplete, false)
+        assert.match(
+          record.stdout.text,
+          /printed \[redacted: INTAKE_TOOL_CAPABILITY\] \[redacted: CLAUDE_CODE_OAUTH_TOKEN\] \[redacted: anthropic key\]/,
+        )
+        assertNoCanary(record, MOUNTED_TOKEN, SAVED_TOKEN)
+      })
     }
   }
 
-  for (const { mode, end } of [
-    { mode: 'normal', end: 'timeout' },
-    { mode: 'claude-api-error', end: 'timeout' },
-    { mode: 'claude-api-error', end: 'shutdown' },
-  ] as const) {
-    const outcome = mode === 'normal' ? 'finished' : 'failed'
-    test(`a ${outcome} Claude VM turn with a stalled final store read: ${end}`, async (t) => {
-      const h = await harness(t)
-      await h.useMode(mode)
-      const { store, entered } = await stalledStore(t, h.root)
-      const host = {
-        ...h.host,
-        guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
-        claudeTokenDirectory: store,
-      }
-      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
-      const error = await settle(
-        runClaudeSession(
-          host,
-          selection('claude', 'subscription'),
-          sessionTurn(h),
-          h.cwd,
-          h.env,
-          signal(),
-          sink,
-        ),
-      )
-      // The outcome is known before finalization starts its read.
-      assert.strictEqual(
-        error === undefined ? 'finished' : codeOf(error),
-        mode === 'normal' ? 'finished' : 'agent_turn_failed',
-      )
-      const taking = sink.take()
-      await entered()
-      if (end === 'shutdown') {
-        sink.discard()
-        assert.strictEqual(await taking, undefined)
-        return
-      }
-      const record = await taking
-      assert.strictEqual(record?.incomplete, true)
-      assert.ok(record!.stdout.text.length > 0)
-    })
-  }
-
-  test('the route table: text only where credentials are known', () => {
-    const host = { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} }
-    assert.strictEqual(rawOutputRoute(host, selection('claude', 'api_key')).kind, 'text')
-    assert.strictEqual(rawOutputRoute(host, selection('codex', 'api_key')).kind, 'text')
-    assert.strictEqual(rawOutputRoute(host, selection('claude', 'subscription')).kind, 'withheld')
-    assert.strictEqual(rawOutputRoute(host, selection('codex', 'subscription')).kind, 'withheld')
-    const codexVm = { ...host, guestCodexSubscription: true }
-    assert.strictEqual(rawOutputRoute(codexVm, selection('codex', 'subscription')).kind, 'withheld')
-    const claudeNoStore = { ...host, guestClaudeToken: 'sk-ant-oat01-x0123456789' }
-    assert.strictEqual(
-      rawOutputRoute(claudeNoStore, selection('claude', 'subscription')).kind,
-      'withheld',
-    )
-    const claudeVm = { ...claudeNoStore, claudeTokenDirectory: '/run/claude-token' }
-    assert.strictEqual(
-      rawOutputRoute(claudeVm, selection('claude', 'subscription')).kind,
-      'claude_vm_subscription',
-    )
+  test('an unregistered Claude token split across stdout and stderr writes is redacted whole', async () => {
+    const [head, tail] = [SAVED_TOKEN.slice(0, 18), SAVED_TOKEN.slice(18)]
+    const script = `
+      const line = ${frame(`'token ${SAVED_TOKEN} end'`)} + '\\n'
+      const at = line.indexOf('${tail}')
+      process.stdout.write(line.slice(0, at))
+      process.stderr.write('token ${head}')
+      setTimeout(() => {
+        process.stdout.write(line.slice(at))
+        process.stderr.write('${tail} end\\n')
+      }, 100)`
+    const { error, record } = await capture(script)
+    assert.strictEqual(error, undefined)
+    assert.strictEqual(JSON.parse(record!.stdout.text).text, 'token [redacted: anthropic key] end')
+    assert.strictEqual(record!.stderr.text, 'token [redacted: anthropic key] end\n')
   })
 
   test('a child reaped after writing half a secret to stderr keeps only a cut marker', async () => {
@@ -832,37 +830,6 @@ describe('raw-output-capture', () => {
     assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
     assert.match(record!.stderr.text, /^\[raw-output: cut: 17 bytes\]$/)
   })
-
-  for (const mode of ['normal', 'claude-api-error'] as const) {
-    test(`a Claude VM ${mode === 'normal' ? 'finished' : 'failed'} turn whose final store read throws keeps its outcome`, async (t) => {
-      const h = await harness(t)
-      await h.useMode(mode)
-      const host = {
-        ...h.host,
-        guestClaudeToken: 'sk-ant-oat01-throwingStoreCanary0123456789',
-        claudeTokenDirectory: join(h.root, 'no-store'),
-      }
-      const sink = new RawOutputSink(rawOutputCutoff(performance.now() + 60_000))
-      const error = await settle(
-        runClaudeSession(
-          host,
-          selection('claude', 'subscription'),
-          sessionTurn(h),
-          h.cwd,
-          h.env,
-          signal(),
-          sink,
-        ),
-      )
-      assert.strictEqual(
-        error === undefined ? 'finished' : codeOf(error),
-        mode === 'normal' ? 'finished' : 'agent_turn_failed',
-      )
-      const record = await sink.take()
-      assert.strictEqual(record?.incomplete, true)
-      assert.ok(record!.stdout.text.length > 0)
-    })
-  }
 
   test('a child killed by a signal after writing half a secret keeps only a cut marker', async () => {
     const secret = 'opaque-signal-canary-0123456789abcdef'
