@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
-import { conforms, validationIssues, type SessionInputDto } from '@invimport/contracts'
+import {
+  conforms,
+  validationIssues,
+  type BriefEntryDto,
+  type SessionInputDto,
+} from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
+import { estimateEvidenceMoved } from '#/agents/tools/estimate-evidence.ts'
 import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
 
 /**
@@ -24,15 +30,16 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.service.ts'
  *   leaves the lot it was in and joins this one, bumping both lots' observation sets and changed
  *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision.
  * - `read_batch` gives `/6` its `LeadBatchView` (`leadBatchView`) and `/7` one brief page with
- *   the lots, the observations and each photo's note (`readBriefPage`). A removed photo's
+ *   the lots, the observations, the photos and each one's note (`readBriefPage`). A removed photo's
  *   observations and note are not listed, nor counted as members.
  * - `fetch_evidence` refuses a removed photo (`agents/tools/image-tools.service.ts`), as `record_observation`
  *   does (`withLeadSession`, `requirePresentVersion`).
  * - `propose` refuses a proposal relying on a removed photo's evidence
  *   (`handlers.ts` `refuseRemovedSources`). Under `/7` it also refuses as `stale` one relying on an
  *   observation at another revision or a set at another version (`requireCurrentReliance`); `/6`
- *   skips that check (#386). A `/7` count is `stale` too when the lot's members differ from the
- *   last `read_batch` (`agents/tools/brief-read.service.ts` `requireEstimateEvidenceRead`).
+ *   skips that check (#386). A `/7` count is `stale` too when what it could rest on differs from
+ *   the last `read_batch` (`agents/tools/brief-read.service.ts` `requireEstimateEvidenceRead`,
+ *   whose own comparison runs here).
  * - Review correcting an observation's region marks it operator-edited at the next revision
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
  *   region before and after and the proposals made stale (`processing/currentness.service.ts`
@@ -236,19 +243,14 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     return revision
   }
 
-  /** Each lot's live members at their revisions, as the last `/7` `read_batch` listed them. */
-  let lastRead = new Map<string, string>()
+  /** The entries the last `/7` `read_batch` gave. */
+  let lastRead: BriefEntryDto[] = []
 
   const live = (row: Row) => !removed.has(row.photo.evidenceId)
   const rowOf = (id: string) => rows.find((row) => row.id === id)
   const lotHolding = (id: string) => lots.find((lot) => lot.members.includes(id))
   const photoOf = (versionId: unknown) => photos.find((each) => each.versionId === versionId)
   const liveMembers = (lot: Lot) => lot.members.filter((id) => live(rowOf(id)!))
-  const evidenceOf = (lot: Lot) =>
-    liveMembers(lot)
-      .map((id) => `${id}@${rowOf(id)!.revision}`)
-      .sort()
-      .join()
   const pending = () => inbox.filter((item) => Number(item.seq) > acknowledged).length
 
   const ok = (extra: Reply = {}): Reply => ({ ok: true, pending_inbox: pending(), ...extra })
@@ -326,23 +328,37 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     return ok({ batch })
   }
 
-  const brief7 = (): Reply => {
-    lastRead = new Map(lots.map((lot) => [lot.id, evidenceOf(lot)]))
-    const entries = [
-      ...photos
-        .filter((each) => !removed.has(each.evidenceId))
-        .map((each) => ({
-          kind: 'note',
-          source: 'human',
-          note_id: each.noteId,
-          subject_id: null,
-          evidence_id: each.evidenceId,
-          group_id: null,
-          text: each.note,
-          text_sha256: sha256Hex(each.note),
-          actor_id: ACTOR_ID,
-          created_at: CREATED_AT,
-        })),
+  const briefEntries = () => {
+    const present = photos.filter((each) => !removed.has(each.evidenceId))
+    return [
+      ...present.map((each) => ({
+        kind: 'evidence',
+        evidence_id: each.evidenceId,
+        version_id: each.versionId,
+        sha256: 'a'.repeat(64),
+        media_type: 'image/png',
+        label: each.name,
+        regions: rows
+          .filter((row) => row.photo === each)
+          .map((row) => ({
+            observation_id: row.id,
+            page: row.page,
+            region: row.region,
+            lot_id: lotHolding(row.id)?.id ?? null,
+          })),
+      })),
+      ...present.map((each) => ({
+        kind: 'note',
+        source: 'human',
+        note_id: each.noteId,
+        subject_id: null,
+        evidence_id: each.evidenceId,
+        group_id: null,
+        text: each.note,
+        text_sha256: sha256Hex(each.note),
+        actor_id: ACTOR_ID,
+        created_at: CREATED_AT,
+      })),
       ...rows.filter(live).map((row) => ({ kind: 'observation', observation: observationOf(row) })),
       ...lots.map((lot) => ({
         kind: 'lot',
@@ -355,6 +371,11 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
         observation_set_version: lot.version ? String(lot.version) : null,
       })),
     ]
+  }
+
+  const brief7 = (): Reply => {
+    const entries = briefEntries()
+    lastRead = entries as BriefEntryDto[]
     const count = (kind: string) => entries.filter((entry) => entry.kind === kind).length
     const brief = {
       view: 'current',
@@ -364,6 +385,7 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
       sha256: sha256Hex(JSON.stringify(entries)),
       sections: [
         { name: 'human', count: count('note') },
+        { name: 'evidence', count: count('evidence') },
         { name: 'observations', count: count('observation') },
         { name: 'lots', count: count('lot') },
       ],
@@ -576,11 +598,12 @@ export function leadBatch(mode: 6 | 7, photos: readonly Photo[], options: BatchO
     }
     const identity = proposal.schema_version === 'examine-identity/2' || !proposal.quantity
     const lot = lots.find((each) => each.id === proposal.subject_id)
-    if (mode === 7 && !identity && lot && lastRead.get(lot.id) !== evidenceOf(lot)) {
+    const listed = briefEntries() as BriefEntryDto[]
+    if (mode === 7 && !identity && lot && estimateEvidenceMoved(lastRead, listed, lot.id)) {
       writes.push('refused unread count')
       return refused(
         'stale',
-        'The lot’s photos, notes or observations changed since you last read your brief; read your brief again and count the lot from it.',
+        'The lot’s photos, notes, answers or observations changed since you last read your brief; read your brief again and count the lot from it.',
       )
     }
     const name = lot?.name ?? 'unknown lot'

@@ -1,64 +1,100 @@
 import type { BriefEntryDto } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
 
 type Entries = readonly BriefEntryDto[]
+type Of<Kind extends BriefEntryDto['kind']> = Extract<BriefEntryDto, { kind: Kind }>
 
-/** The evidence item each version the entries list belongs to. */
-function photosOf(entries: Entries) {
-  return entries.flatMap((entry): [string, string][] =>
-    entry.kind === 'evidence' ? [[entry.version_id, entry.evidence_id]] : [],
-  )
+function ofKind<Kind extends BriefEntryDto['kind']>(entries: Entries, kind: Kind) {
+  return entries.filter((entry): entry is Of<Kind> => entry.kind === kind)
+}
+
+const observationsOf = (entries: Entries) =>
+  ofKind(entries, 'observation').map((entry) => entry.observation)
+
+/** What each side lists, and whether a photo or an observation could bear on the lot's count. */
+function relevance(read: Entries, now: Entries, lotId: string) {
+  const before = observationsOf(read)
+  const after = observationsOf(now)
+  const readPhotos = new Set([
+    ...ofKind(read, 'evidence').map((entry) => entry.evidence_id),
+    ...ofKind(read, 'note').map((entry) => entry.evidence_id),
+  ])
+  const readObservations = new Set(before.map((observation) => observation.id))
+  const listed = new Set(ofKind(now, 'evidence').map((entry) => entry.evidence_id))
+  const lotNow = new Map(after.map((observation) => [observation.id, observation.lot_id]))
+  const versions = new Map<string, Set<string>>()
+  for (const entry of [...ofKind(read, 'evidence'), ...ofKind(now, 'evidence')]) {
+    versions.set(
+      entry.evidence_id,
+      (versions.get(entry.evidence_id) ?? new Set()).add(entry.version_id),
+    )
+  }
+
+  /** The lots of the photo's observations now, or as last read when it has none left. */
+  const lotsOn = (evidenceId: string) => {
+    const on = (observations: typeof after) =>
+      observations
+        .filter((item) => versions.get(evidenceId)?.has(item.evidence_version_id))
+        .map((item) => item.lot_id)
+
+    const current = on(after)
+    return current.length ? current : on(before)
+  }
+
+  return {
+    photo: (evidenceId: string) => {
+      const lots = lotsOn(evidenceId)
+      const elsewhere = lots.length > 0 && lots.every((lot) => lot !== null && lot !== lotId)
+      return !elsewhere && (readPhotos.has(evidenceId) || !listed.has(evidenceId))
+    },
+    observation: (id: string, lot: string | null) => {
+      const current = lotNow.has(id) ? lotNow.get(id) : lot
+      return current === lotId || (current === null && readObservations.has(id))
+    },
+  }
 }
 
 /**
- * What a count of the lot rests on, as brief entries list it: each member observation at its
- * revision, and every note or instruction that could say something of the lot. Only a note known to
- * be about another photo or another subject is left out. Null when the entries do not list the lot.
+ * What a count of the lot could rest on, as brief entries list it. Everything the session read
+ * counts unless it is known to be another lot's: a photo or observation no lot has may be where
+ * the count came from. One listed since the read counts only once it is the lot's. Null when the
+ * entries do not list the lot.
  */
-function evidenceOf(entries: Entries, lotId: string, photos: ReadonlyMap<string, string>) {
-  const lot = entries.find((entry) => entry.kind === 'lot' && entry.lot_id === lotId)
-  if (lot?.kind !== 'lot') {
+function evidenceOf(entries: Entries, lotId: string, relevant: ReturnType<typeof relevance>) {
+  const lot = ofKind(entries, 'lot').find((entry) => entry.lot_id === lotId)
+  if (!lot) {
     return null
   }
-  const ids = new Set(lot.observation_ids)
-  const members = entries.flatMap((entry) =>
-    entry.kind === 'observation' && ids.has(entry.observation.id) ? [entry.observation] : [],
-  )
-  const memberPhotos = new Set(members.map((member) => photos.get(member.evidence_version_id)))
-  const known = new Set(photos.values())
-  const subjects = new Set([lotId, lot.part_subject_id])
-  const notes = entries.flatMap((entry) => {
-    if (entry.kind === 'setting_note') {
-      return [`${entry.scope} ${entry.version}`]
-    }
-    if (entry.kind === 'instruction') {
-      return [entry.instruction_id]
-    }
-    if (entry.kind !== 'note') {
-      return []
-    }
-    const elsewhere =
-      (entry.evidence_id !== null &&
-        known.has(entry.evidence_id) &&
-        !memberPhotos.has(entry.evidence_id)) ||
-      (entry.subject_id !== null && !subjects.has(entry.subject_id))
-    return elsewhere ? [] : [`${entry.note_id} ${entry.text_sha256}`]
-  })
-  return canonicalRecord({
-    members: [...ids].sort(),
-    readings: members
-      .map((member) => `${member.id} ${member.revision} ${member.same_item_as ?? ''}`)
-      .sort(),
-    notes: notes.sort(),
-  })
+  const subjects = new Set([null, lotId, lot.part_subject_id])
+  const items = [
+    ...lot.observation_ids.map((id) => `member ${id}`),
+    ...observationsOf(entries)
+      .filter((item) => relevant.observation(item.id, item.lot_id))
+      .map((item) => `observation ${item.id} ${item.revision} ${item.same_item_as ?? ''}`),
+    ...ofKind(entries, 'evidence')
+      .filter((entry) => relevant.photo(entry.evidence_id))
+      .map((entry) => `photo ${entry.evidence_id}`),
+    ...ofKind(entries, 'note')
+      .filter(
+        (entry) =>
+          subjects.has(entry.subject_id) &&
+          (entry.evidence_id === null || relevant.photo(entry.evidence_id)),
+      )
+      .map((entry) => `note ${entry.note_id} ${entry.text_sha256}`),
+    ...ofKind(entries, 'answer')
+      .filter((entry) => subjects.has(entry.subject_id))
+      .map((entry) => `answer ${entry.answer_id}`),
+    ...ofKind(entries, 'setting_note').map((entry) => `setting ${entry.scope} ${entry.version}`),
+    ...ofKind(entries, 'instruction').map((entry) => `instruction ${entry.instruction_id}`),
+  ]
+  return [...new Set(items)].sort().join('\n')
 }
 
 /**
- * Whether what an estimate of the lot rests on differs between the brief the session last `read`
- * and the brief as it is `now`. A lot the session has not read has moved.
+ * Whether what an estimate of the lot could rest on differs between the brief the session last
+ * `read` and the brief as it is `now`. A lot the session has not read has moved.
  */
 export function estimateEvidenceMoved(read: Entries, now: Entries, lotId: string) {
-  const photos = new Map([...photosOf(read), ...photosOf(now)])
-  const before = evidenceOf(read, lotId, photos)
-  return before === null || before !== evidenceOf(now, lotId, photos)
+  const relevant = relevance(read, now, lotId)
+  const before = evidenceOf(read, lotId, relevant)
+  return before === null || before !== evidenceOf(now, lotId, relevant)
 }

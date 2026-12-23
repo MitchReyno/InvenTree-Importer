@@ -3002,9 +3002,7 @@ export function sessionTools(context: SessionToolContext) {
       refuse('tool_not_allowed', 'This worker cannot write the lot’s estimate.')
     }
     if (estimate) {
-      const { config } = context
-      const lotId = proposal.subject_id
-      await requireEstimateEvidenceRead(client, config, principal, capture.snapshot, lotId)
+      await requireEstimateEvidenceRead(client, context.config, principal, proposal.subject_id)
     }
     // A stable `/7` identity retires the lot's earlier ones and releases their successors in
     // its own transaction, which needs the writer; without it, it isn't stored at all.

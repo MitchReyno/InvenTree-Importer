@@ -5,7 +5,7 @@ import { assert, describe, test } from 'vitest'
 import { sha256Hex } from '@invimport/test-kit'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
 import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts/media'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -80,13 +80,46 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
     },
     forgetReads: () =>
       pool.query('DELETE FROM processing_brief_view WHERE attempt_id=$1', [batch.leadAttempt]),
-    removeBag: () => review({ kind: 'remove', evidence_ids: [bag.evidence] }),
-    correctBag: (text: string) =>
-      review({ kind: 'evidence_note', evidence_id: bag.evidence, text }),
+    removeBag: () => remove(bag.evidence),
+    correctBag: (text: string) => correct(bag.evidence, text),
+    remove,
+    correct,
+    answerInWords: async (text: string) => {
+      const asked = await result(
+        tools(batch).ask(lead, {
+          schema_version: 'bench-intake-question/2',
+          subject_id: led.id,
+          reason: 'The reel is part used.',
+          fields: ['quantity'],
+          title: 'How much is left',
+          steps: [
+            {
+              id: 'left',
+              prompt: 'How much of the reel is left?',
+              assumption: 'The reel is full.',
+              answer: { kind: 'text' },
+            },
+          ],
+        }),
+      )
+      assert.strictEqual(asked.ok, true, JSON.stringify(asked))
+      const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
+        schema_version: 'bench-intake-answer/2',
+        expected_question_revision: '1',
+        expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
+        attempt_id: batch.leadAttempt,
+        input_sha256: (await inputOf(fixture, batch.leadAttempt)).digest,
+        steps: [{ step_id: 'left', value: { kind: 'text', text } }],
+      })
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    },
     addPhotos: async (count: number) => {
-      for (let added = 0; added < count; added += 1) {
-        await photoWithNote(fixture, batchId, `Later ${added}`, 'Not sorted yet')
+      const added: string[] = []
+      while (added.length < count) {
+        const label = `Later ${added.length}`
+        added.push((await photoWithNote(fixture, batchId, label, 'LED 0603 red ×100')).evidence)
       }
+      return added
     },
     noteBatch: (text: string) =>
       edit(fixture, batchId, {
@@ -101,6 +134,14 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
         notes: { batch: text, order: null },
         drafts: [],
       }),
+  }
+
+  function remove(evidence: string) {
+    return review({ kind: 'remove', evidence_ids: [evidence] })
+  }
+
+  function correct(evidence: string, text: string) {
+    return review({ kind: 'evidence_note', evidence_id: evidence, text })
   }
 
   async function review(change: Parameters<typeof editMedia>[4]['change']) {
@@ -158,6 +199,13 @@ describe('brief-read', () => {
     await refusedUntilRead(formed)
   })
 
+  test('a count read before the operator answered about the lot in words is refused', async (t) => {
+    const formed = await batchWithBag(t, 'LED 0603 red ×100')
+    await formed.answerInWords('About half')
+
+    await refusedUntilRead(formed)
+  })
+
   test('a corrected photo note reaches the lead when the batch has outgrown the input limit', async (t) => {
     const formed = await batchWithBag(t, 'LED 0603 red ×100')
     await formed.addPhotos(MEDIA_INPUT_MAX_VERSIONS)
@@ -172,6 +220,19 @@ describe('brief-read', () => {
     await formed.forgetReads()
 
     await refusedUntilRead(formed)
+  })
+
+  test('a count is refused after a photo no lot has yet was corrected or removed', async (t) => {
+    const formed = await batchWithBag(t, '10k resistor')
+    const [later] = await formed.addPhotos(1)
+    await formed.readBrief()
+    await formed.correct(later, 'LED 0603 red ×10')
+    await refusedUntilRead(formed)
+    await formed.remove(later)
+
+    const refused = await formed.count('700')
+
+    assert.strictEqual(refused.error, 'stale', JSON.stringify(refused))
   })
 
   test('a count holds when only another lot’s photo note changed since the read', async (t) => {
