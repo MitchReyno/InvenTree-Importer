@@ -271,6 +271,10 @@ export async function hostCodexPages(
     throw error
   }
   try {
+    // Codex exits when its home is missing. A ChatGPT home is made by its sign-in, not here.
+    if (authentication === 'api_key') {
+      await privateDirectory(env.CODEX_HOME!)
+    }
     await rejectHostCustomizations(env.CODEX_HOME!)
   } catch (error) {
     throw new CatalogReadError('unavailable', { cause: error })
