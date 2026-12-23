@@ -269,6 +269,10 @@ test('a retired setting is refused before any state is touched', async () => {
     appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_TARGET_PROFILE: 'local-inventree' }),
     /retired_development_setting/,
   )
+  await assert.rejects(
+    appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_VM_AGENT_TOOLS: 'true' }),
+    /retired_development_setting/,
+  )
 })
 
 test('a read-only mock and an overriding mock use the plain mock namespace', async () => {

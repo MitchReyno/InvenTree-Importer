@@ -59,9 +59,9 @@ A per-actor PostgreSQL advisory lock prevents duplicate native supervisors.
 Streams have bounded frames, total output, stderr, runtime and process-group reap deadlines. Cancellation, supersession and shutdown abort the active adapter.
 The child group is terminated, escalated when needed and confirmed absent before the session's slot is released. An unconfirmed reap keeps the slot held (see [held capacity](#held-capacity-at-startup)).
 
-## Resumable sessions (`native-agent/2`, `synthetic-session/1`)
+## Resumable sessions
 
-The host stage profile `native-agent/3` follows these rules too.
+Every profile follows these rules.
 Check [session admission](session/README.md) before changing adapters and [tool rules](tools/README.md) for inbox and output changes. Read [stage contracts](stages.md) before changing lot groups, briefs or typed proposals. Bind each turn to its sealed selection.
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 

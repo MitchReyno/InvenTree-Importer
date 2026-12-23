@@ -439,9 +439,11 @@ run_body() {
   mkdir -m 700 "$state/tmp"
   export TMPDIR="$state/tmp"
   "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
+  # Without this file the keeper starts a tool worker under Docker's default profile.
+  guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
+  export INTAKE_VM_BUILTIN_TOOLS=1
   if [[ $lifecycle == controlled || -n $target ]]; then
-    export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
-    guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
+    export INTAKE_VM_CLAUDE_SUBSCRIPTION=1
     # Even a controlled worker needs a default before the coordinator dispatches.
     guest sh -s -- "$remote" "$lifecycle" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" \
       < "$root/tooling/deployment/tests/dispatch/seed-versions.sh"

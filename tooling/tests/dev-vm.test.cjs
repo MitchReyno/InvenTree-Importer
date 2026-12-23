@@ -20,7 +20,6 @@ const PLAN = {
   guestDir: '/var/tmp/bench-paired',
   image: 'bench-intake-runner:personal-test',
   port: '14313',
-  tools: true,
   keepRunning: false,
 }
 const CONTEXT = {
@@ -156,19 +155,20 @@ test('one relay per provider and method starts with tools, and no credential tun
   assert.equal(codex.options.env.INTAKE_VM_CLAUDE_SUBSCRIPTION, undefined)
 })
 
-test('relays start without tools when tools are off, and honour LIMA_HOME', () => {
+test('relays always carry tools, whatever the shell sets, and honour LIMA_HOME', () => {
   const { launch, launched } = fakeLaunch()
-  startVmChildren(
-    { ...PLAN, tools: false },
-    { ...CONTEXT, baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima' }, launch },
-  )
+  startVmChildren(PLAN, {
+    ...CONTEXT,
+    baseEnv: { ...CONTEXT.baseEnv, LIMA_HOME: '/lima', INTAKE_VM_BUILTIN_TOOLS: '0' },
+    launch,
+  })
   const [claude, codex] = launched
   assert.deepEqual(
     launched.slice(2).map((r) => r.options.env.INTAKE_VM_API_KEY_PROVIDER),
     ['claude', 'codex'],
   )
   for (const relay of launched) {
-    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, undefined)
+    assert.equal(relay.options.env.INTAKE_VM_BUILTIN_TOOLS, '1')
     assert.equal(relay.options.env.LIMA_HOME, '/lima')
   }
 })

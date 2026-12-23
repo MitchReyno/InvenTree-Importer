@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest'
 import {
   hostStageInput,
   isSessionProfile,
+  selectableProfile,
   sessionProfiles,
   vmAgentProfile,
   vmToolProfile,
@@ -25,6 +26,17 @@ describe('session-policy', () => {
     for (const name of ['shared-vm-agent/9', 'toString', '__proto__', '']) {
       assert.isFalse(isSessionProfile(name), name)
     }
+  })
+
+  test('a retired profile still names stored sessions, but nothing can start on it', () => {
+    for (const profile of ['native-agent/2', 'shared-vm-agent/1']) {
+      assert.isTrue(isSessionProfile(profile), profile)
+      assert.isFalse(selectableProfile(profile), profile)
+    }
+    for (const profile of ['synthetic-session/1', 'native-agent/3', 'shared-vm-agent/4']) {
+      assert.isTrue(selectableProfile(profile), profile)
+    }
+    assert.isFalse(selectableProfile('toString'))
   })
 
   for (const [profile_id, schema_version, host] of [
