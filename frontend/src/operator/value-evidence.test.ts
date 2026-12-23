@@ -4,7 +4,10 @@ import {
   evidenceWords,
   knownSources,
   operatorReading,
+  readingLine,
+  readingName,
   readingWords,
+  regionLabel,
   sourcesCount,
 } from './value-evidence'
 
@@ -80,6 +83,58 @@ describe('readingWords', () => {
 
   it('says when an observation has neither, so a link to it is never empty', () => {
     expect(readingWords({ markings: [] })).toBe('No markings read')
+    expect(readingWords({ markings: [], text: ' \n ' })).toBe('No markings read')
+  })
+})
+
+describe('readingLine', () => {
+  it('joins the reading’s markings, else gives its text in full', () => {
+    const long = `Packing slip ${'x'.repeat(2000)}`
+
+    expect(readingLine({ markings: ['ST', '9834'], text: 'ST LM337T' })).toBe('ST · 9834')
+    expect(readingLine({ markings: [], text: 'RES 10K 1%' })).toBe('RES 10K 1%')
+    expect(readingLine({ markings: [], text: long })).toBe(long)
+  })
+
+  it('says when a reading has neither', () => {
+    expect(readingLine({ markings: [] })).toBe('No markings read')
+    expect(readingLine({ markings: [' '], text: ' \n ' })).toBe('No markings read')
+  })
+
+  it('passes over blank markings', () => {
+    expect(readingLine({ markings: [' ', ' '], text: 'RES 10K' })).toBe('RES 10K')
+    expect(readingLine({ markings: ['ST', ' ', '9834'] })).toBe('ST · 9834')
+  })
+})
+
+describe('readingName', () => {
+  it('puts the same reading on one line', () => {
+    expect(readingName({ markings: ['ST\n9834', 'LM'], text: 'other' })).toBe('ST 9834 · LM')
+    expect(readingName({ markings: [], text: 'RES 10K 1%\n  QTY 100' })).toBe('RES 10K 1% QTY 100')
+  })
+
+  it('cuts long text at 80 characters, never inside one, and keeps every marking', () => {
+    const markings = Array.from({ length: 10 }, (_, index) => `MARKING-${index}-ABC`)
+
+    expect(readingName({ markings: [], text: 'x'.repeat(80) })).toBe('x'.repeat(80))
+    expect(readingName({ markings: [], text: '📦'.repeat(81) })).toBe(`${'📦'.repeat(80)}…`)
+    expect(readingName({ markings })).toBe(markings.join(' · '))
+  })
+
+  it('is empty when the reading has neither, so each list words that itself', () => {
+    expect(readingName({ markings: [] })).toBe('')
+  })
+})
+
+describe('regionLabel', () => {
+  it('is the first marking, else the text, else the region’s number', () => {
+    expect(regionLabel({ markings: ['', 'ST', '9834'], text: 'other' }, 1)).toBe('ST')
+    expect(regionLabel({ markings: [], text: 'RES 10K\nQTY 100' }, 1)).toBe('RES 10K QTY 100')
+    expect(regionLabel({ markings: [] }, 1)).toBe('Region 2')
+  })
+
+  it('cuts long text, as the Map names a new lot by it and a lot’s label takes 256 characters', () => {
+    expect(regionLabel({ markings: [], text: 'x'.repeat(2048) }, 0)).toBe(`${'x'.repeat(80)}…`)
   })
 })
 

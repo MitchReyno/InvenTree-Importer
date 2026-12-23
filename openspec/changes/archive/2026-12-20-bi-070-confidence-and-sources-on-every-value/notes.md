@@ -264,7 +264,7 @@ Deferred, filed as known issues:
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". its TODO at `entrySource`.
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. its TODO in `SourceEntry`.
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. its TODO at `versionKind`.
-- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read". `TODO(#1112)` in `LotObservations` and `ExamineView`.
+- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read". its TODO in `LotObservations` and `ExamineView`.
 
 Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
 
@@ -341,7 +341,7 @@ Impact check: `operatorReading` is read by `ExamineView`'s `readingMark` and by 
 
 Review round 11 (GPT-6.2 Sol on `3abb013f2`, in `workspace-write` mode in a scratch worktree; the fresh run read nothing, one resume reviewed and changed no file): 0 blocking, 1 non-blocking.
 
-1. Filed: a reading with only text shows "No markings read" beside its level, in Review's lot observations and Processing › Examine. Older than this change. [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium, S), `TODO(#1112)` at both reading lines.
+1. Filed: a reading with only text shows "No markings read" beside its level, in Review's lot observations and Processing › Examine. Older than this change. [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium, S), its TODO at both reading lines.
 
 The review loop stops here: round 11 found nothing blocking.
 
@@ -428,7 +428,7 @@ Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR 
 
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; its TODO at `versionKind`.
 
-- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; `TODO(#1112)` in `LotObservations` and `ExamineView`.
+- [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; its TODO in `LotObservations` and `ExamineView`.
 
 - [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High): Codex `gpt-6-luna` finishes Examine and Research without publishing; found by the live check.
 

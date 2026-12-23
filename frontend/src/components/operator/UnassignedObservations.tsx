@@ -169,6 +169,7 @@ const TitleRow = styled.div`
 
 const List = styled.ul`
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: ${space[4]};
   margin: 0;
   padding: 0;
@@ -178,5 +179,7 @@ const List = styled.ul`
     flex-wrap: wrap;
     align-items: center;
     gap: ${space[4]};
+    /* A name made from a reading's text can hold a long unbroken run. */
+    overflow-wrap: anywhere;
   }
 `
