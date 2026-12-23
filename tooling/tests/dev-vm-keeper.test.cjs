@@ -84,7 +84,8 @@ test('a relay in another Lima home is left out, and one whose home is unknown is
 test("a running process's Lima home is read from the process itself", async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'lima-homes-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const [ours, theirs] = [join(root, 'ours'), join(root, 'theirs')]
+  // It ends in a space, and is the last thing `ps` prints.
+  const [ours, theirs] = [join(root, 'ours'), join(root, 'theirs ')]
   await mkdir(ours)
   await mkdir(theirs)
   await writeFile(join(root, 'relay.mjs'), "console.log('up'); setInterval(() => {}, 1000)")
@@ -98,9 +99,12 @@ test("a running process's Lima home is read from the process itself", async (t) 
   const ps = () => [{ pid: child.pid, command: 'node relay.mjs bench-agent-fake' }]
   assert.match(readProcessEnvironment(child.pid), / LIMA_HOME=/)
   assert.doesNotThrow(() => checkNoRelays('bench-agent-fake', { env: { LIMA_HOME: ours }, ps }))
-  assert.throws(() => checkNoRelays('bench-agent-fake', { env: { LIMA_HOME: theirs }, ps }), {
-    code: 'vm_relays_running',
-  })
+  const refused = { code: 'vm_relays_running' }
+  const check = () => checkNoRelays('bench-agent-fake', { env: { LIMA_HOME: theirs }, ps })
+  assert.throws(check, refused)
+  // With this directory too, which of the two the relay uses can't be told.
+  await mkdir(theirs.trimEnd())
+  assert.throws(check, refused)
 })
 
 async function limaHome(t) {

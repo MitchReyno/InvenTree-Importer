@@ -124,6 +124,8 @@ test('a failure detail is one short line with no credential in it', () => {
   )
   assert.equal(detail, 'en_AU.UTF-8 bad [redacted] http://[redacted]@host/ [redacted]')
   assert.equal(failureDetail('word '.repeat(500), {}).length, 300)
+  const twoLines = { DEPLOY_KEY: 'first half\nsecond half' }
+  assert.equal(failureDetail('bad first half\n', twoLines), 'bad [redacted]')
 })
 
 test('output past the limit is dropped by whole lines, so no part of a credential is left', async (t) => {

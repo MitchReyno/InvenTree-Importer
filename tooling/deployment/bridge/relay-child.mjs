@@ -55,8 +55,10 @@ export async function stopChild(child, closed) {
 export function failureDetail(output, env = process.env) {
   // Longest first, so a value inside another never leaves the rest of it behind.
   const credentials = Object.entries(env)
-    .filter(([name, value]) => CREDENTIAL_NAME.test(name) && value.length >= MIN_CREDENTIAL_CHARS)
-    .map(([, value]) => value)
+    .filter(([name]) => CREDENTIAL_NAME.test(name))
+    // Each line of a longer credential too, since only some of its lines may have been kept.
+    .flatMap(([, value]) => [value, ...value.split(/\r?\n/)])
+    .filter((value) => value.length >= MIN_CREDENTIAL_CHARS)
     .sort((a, b) => b.length - a.length)
   let text = output
   for (const credential of credentials) {
