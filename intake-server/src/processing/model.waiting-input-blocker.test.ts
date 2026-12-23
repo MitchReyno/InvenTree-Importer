@@ -2,8 +2,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { canonicalMedia } from '#/media/encoding.service.ts'
-import { sha256 } from '#/db/authority.ts'
+import { scopeMediaInputs } from '#/media/inputs.service.ts'
+import { decodedPhoto } from '#test/support/noted-media.ts'
 import { processingSubjectScope, waitingInputBlocker } from '#/processing/model.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 
@@ -24,26 +24,29 @@ describe('waiting input blocker', () => {
   }
 
   function mediaOf(snapshot: CaptureSnapshotDto, attached: boolean) {
-    const manifest = canonicalMedia({
-      version: 'media-inputs/3',
-      context: { groups: [], evidenceNotes: [] },
-      batchId: snapshot.id,
-      subjectIds: processingSubjectScope(snapshot, snapshot.lots[0].id),
-      evidence: [],
-      attachments: attached
-        ? [
-            {
-              id: randomUUID(),
-              subject_id: PART,
-              mode: 'selected',
-              version_id: randomUUID(),
-              destination: 'part_attachment',
-            },
-          ]
-        : [],
-      versions: [],
-    })
-    return { manifest, sha256: sha256(Buffer.from(manifest)).toString('hex') }
+    const datasheet = decodedPhoto(1)
+    const inputs = scopeMediaInputs(
+      {
+        batch_id: snapshot.id,
+        revision: '2',
+        evidence: [datasheet],
+        groups: [],
+        attachments: attached
+          ? [
+              {
+                id: randomUUID(),
+                subject_id: PART,
+                mode: 'selected',
+                version_id: datasheet.versions[0].id,
+                destination: 'part_attachment',
+              },
+            ]
+          : [],
+        derivations: [],
+      },
+      processingSubjectScope(snapshot, snapshot.lots[0].id),
+    )
+    return { manifest: inputs.bytes.toString(), sha256: inputs.digest.toString('hex') }
   }
 
   test('a lot sessions can take has none', () => {

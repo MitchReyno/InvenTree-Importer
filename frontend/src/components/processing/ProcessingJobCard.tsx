@@ -55,7 +55,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   unsupported_processing_input:
     'A session can’t take the attachment chosen for this lot’s Part. In Review, set that attachment to Not chosen, and the lot joins the next session.',
   retained_evidence_required:
-    'This lot has no photo or note left to work from. Add one in Capture, and the lot joins the next session.',
+    'This lot has no photo or note left to work from. In Capture, write a note for it, or add a photo and choose this lot under “This evidence supports”. The lot then joins the next session.',
 }
 
 export function ProcessingJobCard({

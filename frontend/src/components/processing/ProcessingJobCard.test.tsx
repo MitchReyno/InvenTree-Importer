@@ -6,6 +6,7 @@ import type {
   ProcessingJobDto,
   ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
+import { captureSnapshot, processingJob } from '@invimport/contracts/testing'
 import { ProcessingJobCard } from './ProcessingJobCard'
 
 const batch = { lots: [{ id: 'l1', label: 'Reels' }], parts: [] } as unknown as CaptureSnapshotDto
@@ -273,12 +274,12 @@ it.each([
 
 it.each([
   ['unsupported_processing_input', /In Review, set that attachment to Not chosen/],
-  ['retained_evidence_required', /Add one in Capture/],
+  ['retained_evidence_required', /write a note for it, or add a photo and choose this lot/],
 ] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
   render(
     <ProcessingJobCard
-      job={{ ...job('l1'), state: 'unclaimed', blocked_code: code }}
-      batch={batch}
+      job={processingJob({ state: 'unclaimed', blocked_code: code })}
+      batch={captureSnapshot()}
       disabled={false}
       cancel={vi.fn()}
       chooseQuestion={vi.fn()}

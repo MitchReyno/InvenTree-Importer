@@ -297,46 +297,40 @@ describe('lot claim inputs', () => {
               },
             })
             await landing
-            if (landing) {
-              // A second group's round can follow the edit, so only what holds either way is checked.
-              const either = during === selected ? selected : undefined
-              await checkClaim(either)
-              selected = during!
-            } else {
-              await checkClaim(selected)
-            }
+            await checkClaim(during)
+            selected = during ?? selected
           }
 
-          /** `attached` is undefined when the attachment changed while the pass ran. */
-          async function checkClaim(attached: boolean | undefined) {
+          /** The lots the pass's first group takes; it has locked the batch, so an edit waits for it. */
+          function firstGroup() {
+            const free = [...waited.keys()].filter((id) => !selected || !linkedIds.includes(id))
+            const quiet = [...waited.values()].every((ms) => ms >= QUIET_MS)
+            const overdue = free.some((id) => waited.get(id)! >= MAX_WAIT_MS)
+            return free.length === CAP || quiet || overdue ? free : []
+          }
+
+          /** `during` is the attachment choice that landed while the pass ran, if one did. */
+          async function checkClaim(during: boolean | undefined) {
+            const first = firstGroup()
             const now = new Map((await batch.research()).map((job) => [job.id, job]))
-            const recent = [...waited.values()].some((ms) => ms < QUIET_MS)
-            const groups = new Map<string, string[]>()
-            for (const jobId of [...waited.keys()]) {
-              const job = now.get(jobId)!
-              const linked = linkedIds.includes(jobId)
-              if (job.state === 'unclaimed') {
-                const free = !linked || attached === false
-                assert.ok(
-                  !free || waited.get(jobId)! < MAX_WAIT_MS,
-                  `${jobId} waited past the bound`,
-                )
-                continue
-              }
-              assert.strictEqual(job.state, 'queued', `${jobId} left the queue without a session`)
-              assert.ok(!linked || attached !== true, `${jobId} was sealed with an attachment`)
-              const members = groups.get(job.current_attempt_id!) ?? []
-              groups.set(job.current_attempt_id!, [...members, jobId])
-            }
-            for (const members of groups.values()) {
-              const oldest = Math.max(...members.map((jobId) => waited.get(jobId)!))
-              assert.ok(
-                !recent || members.length === CAP || oldest >= MAX_WAIT_MS,
-                'a group short of the cap was sealed inside the quiet period',
-              )
-            }
-            for (const jobId of [...groups.values()].flat()) {
-              waited.delete(jobId)
+            const taken = [...waited.keys()].filter((id) => now.get(id)!.state !== 'unclaimed')
+            assert.ok(
+              taken.every(
+                (id) => now.get(id)!.state === 'queued' && now.get(id)!.current_attempt_id,
+              ),
+            )
+            assert.deepEqual(
+              first.filter((id) => !taken.includes(id)),
+              [],
+              'the first group missed a lot',
+            )
+            assert.isAtMost(new Set(first.map((id) => now.get(id)!.current_attempt_id)).size, 1)
+            // A round after the edit can take the lots it freed, and nothing else.
+            const later = taken.filter((id) => !first.includes(id))
+            const freed = first.length > 0 && selected && during === false
+            assert.ok(later.every((id) => freed && linkedIds.includes(id)))
+            for (const id of taken) {
+              waited.delete(id)
             }
           }
 

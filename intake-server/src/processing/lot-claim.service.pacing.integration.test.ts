@@ -13,8 +13,6 @@ import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   claimLotGroups,
-  LOT_CLAIM_MAX_WAIT_MS,
-  LOT_CLAIM_QUIET_PERIOD_MS,
   lotClaimRuns,
   type LotClaimPacing,
   WORKER_CLAIM_PACING,
@@ -93,7 +91,7 @@ describe('lot claim pacing', () => {
     assert.strictEqual(sealedSecond.current_attempt_id, sealedFirst.current_attempt_id)
   })
 
-  test('a lot requeued again and again holds the others back only until the oldest has waited the bound', async (t) => {
+  test('a lot requeued again and again holds the others back only until the oldest has waited 60 seconds', async (t) => {
     const { fixture, batchId } = await threeLots(t, { research: 5, images: 8 })
     const [first, second, third] = await researchJobs(fixture, batchId)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
@@ -102,12 +100,12 @@ describe('lot claim pacing', () => {
 
     // Queued again just now, the third restarts the quiet period while the others wait on.
     await requeue(fixture, batchId, third)
-    await waitedFor(fixture, first, LOT_CLAIM_MAX_WAIT_MS - 10_000)
-    await waitedFor(fixture, second, LOT_CLAIM_QUIET_PERIOD_MS + 10_000)
+    await waitedFor(fixture, first, 50_000)
+    await waitedFor(fixture, second, 30_000)
     assert.strictEqual(await claim(fixture, pacing), 0)
 
     await requeue(fixture, batchId, third)
-    await waitedFor(fixture, first, LOT_CLAIM_MAX_WAIT_MS)
+    await waitedFor(fixture, first, 60_000)
     assert.strictEqual(await claim(fixture, pacing), 1)
     const sealed = await researchJobs(fixture, batchId)
     assert.ok(sealed[0].current_attempt_id)
