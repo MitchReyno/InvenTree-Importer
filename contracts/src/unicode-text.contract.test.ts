@@ -12,7 +12,8 @@ describe('unicode-text', () => {
     assert.isTrue(Value.Check(text, 'a'))
     assert.isFalse(Value.Check(text, '😀😀😀'))
     assert.isFalse(Value.Check(text, ''))
-    assert.isFalse(Value.Check(text, 12))
+    assert.isTrue(Value.Check(unicodeText(0, 2), ''))
+    assert.isFalse(Value.Check(unicodeText(0, 2), 12))
   })
 
   test('is published as an ordinary JSON Schema string', () => {
