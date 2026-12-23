@@ -995,7 +995,7 @@ The review model changed for this round: reviews still run through Codex, and th
 
 **3. Positional type (fixed).** `run-state.test.ts` uses `ManualRunDto['state']`.
 
-**4. and 5. Older defects (filed, not fixed).** #1172 (High): a barcode link's resend or settle chosen in the app is never claimed or settled. #1173 (Low): a waiting inspection of a completed run can't be cancelled. Both are in the design's Risks and the open items, with `TODO(#1172)` at the claim gate and `TODO(#1173)` at the cancel's early return.
+**4. and 5. Older defects (filed, not fixed).** #1172 (High): a barcode link's resend or settle chosen in the app is never claimed or settled. #1173 (Low): a waiting inspection of a completed run can't be cancelled. Both are in the design's Risks and the open items, with a TODO at the claim gate for the first and `TODO(#1173)` at the cancel's early return.
 
 **Impact check:**
 - Readers of the renamed predicate: `RoundOutcome.tsx` (heading, cancel, waiting paragraph, banner) and `Added.tsx` (strip); nothing else imports it.
