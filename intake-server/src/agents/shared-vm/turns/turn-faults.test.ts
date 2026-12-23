@@ -1,19 +1,25 @@
 import { PassThrough } from 'node:stream'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { Frames, RunnerFrameError } from '#/agents/shared-vm/frames.ts'
 import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import {
+  askTurnFaults,
   deliveryFailure,
   GuestTurnRefusal,
   INBOX_READ_FAILED,
+  logSettledInterruption,
+  probeRefusals,
   readInboxReply,
   readRefusal,
   refusalOf,
   sendRefusal,
   speaksTurnFaults,
   stoppedTurnInterruption,
+  throwRefusal,
+  turnInbox,
   turnInterruption,
 } from './turn-faults.ts'
 
@@ -129,6 +135,90 @@ describe('turn-faults', () => {
     assert.strictEqual(
       deliveryFailure({ outcome: 'agent_tool_refused', cause: 'agent_delivery_failed' }),
       undefined,
+    )
+  })
+
+  test('the ask is added only for a guest that offered it', () => {
+    assert.deepEqual(askTurnFaults(true), { turn_faults: 1 })
+    assert.deepEqual(askTurnFaults(false), {})
+  })
+
+  test('a refused turn ends with its refusal, and any other frame passes', () => {
+    assert.throws(() => throwRefusal({ turn_refused: 'invalid_turn' }), /^guest_turn_refused$/)
+    throwRefusal({ done: true })
+  })
+
+  test('each refused probe is no answer, and is logged only when its code changes', (t) => {
+    const logs = captureLogs(t)
+    const check = probeRefusals('attempt-1')
+    for (const code of ['invalid_probe', 'invalid_probe', 'turn_outcome_missing']) {
+      assert.throws(() => check({ turn_refused: code }), /^guest_turn_refused$/)
+    }
+    check({ terminalOutcome: 'worker_removed' })
+    assert.deepEqual(
+      logs.records.map(({ event, attempt_id, refusal }) => [event, attempt_id, refusal]),
+      [
+        ['vm_probe_refused', 'attempt-1', 'invalid_probe'],
+        ['vm_probe_refused', 'attempt-1', 'turn_outcome_missing'],
+      ],
+    )
+  })
+
+  describe("the coordinator's inbox reads", () => {
+    const delivery = { outcome: 'agent_turn_failed', cause: 'agent_delivery_failed' } as const
+    const lost = new Error('lost the pool')
+
+    function inbox(reportsFailure: boolean, signal = new AbortController().signal) {
+      const reads = [async () => 'item', async () => undefined, () => Promise.reject(lost)]
+      return turnInbox({
+        attemptId: 'attempt-1',
+        reportsFailure,
+        signal,
+        nextDelivery: () => reads.shift()!(),
+      })
+    }
+
+    test('a failed read is reported once and makes the delivery failure this side’s own', async (t) => {
+      const logs = captureLogs(t)
+      const reads = inbox(true)
+      assert.strictEqual(await reads.next(), 'item')
+      assert.strictEqual(await reads.next(), undefined)
+      assert.strictEqual((reads.endError(delivery) as NativeSessionError).code, 'agent_turn_failed')
+      assert.strictEqual(await reads.next(), 'read_failed')
+      assert.strictEqual(
+        (reads.endError(delivery) as NativeSessionError).code,
+        'agent_delivery_failed',
+      )
+      // Any other end stands, failed read or not.
+      assert.strictEqual(
+        (reads.endError({ outcome: 'agent_turn_failed' }) as NativeSessionError).code,
+        'agent_turn_failed',
+      )
+      assert.deepEqual(
+        logs.records.map(({ event, attempt_id }) => [event, attempt_id]),
+        [['vm_inbox_read_failed', 'attempt-1']],
+      )
+    })
+
+    test('a guest that takes no report, or a cancelled turn, gets the rejection', async () => {
+      for (const reads of [inbox(false), inbox(true, AbortSignal.abort())]) {
+        await reads.next()
+        await reads.next()
+        await expect(reads.next()).rejects.toBe(lost)
+        assert.strictEqual(
+          (reads.endError(delivery) as NativeSessionError).code,
+          'agent_turn_failed',
+        )
+      }
+    })
+  })
+
+  test('an interruption a probe settled is logged with its attempt', (t) => {
+    const logs = captureLogs(t)
+    logSettledInterruption('attempt-1', new RunnerFrameError('runner_disconnected'))
+    assert.deepEqual(
+      logs.records.map(({ event, attempt_id }) => [event, attempt_id]),
+      [['vm_turn_interrupted', 'attempt-1']],
     )
   })
 })

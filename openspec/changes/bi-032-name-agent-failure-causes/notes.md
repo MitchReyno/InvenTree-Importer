@@ -1087,7 +1087,7 @@ Each copy runs one probe. No new event class was found.
 - **No new failure code, category or contract field.** Every cause uses a registered code, so no read level or migration is needed.
 - **A cause can't change a retry.** The runner requeues on the cause `agent_admission_timeout`. Neither the frame mapping nor the refusal table contains it, and a refusal code outside the list reads as `unclassified`.
 - **#554 needed no change to settlement.** The turn was seen on 2026-12-10, before the keeper wrote a removal record for each run. Its only proof was the tool supervisor's receipt, which needs a claim the guest writes when it runs its command, so a guest cancelled first could never be confirmed. `guest-turn.cancelled.test.ts` reproduces that without a record, and shows the record confirms the same turn.
-- **Where PR-D meets this.** PR-D's journal detail isn't written or read here. Once a probe answer carries a cause, `endError` in `coordinator.ts` already treats a recovered `agent_delivery_failed` as the live one.
+- **Where PR-D meets this.** PR-D's journal detail isn't written or read here. Once a probe answer carries a cause, `turnInbox`'s `endError` in `turn-faults.ts` already treats a recovered `agent_delivery_failed` as the live one.
 - **Open limit.** Until PR-D, a turn that ended for its failed inbox read and then lost its connection before the final frame recovers as `agent_turn_failed` without a cause, and settles `failed`.
 
 ### Impact and adversarial pass
@@ -1122,3 +1122,9 @@ Each copy runs one probe. No new event class was found.
 
 - **Two functional tests held the old behaviour.** `stale-slots` read a probe sent to a real guest, which now offers `turn_faults` and is asked. `shared-vm-raw-output` matched a socket error's message, which is now the cause of `runner_disconnected`. Neither is a defect in the change. Search: `grep -rnE "Object.keys\(probe|realGuest\(|reset by peer" intake-server/src`.
 - **`guest-turn.test.ts` passed its time budget.** The new cases compile a second input schema, so the refusals and the cancelled turn have files of their own, on a shared `tests/support/guest-pipe.ts`.
+
+### Round 4 and the second full CI run (at b1b56594)
+
+- **The round found nothing blocking.** Accepted, Low: `guest-pipe.ts` repeats the small command fixture of `guest-turn.test.ts`, so that file stays as `main` has it.
+- **The written-lines rule failed at 66.2%.** The first run hadn't measured the unit level, as its job had failed. The coordinator's small decisions ran only in functional tests, so they moved to `turn-faults.ts` with unit tests: what to ask, the refusal of a turn or probe, the inbox reads and the settled interruption's log. Behaviour is unchanged, and the coordinator keeps one call for each. The rule now reads 82.8%.
+- **Impact check.** `coordinator.ts` is the only caller of each. The probe's refusal is still thrown inside the loop's own `try`, so the next relay is asked. `faultPeers` is read once per turn, after the greeting that sets it, and nothing clears it.

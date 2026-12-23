@@ -99,5 +99,13 @@ describe('frames', () => {
     assert.strictEqual(error.cause, reset)
     const refused = await failure(new Frames(wire).send({ late: true }))
     assert.strictEqual(refused.code, 'runner_disconnected')
+
+    // An error that lands while no read waits is kept for the next one.
+    const quiet = new PassThrough()
+    const frames = new Frames(quiet)
+    quiet.emit('error', reset)
+    const held = await failure(frames.read())
+    assert.strictEqual(held.code, 'runner_disconnected')
+    assert.strictEqual(held.cause, reset)
   })
 })

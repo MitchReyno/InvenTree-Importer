@@ -13,8 +13,9 @@ import {
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { RunnerFrameError, type FrameFault, type Frames } from '#/agents/shared-vm/frames.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { log } from '#/events/log.ts'
 import { clock } from '#/time/clock.ts'
-import type { TurnEnd } from './turn-end.ts'
+import { turnEndError, type TurnEnd } from './turn-end.ts'
 
 /**
  * The version of these frames, in the guest's greeting and beside the coordinator's command or
@@ -26,6 +27,11 @@ export const TURN_FAULTS_VERSION = 1
 /** Whether a greeting offers these frames, or a command or probe asks for them. */
 export function speaksTurnFaults(field: unknown) {
   return field === TURN_FAULTS_VERSION
+}
+
+/** What the coordinator adds beside a command or probe: nothing, unless the guest offered it. */
+export function askTurnFaults(offered: boolean) {
+  return offered ? { [TURN_FAULTS_FIELD]: TURN_FAULTS_VERSION } : {}
 }
 
 /** Why the guest's own checks refuse a turn or a probe. */
@@ -132,6 +138,33 @@ export function readRefusal(frame: Record<string, unknown>) {
     : undefined
 }
 
+/** Ends a turn its guest refused; any other frame passes. */
+export function throwRefusal(frame: Record<string, unknown>) {
+  const refused = readRefusal(frame)
+  if (refused) {
+    throw refused
+  }
+}
+
+/**
+ * The same for a probe's answers. A refusal is logged when it changes, as each guest asked may
+ * refuse alike until the probe's budget ends.
+ */
+export function probeRefusals(attemptId: string) {
+  let last: string | undefined
+  return (answer: Record<string, unknown>) => {
+    const refused = readRefusal(answer)
+    if (!refused) {
+      return
+    }
+    if (refused.refusal !== last) {
+      last = refused.refusal
+      log.info({ event: 'vm_probe_refused', attempt_id: attemptId, refusal: refused.refusal })
+    }
+    throw refused
+  }
+}
+
 /** The coordinator's reply to an inbox poll whose read failed; the guest's adapter ends the turn. */
 export const INBOX_READ_FAILED = { inbox_read_failed: true }
 
@@ -176,4 +209,48 @@ export function deliveryFailure(end: TurnEnd) {
     !end.providerError
     ? new NativeSessionError('agent_delivery_failed')
     : undefined
+}
+
+/**
+ * The coordinator's reads of one turn's inbox. A guest that `reportsFailure` is told of a failed
+ * read and ends the turn itself; for any other, or once the turn is cancelled, the read rejects.
+ */
+export function turnInbox<Item>({
+  attemptId,
+  reportsFailure,
+  signal,
+  nextDelivery,
+}: {
+  attemptId: string
+  reportsFailure: boolean
+  signal: AbortSignal
+  nextDelivery: () => Promise<Item>
+}) {
+  let readFailed = false
+  return {
+    async next() {
+      try {
+        return await nextDelivery()
+      } catch (error) {
+        if (!reportsFailure || signal.aborted) {
+          throw error
+        }
+        readFailed = true
+        log.warn({ event: 'vm_inbox_read_failed', attempt_id: attemptId, error })
+        return 'read_failed' as const
+      }
+    },
+    /** A turn end's error; a delivery failure counts only when this side reported the failed read. */
+    endError(end: TurnEnd) {
+      return (readFailed && deliveryFailure(end)) || turnEndError(end)
+    },
+  }
+}
+
+/**
+ * Logs what cut a turn short when a probe then settled it, as only the log keeps it. An unsettled
+ * turn is logged once by the runner instead.
+ */
+export function logSettledInterruption(attemptId: string, error: unknown) {
+  log.warn({ event: 'vm_turn_interrupted', attempt_id: attemptId, error })
 }

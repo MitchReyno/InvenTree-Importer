@@ -4,7 +4,15 @@ import { join } from 'node:path'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { asksFaults, greetedGuest, pipeCommand } from '#test/support/guest-pipe.ts'
+import {
+  asksFaults,
+  greetedGuest,
+  pipeAgent,
+  pipeCommand,
+  pipeLane,
+} from '#test/support/guest-pipe.ts'
+import { stageLeadInputFixture } from '#test/support/processing-input.ts'
+import type { GuestTurnOptions } from './guest-turn.ts'
 import { INBOX_READ_FAILED, readInboxReply } from './turn-faults.ts'
 
 useSystemClock()
@@ -14,7 +22,9 @@ describe('guest-turn refusals', () => {
 
   test('a refused turn or probe says why by its code, only to a coordinator that asked', async (t) => {
     const command = pipeCommand()
-    const cases: [Record<string, unknown>, string][] = [
+    const probeLane = { ...pipeLane, selector: 'probe' } as const
+    const isolated = { isolated: true }
+    const cases: [Record<string, unknown>, string, Partial<GuestTurnOptions>?][] = [
       [{ ...command, turn: '0' }, 'invalid_turn'],
       [{ ...command, manifest: { schema_version: 'private text' } }, 'invalid_manifest'],
       [pipeCommand({ id: 'synthetic-session/1', web }), 'invalid_profile'],
@@ -23,18 +33,35 @@ describe('guest-turn refusals', () => {
         { ...command, credential: { ...command.credential, version_id: 'e'.repeat(32) } },
         'credential_mismatch',
       ],
+      [command, 'credential_mismatch', { lane: probeLane }],
+      [
+        { inspectTerminal: { ...command, credential: { ...command.credential, route: 'codex' } } },
+        'credential_mismatch',
+        { lane: probeLane },
+      ],
+      [command, 'wrong_guest_route', { provider: 'codex' }],
+      [
+        { ...command, manifest: stageLeadInputFixture(pipeAgent) },
+        'runner_evidence_release_unsupported',
+        isolated,
+      ],
+      [
+        { ...command, manifest: stageLeadInputFixture(pipeAgent), evidenceRelease: 1 },
+        'invalid_turn',
+        isolated,
+      ],
       [{ inspectTerminal: [] }, 'invalid_probe'],
       [{ inspectTerminal: command, requireReap: true }, 'reap_proof_unavailable'],
       [{ inspectTerminal: command }, 'turn_outcome_missing'],
     ]
-    for (const [packet, code] of cases) {
-      const asked = await greetedGuest(t)
+    for (const [packet, code, options] of cases) {
+      const asked = await greetedGuest(t, options)
       assert.strictEqual(asked.greeting.turn_faults, 1)
       await asked.frames.send({ ...packet, ...asksFaults })
       assert.deepEqual(await asked.frames.read(), { turn_refused: code })
       assert.strictEqual(await asked.served, code)
 
-      const older = await greetedGuest(t)
+      const older = await greetedGuest(t, options)
       await older.frames.send(packet)
       assert.strictEqual(await older.served, code)
       await expect(older.frames.read(), code).rejects.toThrow(/runner_disconnected/)
