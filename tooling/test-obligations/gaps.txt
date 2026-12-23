@@ -570,7 +570,6 @@ intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/processing/attempts/attempt-lots.repository.ts integration-test
 intake-server/src/processing/attempts/attempts.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
-intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/examine-evidence.service.ts unit-test
 intake-server/src/processing/examine-trigger.service.ts integration-test

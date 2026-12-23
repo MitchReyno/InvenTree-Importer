@@ -1,0 +1,193 @@
+import type { ProcessingFieldDto } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
+import type { Route } from '@invimport/test-kit/fake-pool'
+import { BATCH, fakeLotGroup, OWNER } from './fake-lot-group.ts'
+import type { Row } from './fake-tables.ts'
+
+/** The lead session, and the Research and Images sessions of the first lot and the second. */
+export const LEAD = testId('2', 1)
+export const [RESEARCH, IMAGES, OTHER_RESEARCH] = [testId('2', 2), testId('2', 3), testId('2', 4)]
+export const [LOT, OTHER_LOT] = [testId('1', 1), testId('1', 2)]
+export const EVIDENCE = { evidence_id: testId('d', 1), version_id: testId('c', 1) }
+
+export interface FakeProposal {
+  id: string
+  /** The session that published it. */
+  by: string
+  /** What it relies on: observations, or other proposals. */
+  on: readonly string[]
+  fields?: readonly ProcessingFieldDto[]
+  kind?: string
+}
+
+const JOBS = [
+  { id: LEAD, subject_id: null, stage: 'examine' },
+  { id: RESEARCH, subject_id: LOT, stage: 'research' },
+  { id: IMAGES, subject_id: LOT, stage: 'images' },
+  { id: OTHER_RESEARCH, subject_id: OTHER_LOT, stage: 'research' },
+]
+
+/**
+ * A batch whose sessions published `proposals`, each resting on observations or on another. The
+ * statements that ask what a change leaves stale, and whom to tell, are answered from them.
+ */
+export function fakeDependents(proposals: readonly FakeProposal[]) {
+  const state = {
+    /** Whether this deployment has Processing. */
+    visible: true,
+    /** Sessions sealed with the earlier input, and those that have ended. */
+    earlier: [] as string[],
+    ended: [] as string[],
+    /** What each session was started from, by its job. */
+    pinned: {} as Record<string, readonly string[]>,
+    /** The lot each observation is in. */
+    lots: {} as Record<string, string>,
+    /** The lot's observation-set version. */
+    version: '3',
+  }
+  const stale = () => fake.tables.processing_proposal_stale!
+  const current = () =>
+    proposals.filter(({ id }) => !stale().some(({ proposal_id }) => proposal_id === id))
+  const live = (id: string) => !state.ended.includes(id)
+  const resting = (ids: unknown) =>
+    current()
+      .filter(({ on }) => on.some((id) => (ids as unknown[]).includes(id)))
+      .map(({ by, fields = [], id }) => ({ id, lineage: by, fields: [...fields] }))
+  const lotOf = (job: string) => JOBS.find(({ id }) => id === job)!.subject_id
+  const routes: Route[] = [
+    // `selectProposalsVisible`
+    { match: 'has_table_privilege', reply: () => [{ visible: state.visible }] },
+    // `selectLineageFacts`
+    {
+      match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
+      reply: ([lineage]) => [
+        {
+          ...OWNER,
+          input_version: state.earlier.includes(String(lineage))
+            ? 'bench-intake-input/6'
+            : 'bench-intake-input/7',
+        },
+      ],
+    },
+    // `selectProposalsCitingProposals`
+    { match: 'unnest($2::uuid[]) AS stale(id)', reply: ([, ids]) => resting(ids) },
+    // `selectProposalsOnFields`: those on the subject's fields, and those directly on them
+    {
+      match: 'WITH direct AS',
+      reply: ([, subject, fields]) => {
+        const direct = current().filter(
+          ({ by, fields: relied = [] }) =>
+            lotOf(by) === subject && relied.some((field) => (fields as unknown[]).includes(field)),
+        )
+        const found = direct.map(({ by, id }) => ({ id, lineage: by }))
+        const known = direct.map(({ id }) => id)
+        return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
+      },
+    },
+    // `selectProposalsOnObservations`, `selectProposalsCitingObservation` and
+    // `selectProposalsCitingEvidence`
+    { match: 'unnest($2::text[]) AS altered(id)', reply: ([, ids]) => resting(ids) },
+    { match: "'evidence_observation_id',$1::text", reply: ([id]) => resting([id]) },
+    { match: 'cited.source->>', reply: ([, , observations]) => resting(observations) },
+    // `selectEvidenceSourceIds`: every observation is on the one photo
+    {
+      match: 'AS observations,',
+      reply: () => [
+        { versions: [EVIDENCE.version_id], observations: Object.keys(state.lots), notes: [] },
+      ],
+    },
+    // `selectObservationVersion`
+    {
+      match: 'SELECT v.evidence_id, o.evidence_version_id AS version_id',
+      reply: ([id]) => (String(id) in state.lots ? [EVIDENCE] : []),
+    },
+    // `selectActiveLotsOf` and `selectActiveLotsOfObservation`
+    {
+      match: 'FROM public.capture_lot_evidence_observation',
+      reply: ([asked]) =>
+        [asked]
+          .flat()
+          .flatMap((id) => (String(id) in state.lots ? [{ lot_id: state.lots[String(id)] }] : [])),
+    },
+    // `selectProposalKinds` and `selectProposalLineages`
+    {
+      match: "'bench-intake-proposal/1') AS kind",
+      reply: ([ids]) =>
+        proposals
+          .filter(({ id }) => (ids as unknown[]).includes(id))
+          .map(({ id, kind }) => ({ id, kind: kind ?? 'research/1' })),
+    },
+    {
+      match: "='examine-facts/1' AS facts",
+      reply: ([ids]) =>
+        proposals
+          .filter(({ id }) => (ids as unknown[]).includes(id))
+          .map(({ by, id, kind }) => ({
+            id,
+            lineage: by,
+            lead: by === LEAD,
+            facts: kind === 'examine-facts/1',
+          })),
+    },
+    // `selectLotSessionJobs` and `selectLiveLeadJob`
+    {
+      match: "WHERE j.subject_id=$1 AND j.stage IN ('research','images')",
+      reply: ([lot]) => JOBS.filter(({ id, subject_id }) => subject_id === lot && live(id)),
+    },
+    {
+      match: "j.stage='examine' AND j.subject_id IS NULL",
+      reply: () => (live(LEAD) ? [{ id: LEAD }] : []),
+    },
+    // `selectLineagesPinningProposals`
+    {
+      match: "'pinned_proposal_ids') ?| $2::text[]",
+      reply: ([, ids]) =>
+        Object.entries(state.pinned)
+          .filter(([, pinned]) => pinned.some((id) => (ids as unknown[]).includes(id)))
+          .map(([lineage, pinned]) => ({ lineage, pinned: [...pinned] })),
+    },
+    // The stale rows, whichever repository function writes them
+    {
+      match: 'INSERT INTO public.processing_proposal_stale',
+      reply: ([ids, reason]) => {
+        for (const proposal_id of ids as string[]) {
+          stale().push({ proposal_id, reason })
+        }
+        return []
+      },
+    },
+    // `selectAttemptStage`, `selectBatchRevision` and `selectObservationSetVersion`
+    {
+      match: 'SELECT j.stage FROM public.processing_attempt a',
+      reply: () => [{ stage: 'examine' }],
+    },
+    {
+      match: 'SELECT revision::text AS revision FROM public.capture_batch',
+      reply: () => [{ revision: '7' }],
+    },
+    {
+      match: 'SELECT observation_set_version::text AS version',
+      reply: () => [{ version: state.version }],
+    },
+  ]
+  const fake = fakeLotGroup(
+    {
+      processing_job: JOBS.map((job) => ({ ...job, batch_id: BATCH, state: 'running' })),
+      agent_session: JOBS.map(({ id }, index) => ({
+        attempt_id: testId('a', index + 1),
+        session_lineage_id: id,
+        session_state: 'running',
+      })),
+    },
+    routes,
+  )
+  /** Each stale proposal with why, by ID. */
+  const staled = () =>
+    Object.fromEntries(stale().map(({ proposal_id, reason }) => [proposal_id, reason]))
+  /** What each session was told since: the items of its inbox, in order. */
+  const items = (lineage: string): Row[] =>
+    fake
+      .find('agent_session_inbox', { session_lineage_id: lineage })
+      .map(({ payload }) => payload as Row)
+  return { ...fake, items, staled, state }
+}
