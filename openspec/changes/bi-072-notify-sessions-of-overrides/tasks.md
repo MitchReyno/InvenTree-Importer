@@ -80,27 +80,27 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a count or same-item correction leaves the identity current and the lot in its groups; a reading or region correction still stales it and releases the lot, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/); the lead is told to publish facts, not the identity, for the first kind.
 
-- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
+- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed, and otherwise leaves out Examine's identities and Research's amendments; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
 
 - Prerequisites: task 15 (PR-H) merged.
 
-- Acceptance: "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
+- Acceptance: "A corrected count reaches the facts, not the identity"; "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
 
-- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale. They fail because today every correction stales the identity.
+- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`match-identity-parts.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
 
 - Verification: the new cases and `intake-server/tests/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
 
 - Risks and decisions: the basis rows change shape, so the PR states that existing batches must be removed first and names them; `pnpm dev:wipe-batches` removes them.
 
-- [ ] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
+- [x] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
 
-- [ ] 2.2 RED: add the cases above and run them failing for the intended reason.
+- [x] 2.2 RED: add the cases above and run them failing for the intended reason.
 
-- [ ] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
+- [x] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
 
-- [ ] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
+- [x] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
 
-- [ ] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
+- [x] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
 
 ## 3. Blocking questions and flags
 
