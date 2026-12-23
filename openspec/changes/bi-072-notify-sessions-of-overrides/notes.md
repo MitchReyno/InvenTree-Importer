@@ -62,7 +62,7 @@ Republishing should replace a session's own earlier note, and search again when 
 - Capture runs its notices before taking the stream head ("Notices take job locks, so they come before the revision takes the stream head", `capture/capture.service.ts:1353`), so `valueNotices` must run there, not in `publish()`.
 - `groupPendingInbox` feeds both the wake decision and the `pending_inbox` count in tool results (`handlers.service.ts:931`), so the quiet period cannot go in it.
 - A Match decision tells only Research and Images (`selectOutcomeSessions`); the lead never hears that the operator chose a Part with another MPN.
-- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with `TODO(#1129)` at the site. Related: #1129.
+- Found while planning, outside this change: session history words every revision as "The app told the session about your correction to …" (`frontend/src/components/processing/history/HistoryEntryDetails.tsx:77`), though Match and Examine also send revisions. This change adds more revisions not made by the operator. Filed as known issue #1129 (High under the rubric: visible in normal use; Effort S), with a TODO at the site. Related: #1129.
 
 ### Adversarial pass before review round 1 (2026-12-21)
 
@@ -721,7 +721,7 @@ The wording fix and these notes landed after the round.
 
 - Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)), and the Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)).
 
-- Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
+- Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
 
 - Deferred limit: an override exposed by staleness from a command that is not a D8 writer (evidence removal) is told at the lot's next writer call or at preparation, not at once (design D8 and risks).
 

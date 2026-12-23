@@ -163,7 +163,6 @@ frontend/src/components/processing/LotDetails.tsx unit-test
 frontend/src/components/processing/LotStatusPill.tsx unit-test
 frontend/src/components/processing/LotTable.tsx unit-test
 frontend/src/components/processing/NotOfferedPill.tsx unit-test
-frontend/src/components/processing/ObservationReading.tsx unit-test
 frontend/src/components/processing/PhotoViewDetails.tsx unit-test
 frontend/src/components/processing/ProcessingParts.tsx unit-test
 frontend/src/components/processing/ProcessingSkeleton.tsx unit-test
