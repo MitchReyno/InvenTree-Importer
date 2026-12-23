@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isolatedDatabase, seedAuthority } from '../../tests/support/database.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -43,6 +44,7 @@ export async function readonlyState(
         await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
       } else if (purpose === 'api') {
         await grantFoundation(db.pool, name)
+        await grantAccess(db.pool, name)
         await grantCapture(db.pool, name)
         await grantManual(db.pool, name, 'api')
         await grantMedia(db.pool, name, 'api')

@@ -14,13 +14,18 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
 `manualFixture({ fourth: true })` provisions a `/4` deployment on it, and `pnpm dev`'s mock runs it (`src/dev/fake-main.ts`).
 
-`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `tests/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into three groups:
+`tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `tests/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into four groups:
 
 - **Recorded routes** (`RECORDED_ROUTES`) answer from the recordings. On them, a request the recordings don't cover gets 501 `fake_unmodelled` rather than a guessed answer.
   Attachment and Part image downloads follow the local stack's media proxy as task 7 recorded it (`sequence_media_proxy_download.json`, `sequence_part_image_proxy_download.json`): any known token, writer or reader, gets the uploaded bytes with `Content-Disposition: attachment`, no token or an unknown one gets the recorded 401, and a missing file gets the recorded empty 404 (`sequence_deleted_attachment_file.json`).
-- **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, record and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs.
-  A Part create stores its tags as recorded.
+- **Capture's pickers** (`PICKER_ROUTES`, `inventree-1.5.0-pickers.ts`) list and read locations and suppliers as recorded (`location_*.json`, `supplier_list*.json`, `company_read*.json`), for the app's own queries only.
+  The lists hold locations 43 and 48, suppliers 602 and 603, and what runs created. Any other PK below the generated range still reads as a record but isn't listed, unless a run made a location in it. These reads don't wait under the `hold_reads` fault.
+- **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, Part and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs.
+  A Part create stores its tags as recorded. A created Part reads with numeric PKs and every field Match reads.
+  Match's stock list holds the stock runs created beside the seeds. Its other lists leave out the Parts and company parts runs created ([#1357](https://github.com/MitchReyno/InvenTree-Importer/issues/1357)).
 - **Every other route** gets 501 `fake_unmodelled`.
+
+**`pnpm dev`'s mock** seeds Part 29 and its category at each start (`mock-catalogue.ts`), since Match and a Part image `PATCH` need a held Part. `tests/dev/mock-catalogue.integration.test.ts` prepares and applies a lot on it.
 
 ### The `/5` behaviour
 
@@ -35,10 +40,11 @@ Four rules hold for every request, so a new one needs only its row, its handler 
 3. **Lists and reads include the run's records.** A create is stored beside the seeds, or a view (`fake_listed_*`, `fake_known_company`) joins the two. PKs are numbers, except in a barcode link refusal, which spells every value as text, as recorded.
 4. **A seed can't take a generated PK.** Seeding at or past a model's first generated PK (`FIRST_PKS`) throws `fake_seed_pk_generated`.
 
-The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, links and companies), `inventree-1.5.0-records.ts` (Parts, company parts and locations), `inventree-1.5.0-parameters.ts`, `inventree-1.5.0-stock-details.ts` and `inventree-1.5.0-uploads.ts`. Rows without a handler are answered by `inventree-1.5.0-fake.ts`.
+The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, links and companies), `inventree-1.5.0-pickers.ts` (location lists and reads, and the supplier list), `inventree-1.5.0-records.ts` (Parts, company parts and location creates), `inventree-1.5.0-parameters.ts`, `inventree-1.5.0-stock-details.ts` and `inventree-1.5.0-uploads.ts`. Rows without a handler are answered by `inventree-1.5.0-fake.ts`.
 
 **Seed what a write names.** Seed categories, links, Parts and existing company parts with `fake.seedMatch`, and templates and companies with `fake.seedCatalogue`. `fake.holdTag(name)` has another record hold a tag. These get 501 when a record they name isn't held: a link, a child category, a manufacturer or supplier part, an attachment on one, on a company or on a stock item, a Part image, a parameter create or `PATCH` (its template), a category list's unseeded parent below the generated range, and a list with `part_detail`.
-Reads of unseeded Parts, categories, templates, links, companies and locations below the generated ranges still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. A Part in the generated range that no create made is missing: its read is a 404 and a stock create on it a 400.
+Reads of unseeded Parts, categories, templates, links, companies and locations below the generated ranges still give the owned fake's placeholders, such as "Resistors", and a create under a placeholder's name gets 501. A Part in the generated range that no create made is missing: its read is a 404 and a stock create on it a 400. A location or company there reads as the recorded 404 too.
+The supplier list holds only seeded and created companies. The location list holds what `/4`'s does.
 A stock item or attachment seeded with `seedMatch` is listed, but its detail read gets 501, since the seed holds too little for one.
 
 **A list filter that names no such record** gets the 400 of 1.5.0's `ModelChoiceFilter`, read from the source and not recorded: `part` for a deleted or never-made Part, `manufacturer` or `supplier` for a company without that role, and `parent` for a never-made category. An unseeded PK below the generated ranges counts as a record. To make a Part missing, delete it with `fake.deletePart`: the `part_not_found` fault changes only its detail read. Every Part is taken to be purchaseable, which the company part lists also require. A link list for a category InvenTree doesn't have isn't filtered at all, so it holds every link. A parameter or attachment list doesn't look its record up, so it holds whatever rows name it, usually none.
@@ -61,9 +67,9 @@ A stock item or attachment seeded with `seedMatch` is listed, but its detail rea
 | Manufacturer part                                                      | All but `pk`, `part`, `MPN` and `manufacturer`                                                                                                                                                  |
 | Supplier part                                                          | All but `pk`, `part`, `SKU`, `supplier` and `manufacturer_part`                                                                                                                                 |
 | The details in a company part list row                                 | All but `pk` and `name` of the company, and `pk`, `name`, `IPN`, `description`, `image` and `active` of the Part. A stock list row's Part is the same                                           |
-| Location                                                               | All but `pk`, `name`, `description` and `parent`                                                                                                                                                |
+| Location read and list row                                             | `items`, `sublocations`                                                                                                                                                                         |
 
-Category, template, link and company creates, attachment uploads and attachment reads are whole.
+Category, template, link, company and location creates, attachment uploads and attachment reads are whole.
 
 **Writes answer more than reads.** InvenTree puts every optional field in a write's reply, and in a read's only those asked for or on by default (`is_field_included`, InvenTree/serializers.py; read from the source). So a category's `path` or a company's `tags` come back from its create and not from a plain read.
 

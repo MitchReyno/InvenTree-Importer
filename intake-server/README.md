@@ -31,6 +31,7 @@ Settings saves replacement read tokens in the owner-only `INTAKE_SECRETS_DIR`. F
 `INTAKE_ORIGIN` must be a canonical `http://127.0.0.1` origin, defaulting to port 4310. Exact Host and Origin checks apply; no CORS is enabled.
 Configured bootstrap returns a per-server-start CSRF token; capture/manual commands require that token in `X-Intake-CSRF`, exact Origin and UUID `Idempotency-Key`.
 Missing-key bootstrap issues no token. This is development-key attribution, **not** a human login or final permission gate.
+`INTAKE_ACCESS_MODE` defaults to `development-key`. The other mode, `inventree-login`, is being built and refuses to start. [Signing in](ARCHITECTURE.md#signing-in-with-inventree) describes it.
 Capture/manual web commands mutate only the application database; the web process receives no inventory-write capability.
 
 Direct `pnpm --filter @invimport/intake-server migrate` requires an explicit `INTAKE_DATABASE_URL` for a separate app database using a trusted migration role.

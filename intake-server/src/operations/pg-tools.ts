@@ -88,6 +88,9 @@ export function dumpArguments(snapshot: string) {
     '--snapshot=' + snapshot,
     // Raw provider output stays out of archives; the table is kept, empty.
     '--exclude-table-data=public.agent_session_raw_output',
+    // Nobody stays signed in to a restored database, and archives hold no InvenTree tokens.
+    '--exclude-table-data=public.access_login',
+    '--exclude-table-data=public.access_session',
   ]
 }
 

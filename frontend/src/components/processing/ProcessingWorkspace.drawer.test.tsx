@@ -16,7 +16,7 @@ import {
   clientFixture,
   deferredRead,
   jobId,
-  mountInventoryDrawer,
+  mountSessionDrawer,
   mountView,
   questionId,
   scope,
@@ -31,8 +31,8 @@ afterEach(() => {
 
 const secondQuestionId = 'e0000000-0000-4000-8000-00000000000e'
 
-/** An Inventory session waiting on two text questions about Packet A. */
-function inventorySnapshot(captureRevision = '8', answeredIds: string[] = []) {
+/** A Research session waiting on two text questions about Packet A. */
+function researchSnapshot(captureRevision = '8', answeredIds: string[] = []) {
   const ask = (id: string, prompt: string) => ({
     ...snapshot.jobs[0].questions[0],
     id,
@@ -56,7 +56,7 @@ function inventorySnapshot(captureRevision = '8', answeredIds: string[] = []) {
     jobs: [
       {
         ...snapshot.jobs[0],
-        stage: 'inventory',
+        stage: 'research',
         session_state: 'waiting_input',
         questions: [
           ask(questionId, 'Is Packet A already in InvenTree?'),
@@ -82,23 +82,23 @@ const answerBox = (prompt: string) =>
 test('a drawer opened from a restored snapshot pins its session only once the fresh read lands', async () => {
   sessionStorage.clear()
   // A reload's stored Processing read: its attempt IDs are display-only stand-ins.
-  snapshots.write('processing', scope, batchId, inventorySnapshot())
-  const { client } = mountInventoryDrawer(inventorySnapshot())
+  snapshots.write('processing', scope, batchId, researchSnapshot())
+  const { client } = mountSessionDrawer(researchSnapshot())
 
-  await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await waitFor(() =>
     expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
   )
   const pins = client.history.mock.calls.flatMap((call) => (call[3] ? [call[3]] : []))
   expect(new Set(pins)).toEqual(new Set([attemptId]))
-  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Research · Packet A' })).toBeInTheDocument()
   sessionStorage.clear()
 })
 
 test('a failed or paused read keeps a drawer answer’s draft and its guard', async () => {
   const user = userEvent.setup()
-  const { client, cache, dirty, key } = mountInventoryDrawer(inventorySnapshot())
-  await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { client, cache, dirty, key } = mountSessionDrawer(researchSnapshot())
+  await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await screen.findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
   expect(dirty).toHaveBeenLastCalledWith(true)
@@ -122,7 +122,7 @@ test('a failed or paused read keeps a drawer answer’s draft and its guard', as
     onlineManager.setOnline(true)
   })
   await act(async () => {
-    resumed.resolve(inventorySnapshot())
+    resumed.resolve(researchSnapshot())
     await resumed.promise
   })
   expect(answerBox('Is Packet A already in InvenTree?')).toHaveValue('Different tube')
@@ -131,8 +131,8 @@ test('a failed or paused read keeps a drawer answer’s draft and its guard', as
 
 test('closing the drawer with an unsaved answer asks first, and discards only on request', async () => {
   const user = userEvent.setup()
-  const { dirty } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { dirty } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
 
@@ -150,9 +150,9 @@ test('closing the drawer with an unsaved answer asks first, and discards only on
 
 test('closing the drawer with an unsaved chat message asks first, and discards only on request', async () => {
   const user = userEvent.setup()
-  mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
-  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Research' })
   await user.type(composer, 'Keep this chat draft')
 
   await user.click(within(drawer).getByRole('button', { name: 'Close' }))
@@ -168,19 +168,17 @@ test('closing the drawer with an unsaved chat message asks first, and discards o
 
 test('whitespace-only drawer draft does not hold close or reappear on reopen, and discard clears the draft', async () => {
   const user = userEvent.setup()
-  mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
-  let drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
-  let composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
+  let drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  let composer = await within(drawer).findByRole('textbox', { name: 'Message Research' })
   await user.type(composer, '   ')
   await user.click(within(drawer).getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' }))
-  drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
-  composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.click(screen.getByRole('button', { name: 'Open session: Research · Packet A' }))
+  drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  composer = await within(drawer).findByRole('textbox', { name: 'Message Research' })
   expect(composer).toHaveValue('')
 
   await user.type(composer, 'Discard this note')
@@ -188,19 +186,19 @@ test('whitespace-only drawer draft does not hold close or reappear on reopen, an
   await user.click(within(drawer).getByRole('button', { name: 'Discard message and close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' }))
-  drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
-  expect(await within(drawer).findByRole('textbox', { name: 'Message Inventory' })).toHaveValue('')
+  await user.click(screen.getByRole('button', { name: 'Open session: Research · Packet A' }))
+  drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  expect(await within(drawer).findByRole('textbox', { name: 'Message Research' })).toHaveValue('')
   clearPending('')
 })
 
 test('closing the drawer with both an unsaved answer and an unsaved chat message names both before discarding', async () => {
   const user = userEvent.setup()
-  const { dirty } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { dirty } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
-  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Research' })
   await user.type(composer, 'Also keep this message')
 
   await user.click(within(drawer).getByRole('button', { name: 'Close' }))
@@ -232,26 +230,24 @@ async function clickBesideDrawer(user: ReturnType<typeof userEvent.setup>, drawe
 
 test('a click beside the drawer closes it and returns focus to its session row', async () => {
   const user = userEvent.setup()
-  mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
 
   await clickBesideDrawer(user, drawer)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Open session: Research · Packet A' })).toHaveFocus()
 })
 
 test('a click beside the drawer with an unsaved answer asks first, as Close does', async () => {
   const user = userEvent.setup()
-  const { dirty } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { dirty } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
 
   await clickBesideDrawer(user, drawer)
-  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Research · Packet A' })).toBeInTheDocument()
   expect(within(drawer).getByRole('alert')).toHaveTextContent(
     'Save or discard your answer before closing this session.',
   )
@@ -262,8 +258,8 @@ test('a click beside the drawer with an unsaved answer asks first, as Close does
 test('answering one drawer question leaves the other answerable, and focus moves to it', async () => {
   const user = userEvent.setup()
   // Opened from a session link; saving the answer remounts Processing, as Batch does.
-  const { client } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { client } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   // A text question carries no options, so no placeholder cards stand in for them.
   expect(within(drawer).queryByRole('radiogroup', { name: /^Answer options/ })).toBeNull()
@@ -290,7 +286,7 @@ test('answering one drawer question leaves the other answerable, and focus moves
   )
   expect(send(first)).toBeEnabled()
 
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(send(first))
   expect(client.answer).toHaveBeenCalledWith(
     batchId,
@@ -318,12 +314,12 @@ test('answering one drawer question leaves the other answerable, and focus moves
 
 test('a drawer draft survives its question being answered elsewhere', async () => {
   const user = userEvent.setup()
-  const { client, cache, dirty, key } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { client, cache, dirty, key } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
 
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await act(async () => {
     await cache.refetchQueries({ queryKey: key })
   })
@@ -348,13 +344,13 @@ test('a drawer draft survives its question being answered elsewhere', async () =
 })
 
 test('a drawer closes when its job moves on to another session, rather than showing that one', async () => {
-  history.replaceState(null, '', `#${batchId}/processing/inventory?session=${jobId}`)
-  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  history.replaceState(null, '', `#${batchId}/processing/research?session=${jobId}`)
+  const { client, cache, key } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
 
   // The session failed and was requeued; the job's next attempt asks something else.
-  const next = inventorySnapshot('9')
+  const next = researchSnapshot('9')
   next.jobs[0] = {
     ...next.jobs[0],
     attempt_id: 'f5000000-0000-4000-8000-00000000000f',
@@ -375,17 +371,17 @@ test('a drawer closes when its job moves on to another session, rather than show
 
 test('a drawer draft survives its session leaving the read', async () => {
   const user = userEvent.setup()
-  history.replaceState(null, '', `#${batchId}/processing/inventory?session=${jobId}`)
-  const { client, cache, dirty, key } = mountInventoryDrawer(inventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  history.replaceState(null, '', `#${batchId}/processing/research?session=${jobId}`)
+  const { client, cache, dirty, key } = mountSessionDrawer(researchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
   await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
   // The session row is behind the open drawer, so hidden from the accessibility tree.
   expect(
-    screen.getByRole('button', { name: 'Open session: Inventory · Packet A', hidden: true }),
+    screen.getByRole('button', { name: 'Open session: Research · Packet A', hidden: true }),
   ).toBeInTheDocument()
 
-  const gone = inventorySnapshot('9')
+  const gone = researchSnapshot('9')
   delete gone.jobs[0].session_state
   client.read.mockResolvedValue(gone)
   await act(async () => {
@@ -394,10 +390,10 @@ test('a drawer draft survives its session leaving the read', async () => {
   // The session row leaves the step page once the read without the session is shown.
   await waitFor(() =>
     expect(
-      screen.queryByRole('button', { name: 'Open session: Inventory · Packet A', hidden: true }),
+      screen.queryByRole('button', { name: 'Open session: Research · Packet A', hidden: true }),
     ).not.toBeInTheDocument(),
   )
-  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Research · Packet A' })).toBeInTheDocument()
   expect(answerBox('Is Packet A already in InvenTree?')).toHaveValue('Different tube')
   expect(dirty).toHaveBeenLastCalledWith(true)
 
@@ -405,24 +401,24 @@ test('a drawer draft survives its session leaving the read', async () => {
   await user.click(screen.getByRole('button', { name: 'Discard unsaved answer' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(location.hash).not.toContain('session=')
-  client.read.mockResolvedValue(inventorySnapshot('9'))
+  client.read.mockResolvedValue(researchSnapshot('9'))
   await act(async () => {
     await cache.refetchQueries({ queryKey: key })
   })
-  await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' })
+  await screen.findByRole('button', { name: 'Open session: Research · Packet A' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('the drawer’s link to the page’s question asks first while a drawer answer is unsaved', async () => {
   const user = userEvent.setup()
-  const { dirty } = mountInventoryDrawer(inventorySnapshot(), questionId)
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { dirty } = mountSessionDrawer(researchSnapshot(), questionId)
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   const second = 'Is Packet A the reel in drawer 2?'
   await within(drawer).findByRole('form', { name: `Session question: ${second}` })
   await user.type(answerBox(second), 'No')
 
   await user.click(within(drawer).getByRole('link', { name: 'Is Packet A already in InvenTree?' }))
-  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Research · Packet A' })).toBeInTheDocument()
   expect(within(drawer).getByRole('alert')).toHaveTextContent('Save or discard your answer')
   expect(answerBox(second)).toHaveValue('No')
   expect(dirty).toHaveBeenLastCalledWith(true)
@@ -430,12 +426,12 @@ test('the drawer’s link to the page’s question asks first while a drawer ans
 
 test('a drawer draft keeps its revision when another answer moves it, and says its context changed', async () => {
   const user = userEvent.setup()
-  const { client, cache, dirty, key } = mountInventoryDrawer(inventorySnapshot())
+  const { client, cache, dirty, key } = mountSessionDrawer(researchSnapshot())
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
 
-  client.read.mockResolvedValue(inventorySnapshot('9', [secondQuestionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [secondQuestionId]))
   await act(async () => {
     await cache.refetchQueries({ queryKey: key })
   })
@@ -447,7 +443,7 @@ test('a drawer draft keeps its revision when another answer moves it, and says i
 
 test('other drawer forms are read-only while an answer saves', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(inventorySnapshot())
+  const { client } = mountSessionDrawer(researchSnapshot())
   await screen.findByRole('form', { name: /^Session question: Is Packet A already/ })
 
   let finish: () => void = () => undefined
@@ -471,7 +467,7 @@ test('other drawer forms are read-only while an answer saves', async () => {
     ).getByRole('button', { name: 'Send answer' }),
   )
   await waitFor(() => expect(answerBox('Is Packet A the reel in drawer 2?')).toBeDisabled())
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await act(async () => {
     finish()
   })
@@ -480,12 +476,12 @@ test('other drawer forms are read-only while an answer saves', async () => {
 
 test('the page’s clean pinned answer follows a revision a drawer answer moved', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(inventorySnapshot(), questionId)
+  const { client } = mountSessionDrawer(researchSnapshot(), questionId)
   await screen.findByRole('form', { name: 'Pinned application question', hidden: true })
   const second = 'Is Packet A the reel in drawer 2?'
   await screen.findByRole('form', { name: `Session question: ${second}` })
   await user.type(answerBox(second), 'No')
-  client.read.mockResolvedValue(inventorySnapshot('9', [secondQuestionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [secondQuestionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${second}` })).getByRole('button', {
       name: 'Send answer',
@@ -497,7 +493,7 @@ test('the page’s clean pinned answer follows a revision a drawer answer moved'
 
   // The page behind the drawer is inert, so the drawer closes first.
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).getByRole('button', {
+    within(screen.getByRole('dialog', { name: 'Research · Packet A' })).getByRole('button', {
       name: 'Close',
     }),
   )
@@ -515,15 +511,13 @@ test('the page’s clean pinned answer follows a revision a drawer answer moved'
 
 test('a drawer opened from the session row stays open after an answer, focused on the next', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  const { client } = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   const second = 'Is Packet A the reel in drawer 2?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
@@ -531,23 +525,21 @@ test('a drawer opened from the session row stays open after an answer, focused o
   )
 
   await waitFor(() => expect(answerBox(second)).toHaveFocus())
-  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Research · Packet A' })).toBeInTheDocument()
   expect(screen.queryByRole('form', { name: `Session question: ${first}` })).toBeNull()
 })
 
 test('a skipped reload leaves nothing to reopen the drawer on a later visit', async () => {
   const user = userEvent.setup()
-  const { client, reload } = mountInventoryDrawer(inventorySnapshot(), undefined, {
+  const { client, reload } = mountSessionDrawer(researchSnapshot(), undefined, {
     fromRow: true,
   })
   reload.remount = false
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
@@ -560,23 +552,21 @@ test('a skipped reload leaves nothing to reopen the drawer on a later visit', as
   // Leave Processing with the drawer open, then come back: it starts from its route alone.
   toggleProcessing()
   toggleProcessing()
-  await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' })
+  await screen.findByRole('button', { name: 'Open session: Research · Packet A' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('an answer’s failed reload leaves nothing for another tab’s reload to carry', async () => {
   const user = userEvent.setup()
-  const { client, reload, drawerRestore } = mountInventoryDrawer(inventorySnapshot(), undefined, {
+  const { client, reload, drawerRestore } = mountSessionDrawer(researchSnapshot(), undefined, {
     fromRow: true,
   })
   reload.remount = false
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
@@ -590,35 +580,33 @@ test('an answer’s failed reload leaves nothing for another tab’s reload to c
   toggleProcessing()
   act(() => drawerRestore.carry())
   toggleProcessing()
-  await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' })
+  await screen.findByRole('button', { name: 'Open session: Research · Packet A' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('focus the operator moves while the remount’s read is still pending stays where they put it', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  const { client } = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
   // The answer's own refresh succeeds; the remounted Processing's first read is slow.
   const slow = deferredRead()
   client.read
-    .mockResolvedValueOnce(inventorySnapshot('9', [questionId]))
+    .mockResolvedValueOnce(researchSnapshot('9', [questionId]))
     .mockReturnValueOnce(slow.promise)
-    .mockResolvedValue(inventorySnapshot('9', [questionId]))
+    .mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
     }),
   )
-  const chat = await screen.findByRole('textbox', { name: 'Message Inventory' })
+  const chat = await screen.findByRole('textbox', { name: 'Message Research' })
   chat.focus()
 
   await act(async () => {
-    slow.resolve(inventorySnapshot('9', [questionId]))
+    slow.resolve(researchSnapshot('9', [questionId]))
     await slow.promise
   })
   await screen.findByRole('form', { name: 'Session question: Is Packet A the reel in drawer 2?' })
@@ -627,27 +615,25 @@ test('focus the operator moves while the remount’s read is still pending stays
 
 test('focus the operator moves while the remount’s read fails stays where they put it', async () => {
   const user = userEvent.setup()
-  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot(), undefined, {
+  const { client, cache, key } = mountSessionDrawer(researchSnapshot(), undefined, {
     fromRow: true,
   })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
   // The answer's own refresh succeeds; the remounted Processing's first read fails.
   client.read
-    .mockResolvedValueOnce(inventorySnapshot('9', [questionId]))
+    .mockResolvedValueOnce(researchSnapshot('9', [questionId]))
     .mockRejectedValueOnce(new Error('read_unavailable'))
-    .mockResolvedValue(inventorySnapshot('9', [questionId]))
+    .mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
     }),
   )
   expect(await screen.findByText(/Processing status unavailable/)).toBeInTheDocument()
-  const chat = await screen.findByRole('textbox', { name: 'Message Inventory' })
+  const chat = await screen.findByRole('textbox', { name: 'Message Research' })
   chat.focus()
 
   await act(async () => {
@@ -659,14 +645,12 @@ test('focus the operator moves while the remount’s read fails stays where they
 
 /** Answers the first question from a drawer opened on the session row, remounting Processing. */
 async function answerFirstFromRow(user: ReturnType<typeof userEvent.setup>) {
-  const mounted = mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  const mounted = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  mounted.client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  mounted.client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
       name: 'Send answer',
@@ -681,28 +665,26 @@ test('closing a drawer restored after a remount returns focus to its session row
   await waitFor(() => expect(answerBox('Is Packet A the reel in drawer 2?')).toHaveFocus())
 
   await user.click(
-    within(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).getByRole('button', {
+    within(screen.getByRole('dialog', { name: 'Research · Packet A' })).getByRole('button', {
       name: 'Close',
     }),
   )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Open session: Research · Packet A' })).toHaveFocus()
 })
 
 test('a drawer that focuses its own Close on opening still moves to the next question', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
-  await user.click(
-    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
-  )
+  const { client } = mountSessionDrawer(researchSnapshot(), undefined, { fromRow: true })
+  await user.click(await screen.findByRole('button', { name: 'Open session: Research · Packet A' }))
   // Opening places focus on the drawer's first control, its Close button.
-  const drawer = screen.getByRole('dialog', { name: 'Inventory · Packet A' })
+  const drawer = screen.getByRole('dialog', { name: 'Research · Packet A' })
   expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus()
 
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
-  client.read.mockResolvedValue(inventorySnapshot('9', [questionId]))
+  client.read.mockResolvedValue(researchSnapshot('9', [questionId]))
   // Saving remounts Processing, and the restored drawer again focuses its Close on opening.
   await user.click(
     within(screen.getByRole('form', { name: `Session question: ${first}` })).getByRole('button', {
@@ -714,16 +696,16 @@ test('a drawer that focuses its own Close on opening still moves to the next que
 
 test('saving a drawer’s last draft after its session left clears the session link', async () => {
   const user = userEvent.setup()
-  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
+  const { client, cache, key } = mountSessionDrawer(researchSnapshot())
   const first = 'Is Packet A already in InvenTree?'
   await screen.findByRole('form', { name: `Session question: ${first}` })
   await user.type(answerBox(first), 'Different tube')
   expect(
-    screen.getByRole('button', { name: 'Open session: Inventory · Packet A', hidden: true }),
+    screen.getByRole('button', { name: 'Open session: Research · Packet A', hidden: true }),
   ).toBeInTheDocument()
 
   // The session ends; its question is still open at the same capture revision.
-  const ended = inventorySnapshot('8')
+  const ended = researchSnapshot('8')
   delete ended.jobs[0].session_state
   client.read.mockResolvedValue(ended)
   await act(async () => {
@@ -731,10 +713,10 @@ test('saving a drawer’s last draft after its session left clears the session l
   })
   await waitFor(() =>
     expect(
-      screen.queryByRole('button', { name: 'Open session: Inventory · Packet A', hidden: true }),
+      screen.queryByRole('button', { name: 'Open session: Research · Packet A', hidden: true }),
     ).not.toBeInTheDocument(),
   )
-  const answered = inventorySnapshot('9', [questionId])
+  const answered = researchSnapshot('9', [questionId])
   delete answered.jobs[0].session_state
   client.read.mockResolvedValue(answered)
   await user.click(
@@ -748,9 +730,9 @@ test('saving a drawer’s last draft after its session left clears the session l
 })
 
 test('a drawer with no draft closes at once when its session leaves, clearing its link', async () => {
-  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
+  const { client, cache, key } = mountSessionDrawer(researchSnapshot())
   await screen.findByRole('form', { name: /^Session question: Is Packet A already/ })
-  const gone = inventorySnapshot('9')
+  const gone = researchSnapshot('9')
   delete gone.jobs[0].session_state
   client.read.mockResolvedValue(gone)
   await act(async () => {
@@ -761,9 +743,9 @@ test('a drawer with no draft closes at once when its session leaves, clearing it
 })
 
 test('a session that leaves a second time has its link cleared again', async () => {
-  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
-  await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
-  const gone = inventorySnapshot('9')
+  const { client, cache, key } = mountSessionDrawer(researchSnapshot())
+  await screen.findByRole('dialog', { name: 'Research · Packet A' })
+  const gone = researchSnapshot('9')
   delete gone.jobs[0].session_state
 
   for (let round = 1; round <= 2; round += 1) {
@@ -773,12 +755,12 @@ test('a session that leaves a second time has its link cleared again', async () 
     })
     await waitFor(() => expect(location.hash).not.toContain('session='))
     // The session comes back and its link is followed again.
-    client.read.mockResolvedValue(inventorySnapshot('9'))
+    client.read.mockResolvedValue(researchSnapshot('9'))
     await act(async () => {
       await cache.refetchQueries({ queryKey: key })
-      location.hash = `${batchId}/processing/inventory?session=${jobId}`
+      location.hash = `${batchId}/processing/research?session=${jobId}`
     })
-    await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+    await screen.findByRole('dialog', { name: 'Research · Packet A' })
   }
 })
 

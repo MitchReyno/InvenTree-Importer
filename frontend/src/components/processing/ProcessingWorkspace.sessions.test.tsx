@@ -27,7 +27,7 @@ import {
   clientFixture,
   jobId,
   mount,
-  mountInventoryDrawer,
+  mountSessionDrawer,
   mountView,
   questionId,
   scope,
@@ -230,14 +230,14 @@ test('returning to a route reopens only the session its link names, not an earli
   expect(screen.queryByRole('dialog', { name: 'Examine · Packet A' })).not.toBeInTheDocument()
 })
 
-/** An Inventory session waiting on one stepped question about Packet A. */
-function steppedInventorySnapshot() {
+/** A Research session waiting on one stepped question about Packet A. */
+function steppedResearchSnapshot() {
   const value: ProcessingSnapshotDto = {
     ...snapshot,
     jobs: [
       {
         ...snapshot.jobs[0],
-        stage: 'inventory',
+        stage: 'research',
         session_state: 'waiting_input',
         questions: [
           {
@@ -284,11 +284,11 @@ function steppedInventorySnapshot() {
 
 test('a stepped drawer question is answered with live option cards, and a refused step stays editable', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(steppedInventorySnapshot())
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
   client.answer
     .mockRejectedValueOnce(new IntakeRequestError(422, 'invalid_answer', 'note'))
     .mockRejectedValueOnce(new Error('lost acknowledgement'))
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   const form = await within(drawer).findByRole('form', {
     name: 'Session question: Packet A and stock #1712',
   })
@@ -314,7 +314,7 @@ test('a stepped drawer question is answered with live option cards, and a refuse
 
   // An uncertain failure keeps the exact payload and key for the retry.
   const retry = await within(form).findByRole('button', { name: 'Try again' })
-  const answered = steppedInventorySnapshot()
+  const answered = steppedResearchSnapshot()
   answered.jobs[0].questions[0].state = 'answered'
   client.read.mockResolvedValue(answered)
   await user.click(retry)
@@ -342,8 +342,8 @@ test('a stepped drawer question is answered with live option cards, and a refuse
 
 test('a refused stepped answer whose refresh then fails says it wasn’t accepted, not unconfirmed', async () => {
   const user = userEvent.setup()
-  const { client } = mountInventoryDrawer(steppedInventorySnapshot())
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const { client } = mountSessionDrawer(steppedResearchSnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   const form = await within(drawer).findByRole('form', {
     name: 'Session question: Packet A and stock #1712',
   })
@@ -365,11 +365,11 @@ test('a refused stepped answer whose refresh then fails says it wasn’t accepte
 
 test('a stepped answer sent from the drawer leaves Needs you and shows in the history beside an earlier answer', async () => {
   const user = userEvent.setup()
-  const answered = steppedInventorySnapshot()
+  const answered = steppedResearchSnapshot()
   answered.jobs[0].questions[0].state = 'answered'
   const client = {
     ...clientFixture(),
-    read: vi.fn().mockResolvedValue(steppedInventorySnapshot()),
+    read: vi.fn().mockResolvedValue(steppedResearchSnapshot()),
     history: vi.fn().mockResolvedValue(waitingHistory()),
     chat: vi.fn(),
     answer: vi.fn().mockImplementation(() => {

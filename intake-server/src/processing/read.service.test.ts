@@ -120,16 +120,20 @@ describe('read.service', () => {
     })
 
     test('is stale for its stale row’s reason, a broken basis or an outcome since left', async () => {
-      const setup = await fakeProcessingRead({ proposals: [{ id: SHEET, lot: FIRST.lot }] })
-      const currentness = async () => (await jobOf(setup, FIRST)).proposals[0]!.currentness
-
       for (const [fact, reason] of [
         ['broken', 'source_superseded'],
         ['moved', 'source_superseded'],
         ['stale', 'answer_received'],
       ] as const) {
+        const setup = await fakeProcessingRead({ proposals: [{ id: SHEET, lot: FIRST.lot }] })
+        const currentness = async () => (await jobOf(setup, FIRST)).proposals[0]!.currentness
+        assert.deepEqual(await currentness(), { state: 'current' })
+
         setup.facts[fact] = [SHEET]
         assert.deepEqual(await currentness(), { state: 'stale', reason }, fact)
+
+        setup.facts.broken = [SHEET]
+        assert.deepEqual(await currentness(), { state: 'stale', reason }, 'the row’s own first')
       }
     })
   })
@@ -155,8 +159,10 @@ describe('read.service', () => {
     test('too many of one job’s are refused, not cut short', async () => {
       const lot = FIRST.lot
       const questions = Array.from({ length: 101 }, (_, n) => ({ id: testId('5', n + 1), lot }))
-      const setup = await fakeProcessingRead({ questions })
+      const most = await fakeProcessingRead({ questions: questions.slice(1) })
+      assert.lengthOf((await jobOf(most, FIRST)).questions, 100)
 
+      const setup = await fakeProcessingRead({ questions })
       await expect(read(setup)).rejects.toMatchObject({ code: 'processing_capacity' })
     })
   })
@@ -178,6 +184,21 @@ describe('read.service', () => {
         [
           [FIRST.job, 'running', 1],
           [SECOND.job, 'running', 0],
+        ],
+      )
+    })
+
+    test('a session no longer in use has no open questions', async () => {
+      const setup = await fakeProcessingRead({ questions: [{ id: ASKED, lot: FIRST.lot }] })
+      const archived = { ...setup.snapshot, archived: true }
+
+      const { jobs } = await processingSummary(setup.client, setup.config, archived)
+
+      assert.deepEqual(
+        jobs.map(({ open_questions, state }) => [state, open_questions]),
+        [
+          ['superseded', 0],
+          ['superseded', 0],
         ],
       )
     })

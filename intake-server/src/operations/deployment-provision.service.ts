@@ -2,6 +2,7 @@
 import '#/time/install.ts'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
+import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { PACKAGED_DATABASE } from '#/operations/config.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -27,6 +28,7 @@ async function provision() {
     END $$`)
     await db.pool.query(rolePasswordSql('intake_api', apiPassword))
     await grantFoundation(db.pool, 'intake_api')
+    await grantAccess(db.pool, 'intake_api')
     await grantCapture(db.pool, 'intake_api')
     await grantManual(db.pool, 'intake_api', 'api')
     await grantMedia(db.pool, 'intake_api', 'api')

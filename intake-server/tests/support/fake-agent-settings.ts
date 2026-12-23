@@ -50,7 +50,7 @@ export async function fakeAgentSettings(added: Tables = {}, routes: readonly Rou
     if (row) {
       return row
     }
-    const added = { ...key, models: null, source: null, read_at: null, refresh_requested: false }
+    const added = { ...key, models: null, source: null, read_at: null, refresh_requested_at: null }
     rows('agent_vm_model_catalog').push(added)
     return added
   }
@@ -145,14 +145,19 @@ export async function fakeAgentSettings(added: Tables = {}, routes: readonly Rou
         return []
       },
     },
-    // `publishCheckList`: only a version whose check listed its models has any to publish
+    // `publishCheckList`, for a version checked here and not yet read since
     {
       match:
         'INSERT INTO agent_vm_model_catalog AS c (provider, authentication, version_id, models',
       reply: ([provider, authentication, version_id]) => {
         const key = { provider, authentication, version_id }
-        for (const { models } of find('agent_credential_check_list', key)) {
-          Object.assign(catalogue(key), { models, source: 'api', read_at: 'checked' })
+        const held = find('agent_credential_hold', key).length > 0
+        for (const { models } of held ? find('agent_credential_check_list', key) : []) {
+          Object.assign(catalogue(key), {
+            models,
+            source: 'api',
+            read_at: '2026-01-01 00:00:00+00',
+          })
         }
         return []
       },
@@ -161,7 +166,7 @@ export async function fakeAgentSettings(added: Tables = {}, routes: readonly Rou
     {
       match: 'INSERT INTO agent_vm_model_catalog(provider,authentication,version_id,refresh_',
       reply: ([provider, authentication, version_id]) => {
-        catalogue({ provider, authentication, version_id }).refresh_requested = true
+        catalogue({ provider, authentication, version_id }).refresh_requested_at = 'now'
         return []
       },
     },

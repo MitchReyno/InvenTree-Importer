@@ -44,7 +44,7 @@ type MatchState =
   | 'identifying'
 
 /** One lot as the server holds it: a job outcome per lot stage and its Match. */
-type Lot = { jobs: Record<'research' | 'images' | 'inventory', Outcome>; match: MatchState }
+type Lot = { jobs: Record<'research' | 'images', Outcome>; match: MatchState }
 
 /** One server snapshot: Examine's batch-level lead job, the batch's lots and its pause. */
 type Server = { lead: Exclude<Outcome, 'none'>; lots: Lot[]; paused: boolean; archived: boolean }
@@ -70,8 +70,6 @@ function server(rng: Random): Server {
     jobs: {
       research: rng.pick(outcomes),
       images: rng.pick(outcomes),
-      // Match batches have no Inventory jobs (`STAGE_INPUT_START_STAGES`, `jobs/jobs.service.ts`).
-      inventory: 'none' as Outcome,
     },
     match: finished || rng.chance(0.5) ? ('settled' as const) : rng.pick(states),
   }))
@@ -91,7 +89,7 @@ function server(rng: Random): Server {
  * answered or it is Something else; identifying holds only Images; every open question counts in
  * `open_questions`; a searching lot counts as searching (its search requested).
  */
-function countsOf(snapshot: Server): BatchCounts {
+function countsOf(snapshot: Server) {
   const stage = (outcomes: Outcome[], lotStage: boolean) => {
     const count = (outcome: Outcome) => outcomes.filter((own) => own === outcome).length
 
@@ -117,10 +115,9 @@ function countsOf(snapshot: Server): BatchCounts {
       snapshot.lots.map((lot) => lot.jobs.images),
       true,
     ),
-    inventory: stage(
-      snapshot.lots.map((lot) => lot.jobs.inventory),
-      true,
-    ),
+    // The reads still count it, always as nothing: no lot gets an Inventory job
+    // (`STAGE_INPUT_START_STAGES` in `intake-server/src/processing/jobs/jobs.service.ts`).
+    inventory: stage([], true),
   }
 
   const empty = () => ({
@@ -193,7 +190,7 @@ function listedJobs(snapshot: Server): Work[] {
   const jobs: [string, Outcome][] = [
     ['examine', snapshot.lead],
     ...snapshot.lots.flatMap((lot) =>
-      (['research', 'images', 'inventory'] as const).map(
+      (['research', 'images'] as const).map(
         (stage) => [stage, lot.jobs[stage]] as [string, Outcome],
       ),
     ),
@@ -289,7 +286,7 @@ function attentionRead(counts: BatchCounts): BatchAttentionDto {
   } as unknown as BatchAttentionDto
 }
 
-const noJobs = { research: 'none', images: 'none', inventory: 'none' } as const
+const noJobs = { research: 'none', images: 'none' } as const
 
 /** What a paused batch's lot can be with no job listed: only the untouched one is not work. */
 const PAUSED_LOTS = {

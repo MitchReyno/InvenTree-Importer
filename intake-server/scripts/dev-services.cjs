@@ -5,6 +5,7 @@ const { isAbsolute, relative, resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
 const { Pool } = require('pg')
 // Reuse the runtime grant contract and dev identity through pinned Node's native type stripping.
+const { grantAccess } = require('#/access/grants.ts')
 const { grantFoundation } = require('#/operations/grants.ts')
 const {
   PG,
@@ -316,6 +317,7 @@ async function main() {
       const owner = new Pool({ connectionString: migratorUrl, max: 1 })
       try {
         await grantFoundation(owner, 'intake_dev_app')
+        await grantAccess(owner, 'intake_dev_app')
       } finally {
         await owner.end()
       }

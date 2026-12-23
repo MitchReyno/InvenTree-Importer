@@ -1,7 +1,7 @@
 import {
   validate,
-  type CatalogueProposalDto,
   type BriefEntryDto,
+  type ResearchV1Dto,
   type SessionHistoryAttemptDto,
   type SessionHistoryBriefDto,
   type SessionHistoryBriefRefDto,
@@ -204,22 +204,22 @@ export const citedPhoto = {
   sha256: 'e'.repeat(64),
 } as const
 
-/** A proposal entry carrying a structured catalogue block. */
-export function withCatalogue(
+/** A proposal entry carrying these Research values. */
+export function withValues(
   entry: AgentEntry,
-  catalogue: CatalogueProposalDto,
+  values: Partial<ResearchV1Dto>,
   extra: Partial<AgentEntry> = {},
 ): AgentEntry {
   if (entry.details.kind !== 'proposal') {
-    throw new Error('withCatalogue needs a proposal entry')
+    throw new Error('withValues needs a proposal entry')
   }
-  const proposal = { ...entry.details.proposal, catalogue }
+  const proposal = { ...entry.details.proposal, ...values } as ResearchV1Dto
   return { ...entry, ...extra, details: { ...entry.details, proposal } }
 }
 
 const DATASHEET = 'https://ww1.microchip.com/downloads/ATmega328P.pdf'
 
-/** A `/6` proposal citing one photo and the given web pages, with its derived web reads. */
+/** A Research proposal citing one photo and the given web pages, with its derived web reads. */
 export function proposal(
   seq: number,
   minute: number,
@@ -242,7 +242,7 @@ export function proposal(
       kind: 'proposal',
       proposal_id: H.proposal,
       proposal: {
-        schema_version: 'bench-intake-proposal/6',
+        schema_version: 'research/1',
         subject_id: H.lot,
         summary,
         sources: [media, ...pages.map((url) => ({ kind: 'web_page' as const, url }))],

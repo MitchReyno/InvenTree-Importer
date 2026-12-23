@@ -43,6 +43,7 @@ async function world(t: Parameters<typeof useClock>[0], kind: CredentialKind) {
     },
   ])
   fake.use(kind, VERSION)
+  fake.hold(kind, version(2), 'adopted')
   const state = {
     answer: answered(kind) as WorkerCommandAnswer | undefined,
     /** Runs while the guest is being asked. */
@@ -65,7 +66,7 @@ async function world(t: Parameters<typeof useClock>[0], kind: CredentialKind) {
     const { authentication, provider } = kind
     return checkProvider(context, provider, { authentication, version_id: VERSION }, DEADLINE)
   }
-  const asked = () => fake.find('agent_vm_model_catalog', { refresh_requested: true })
+  const asked = () => fake.find('agent_vm_model_catalog', { refresh_requested_at: 'now' })
   return { ...fake, asked, check, sent, state, time, tokenChecks }
 }
 

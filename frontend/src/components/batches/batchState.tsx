@@ -64,7 +64,6 @@ export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
 const LATER_STEPS = [
   ['research', 'Research'],
   ['images', 'Images'],
-  ['inventory', 'Inventory'],
 ] as const
 
 /** What the batch's agents are doing now: "Sorting into lots · 5 found so far", "Research · 3 of 5". */

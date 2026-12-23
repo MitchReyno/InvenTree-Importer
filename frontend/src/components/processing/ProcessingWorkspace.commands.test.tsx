@@ -188,7 +188,7 @@ test('uncertain start keeps the original payload and key across query refreshes'
   expect(client.start.mock.calls[0][1]).toMatchObject({
     expected_capture_revision: '8',
     subject_ids: [subjectId],
-    stages: ['research', 'images', 'inventory'],
+    stages: ['research', 'images'],
   })
 })
 
@@ -292,7 +292,7 @@ test('retained provenance and media blockers stay visible without replacing a pi
       id: 'e0000000-0000-4000-8000-000000000005',
       message_id: 'f0000000-0000-4000-8000-000000000006',
       value: {
-        schema_version: 'bench-intake-proposal/5',
+        schema_version: 'research/1',
         subject_id: subjectId,
         summary: 'Synthetic descriptor receipt; no media content inspection.',
         sources: [mediaSource],

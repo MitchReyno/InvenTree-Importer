@@ -26,8 +26,8 @@ function attention(overrides: Partial<BatchAttentionDto> = {}): BatchAttentionDt
       steps: {
         examine: { ...none, questions: 1, jobs: 12, ready: 12 },
         research: { ...none, jobs: 12, ready: 7, running: 2 },
-        images: { ...none, jobs: 12, ready: 9, running: 1 },
-        inventory: { ...none, questions: 2, failed: 1, jobs: 12, ready: 1 },
+        images: { ...none, questions: 2, failed: 1, jobs: 12, ready: 9 },
+        inventory: none,
       },
     },
     review: { to_check: 8, changed_after_review: 1, needs_answer: 3, to_decide: 3, records: 46 },
@@ -76,8 +76,7 @@ describe('tabCount follows the one-count table', () => {
     ['processing/overview', 'none', 'none'],
     ['processing/examine', '1 warn', 'none'],
     ['processing/research', '7/12 default', '7/12 default'],
-    ['processing/images', '9/12 default', 'none'],
-    ['processing/inventory', '2 warn', 'none'],
+    ['processing/images', '2 warn', 'none'],
     ['review', '8 default', '0 default'],
     ['review/lots', '3 warn', '12 default'],
     ['review/map', '1 warn', 'none'],
@@ -119,8 +118,8 @@ describe('stepStatus', () => {
 
     expect(stepStatus('examine', read)).toBe('done')
     expect(stepStatus('research', read)).toBe('running')
-    // Inventory has a failed attempt, so it is marked failed rather than left plain.
-    expect(stepStatus('inventory', read)).toBe('failed')
+    // Images has a failed attempt, so it is marked failed rather than left plain.
+    expect(stepStatus('images', read)).toBe('failed')
     expect(stepStatus('research', undefined)).toBeUndefined()
   })
 

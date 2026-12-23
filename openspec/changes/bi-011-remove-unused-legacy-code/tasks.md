@@ -91,7 +91,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 2.4 Remove the reads, the field and the fallback, and the test-only version tests, keeping mixed tests' current parts and the required refusals.
 
-- [ ] 2.5 Update docs; run the common gates and the files the derivation names.
+- [x] 2.5 Update docs; run the common gates and the files the derivation names.
 
 ## 3. Outdated evidence format and lane offer by rule
 
@@ -141,9 +141,9 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Spec obligations: the seven PR-E deltas. An old `/processing/inventory` link lands on the batch's default step.
 
-- [ ] 5.1 Derive.
+- [x] 5.1 Derive.
 
-- [ ] 5.2 RED: the Start command test expecting `['research', 'images']`; feature tests expecting no Inventory row or step.
+- [x] 5.2 RED: the Start command test expecting `['research', 'images']`; feature tests expecting no Inventory row or step.
 
 - [ ] 5.3 Remove; run the common gates and frontend checks.
 
@@ -173,7 +173,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants: D6's PR-G row.
 
-- Traps: design "Known traps", PR-G.
+- Traps: design "Known traps", PR-G. The frontend no longer reads `pipeline`, `match_batches` or `steps.inventory`. Its `/5` fixtures (`RecordsProof.tsx`), the `inventory` entry in `activity-words.ts` and the bridge-route fixtures (`App.restore-boundary.feature.test.tsx`, `BatchRevision.test.tsx`, the end-to-end server) go with the types and the route.
 
 - Spec obligations: the ten PR-G deltas; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. Known issues: recheck #386, #411, #412, #1043 and #1165 on `/7` (`Fixes #n` where `/6` was the only path), and #393, #394, #410 and #506.
 

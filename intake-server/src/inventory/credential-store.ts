@@ -539,22 +539,18 @@ function parseSaved(text: string, savedAt: string) {
 }
 
 /**
- * Reads the saved token, or null when none is saved or it was checked against another target.
- * A directory or file other users could reach refuses startup rather than being used or
- * repaired. The file is opened without following links or blocking on a pipe.
+ * An owner-only file in the secrets directory, or null when there is none. A directory or file
+ * other users could reach is refused rather than used or repaired. The file is opened without
+ * following links or blocking on a pipe.
  */
-export async function loadSavedCredential(
-  configured: string | undefined,
-  binding: CredentialBinding | undefined,
-): Promise<SavedCredential | null> {
-  const directory = configured && resolve(configured)
-  if (!directory || !(await requirePrivateDirectory(directory))) {
+export async function readOwnerOnlyFile(directory: string, name: string, maxBytes: number) {
+  if (!(await requirePrivateDirectory(directory))) {
     return null
   }
   let file
   try {
     file = await open(
-      join(directory, CREDENTIAL_FILE),
+      join(directory, name),
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     )
   } catch (error) {
@@ -566,21 +562,35 @@ export async function loadSavedCredential(
   try {
     const info = await file.stat()
     const shared = !info.isFile() || !privateTo(info)
-    if (shared || (await hasAccessList(join(directory, CREDENTIAL_FILE)))) {
+    if (shared || (await hasAccessList(join(directory, name)))) {
       throw new SecretStoreError('secret_file_permissions')
     }
-    if (info.size > MAX_CREDENTIAL_FILE_BYTES) {
+    if (info.size > maxBytes) {
       throw new SecretStoreError('secret_file_invalid')
     }
-    const stored = parseSaved(await file.readFile('utf8'), info.mtime.toISOString())
-    const sameTarget =
-      binding !== undefined &&
-      stored.binding.origin === binding.origin &&
-      stored.binding.targetContextId === binding.targetContextId
-    return sameTarget ? stored.saved : null
+    return { text: await file.readFile('utf8'), savedAt: info.mtime.toISOString() }
   } finally {
     await file.close()
   }
+}
+
+/** Reads the saved token, or null when none is saved or it was checked against another target. */
+export async function loadSavedCredential(
+  configured: string | undefined,
+  binding: CredentialBinding | undefined,
+): Promise<SavedCredential | null> {
+  const directory = configured && resolve(configured)
+  const file =
+    directory && (await readOwnerOnlyFile(directory, CREDENTIAL_FILE, MAX_CREDENTIAL_FILE_BYTES))
+  if (!file) {
+    return null
+  }
+  const stored = parseSaved(file.text, file.savedAt)
+  const sameTarget =
+    binding !== undefined &&
+    stored.binding.origin === binding.origin &&
+    stored.binding.targetContextId === binding.targetContextId
+  return sameTarget ? stored.saved : null
 }
 
 /** Flushes a directory entry change, where the platform supports it. */
@@ -594,33 +604,23 @@ async function syncDirectory(directory: string) {
 }
 
 /**
- * Replaces the saved token whole: writes an owner-only temporary file, then renames it over the
+ * Replaces an owner-only file whole: writes an owner-only temporary file, then renames it over the
  * old one. The rename is the commit point. A failure before it leaves the previous file as it
  * was; flushing the directory afterwards is best effort and can't undo it.
  */
-export async function saveCredential(
-  configured: string | undefined,
-  token: string,
-  binding: CredentialBinding,
+export async function writeOwnerOnlyFile(
+  directory: string,
+  name: string,
+  content: string,
   effects: StoreEffects = { syncDirectory },
-): Promise<SavedCredential> {
-  const directory = configured && resolve(configured)
-  if (!directory) {
-    throw new SecretStoreError('secret_store_unavailable')
-  }
-  const target = join(directory, CREDENTIAL_FILE)
-  const temporary = join(directory, `.${CREDENTIAL_FILE}.${randomUUID()}.tmp`)
-  const content = JSON.stringify({
-    origin: binding.origin,
-    target_context_id: binding.targetContextId,
-    token,
-  })
+) {
+  const temporary = join(directory, `.${name}.${randomUUID()}.tmp`)
   let savedAt: string
   try {
     await createPrivateDirectory(directory)
     const file = await open(temporary, 'wx', 0o600)
     try {
-      // A new file can inherit an access list from its directory; check before any token byte.
+      // A new file can inherit an access list from its directory; check before any secret byte.
       if (await hasAccessList(temporary)) {
         throw new SecretStoreError('secret_file_permissions')
       }
@@ -631,7 +631,7 @@ export async function saveCredential(
     } finally {
       await file.close()
     }
-    await rename(temporary, target)
+    await rename(temporary, join(directory, name))
   } catch (error) {
     // The save already failed with its own cause; a leftover temporary file is harmless.
     await rm(temporary, { force: true }).catch(() => undefined)
@@ -641,6 +641,25 @@ export async function saveCredential(
     throw new SecretStoreError('secret_store_unavailable', { cause: error })
   }
   await effects.syncDirectory(directory).catch(() => undefined)
+  return savedAt
+}
+
+/** Replaces the saved token, with the target it was checked against. */
+export async function saveCredential(
+  configured: string | undefined,
+  token: string,
+  binding: CredentialBinding,
+  effects: StoreEffects = { syncDirectory },
+): Promise<SavedCredential> {
+  if (!configured) {
+    throw new SecretStoreError('secret_store_unavailable')
+  }
+  const content = JSON.stringify({
+    origin: binding.origin,
+    target_context_id: binding.targetContextId,
+    token,
+  })
+  const savedAt = await writeOwnerOnlyFile(resolve(configured), CREDENTIAL_FILE, content, effects)
   return { token, savedAt }
 }
 
