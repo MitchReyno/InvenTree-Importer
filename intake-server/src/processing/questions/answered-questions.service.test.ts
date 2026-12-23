@@ -28,7 +28,7 @@ const question = (id: string, state: 'open' | 'answered' | 'superseded') =>
   }) as ProcessingQuestionDto
 
 /** The facts of a lot's three questions, one of them answered with a count of 186. */
-async function facts({ acked = '4' as string | null, history = true, delivered = true } = {}) {
+async function facts({ acked = '10' as string | null, history = true, delivered = true } = {}) {
   const bytes = Buffer.from(
     canonicalRecord({
       question_id: ANSWERED,
@@ -57,7 +57,7 @@ async function facts({ acked = '4' as string | null, history = true, delivered =
       match: 'FROM public.agent_session_inbox i',
       reply: () =>
         delivered
-          ? [{ question_id: ANSWERED, seq: '4', acked_seq: acked, acked_at: acked && AT }]
+          ? [{ question_id: ANSWERED, seq: '10', acked_seq: acked, acked_at: acked && AT }]
           : [],
     },
     // `selectJobsWithSessionHistory`
@@ -110,8 +110,8 @@ describe('answered-questions.service', () => {
     const delivery = async (setup: Parameters<typeof facts>[0]) =>
       (await facts(setup)).budgeted[0]!.full!.delivery
 
-    assert.deepEqual(await delivery({ acked: '4' }), { state: 'read', read_at: AT.toISOString() })
-    assert.deepEqual(await delivery({ acked: '3' }), { state: 'waiting', read_at: null })
+    assert.deepEqual(await delivery({ acked: '10' }), { state: 'read', read_at: AT.toISOString() })
+    assert.deepEqual(await delivery({ acked: '9' }), { state: 'waiting', read_at: null })
     assert.deepEqual(await delivery({ acked: null }), { state: 'waiting', read_at: null })
     assert.isUndefined(await delivery({ delivered: false }))
   })

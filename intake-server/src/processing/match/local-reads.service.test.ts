@@ -133,6 +133,7 @@ describe('local-reads.service', () => {
     const other = [mpn('LM317T', 'TI')]
     const lots = (count: number) => Array.from({ length: count }, () => other)
 
+    assert.isArray((await competing(other, ...lots(10_000))).found)
     assert.strictEqual((await competing(other, ...lots(10_001))).found, 'incomplete')
   })
 

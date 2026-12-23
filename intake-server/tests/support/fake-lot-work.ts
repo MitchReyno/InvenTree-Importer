@@ -1,4 +1,9 @@
-import type { MatchOutcomeDto, SealedMatchDto, SessionBriefDto } from '@invimport/contracts'
+import type {
+  MatchBindingDto,
+  MatchOutcomeDto,
+  SealedMatchDto,
+  SessionBriefDto,
+} from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -11,7 +16,7 @@ import { sessionLotInputManifest, stageInputManifest } from '#/processing/sessio
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { BATCH, fakeLotGroup, GROUP, LOTS, OWNER } from './fake-lot-group.ts'
 import type { Row, Schema, Tables } from './fake-tables.ts'
-import { UNBOUND } from './match-results.ts'
+import { storedMatch, UNBOUND } from './match-results.ts'
 import { manualInputFixture } from './processing-input.ts'
 
 export const PROFILE = 'shared-vm-agent/4' as const
@@ -19,6 +24,7 @@ export const PROFILE = 'shared-vm-agent/4' as const
 export const SEALED: SealedMatchDto = {
   outcome: { revision: '1', basis: { kind: 'clear' } },
   mode: { stage: 'research', mode: 'full' },
+  binding: UNBOUND,
 }
 
 /** A lot's Research input, built as `prepareSessionAttempt` builds one. */
@@ -74,7 +80,10 @@ export function lotInput(
   )
 }
 
-const KEYS = sha256('keys')
+/** Examine's identity of a lot. */
+export const EXAMINED = testId('7', 1)
+/** The digest of the keys each lot's search and outcome share. */
+export const KEYS = sha256('keys')
 
 /** The row an outcome is kept as, decided by the lot's first search. */
 export function outcomeRow(outcome: MatchOutcomeDto): Row {
@@ -105,6 +114,7 @@ export function fakeLotWork({
   own = [],
   tables = {},
   routes = [],
+  fallback,
   written,
 }: {
   /** The identities, and the Match state, every lot's input was sealed with. */
@@ -117,12 +127,15 @@ export function fakeLotWork({
   /** Rows, and statements answered first, that a test needs besides. */
   tables?: Tables
   routes?: readonly Route[]
+  fallback?: readonly Route[]
   written?: Schema['written']
 } = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
   /** The jobs whose previous group failed too, with no Start fresh since. */
   const failedBefore = new Set<unknown>()
+  /** What Capture binds a lot to now, where it is not what Match last saw. */
+  const rebound = new Map<unknown, MatchBindingDto>()
   const bump = (row: Row, change: Row) =>
     Object.assign(row, change, { revision: String(Number(row.revision) + 1) })
   const job = (id: unknown) => fake.find('processing_job', { id })[0]
@@ -135,22 +148,9 @@ export function fakeLotWork({
       }),
       processing_attempt_mode: [],
       processing_match_outcome: [],
-      processing_match: LOTS.map(({ lot }) => ({
-        lot_id: lot,
-        batch_id: BATCH,
-        search_generation: '1',
-        settled_generation: '1',
-        outcome_revision: '1',
-        state: 'clear',
-        waits: [],
-        identity_bytes: Buffer.from(
-          canonicalRecord({ kind: 'examine', proposal_id: testId('b', 1) }),
-        ),
-        binding: UNBOUND,
-        question_id: null,
-        updated_at: '2026-01-01 00:00:00+00',
-        identity_revision: '1',
-      })),
+      processing_match: LOTS.map(({ lot }) =>
+        storedMatch(lot, { kind: 'examine', proposal_id: EXAMINED }, { batch_id: BATCH }),
+      ),
       capture_instruction: [],
       agent_settings: [],
       ...tables,
@@ -207,7 +207,14 @@ export function fakeLotWork({
       // `selectBinding`
       {
         match: 'SELECT public.processing_match_binding($1)',
-        reply: () => [{ binding: UNBOUND }],
+        reply: ([lot]) => [
+          {
+            binding:
+              rebound.get(lot) ??
+              fake.find('processing_match', { lot_id: lot })[0]?.binding ??
+              UNBOUND,
+          },
+        ],
       },
       // `lockJobWithInput`
       {
@@ -300,7 +307,7 @@ export function fakeLotWork({
       // `selectSettings`: nothing is saved
       { match: 'from "agent_settings"', reply: () => [] },
     ],
-    written,
+    { fallback, written },
   )
   const config = {
     actorId: OWNER.actor_id,
@@ -318,6 +325,7 @@ export function fakeLotWork({
   }
   /** The lot applied a mode from a `match` item it acknowledged in this attempt. */
   const applied = (lot: string, mode: SealedMatchDto['mode']) => {
+    fake.find('processing_match', { lot_id: lot })[0]!.outcome_revision = '2'
     fake.tables.processing_attempt_mode!.push({
       inbox_item_id: testId('6', 1),
       attempt_id: GROUP.attempt,
@@ -326,11 +334,11 @@ export function fakeLotWork({
       generation: '2',
       identity_revision: '1',
       mode,
-      binding: null,
+      binding: UNBOUND,
       applied: true,
       continued: false,
       acknowledged_at: '2026-01-01 00:00:00+00',
     })
   }
-  return { ...fake, applied, config, fail, failedBefore, finished, job }
+  return { ...fake, applied, config, fail, failedBefore, finished, job, rebound }
 }

@@ -4,6 +4,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { attempt, BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeLotWork, SEALED } from '#test/support/fake-lot-work.ts'
 import { lotGroupOf } from './lot-groups.service.ts'
+import { UNBOUND } from '#test/support/match-results.ts'
 import {
   claimLotWork,
   endUnclaimedLot,
@@ -213,6 +214,7 @@ describe('lot-work.service', () => {
       assert.deepInclude(job(SECOND.job)!.retry_match, {
         mode,
         outcome: { revision: '2', basis: { kind: 'identify' } },
+        binding: UNBOUND,
       })
       assert.deepEqual(job(FIRST.job)!.retry_match, SEALED)
     })

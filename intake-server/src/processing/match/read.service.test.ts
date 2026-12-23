@@ -122,9 +122,9 @@ describe('match read.service', () => {
   })
 
   test('a lot bound to another Part since is searching, with nothing to act on', async () => {
-    const { decide, first, row } = world()
+    const { decide, first, rebound } = world()
     decide('add_stock')
-    row('processing_match').binding = { ...UNBOUND, part_pk: '7' }
+    rebound.set(FIRST, { ...UNBOUND, part_pk: '7' })
 
     const lot = await first()
 
@@ -147,10 +147,11 @@ describe('match read.service', () => {
     outcome.keys_digest = sha256('other keys')
     assert.notProperty(await first(), 'target')
 
-    Object.assign(outcome, { keys_digest, identity_revision: '0' })
+    outcome.keys_digest = keys_digest
+    row('processing_match').identity_revision = '2'
     assert.notProperty(await first(), 'target')
 
-    outcome.identity_revision = '1'
+    outcome.identity_revision = '2'
     assert.property(await first(), 'target')
   })
 
@@ -279,16 +280,28 @@ describe('match read.service', () => {
     const { first, row, tables } = world()
     const identity: MatchIdentityDto = { kind: 'operator', revision: '4' }
     tables.processing_match_outcome = []
+    Object.assign(row('processing_match_search'), {
+      settlement: null,
+      result_bytes: null,
+      result_digest: null,
+      settled_at: null,
+    })
     Object.assign(row('processing_match'), {
       settled_generation: '0',
-      outcome_revision: null,
+      outcome_revision: '0',
       state: 'searching',
       waits: ['research', 'images'],
     })
 
     const lot = await first()
 
-    assert.deepInclude(lot, { identity, state: 'searching', candidates: [] })
+    assert.deepInclude(lot, {
+      identity,
+      state: 'searching',
+      candidates: [],
+      keys: matchResult().keys,
+    })
+    assert.notProperty(lot, 'verdict')
     assert.notProperty(lot, 'searched_at')
     assert.notProperty(lot, 'outcome')
   })

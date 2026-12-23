@@ -1,4 +1,5 @@
 import { canonicalRecord } from '@invimport/contracts/json'
+import { examineIdentity } from '@invimport/contracts/testing'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import {
   claimLotGroups,
@@ -10,7 +11,7 @@ import { sha256 } from '#/digest.ts'
 import { matchResult } from './match-results.ts'
 import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
-import { fakeLotWork, outcomeRow, PROFILE } from './fake-lot-work.ts'
+import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
 import {
   FAKE_BINDING,
   FAKE_STREAM,
@@ -47,7 +48,7 @@ function searchRow(lot: string) {
     result_digest: sha256(result),
     settled_at: '2026-01-01 00:00:00+00',
     attempts: 1,
-    keys_digest: null,
+    keys_digest: KEYS,
     retry_after: null,
   }
 }
@@ -68,10 +69,14 @@ export function fakeLotClaim({
     provider: true,
     /** A lot joined the queue within the quiet period. */
     recent: false,
-    /** How long each lot has waited, by its job; the first joined first. */
+    /** How long each lot has waited, by its job. */
     waited: new Map<unknown, number>(),
     slots: 1,
+    /** Examine's identities that went stale. */
+    stale: [] as unknown[],
   }
+  /** The identities Examine gave, by proposal. */
+  const examined = new Map<unknown, Buffer>()
   const media = fakeMediaBatch({
     photos: LOTS.map(({ lot }, index) => ({ n: index + 1, lots: [lot] })),
     lots: LOTS.map(({ lot }) => lot),
@@ -92,6 +97,7 @@ export function fakeLotClaim({
       }
     },
     tables: {
+      capture_batch: [{ id: BATCH, revision: '2', archived: false }],
       processing_match_search: LOTS.map(({ lot }) => searchRow(lot)),
       processing_match_question: [],
       processing_match_answer: [],
@@ -135,17 +141,56 @@ export function fakeLotClaim({
         reply: () => work.find('processing_job', { state: 'unclaimed' }),
       },
       { match: 'AND unclaimed_since > now()', reply: () => (state.recent ? [{}] : []) },
+      // Processing's roles, in a deployment that has it
+      {
+        match: 'has_table_privilege',
+        reply: () => [{ match: true, processing: true, visible: true }],
+      },
+      // `selectFailingProposals`, `selectProposalValueBytes` and `selectProposalsWithStale`
+      {
+        match: /\$1::uuid.*\$2::uuid\[\]/s,
+        reply: ([, ids]) =>
+          (ids as unknown[])
+            .filter((id) => state.stale.includes(id))
+            .map((id) => ({ root: id, id })),
+      },
+      {
+        match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+        reply: ([id]) => (examined.has(id) ? [{ value_bytes: examined.get(id) }] : []),
+      },
+      {
+        match: 'SELECT p.id,p.value_bytes,p.value_digest',
+        reply: ([ids]) =>
+          (ids as unknown[]).map((id) => {
+            const value_bytes = examined.get(id)!
+            return {
+              id,
+              value_bytes,
+              value_digest: sha256(value_bytes),
+              stale: state.stale.includes(id),
+            }
+          }),
+      },
+      // `selectKeysDigest`
+      {
+        match: 'SELECT keys_digest FROM public.processing_match_search',
+        reply: ([lot_id, generation]) =>
+          work.find('processing_match_search', { lot_id, generation }),
+      },
       // `selectLeadInput`: the batch has no lead, so it follows the configuration
       { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
       // `selectClaimableJobs`
       {
         match: 'AS waited_ms',
         reply: () =>
-          work.find('processing_job', { state: 'unclaimed' }).map((row) => ({
-            ...row,
-            generation: row.queue_generation,
-            waited_ms: state.waited.get(row.id) ?? 0,
-          })),
+          work
+            .find('processing_job', { state: 'unclaimed' })
+            .map((row) => ({
+              ...row,
+              generation: row.queue_generation,
+              waited_ms: state.waited.get(row.id) ?? 0,
+            }))
+            .sort((a, b) => b.waited_ms - a.waited_ms),
       },
       // `selectSettings`: Claude is on for every step
       {
@@ -188,7 +233,11 @@ export function fakeLotClaim({
       // `selectLatestMemberInput`
       {
         match: 'SELECT m.input_id FROM public.processing_attempt_lot m',
-        reply: ([job]) => work.find('processing_attempt_lot', { job_id: job }),
+        reply: ([job]) =>
+          work
+            .find('processing_attempt_lot', { job_id: job })
+            .sort((a, b) => (String(a.joined_at) > String(b.joined_at) ? -1 : 1))
+            .slice(0, 1),
       },
       // `lockUnclaimedJobs` and `selectNextAttemptNumber`
       { match: /state='unclaimed'\s+ORDER BY id FOR UPDATE/, reply: () => [] },
@@ -244,8 +293,9 @@ export function fakeLotClaim({
       },
       { match: 'SELECT 1 FROM pg_catalog.pg_locks', reply: () => [{}] },
       { match: 'pg_advisory_xact_lock', reply: () => [] },
-      ...media.reads,
     ],
+    // Last, since they answer any other read of the capture tables with nothing
+    fallback: media.reads,
   })
   for (const row of work.tables.processing_match!) {
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
@@ -287,6 +337,13 @@ export function fakeLotClaim({
           )
         }),
       )
+  /** Examine, not the operator, said what the lot is, in this proposal. */
+  const examine = (lot: string, proposal_id: string) => {
+    examined.set(proposal_id, Buffer.from(canonicalRecord(examineIdentity({ subject_id: lot }))))
+    work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(
+      canonicalRecord({ kind: 'examine', proposal_id }),
+    )
+  }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
-  return { ...work, claim, config, groups, state, states }
+  return { ...work, claim, config, examine, groups, state, states }
 }

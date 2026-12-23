@@ -4,18 +4,17 @@ import type {
   MatchOutcomeDto,
   SealedMatchDto,
 } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
+import { KEYS, outcomeRow } from '#test/support/fake-lot-work.ts'
 import { fakeTables, type Row } from '#test/support/fake-tables.ts'
-import { LOT, PROPOSAL, partCandidate, UNBOUND } from '#test/support/match-results.ts'
+import { LOT, PROPOSAL, partCandidate, storedMatch, UNBOUND } from '#test/support/match-results.ts'
 import { matchGate } from './gate.service.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from './outcome.ts'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
 
 const [AMENDMENT, NOTE] = [testId('b', 2), testId('b', 3)]
-const KEYS = sha256('keys')
 const CLEAR = outcomeRecord(LOT, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))
 const BOUND: MatchBindingDto = { ...UNBOUND, part_pk: '144' }
 
@@ -43,47 +42,18 @@ async function gate(
   sealed?: SealedMatchDto,
   work?: Parameters<typeof matchGate>[4],
 ) {
-  const bytes = Buffer.from(canonicalRecord(outcome ?? {}))
   const { pool } = fakeTables(
     {
       processing_match: [
-        {
-          lot_id: LOT,
-          batch_id: testId('c', 2),
-          search_generation: '1',
-          settled_generation: '1',
-          outcome_revision: outcome ? outcome.revision : '0',
-          state: 'clear',
-          waits: [],
-          identity_bytes: Buffer.from(
-            canonicalRecord({ kind: 'examine', proposal_id: PROPOSAL, ...identity }),
-          ),
-          binding: UNBOUND,
-          question_id: null,
-          updated_at: '2026-01-01 00:00:00+00',
-          identity_revision: '1',
-          ...match,
-        },
+        storedMatch(
+          LOT,
+          { kind: 'examine', proposal_id: PROPOSAL, ...identity } as MatchIdentityDto,
+          { outcome_revision: outcome ? outcome.revision : '0', ...match },
+        ),
       ],
       // The session has acknowledged no mode
       processing_attempt_mode: [],
-      processing_match_outcome: outcome
-        ? [
-            {
-              lot_id: LOT,
-              revision: outcome.revision,
-              generation: '1',
-              outcome_bytes: bytes,
-              outcome_digest: sha256(bytes),
-              target_part_pk: null,
-              covered_bytes: Buffer.from('{}'),
-              question_id: null,
-              identity_revision: '1',
-              keys_digest: KEYS,
-              recorded_at: '2026-01-01 00:00:00+00',
-            },
-          ]
-        : [],
+      processing_match_outcome: outcome ? [outcomeRow(outcome)] : [],
     },
     [
       // `selectIdentityWorkPending`
@@ -137,6 +107,7 @@ async function gate(
   return answer.allowed ? 'allowed' : answer.reason
 }
 
+// An identity Examine doubted, which holds full work, is in `gate.service.integration.test.ts`.
 describe('gate.service', () => {
   test('a settled lot’s stages may run, though the Research that gave a note went stale', async () => {
     assert.strictEqual(await gate({}), 'allowed')

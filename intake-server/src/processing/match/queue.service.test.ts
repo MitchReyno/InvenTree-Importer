@@ -9,7 +9,7 @@ import { assert, describe, test } from 'vitest'
 import { sealedMatchFor } from '#/processing/match-outcome.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { fakeLotWork } from '#test/support/fake-lot-work.ts'
+import { EXAMINED, fakeLotWork } from '#test/support/fake-lot-work.ts'
 import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from './outcome.ts'
 import { reconcileOutcomeStages } from './queue.service.ts'
@@ -17,7 +17,7 @@ import { reconcileOutcomeStages } from './queue.service.ts'
 useSystemClock()
 
 const [, { lot: LOT, job: JOB }] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0]]
-const [IDENTITY, OWN, OTHERS] = [testId('b', 1), testId('b', 2), testId('b', 3)]
+const [IDENTITY, OWN, OTHERS] = [EXAMINED, testId('7', 2), testId('7', 3)]
 const BOUND: MatchBindingDto = { ...UNBOUND, part_pk: '144' }
 
 const outcome = (revision: bigint, basis: MatchOutcomeDto['basis'] = { kind: 'clear' }) =>
@@ -178,10 +178,19 @@ describe('queue.service', () => {
       assert.deepEqual(modes(), [[JOB, '1', FIRST.research]])
     })
 
-    test('finished work is left as it is', async () => {
-      const { finished, job, modes, settle } = await world()
+    test('a lot that finished in its group is left as it is', async () => {
+      const { finished, job, leave, modes, settle } = await world()
       finished.add(LOT)
+      leave(JOB, 'finished')
       job(JOB)!.state = 'ready'
+
+      assert.deepEqual((await settle(FIRST, { kept: true })).existing, [])
+      assert.deepEqual(modes(), [])
+    })
+
+    test('a turn whose lot has finished already is told nothing', async () => {
+      const { finished, modes, settle } = await world()
+      finished.add(LOT)
 
       assert.deepEqual((await settle(FIRST, { kept: true })).existing, [])
       assert.deepEqual(modes(), [])

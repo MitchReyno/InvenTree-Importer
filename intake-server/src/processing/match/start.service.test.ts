@@ -74,7 +74,7 @@ describe('start.service', () => {
     const { find, start, tables, waiting } = await world()
     while (tables.processing_job!.length < 99) {
       const [job] = tables.processing_job!
-      const n = tables.processing_job!.length
+      const n = tables.processing_job!.length + 1
       tables.processing_job!.push({ ...job!, id: testId('2', n), subject_id: testId('1', n) })
     }
 

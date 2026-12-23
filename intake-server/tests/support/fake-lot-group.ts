@@ -1,8 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
+import { FAKE_BATCH, FAKE_BINDING, FAKE_STREAM } from './fake-media-batch.ts'
 import { fakeTables, type Row, type Schema, type Tables } from './fake-tables.ts'
 
-export const BATCH = testId('b', 1)
+export const BATCH = FAKE_BATCH
 export const GROUP = { attempt: testId('a', 1), lineage: testId('e', 1) }
 /** Three lots' Research jobs, held by one group in this order. */
 export const LOTS = [1, 2, 3].map((n) => ({
@@ -20,7 +21,14 @@ const LIVE = 'active'
 export function fakeLotGroup(
   added: Tables = {},
   routes: readonly Route[] = [],
-  written?: Schema['written'],
+  {
+    fallback = [],
+    written,
+  }: {
+    /** Statements answered only when nothing of the group's own does. */
+    fallback?: readonly Route[]
+    written?: Schema['written']
+  } = {},
 ) {
   const tables: Tables = {
     capture_batch: [{ id: BATCH, revision: '7', archived: false }],
@@ -226,7 +234,7 @@ export function fakeLotGroup(
     {
       match: 'SELECT b.id AS batch_id, b.stream_id',
       reply: () => [
-        { batch_id: BATCH, stream_id: testId('c', 1), ...OWNER, archived: batch().archived },
+        { batch_id: BATCH, stream_id: FAKE_STREAM, ...OWNER, archived: batch().archived },
       ],
     },
     {
@@ -270,7 +278,7 @@ export function fakeLotGroup(
           (row) => row.state !== LIVE,
         )
       : []
-  const fake = fakeTables(tables, [...routes, ...known], {
+  const fake = fakeTables(tables, [...routes, ...known, ...fallback], {
     ...(written ? { written } : {}),
     keys: {
       processing_attempt_lot: ['attempt_id', 'job_id'],
@@ -278,6 +286,7 @@ export function fakeLotGroup(
       processing_proposal_stale: ['proposal_id'],
       processing_lane: ['actor_id'],
       agent_session: ['attempt_id'],
+      processing_match_search: ['lot_id', 'generation'],
       outbox: ['command_id'],
       ui_event: ['stream_id', 'sequence'],
     },
@@ -300,9 +309,9 @@ export function fakeLotGroup(
 }
 
 export const OWNER = {
-  actor_id: testId('c', 2),
-  target_id: testId('c', 3),
-  target_context_id: testId('c', 4),
+  actor_id: FAKE_BINDING.actorId,
+  target_id: FAKE_BINDING.targetId,
+  target_context_id: FAKE_BINDING.targetContextId,
 }
 
 /** An attempt of `job`, whose session is running unless `change` says otherwise. */

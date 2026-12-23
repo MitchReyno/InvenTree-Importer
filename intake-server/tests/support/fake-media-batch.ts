@@ -57,6 +57,8 @@ export interface FakeMediaBatch {
   lots?: readonly string[]
   retiredLots?: readonly string[]
   parts?: readonly string[]
+  /** The Part each of these lots is of, by lot. */
+  lotParts?: Readonly<Record<string, string>>
   groups?: readonly { id: string; label: string; retired?: boolean }[]
   attachments?: readonly {
     subject: string
@@ -219,7 +221,7 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
         lots.map((id) => [
           id,
           id,
-          null,
+          batch.lotParts?.[id] ?? null,
           'operator',
           null,
           false,

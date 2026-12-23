@@ -7,7 +7,7 @@ import { systemClock } from '#/time/clock.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeTables } from '#test/support/fake-tables.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { PROPOSAL, UNBOUND } from '#test/support/match-results.ts'
+import { PROPOSAL, storedMatch } from '#test/support/match-results.ts'
 import type { MatchRequest } from './state.service.ts'
 import { matchSweepRuns } from './sweep.service.ts'
 
@@ -33,13 +33,14 @@ function request(lot_id: string): MatchRequest {
   }
 }
 
-/** Two lots each waiting on their first search, whose reads fail until `works`. */
+/** Two lots each waiting on their first search, whose searches always fail. */
 function world(t: TestContext) {
   const logs = captureLogs(t)
   const state = {
     /** The step whose statement the database refuses. */
     broken: null as 'drift' | 'defer' | 'retry' | null,
-    dueInMs: 5000 as number | null,
+    /** How long until a request put off comes due. */
+    dueInMs: 5000,
   }
   const refuse = (step: typeof state.broken) => {
     if (state.broken === step) {
@@ -54,24 +55,19 @@ function world(t: TestContext) {
       request_bytes: bytes,
       request_digest: sha256(bytes),
       settlement: null as string | null,
+      due: true,
     }
   })
   const { pool, tables } = fakeTables(
     {
-      processing_match: searches.map(({ lot_id }) => ({
-        lot_id,
-        batch_id: BATCH,
-        search_generation: '1',
-        settled_generation: '0',
-        outcome_revision: '0',
-        state: 'searching',
-        waits: ['research', 'images'],
-        identity_bytes: Buffer.from(canonicalRecord(request(lot_id).identity)),
-        binding: UNBOUND,
-        question_id: null,
-        updated_at: '2026-01-01 00:00:00+00',
-        identity_revision: '1',
-      })),
+      processing_match: searches.map(({ lot_id }) =>
+        storedMatch(lot_id, request(lot_id).identity, {
+          settled_generation: '0',
+          outcome_revision: '0',
+          state: 'searching',
+          waits: ['research', 'images'],
+        }),
+      ),
     },
     [
       // `driftedLots`: Capture has bound no lot again
@@ -85,7 +81,7 @@ function world(t: TestContext) {
       // `selectPendingRequests`
       {
         match: 'request_digest',
-        reply: () => searches.filter((search) => search.settlement === null),
+        reply: () => searches.filter(({ due, settlement }) => settlement === null && due),
       },
       // `selectDepartedRequests`
       {
@@ -95,8 +91,9 @@ function world(t: TestContext) {
       // `updateRequestDeferred`
       {
         match: 'SET attempts=attempts+1',
-        reply: () => {
+        reply: ([lot]) => {
           refuse('defer')
+          searches.find((found) => found.lot_id === lot)!.due = false
           return []
         },
       },
@@ -106,7 +103,8 @@ function world(t: TestContext) {
         match: 'AS due_in_ms',
         reply: () => {
           refuse('retry')
-          return [{ due_in_ms: state.dueInMs }]
+          const waiting = searches.some(({ settlement }) => settlement === null)
+          return [{ due_in_ms: waiting ? state.dueInMs : null }]
         },
       },
       // `updateSearchSettled`
@@ -127,6 +125,16 @@ function world(t: TestContext) {
   return {
     pass,
     state,
+    /** The lot's request failed before and is not due yet. */
+    putOff: (lot: string) => {
+      searches.find((found) => found.lot_id === lot)!.due = false
+    },
+    /** Every request put off has come due. */
+    comeDue: () => {
+      for (const found of searches) {
+        found.due = true
+      }
+    },
     /** Another sweep settled the lot's request. */
     settle: (lot: string) => {
       searches.find((found) => found.lot_id === lot)!.settlement = 'settled'
@@ -142,12 +150,12 @@ function world(t: TestContext) {
 
 describe('sweep.service', () => {
   test('a pass with nothing left waits for the next commit, or the earliest retry', async (t) => {
-    const { events, pass, settle, state } = world(t)
+    const { events, pass, putOff, settle } = world(t)
     settle(FIRST)
-    settle(SECOND)
+    putOff(SECOND)
 
     assert.deepEqual(await pass(), { hurry: false, retryInMs: 5000 })
-    state.dueInMs = null
+    settle(SECOND)
     assert.deepEqual(await pass(), { hurry: false, retryInMs: undefined })
 
     assert.deepEqual(events(), [])
@@ -155,9 +163,10 @@ describe('sweep.service', () => {
 
   describe('requests that fail to settle', () => {
     test('are tried again soon, reported once, and recover only when every one has gone', async (t) => {
-      const { events, pass, record, replace, settle } = world(t)
+      const { comeDue, events, pass, record, replace, settle } = world(t)
 
       assert.deepEqual(await pass(), { hurry: true, retryInMs: 5000 })
+      comeDue()
       await pass()
       assert.deepEqual(events(), ['match_settle_failed'])
       assert.deepInclude(record('match_settle_failed'), { lot_id: FIRST, generation: '1' })
@@ -167,6 +176,7 @@ describe('sweep.service', () => {
       assert.deepEqual(events(), ['match_settle_failed'], 'the second is still failing')
 
       replace(SECOND)
+      comeDue()
       assert.isFalse((await pass()).hurry)
       assert.deepEqual(events(), ['match_settle_failed', 'match_settle_recovered'])
       assert.deepInclude(record('match_settle_recovered'), { settled: 1, superseded: 1 })

@@ -3,6 +3,7 @@ import {
   type SealedMatchDto,
   type SessionInputDto,
 } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
@@ -16,6 +17,7 @@ import { decisionModes, outcomeRecord } from './match/outcome.ts'
 useSystemClock()
 
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
+const PART = testId('8', 1)
 const lots = (groups: SessionInputDto[][]) =>
   groups.map((group) => group.map((input) => input.subject_id))
 
@@ -57,10 +59,11 @@ describe('lot-claim.service', () => {
   })
 
   test('a session takes no more lots than the stage allows, oldest first', async (t) => {
-    const { claim, groups } = world(t, { cap: 2 })
+    const { claim, groups, state } = world(t, { cap: 2 })
+    state.waited.set(THIRD.job, 2000).set(SECOND.job, 1000)
 
     assert.strictEqual(await claim(), 2)
-    assert.deepEqual(lots(groups()), [[FIRST.lot, SECOND.lot], [THIRD.lot]])
+    assert.deepEqual(lots(groups()), [[THIRD.lot, SECOND.lot], [FIRST.lot]])
   })
 
   describe('while lots are still arriving', () => {
@@ -124,6 +127,19 @@ describe('lot-claim.service', () => {
       assert.deepEqual(lots(groups()), [[THIRD.lot]])
     })
 
+    test('when the identity it would start from is stale', async (t) => {
+      const { claim, examine, groups, state, states } = world(t)
+      const [current, stale] = [testId('7', 1), testId('7', 2)]
+      examine(FIRST.lot, current)
+      examine(SECOND.lot, stale)
+      state.stale = [stale]
+
+      await claim()
+
+      assert.deepEqual(states(), ['queued', 'unclaimed', 'queued'])
+      assert.include(JSON.stringify(groups()[0]![0]), current)
+    })
+
     test('when it has nothing to read, or a Part attachment', async (t) => {
       const { claim, groups, states } = world(t, {
         batch: {
@@ -131,8 +147,10 @@ describe('lot-claim.service', () => {
             { n: 1, lots: [THIRD.lot] },
             { n: 2, lots: [SECOND.lot] },
           ],
+          parts: [PART],
+          lotParts: { [SECOND.lot]: PART },
           attachments: [
-            { subject: SECOND.lot, version: photoIds(2).original, destination: 'part_attachment' },
+            { subject: PART, version: photoIds(2).original, destination: 'part_attachment' },
           ],
         },
       })
@@ -235,9 +253,13 @@ describe('lot-claim.service', () => {
         identity_revision,
         mode,
       })
-      const { claim, groups, job } = world(t)
+      const { claim, find, groups, job } = world(t)
       job(FIRST.job)!.retry_match = retried('1')
-      job(SECOND.job)!.retry_match = retried('2')
+      job(SECOND.job)!.retry_match = retried('1')
+      // The second lot was identified again since it failed
+      for (const table of ['processing_match', 'processing_match_outcome']) {
+        find(table, { lot_id: SECOND.lot })[0]!.identity_revision = '2'
+      }
 
       assert.strictEqual(await claim(), 2)
 
@@ -262,5 +284,10 @@ describe('lot-claim.service', () => {
     assert.deepEqual(states(), ['queued', 'ready', 'queued'])
     assert.deepEqual(members().slice(0, 3), ['failed', 'finished', 'failed'])
     assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot]])
+    // Each new input follows the lot's last
+    assert.deepEqual(
+      tables.processing_input!.slice(LOTS.length).map(({ parent_id }) => parent_id),
+      [FIRST.input, THIRD.input],
+    )
   })
 })

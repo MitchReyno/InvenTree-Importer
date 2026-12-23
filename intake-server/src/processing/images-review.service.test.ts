@@ -21,7 +21,8 @@ const config = {
   targetContextId: testId('9', 3),
 } as ProcessingConfig
 
-const RECIPE: MediaLitViewRecipeDto = {
+/** Each crop is of its own region, as one recipe has one rendering. */
+const recipe = (index: number): MediaLitViewRecipeDto => ({
   version: 'bench-intake-view/2',
   source_version_id: SOURCE.version_id,
   source_digest: SOURCE.sha256,
@@ -29,7 +30,7 @@ const RECIPE: MediaLitViewRecipeDto = {
   page_width: 640,
   page_height: 480,
   view: {
-    region: { x: 0, y: 0, width: 320, height: 240 },
+    region: { x: index * 10, y: 0, width: 320, height: 240 },
     quarter_turns: 0,
     straighten_millidegrees: 0,
   },
@@ -39,7 +40,7 @@ const RECIPE: MediaLitViewRecipeDto = {
     gamma_thousandths: null,
     sharpen: false,
   },
-}
+})
 const ROLES = ['part_image', 'stock_image', 'extra'] as const
 
 /** An Images output of three crops, as its session published it. */
@@ -50,9 +51,9 @@ function published(id: string, value: object = {}) {
     summary: 'Cropped the reel.',
     sources: [SOURCE],
     relies_on: { fields: ['images'], sources: [SOURCE] },
-    images: ROLES.map((role) => ({
+    images: ROLES.map((role, index) => ({
       role,
-      recipe: RECIPE,
+      recipe: recipe(index),
       ...(role === 'extra' ? { flags: ['Glare on the label.'] } : {}),
     })),
     ...value,

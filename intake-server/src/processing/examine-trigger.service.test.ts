@@ -34,13 +34,19 @@ function world(t: TestContext, { lead = true, archived = false } = {}) {
   const state = { signature: '2:now', failure: null as Error | null }
   const told: unknown[] = []
   const routes: Route[] = [
-    // `selectExamineCandidates`: a batch skipped under its signature now is left out
+    // `selectExamineCandidates`: a batch skipped under its signature now is left out, and
+    // one whose photos all have a notice
     {
       match: 'WITH candidate AS',
       reply: (values) => {
         const skipped = values[4] as string[]
-        const candidate = { batch_id: FAKE_BATCH, stream_id: FAKE_STREAM, lead_job_id: null }
-        return skipped.includes(`${FAKE_BATCH}|${state.signature}`)
+        const candidate = {
+          batch_id: FAKE_BATCH,
+          stream_id: FAKE_STREAM,
+          lead_job_id: lead ? LEAD : null,
+        }
+        const covered = told.length === PHOTOS.length
+        return covered || skipped.includes(`${FAKE_BATCH}|${state.signature}`)
           ? []
           : [{ ...candidate, signature: state.signature }]
       },
@@ -110,14 +116,13 @@ function world(t: TestContext, { lead = true, archived = false } = {}) {
 
 // How a failure is retried and recorded is in `sweep-failures.test.ts`.
 describe('examine-trigger.service', () => {
-  test('a lead session is told of each new photo once', async (t) => {
+  test('a lead session is told of each uncovered photo, keyed by its version', async (t) => {
     const { published, sweep, told } = world(t)
     const versions = PHOTOS.map(({ version_id }) => version_id)
 
     assert.deepEqual(await sweep(), { created: [], notified: versions, failed: [] })
     assert.strictEqual(published(), 1)
 
-    assert.deepEqual((await sweep()).notified, [])
     assert.deepEqual(told, versions)
   })
 
@@ -133,6 +138,7 @@ describe('examine-trigger.service', () => {
 
   test('a batch too large for one input is left until it changes', async (t) => {
     const { events, skipped, state, sweep } = world(t)
+    // Stands in for the media lock of a lead being created, which refuses too much evidence
     state.failure = new CaptureError(422, 'media_input_capacity')
 
     assert.deepEqual((await sweep()).failed, [FAKE_BATCH])
