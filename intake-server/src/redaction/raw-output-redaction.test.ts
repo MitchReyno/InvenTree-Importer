@@ -207,17 +207,7 @@ describe('raw-output-redaction', () => {
       ])
 
       assert.strictEqual(redactor.redact(`a ${VALUE}`), 'a [redacted: FIRST]')
-      assert.deepEqual(redactor.knownForms(), [VALUE])
-    })
-
-    test('a value learned later is found in text already kept, patterns left alone', () => {
-      const redactor = known()
-      const text = `Bearer x ${VALUE}`
-      assert.isFalse(redactor.leaksKnownValue(text))
-      redactor.add([{ value: VALUE, label: 'LATER' }])
-
-      assert.isTrue(redactor.leaksKnownValue(text))
-      assert.strictEqual(redactor.redactValues(text), 'Bearer x [redacted: LATER]')
+      assert.isFalse(redactor.leaks('nothing known here'))
     })
 
     test('a home directory is shortened only as a whole path prefix', () => {

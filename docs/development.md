@@ -159,15 +159,16 @@ Any valid token, the reader's included, can download an attachment or Part image
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
-The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
+The file holds the image digest, a hash of the bootstrap script, the migration count and the sign-in return addresses, and no secrets.
 
-A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, or a migration count that no longer matches also runs init.
+A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, private state without a sign-in client, or changed sign-in return addresses also runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)
 pnpm inventree:dev seed         # re-run seeding
-pnpm inventree:dev credentials  # admin password and API tokens
+pnpm inventree:dev credentials  # passwords, API tokens and the sign-in client
 pnpm inventree:dev env          # INVENTREE_URL / INVENTREE_TOKEN for the importer
+pnpm inventree:dev check-sign-in # check the OAuth2/OIDC provider
 pnpm inventree:dev status
 pnpm inventree:dev down         # stop InvenTree; inventree-db keeps running
 pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
@@ -176,6 +177,12 @@ pnpm inventree:dev reset --yes  # wipe InvenTree; intake dev databases are kept
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `inventree:dev up` first, then reads with the reader token from private state.
 Do not also set `INTAKE_INVENTREE_URL`, `INTAKE_INVENTREE_TOKEN`, `INTAKE_CREDENTIAL_REF` or `INTAKE_DEV_ADMIN_URL`; with the local switch they are refused.
 The app only reads from the instance unless it is made writable (below). For importer testing, `eval "$(pnpm --silent inventree:dev env)"` points `invimport` at the instance with the writer token.
+
+### Signing in with the local development InvenTree
+
+The stack turns on InvenTree's experimental OAuth2/OIDC provider and registers a client for the app. It also creates two accounts: `intake-owner`, with the writer's permissions, and `intake-limited`, which can only view. `pnpm inventree:dev credentials` prints their passwords and the client values.
+
+After changing the InvenTree version, run `pnpm inventree:dev check-sign-in` against it before relying on sign-in. It drives the whole flow and reports anything the app relies on that has changed. It changes only those two accounts and the client, and puts them back. If it is interrupted, run it again to restore them.
 
 ### Writing to the local development InvenTree
 
