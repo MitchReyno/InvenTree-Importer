@@ -80,6 +80,13 @@ Each lot the lead session forms SHALL be created at once as a draft lot labelled
 - **WHEN** the session proposes a lot using that observation
 - **THEN** the tool call returns a stale result with the observation's current state and the new batch revision. The agent re-plans, and no lot is created from the stale view.
 
+#### Scenario: Photo removed while forming
+
+- **GIVEN** the operator removed a photo after the lead session last read the batch
+- **WHEN** the session proposes a lot, or a regroup, using an observation on that photo
+- **THEN** the tool call returns a stale result naming the observation as missing, and no lot, estimate or membership changes
+- **AND** the observation can be used again once the operator restores the photo.
+
 #### Scenario: Unrelated edit does not block forming
 
 - **GIVEN** the operator renamed the batch after the lead session last read it

@@ -65,9 +65,24 @@
       "reason": "Node HTTP request/socket inactivity timeout on credential upload"
     },
     {
+      "file": "src/agents/shared-vm/bridge/catalog-service.ts",
+      "calls": 1,
+      "reason": "Node socket greeting-timeout disable (0) once a catalogue peer is admitted"
+    },
+    {
+      "file": "src/agents/shared-vm/bridge/command-service.ts",
+      "calls": 1,
+      "reason": "Node socket greeting-timeout disable (0) once a command peer is admitted"
+    },
+    {
+      "file": "src/agents/shared-vm/bridge/status-service.ts",
+      "calls": 1,
+      "reason": "Node socket greeting-timeout disable (0) once a status peer is admitted"
+    },
+    {
       "file": "src/agents/shared-vm/coordinator.ts",
-      "calls": 5,
-      "reason": "Node socket greeting-timeout arm, disable (0) and idle-reset calls"
+      "calls": 2,
+      "reason": "Node socket greeting-timeout arm, and disable (0) once a turn peer is admitted"
     },
     {
       "file": "src/agents/shared-vm/keeper-retire.ts",

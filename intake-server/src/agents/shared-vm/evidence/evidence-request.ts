@@ -1,3 +1,5 @@
+import { strictJson } from '@invimport/contracts/json'
+
 /** Session tools whose successful reply carries one image for the agent to look at. */
 const IMAGE_TOOLS = new Set(['inspect_region', 'preview_images', 'match_logo'])
 
@@ -36,5 +38,22 @@ export function evidenceRequest(
     }
   } catch {
     // Other messages retain normal MCP error handling.
+  }
+}
+
+/**
+ * The one JSON-RPC message in a provider's request, written out again; undefined for a batch,
+ * unreadable text, or text that could be read two ways, such as a repeated key or a number out
+ * of range. Forwarding this rather than the provider's text means `evidenceRequest` and the
+ * tool server read the same message, so no image is sent for a request the guest didn't recognise.
+ */
+export function singleMessage(body: string, maxBytes: number): string | undefined {
+  try {
+    const message = strictJson(body, maxBytes)
+    return message && typeof message === 'object' && !Array.isArray(message)
+      ? JSON.stringify(message)
+      : undefined
+  } catch {
+    return undefined
   }
 }

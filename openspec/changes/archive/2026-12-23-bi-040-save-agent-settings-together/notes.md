@@ -3652,6 +3652,29 @@ Mitch made every check, save and turn through the app with real sign-ins. Result
 
 The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm vm:setup`. It has not been seen there; #1200 has the check.
 
+## 2026-12-23 — Sync and archive (PR-Z, task 12)
+
+**Order.** `pnpm openspec:overlap` gave one error and nine warnings. Mitch chose to sync this change first. The error was `bi-034-catch-version-skew-early`, which also changes "Relays start guests only on demand"; its plan is rebased onto the synced text in the same PR, and its notes say what changed. Among the warned changes, none edits a requirement this one touches, and `load-inventory-details-on-demand` adds a requirement that does not conflict.
+
+**Drift.** `main` had changed three of the requirements since this change was planned. Two deltas already carried the newer text. "Agent settings section" had lost the sentence that both Web research switches are available under `shared-vm-agent/4`; it is restored in the delta and kept in the main spec. After the sync, every requirement of this change matches its delta, and every other requirement is unchanged.
+
+**Review round 1 (Codex, `d0f2289bc`).** Two blocking findings, both fixed. "Older guest image" said a save is refused on an older image; a save writes only to PostgreSQL, so the scenario now covers checks and sign-ins. BI-034's two timeout requirements disagreed on a compatible guest started for another waiter; both now count it as busy. Searched the synced specs for other claims that a save needs the VM, and BI-034 for every `busy`, `idle` and `demand`: no others.
+
+**Review round 2 (Codex, `bc3d1a6bb`).** Two blocking findings, both in BI-034's claim design: how long an unused guest lives, and a flowchart missing the capacity check. Round 1 had found one there too, so patching stopped. That design now states only the rules it must keep, checked against `turnConnection` and `leaveLane`, and its task 6.1 does the redesign.
+
+**Review round 3 (Codex, `9fb324594`).** Two blocking findings, one fact: when an unused guest closes. The rule from the code, now used in every live mention: when its waiter stops waiting, or 30 s after it greeted, whichever is first. "Unclaimed started guest" had kept the older "30 s after the waiter has gone" in the main spec and both deltas.
+
+**Review round 4 (Codex, `d2bee6cb9`).** Two blocking findings. BI-034's flowchart restated the claim rules and had drifted from them; it now refers to them. "A turn can't read holds" said the manifest names the credential version, but the start line selects it at dispatch. A search of the synced specs found no other place that said so.
+
+**Review round 5 (Codex, `00349277f`), a pass over every synced requirement.** One blocking finding: three scenarios promised that clean-up deletes a replaced or removed credential, but it never deletes the guest's shared default. All now say so. One non-blocking finding: the card's Codex pill no longer has "Signing in". A search for the same claims found one more, "Before any turn" in "Status reads never change the guest", which this change's delta had missed. It is corrected in the main spec and in BI-011's copy of that requirement.
+
+**Review round 6 (Codex, `d98e4e2cf`).** No blocking findings. One outdated clause, about status reporting a pending sign-in, is removed.
+
+**Departures.**
+
+- Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.
+- Task 12.4 asked for a closing keyword for #404. The rewording is documentation only, and a docs-only PR may not close an issue, so #404 is closed by hand after the merge.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3672,7 +3695,7 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
-- Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
+- \#1230 — a checked Codex API key shows no model list before Save (decision 15). Low.
 - \#1131 — a provider usage limit is reported as a connection failure. High.
 - \#1199 — a Codex turn refused for a tool doesn't record which tool. Medium.
 - \#1200 — replacing a Claude token during a turn, and the rest of the model list check, are not yet done on the VM (tasks 11.4 and 20.6). Medium.
