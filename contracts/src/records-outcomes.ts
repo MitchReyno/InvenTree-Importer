@@ -60,6 +60,19 @@ export function outcomeFor(
   return own?.used === 'accepted' && maker?.used === 'provisional' ? maker : own
 }
 
+/**
+ * Whether Confirm all leaves a value out (design D9). It writes only what still waits for the
+ * operator: never a value held for an answer, nor one already filling its field, which it would
+ * make the operator's. Every Confirm all asks this.
+ */
+export function leftOutOfConfirmAll(
+  outcomes: readonly FieldOutcome[],
+  value: { field: string; template_pk?: string; step?: string },
+  fills: boolean,
+) {
+  return fills || outcomeFor(outcomes, value)?.used === 'held'
+}
+
 /** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */
 function agentOutcome(outcomes: readonly FieldOutcome[], key: string) {
   return outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')?.outcome

@@ -46,6 +46,8 @@ export interface StockRecordInput {
   proposals: ReadonlyMap<string, readonly Retained[]>
   /** Examine's current quantity estimate for the lot, which makes its count approximate. */
   estimate: string | null
+  /** Whether Confirm all leaves a field's value out. */
+  leftOut: (field: StockField) => boolean
   /** Whether each evidence version is a photo or a document, for counting a value's sources. */
   media: MediaKinds
 }
@@ -54,7 +56,7 @@ export interface StockRecordView {
   /** The lot's stock details, after its quantity, each with who set it. */
   fields: RecordFieldDto[]
   values: RecordProposedValueDto[]
-  /** Every proposed (not suggested) detail as one selection, when there is one. */
+  /** Every proposed (not suggested) detail still to confirm, as one selection, if any. */
   confirmAll?: CaptureLotStockEditDto
 }
 
@@ -806,7 +808,10 @@ export function stockRecordView(input: StockRecordInput): StockRecordView {
   ]
   const shown = candidates.filter((candidate) => candidate.state !== 'held')
   const own = lotStockSelections(input.capture.stock, lotId)
-  const confirmAll = confirmAllOf(shown, own)
+  const confirmAll = confirmAllOf(
+    shown.filter((candidate) => !input.leftOut(candidate.field)),
+    own,
+  )
   return {
     fields: stockFields(input, candidates, read),
     values: shown.map((candidate) => proposedValue(candidate, lotId, own)),

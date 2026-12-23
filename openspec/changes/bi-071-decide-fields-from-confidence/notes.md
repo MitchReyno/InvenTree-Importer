@@ -968,6 +968,19 @@ I read the whole source diff against `main` and tried each part with the inputs 
 
 **Impact check.** Searched every reader of `'mpn'` in contracts, server and frontend, and every caller of `outcomeFor`. The others read search keys, questions or stage holds, which treat the two fields separately on purpose. Confirming the MPN on its own still works while the manufacturer is held: that shows both values and is the operator's own act. Mutations caught: ignoring a held manufacturer, ignoring a provisional one, and leaving filled values in Confirm all.
 
+### PR-B: review round 3 on `5239dfc22` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking. Valid and fixed: **a stock record's Confirm all still wrote held and accepted values**, its quantity included.
+
+This is the third round to find the same class, and my round 2 search missed it: I looked for readers of the MPN, not for everything that builds a Confirm all. So the class is closed by a rule, tested directly, instead of by another case.
+
+- **The rule.** Confirm all writes only what still waits for the operator: never a held value, nor one already filling its field.
+- **One place.** `leftOutOfConfirmAll` states it. Searching `confirmAll` and `confirm_all` in contracts, server and frontend finds three builders, and all three ask it: a started Part, an unstarted Part, and a stock record. The frontend only sends what the record offers.
+- **The approximate mark** describes the estimate and confirms it, so in Confirm all it goes with the quantity. It is not offered while the quantity is held.
+- **Tested directly.** One test for stock records and one for started Parts draw every combination of levels under both settings (162 each). They check that nothing held or accepted is written, and nothing unconfirmed is missed. Mutating the rule, or any one use of it, fails them.
+
+**Sequence test time.** Two `ci` runs of `field-outcomes-sequence` hit the five-minute limit after 3 of 4 sequences, on a machine at a load average above 14; the same count takes about 80 seconds when it is quiet. No sequence failed. Its limit is now two minutes a sequence.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

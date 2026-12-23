@@ -279,58 +279,58 @@ describe('a /7 lot’s other values', () => {
   })
 })
 
-describe('a /7 Part’s values', () => {
-  const spec = {
-    name: 'Regulator',
-    category: ref(901),
-    parameters: [],
-    manufacturer: null,
-    supplier: null,
-    tags: [],
-  }
-  const output = (confidence: string, extra: object = {}) =>
-    research({
-      category: {
-        choice: 'existing',
-        reference: ref(901),
+const spec = {
+  name: 'Regulator',
+  category: ref(901),
+  parameters: [],
+  manufacturer: null,
+  supplier: null,
+  tags: [],
+}
+const output = (confidence: string, extra: object = {}) =>
+  research({
+    category: {
+      choice: 'existing',
+      reference: ref(901),
+      sources: [datasheet],
+      confidence: 'high',
+    },
+    parameters: [
+      {
+        name: 'Output voltage',
+        value: '-1.2 V',
+        template: ref(903),
+        category_mapping: ref(905),
         sources: [datasheet],
-        confidence: 'high',
+        confidence,
       },
-      parameters: [
-        {
-          name: 'Output voltage',
-          value: '-1.2 V',
-          template: ref(903),
-          category_mapping: ref(905),
-          sources: [datasheet],
-          confidence,
-        },
-      ],
-      ...extra,
-    })
+    ],
+    ...extra,
+  })
 
-  function partRecords(
-    snapshot: CaptureSnapshotDto,
-    jobs: object[],
-    settings: AgentDecisionSettingsDto = PROVISIONAL,
-    identity: object = examineIdentity({}),
-    matchShape: Parameters<typeof match>[0] = {},
-  ) {
-    const read = processing([
-      examineJob(proposal(600, identity), proposal(640, examineFacts(quantity('high')))),
-      ...jobs,
-    ])
-    const result = projectRecords({
-      capture: recordEstimate(snapshot, read, lot),
-      processing: read,
-      lotGroups: null,
-      match: match(matchShape),
-      settings,
-    })
-    validate('BatchRecords', result)
-    return result.records
-  }
+function partRecords(
+  snapshot: CaptureSnapshotDto,
+  jobs: object[],
+  settings: AgentDecisionSettingsDto = PROVISIONAL,
+  identity: object = examineIdentity({}),
+  matchShape: Parameters<typeof match>[0] = {},
+) {
+  const read = processing([
+    examineJob(proposal(600, identity), proposal(640, examineFacts(quantity('high')))),
+    ...jobs,
+  ])
+  const result = projectRecords({
+    capture: recordEstimate(snapshot, read, lot),
+    processing: read,
+    lotGroups: null,
+    match: match(matchShape),
+    settings,
+  })
+  validate('BatchRecords', result)
+  return result.records
+}
 
+describe('a /7 Part’s values', () => {
   test('a High Research parameter fills a created Part’s spec and is no longer proposed', () => {
     const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
       researchJob(proposal(720, output('high'))),
@@ -576,5 +576,142 @@ describe('a /7 Part’s values', () => {
     const started = part.confirm_all as { spec?: { manufacturer: unknown } } | undefined
     assert.ok(started?.spec, 'Confirm all starts no Part')
     assert.isNull(started.spec.manufacturer)
+  })
+})
+
+/** Every pick of one item from each list. */
+const combinations = <T>(lists: T[][]): T[][] =>
+  lists.reduce<T[][]>((all, list) => all.flatMap((row) => list.map((item) => [...row, item])), [[]])
+
+describe('Confirm all writes only what still waits for the operator', () => {
+  const levels = ['high', 'medium', 'low']
+  /** Question material for each Low field, which Examine must give. */
+  const asking = (given: Record<string, string>) => {
+    const low = Object.keys(given).filter((field) => given[field] === 'low')
+    return low.length
+      ? { questions: Object.fromEntries(low.map((field) => [field, material])) }
+      : {}
+  }
+
+  /** Each agent value of the record by how it is used: proposed, or filling its field. */
+  const uses = (records: BatchRecordDto[]) =>
+    records.flatMap((record) => [
+      ...(record.proposed_values ?? []).map((value) => ({ name: value.field, used: value.used })),
+      ...record.fields.flatMap((field) =>
+        (field.origin.kind === 'step' || field.origin.kind === 'estimate') && field.origin.used
+          ? [{ name: field.name, used: field.origin.used }]
+          : [],
+      ),
+    ])
+
+  function check(records: BatchRecordDto[], written: readonly string[], drawn: string) {
+    for (const { name, used } of uses(records)) {
+      if (used === 'held' || used === 'accepted') {
+        assert.notInclude(written, name, `${drawn}: Confirm all writes a ${used} ${name}`)
+      }
+      if (used === 'provisional') {
+        assert.include(written, name, `${drawn}: Confirm all misses an unconfirmed ${name}`)
+      }
+    }
+  }
+
+  test('for a lot’s quantity and stock details, at every level under both settings', () => {
+    for (const settings of [PROVISIONAL, HOLDING]) {
+      for (const [count, pack, date, state] of combinations([levels, levels, levels, levels])) {
+        const fact = (value: unknown, confidence: string) => ({
+          value,
+          confidence,
+          sources: [photoRef],
+          ...(confidence === 'low' ? { question: material } : {}),
+        })
+        const facts = examineFacts({
+          quantity: { ...fact('50', count), basis: 'Counted from the photo.' },
+          packaging: fact({ kind: 'tube', seal: 'opened' }, pack),
+          date_code: fact('2318', date),
+          condition: fact('damaged', state),
+        })
+        const everyField = {
+          ...settings,
+          important_fields: ['quantity', 'packaging', 'date_code', 'condition'],
+        } as AgentDecisionSettingsDto
+        const record = stockRecord(facts, everyField)
+        const change = record.confirm_all as { quantity?: object; stock?: object } | undefined
+        const written = [
+          ...(change?.quantity ? ['quantity'] : []),
+          // A condition is written as its InvenTree status too.
+          ...Object.keys(change?.stock ?? {}).flatMap((key) =>
+            key === 'condition' ? [key, 'status'] : key === 'base' ? [] : [key],
+          ),
+        ]
+        const drawn = `${settings.low_confidence} ${count}/${pack}/${date}/${state}`
+        check([record], written, drawn)
+        // The mark describes the estimate, so it is written only with it.
+        assert.strictEqual(
+          written.includes('approximate'),
+          written.includes('quantity'),
+          `${drawn}: the approximate mark without its quantity`,
+        )
+        const shownCount = proposedOf(record, 'quantity')
+        if (shownCount?.used === 'held') {
+          assert.isUndefined(proposedOf(record, 'approximate'), `${drawn}: marks a held count`)
+        }
+      }
+    }
+  })
+
+  test('for a Part’s description, parameter and identity, at every level under both settings', () => {
+    for (const settings of [PROVISIONAL, HOLDING]) {
+      for (const [text, value, mpn, maker] of combinations([levels, levels, levels, levels])) {
+        const identity = examineIdentity({
+          candidates: [{ mpn: 'LM317T', confidence: mpn, sources: [photoRef] }],
+          maker: {
+            name: 'National Semiconductor',
+            method: 'text',
+            confidence: maker,
+            sources: [photoRef],
+          },
+          ...asking({ mpn, manufacturer: maker }),
+        })
+        const records = partRecords(
+          capture({ choice: { mode: 'create', spec } }),
+          [
+            researchJob(
+              proposal(
+                720,
+                output(value, {
+                  description: { text: 'Regulator', sources: [datasheet], confidence: text },
+                }),
+              ),
+            ),
+          ],
+          settings,
+          identity,
+          {
+            merged: merged('LM317T', 'National Semiconductor'),
+            keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+          },
+        )
+        const own = records.filter(
+          (item) => item.part_ids.includes(id(10)) && item.type !== 'stock_item',
+        )
+        const change = own.find((item) => item.confirm_all)?.confirm_all as unknown as
+          | {
+              choice: {
+                spec: { description?: string; parameters: object[]; manufacturer: unknown }
+              }
+            }
+          | undefined
+        const next = change?.choice.spec
+        check(
+          own,
+          [
+            ...(next?.description === undefined ? [] : ['description']),
+            ...(next?.parameters.length ? ['parameter', 'value'] : []),
+            ...(next?.manufacturer ? ['mpn', 'company'] : []),
+          ],
+          `${settings.low_confidence} ${text}/${value}/${mpn}/${maker}`,
+        )
+      }
+    }
   })
 })

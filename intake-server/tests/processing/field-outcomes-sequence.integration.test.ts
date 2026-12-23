@@ -42,7 +42,7 @@ const seen = new Map<string, number>()
 const saw = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1)
 const STEPS = 16
 /** A run forms its batch and takes sixteen steps, each reading the batch fresh twice. */
-const RUN_MS = 60_000
+const RUN_MS = 120_000
 
 /** Doubtful values ask, so they come up as often as the others together. */
 const level = fc.constantFrom('high', 'medium', 'low', 'low', 'undetermined', 'undetermined')

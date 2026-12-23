@@ -45,6 +45,7 @@ import {
   lotAgentUse,
   outcomeFor,
   usedValues,
+  leftOutOfConfirmAll,
 } from './records-outcomes.ts'
 import {
   RECORD_TYPES,
@@ -910,7 +911,7 @@ export function projectRecords({
       capture,
       label,
       leftOut: (candidate) =>
-        fills(candidate) || outcomeFor(partOutcomes(part.id), candidate)?.used === 'held',
+        leftOutOfConfirmAll(partOutcomes(part.id), candidate, fills(candidate)),
     })
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
@@ -1317,7 +1318,7 @@ export function projectRecords({
       capture,
       label,
       // A held value stays proposed, but Confirm all starts the Part without it (design D9).
-      leftOut: (candidate) => outcomeFor(lotOutcomes, candidate)?.used === 'held',
+      leftOut: (candidate) => leftOutOfConfirmAll(lotOutcomes, candidate, false),
     })
     // Nothing fills an unstarted Part's fields: starting its spec is the operator's write.
     const values = usedValues(lotOutcomes, proposed, () => false)
@@ -1649,6 +1650,11 @@ export function projectRecords({
           : quantity === null
             ? { code: 'quantity_required' as const, detail: 'Set an exact quantity for this lot.' }
             : null))
+
+    // An accepted value already fills its field, where the lot has none of its own.
+    const leftOut = (value: { field: string }) =>
+      leftOutOfConfirmAll(outcomes, value, outcomeFor(outcomes, value)?.used === 'accepted')
+
     // Confirming every stock detail also accepts the estimate they were read with.
     const estimate = lotValues.find((value) => value.field === 'quantity')
     const stock = stockRecordView({
@@ -1656,7 +1662,13 @@ export function projectRecords({
       lot,
       proposals,
       media: mediaKinds,
-      estimate: estimated && typedEstimate.kind === 'current' ? (estimate?.value ?? null) : null,
+      // A held quantity is not in use, so there is no count to mark approximate.
+      estimate:
+        estimated && typedEstimate.kind === 'current' && estimateOutcome?.used !== 'held'
+          ? (estimate?.value ?? null)
+          : null,
+      // The approximate mark is confirmed with the quantity it describes.
+      leftOut: (field) => leftOut({ field: field === 'approximate' ? 'quantity' : field }),
     })
     const proposedValues = [...lotValues, ...stock.values]
     const filled = agentStockFields(outcomes, stock.fields, proposedValues)
@@ -1684,7 +1696,9 @@ export function projectRecords({
             confirm_all: {
               kind: 'lot' as const,
               id: lot.id,
-              ...(estimate ? { quantity: { mode: 'set' as const, value: estimate.value } } : {}),
+              ...(estimate && !leftOut(estimate)
+                ? { quantity: { mode: 'set' as const, value: estimate.value } }
+                : {}),
               stock: stock.confirmAll,
             },
           }
