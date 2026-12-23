@@ -310,4 +310,15 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Added `assert.strictEqual(only!.page.index, 1)`.
 - **Finding 2 (blocking) — Multi-page `openingBrief` test covered generous-budget traversal but dropped tight-budget truncation and fully-inlined multi-page assertions (`brief-pages.service.test.ts:304`):**
   - **Fix:** Added both assertions to the multi-page `openingBrief` test: tight-budget truncation (exact prefix, exact `rest`, `<= tightBudget`, and adding one more entry exceeds `tightBudget`) and fully-inlined multi-page brief (`sealBrief(multi, multiPages, multiPages.length)` returns all `multi.entries` with `rest === null`).
-- **Pre-round-9 impact check:** Compared the full pre-merge `599327ca0:intake-server/src/processing/brief/brief-pages.service.test.ts` against the updated file to verify zero remaining assertions from `599327ca0` are missing. Verified `brief-pages.service.test.ts` (11/11), `typecheck:intake`, `lint:readability`, Prettier, and `remark`.
+- **Pre-round-9 impact check:** Compared pre-merge `599327ca0:intake-server/src/processing/brief/brief-pages.service.test.ts` against the updated file for empty-brief and multi-page `openingBrief` assertions (missed the multibyte UTF-8 `'€'` and 200-region evidence page-index fixtures, caught in Round 9). Verified `brief-pages.service.test.ts` (11/11), `typecheck:intake`, `lint:readability`, Prettier, and `remark`.
+
+### Round 9 — Codex (`gpt-6.2-sol`) on `a69d4bd07` (2026-12-24T00:23+11:00)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 1`. Both Round 8 fixes confirmed; 2 pre-merge fixture details in `brief-pages.service.test.ts` and 1 non-blocking `describe()` consolidation in `brief.service.test.ts` remained.
+- **Finding 1 (blocking) — Multibyte UTF-8 (`€`) pagination and opening-budget coverage lost (`brief-pages.service.test.ts:154`):**
+  - **Fix:** Restored `'€'.repeat(6_000)` (`BRIEF_MAX_PAGES + 1`) capacity check and `'€'.repeat(4_000)` multi-page `openingBrief` fixture with `tightBudget = 15_000` so UTF-8 byte length is distinguished from JS string length in both tests.
+- **Finding 2 (blocking) — Oversized 200-region evidence entry and explicit page indices `[1, 2, 3]` dropped (`brief-pages.service.test.ts:138`):**
+  - **Fix:** Restored the 200-region `evidence` entry surrounded by small notes, asserting `packed.length === 3`, page indices `[1, 2, 3]`, and middle page entry count `1`.
+- **Finding 3 (non-blocking) — Second outer `describe()` in `brief.service.test.ts` (`brief.service.test.ts:59`):**
+  - **Fix:** Consolidated all 5 cases under a single outer `describe('brief.service', ...)` per `intake-server/TESTING.md`.
+- **Pre-round-10 impact check:** Verified `brief-pages.service.test.ts` (11/11), `brief.service.test.ts` (5/5), `typecheck:intake`, `lint:readability`, Prettier, and `remark`. Every fixture and assertion from both `origin/main` and pre-merge `599327ca0` is now present.

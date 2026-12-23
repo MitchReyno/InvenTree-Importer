@@ -20,7 +20,7 @@ import {
   type StoredQuestion,
 } from './brief.service.ts'
 
-describe('projected brief', () => {
+describe('brief.service', () => {
   test('a note keeps the lot, group or evidence it is about, and a blank photo note is left out', () => {
     const { capture, media, descriptor } = notedMedia()
     const input = sessionLeadInputManifest(capture, descriptor, {
@@ -54,9 +54,7 @@ describe('projected brief', () => {
       ],
     )
   })
-})
 
-describe('brief.service', () => {
   const IDS = {
     batch: '00000000-0000-4000-8000-000000000001',
     partA: '00000000-0000-4000-8000-000000000010',

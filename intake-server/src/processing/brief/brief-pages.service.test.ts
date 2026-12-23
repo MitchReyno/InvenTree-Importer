@@ -141,6 +141,37 @@ describe('brief-pages.service', () => {
       ),
       [1, 1, 1],
     )
+
+    // A contract-valid evidence entry with 200 regions exceeds BRIEF_PAGE_MAX_BYTES and gets its own page.
+    const bigEvidence: BriefEntryDto = {
+      kind: 'evidence',
+      evidence_id: testId('e', 40),
+      version_id: testId('e', 41),
+      sha256: 'a'.repeat(64),
+      media_type: 'image/jpeg',
+      label: 'Dense sheet',
+      regions: Array.from({ length: 200 }, (_, i) => ({
+        observation_id: testId('f', i + 1),
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: i,
+          y: 0,
+          width: 10,
+          height: 10,
+          source_width: 4000,
+          source_height: 3000,
+        },
+        lot_id: testId('d', 1),
+      })),
+    }
+    const packed = briefPages(brief(note(10, 5), bigEvidence, note(11, 5)))
+    assert.strictEqual(packed.length, 3)
+    assert.deepEqual(
+      packed.map(({ page }) => page.index),
+      [1, 2, 3],
+    )
+    assert.strictEqual(packed[1]!.page.entries.length, 1)
   })
 
   test('a brief with nothing in it still has one page', () => {
@@ -156,6 +187,17 @@ describe('brief-pages.service', () => {
 
     assert.lengthOf(briefPages(wide(BRIEF_MAX_PAGES)), BRIEF_MAX_PAGES)
     assert.throws(() => briefPages(wide(BRIEF_MAX_PAGES + 1)), 'processing_input_capacity')
+
+    // Multibyte UTF-8 characters (3 bytes each) distinguish UTF-8 byte limits from JS char length.
+    const multibyte = brief(
+      ...Array.from({ length: BRIEF_MAX_PAGES + 1 }, (_, i) => ({
+        kind: 'instruction' as const,
+        instruction_id: testId('c', i + 1),
+        group_id: null,
+        text: '€'.repeat(6_000),
+      })),
+    )
+    assert.throws(() => briefPages(multibyte), 'processing_input_capacity')
   })
 
   test('a single entry past the entry byte limit is over capacity', () => {
@@ -297,8 +339,16 @@ describe('brief-pages.service', () => {
 
     assert.deepEqual(opening.rest, [2, pages[0]!.page.entries.length, 5])
 
-    // Spanning multiple inline pages returns every inline entry in order and names the first stored page.
-    const multi = brief(...Array.from({ length: 8 }, (_, index) => note(index, 8192)))
+    // Spanning multiple inline pages with multibyte UTF-8 entries (4,000 three-byte chars ≈ 12 KB each)
+    // verifies UTF-8 byte budgeting across inline pages, tight-budget truncation, and full-inline sealing.
+    const multi = brief(
+      ...Array.from({ length: 6 }, (_, index) => ({
+        kind: 'instruction' as const,
+        instruction_id: testId('c', index + 1),
+        group_id: null,
+        text: '€'.repeat(4_000),
+      })),
+    )
     const multiPages = briefPages(multi)
     assert.isAtLeast(multiPages.length, 3)
     const sealedTwo = sealBrief(multi, multiPages, 2)
@@ -315,16 +365,8 @@ describe('brief-pages.service', () => {
       total: multi.entries.length,
     })
 
-    // Tight budget truncates inside the inline pages of a multi-page brief; one more entry exceeds budget.
-    const tightBudget =
-      Buffer.byteLength(
-        JSON.stringify({
-          ...acrossTwo,
-          entries: [multi.entries[0]!],
-          rest: { page: 1, shown: 1, total: multi.entries.length },
-        }),
-        'utf8',
-      ) + 100
+    // Tight budget (15,000 bytes) fits one 12 KB multibyte entry (~4,000 chars) but not two (~24 KB).
+    const tightBudget = 15_000
     const tight = openingBrief(
       sealedTwo,
       (page, shown, total) => ({ page, shown, total }),
@@ -336,7 +378,7 @@ describe('brief-pages.service', () => {
     const withOneMore = {
       ...tight,
       entries: multi.entries.slice(0, 2),
-      rest: { page: 1, shown: 2, total: multi.entries.length },
+      rest: { page: 2, shown: 2, total: multi.entries.length },
     }
     assert.isAbove(Buffer.byteLength(JSON.stringify(withOneMore), 'utf8'), tightBudget)
 
