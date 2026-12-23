@@ -110,7 +110,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "Only a granted check widens access", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Refusals reveal nothing about the workspace", "Access is rechecked while a session is open", "Only a granted check widens access", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 

@@ -96,7 +96,7 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 
 ### Requirement: Access refusals name their cause
 
-Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. Otherwise, when no earlier grant may still be used, an unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. Otherwise, when no earlier grant may still be used, an unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`.
 
 #### Scenario: Missing permissions page
 
@@ -109,6 +109,16 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 - **GIVEN** an InvenTree that can't be reached
 - **WHEN** the app loads with a session that has no completed check
 - **THEN** it says access couldn't be checked and offers to try again, without saying a permission is missing.
+
+### Requirement: Refusals reveal nothing about the workspace
+
+Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+
+#### Scenario: Refused bootstrap
+
+- **GIVEN** a workspace with batches, and an owner without a needed permission
+- **WHEN** the app loads
+- **THEN** the answer names the refusal and contains no batch data, credentials or inventory addresses.
 
 ### Requirement: Access is rechecked while a session is open
 
