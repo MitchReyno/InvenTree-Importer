@@ -188,7 +188,7 @@ PR-B, PR-C and PR-A can proceed in parallel. PR-E, PR-I and PR-J merge in that o
 
 - [x] 4.3 GREEN: implement the behaviours with citations, and the new faults.
 
-- [ ] 4.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
+- [x] 4.4 Independent review of the exact head, fixes and re-review until clear; CI green; merge with Mitch's authorization.
 
 ## 5. `bench-effects-plan/5`: stock details and tags
 
