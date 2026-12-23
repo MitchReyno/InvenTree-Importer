@@ -22,7 +22,7 @@ Operation IDs with idempotent replay were part of the first plan. They moved to 
 
 Change name: `bi-034-catch-version-skew-early`. Branches and commit/PR subjects use it, for example `feat(bi-034-catch-version-skew-early): refuse manifests a guest can't read before dispatch`.
 
-Linked item: BI-034 (Catch version skew between components early), tracked in `.openspec.yaml` under Maintenance by this change. It delivers [#1183](https://github.com/MitchReyno/InvenTree-Importer/issues/1183).
+Linked item: BI-034 (Catch version skew between components early), tracked in `.openspec.yaml` under Maintenance by this change. It delivers part of [#1183](https://github.com/MitchReyno/InvenTree-Importer/issues/1183), which stays open while its other sub-issues do.
 
 Known issues: PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386) (`/6` proposals kept on a moved lot set) and closes it, which [#413](https://github.com/MitchReyno/InvenTree-Importer/issues/413), now Fixed, no longer blocks. Operation IDs are [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388). This change fixes in the plan the guest dropping the host's outcome on a staging failure, and defers the lead's unreconciled uncertain writes to the #388 follow-up, which PR-D registers (see [design risks](design.md#risks-and-decisions)). [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434), found in review, is in today's code. It overlaps the synthetic lead's `/6` currentness entries [#410](https://github.com/MitchReyno/InvenTree-Importer/issues/410) and [#411](https://github.com/MitchReyno/InvenTree-Importer/issues/411): PR-E stores such proposals stale on the server, but the lead's own handling stays theirs.
 

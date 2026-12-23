@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Reuse recommendation: extend the existing greeting, contracts, CI and tool wrappers; no new dependency and no migration.
 - Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta.
 - Change name: `bi-034-catch-version-skew-early`. Every branch and commit/PR subject includes it.
-- Linked item: BI-034 in `.openspec.yaml`; it delivers [#1183](https://github.com/MitchReyno/InvenTree-Importer/issues/1183), through [#1184](https://github.com/MitchReyno/InvenTree-Importer/issues/1184) (PR-C1 and PR-C2) and [#1185](https://github.com/MitchReyno/InvenTree-Importer/issues/1185) (PR-A). Operation IDs are the [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388) follow-up, not part of this change. PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434).
+- Linked item: BI-034 in `.openspec.yaml`; it delivers part of [#1183](https://github.com/MitchReyno/InvenTree-Importer/issues/1183): [#1184](https://github.com/MitchReyno/InvenTree-Importer/issues/1184) (PR-C1 and PR-C2) and [#1185](https://github.com/MitchReyno/InvenTree-Importer/issues/1185) (PR-A). Operation IDs are the [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388) follow-up, not part of this change. PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434).
 - Read before any code or review: `AGENTS.md`, `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md`, `intake-server/TESTING.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/agents/ARCHITECTURE.md`; for the failure text, `frontend/CODE_GUIDELINES.md` and `frontend/ARCHITECTURE.md`.
 
 ## Completion and commit ordering
@@ -328,7 +328,7 @@ After the sync-and-archive pull request merges into `main`, read and follow `ope
 ## Delivery evidence and lifecycle follow-up
 
 - [ ] PR-A to PR-E: each implemented, reviewed independently at its exact head until a round finds nothing new, published with local PG and process results in the description (CI runs those tiers only when Intake is selected), CI green, and merged when authorized, in the order the map allows.
-- [ ] Update BI-034's status in `.openspec.yaml` and #1183 and its sub-issues as PRs merge; Done only after the required PRs have merged.
+- [ ] Update BI-034's status in `.openspec.yaml` and #1184 and #1185 as PRs merge (#1183 stays open while its other sub-issues do); Done only after the required PRs have merged.
 - [ ] Sync and archive through task 9, in PR-Z.
 
 After that pull request merges into `main`, remove the change's worktrees and local branches. The change is fully archived only then. Do not make that removal a checkbox.
