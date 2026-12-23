@@ -451,11 +451,6 @@ async function insertSelection(
   })
 }
 
-/**
- * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
- * fill what's missing for that Part and Match found the template missing there; a value taken
- * from a proposal must be that proposal's value for the template, from the lot's current Research.
- */
 /** A fill edit says which confirmed value it was made from, as a record edit does. */
 async function requireFillBase(c: PoolClient, b: Batch, change: ConfirmFillChangeDto) {
   if (change.base === undefined) {
@@ -472,6 +467,11 @@ async function requireFillBase(c: PoolClient, b: Batch, change: ConfirmFillChang
   }
 }
 
+/**
+ * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
+ * fill what's missing for that Part and Match found the template missing there; a value taken
+ * from a proposal must be that proposal's value for the template, from the lot's current Research.
+ */
 async function confirmFill(
   c: PoolClient,
   b: Batch,
