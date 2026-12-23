@@ -20,6 +20,7 @@ import {
   stageInputManifest,
 } from '#/processing/session-input.ts'
 import {
+  decodedPhoto,
   linkedPhotos,
   NOTED_EVIDENCE_NOTE,
   NOTED_INSTRUCTION,
@@ -116,29 +117,51 @@ describe('session lead input manifest', () => {
     // An event each for a photo's upload, preparation, link and note; all but the preparation
     // raise the media revision.
     const capture = nextCapture(added, { events: 29 * 4 })
-    const media = checked('MediaSnapshot', {
-      batch_id: capture.id,
-      revision: String(1 + 29 * 3),
-      evidence: withPhotoNotes(linkedPhotos(29, lot.id), 8000),
-      groups: [],
-      attachments: [],
-      derivations: [],
-    } satisfies MediaSnapshotDto)
-    const inputs = scopeMediaInputs(media, BATCH_MEDIA_SCOPE)
-    const long = { manifest: inputs.bytes.toString(), sha256: inputs.digest.toString('hex') }
+    const notedWith = (length: number, character: string) => {
+      const media = checked('MediaSnapshot', {
+        batch_id: capture.id,
+        revision: String(1 + 29 * 3),
+        evidence: withPhotoNotes(linkedPhotos(29, lot.id), length, character),
+        groups: [],
+        attachments: [],
+        derivations: [],
+      } satisfies MediaSnapshotDto)
+      const inputs = scopeMediaInputs(media, BATCH_MEDIA_SCOPE)
+      const descriptor = {
+        manifest: inputs.bytes.toString(),
+        sha256: inputs.digest.toString('hex'),
+      }
+      return () => sessionLeadInputManifest(capture, descriptor, SYNTHETIC)
+    }
 
-    assert.throws(
-      () => sessionLeadInputManifest(capture, long, SYNTHETIC),
-      /^processing_input_capacity$/,
-    )
+    assert.throws(notedWith(8000, 'n'), /^processing_input_capacity$/)
+    // As many bytes in half the characters.
+    assert.throws(notedWith(4000, 'é'), /^processing_input_capacity$/)
   })
 
   test('the thousandth note fits and one more is refused for its size', () => {
     const created = captureSnapshot({ notes: [captureNote({ text: 'a' })] })
-    // One `note` edit each, raising the batch and publishing an event.
-    const noted = (total: number) =>
-      nextCapture(created, { events: total - 1, batch: total - 1 }, (read) => ({
+    // One `note` edit each, raising the batch and publishing an event, as saving automatic tags
+    // does; a photo's upload, preparation and note publish one each.
+    const noted = (total: number, { photos = 0, autoTags = false } = {}) => {
+      const batch = total - 1 + Number(autoTags)
+      return nextCapture(created, { events: batch + 3 * photos, batch }, (read) => ({
         ...read,
+        ...(autoTags
+          ? {
+              settings_intent: {
+                value: {
+                  supplier: { absent: false, selection: { mode: 'unset' } },
+                  order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+                  shared_tags: { manual: [], auto: true },
+                },
+                default_location_draft: null,
+                version: String(total + 1),
+                actor_id: TEST_IDS.actor,
+                created_at: read.updated_at,
+              },
+            }
+          : {}),
         notes: [
           ...read.notes,
           ...Array.from({ length: total - 1 }, (_, index) =>
@@ -146,11 +169,33 @@ describe('session lead input manifest', () => {
           ),
         ],
       }))
-    const seal = (capture: ReturnType<typeof noted>) =>
-      sessionLeadInputManifest(capture, batchMedia(capture.id), SYNTHETIC)
+    }
+    const seal = (capture: ReturnType<typeof noted>, photos: MediaSnapshotDto['evidence'] = []) => {
+      const media = checked('MediaSnapshot', {
+        batch_id: capture.id,
+        // A photo's upload and note each raise it.
+        revision: String(1 + 2 * photos.length),
+        evidence: photos,
+        groups: [],
+        attachments: [],
+        derivations: [],
+      } satisfies MediaSnapshotDto)
+      const inputs = scopeMediaInputs(media, BATCH_MEDIA_SCOPE)
+      const descriptor = {
+        manifest: inputs.bytes.toString(),
+        sha256: inputs.digest.toString('hex'),
+      }
+      return sessionLeadInputManifest(capture, descriptor, SYNTHETIC)
+    }
+    const [photo] = withPhotoNotes([decodedPhoto(1)], 1)
 
     assert.lengthOf(seal(noted(1000)).notes, 1000)
     assert.throws(() => seal(noted(1001)), /^processing_input_capacity$/)
+    // A photo's note counts too, and so does the one asking for automatic tags.
+    assert.lengthOf(seal(noted(999, { photos: 1 }), [photo]).notes, 1000)
+    assert.throws(() => seal(noted(1000, { photos: 1 }), [photo]), /^processing_input_capacity$/)
+    assert.lengthOf(seal(noted(999, { autoTags: true })).notes, 1000)
+    assert.throws(() => seal(noted(1000, { autoTags: true })), /^processing_input_capacity$/)
   })
 
   test('media scoped to a lot is refused before anything is sealed', () => {

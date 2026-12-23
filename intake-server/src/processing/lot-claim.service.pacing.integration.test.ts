@@ -6,6 +6,7 @@ import {
   researchJobs,
   requeue,
   seedNotedPhotos,
+  stageJobs,
   waitedFor,
   type ResearchJob,
 } from '#test/support/queued-research.ts'
@@ -92,31 +93,33 @@ describe('lot claim pacing', () => {
     assert.strictEqual(sealedSecond.current_attempt_id, sealedFirst.current_attempt_id)
   })
 
-  test('a lot requeued again and again holds the others back only until the oldest has waited 60 seconds', async (t) => {
-    const { fixture, batchId } = await threeLots(t, { research: 5, images: 8 })
-    const [first, second, third] = await researchJobs(fixture, batchId)
-    const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
-    await requeue(fixture, batchId, first)
-    await requeue(fixture, batchId, second)
+  for (const stage of ['research', 'images'] as const) {
+    test(`a lot whose ${stage} is requeued again and again holds the others back only until the oldest has waited 60 seconds`, async (t) => {
+      const { fixture, batchId } = await threeLots(t, { research: 5, images: 8 })
+      const [first, second, third] = await stageJobs(fixture, batchId, stage)
+      const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
+      await requeue(fixture, batchId, first)
+      await requeue(fixture, batchId, second)
 
-    await requeue(fixture, batchId, third)
-    await waitedFor(fixture, first, 50_000)
-    await waitedFor(fixture, second, 30_000)
-    await waitedFor(fixture, third, 30_000)
-    // Queued again just now, the third restarts the quiet period while the others wait on.
-    await requeue(fixture, batchId, third)
-    assert.strictEqual(await claimPass(fixture, pacing), 0)
+      await requeue(fixture, batchId, third)
+      await waitedFor(fixture, first, 50_000)
+      await waitedFor(fixture, second, 30_000)
+      await waitedFor(fixture, third, 30_000)
+      // Queued again just now, the third restarts the quiet period while the others wait on.
+      await requeue(fixture, batchId, third)
+      assert.strictEqual(await claimPass(fixture, pacing), 0)
 
-    await requeue(fixture, batchId, third)
-    await waitedFor(fixture, first, 60_000)
-    assert.strictEqual(await claimPass(fixture, pacing), 1)
-    const sealed = await researchJobs(fixture, batchId)
-    assert.ok(sealed[0].current_attempt_id)
-    assert.deepEqual(
-      sealed.map((job) => job.current_attempt_id),
-      sealed.map(() => sealed[0].current_attempt_id),
-    )
-  })
+      await requeue(fixture, batchId, third)
+      await waitedFor(fixture, first, 60_000)
+      assert.strictEqual(await claimPass(fixture, pacing), 1)
+      const sealed = await stageJobs(fixture, batchId, stage)
+      assert.ok(sealed[0].current_attempt_id)
+      assert.deepEqual(
+        sealed.map((job) => job.current_attempt_id),
+        sealed.map(() => sealed[0].current_attempt_id),
+      )
+    })
+  }
 
   /** Links noted photos to the lot in an evidence group of their own, and returns the group. */
   async function groupedPhotos(

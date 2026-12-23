@@ -248,15 +248,22 @@ describe('lot claim inputs', () => {
     const { fixture, batchId, other } = batch
     // 29 notes of 8,000 characters: under the 256 KiB of one media scope, over the 240 KiB of an input.
     await seedNotedPhotos(fixture, batchId, other.subject_id, { count: 29, text: 'n'.repeat(8000) })
-    for (const job of [...batch.linked, other]) {
-      await batch.requeue(job)
+    const stages = ['research', 'images'] as const
+    for (const stage of stages) {
+      for (const job of await stageJobs(fixture, batchId, stage)) {
+        await batch.requeue(job)
+      }
     }
 
-    assert.strictEqual(await batch.claim(UNPACED), 1)
-    const states = new Map((await batch.research()).map((job) => [job.id, job.state]))
-    assert.strictEqual(states.get(other.id), 'failed')
-    for (const { id } of batch.linked) {
-      assert.strictEqual(states.get(id), 'queued')
+    // A group for each stage.
+    assert.strictEqual(await batch.claim(UNPACED), 2)
+    for (const stage of stages) {
+      const jobs = await stageJobs(fixture, batchId, stage)
+      const states = new Map(jobs.map((job) => [job.subject_id, job.state]))
+      assert.strictEqual(states.get(other.subject_id), 'failed')
+      for (const { subject_id } of batch.linked) {
+        assert.strictEqual(states.get(subject_id), 'queued')
+      }
     }
   })
 
@@ -359,21 +366,31 @@ describe('lot claim inputs', () => {
     }
     const secondPhoto = await linkedPhoto(second)
     const partId = await confirmSharedPart(fixture, batchId, lotIds)
-    const jobOf = async (lotId: string) =>
-      (await researchJobs(fixture, batchId)).find((job) => job.subject_id === lotId)!
+    /** Each lot's Research and Images jobs, the first lot's before the second's. */
+    const lotJobs = async () => {
+      const research = await researchJobs(fixture, batchId)
+      const images = await stageJobs(fixture, batchId, 'images')
+      return lotIds.map((lotId) =>
+        [research, images].map((jobs) => jobs.find((job) => job.subject_id === lotId)!),
+      )
+    }
     const requeueBoth = async () => {
-      for (const lotId of lotIds) {
-        await requeue(fixture, batchId, await jobOf(lotId))
+      for (const job of (await lotJobs()).flat()) {
+        await requeue(fixture, batchId, job)
       }
     }
     await requeueBoth()
 
-    const states = async () => [(await jobOf(first)).state, (await jobOf(second)).state]
+    /** What a lot's two stages share; a lot whose stages differ fails the test. */
+    const same = <T>([research, images]: T[]) => {
+      assert.strictEqual(images, research)
+      return research
+    }
+    const states = async () => (await lotJobs()).map((jobs) => same(jobs.map((job) => job.state)))
     const blockers = async () => {
       const { jobs } = await readProcessing(fixture, batchId)
-      return lotIds.map(
-        (lotId) =>
-          jobs.find((job) => job.subject_id === lotId && job.stage === 'research')!.blocked_code,
+      return (await lotJobs()).map((own) =>
+        same(own.map(({ id }) => jobs.find((job) => job.id === id)!.blocked_code)),
       )
     }
 
@@ -391,16 +408,17 @@ describe('lot claim inputs', () => {
     }
   }
 
+  // Each count of sealed groups below covers both stages.
   test('a lot whose only photo is removed after it is queued waits with its reason until it has another', async (t) => {
     const batch = await photoOnlyBatch(t, 1)
     await batch.media.applied({ kind: 'remove', evidence_ids: [batch.firstPhoto.evidence] })
 
-    assert.strictEqual(await batch.claim(), 1)
+    assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
     assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
 
     await batch.addPhoto(batch.first)
-    assert.strictEqual(await batch.claim(), 1)
+    assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['queued', 'queued'])
   })
 
@@ -425,7 +443,7 @@ describe('lot claim inputs', () => {
 
     // Their 65 photos are more than one input takes, so each lot gets its own session.
     await attach(null)
-    assert.strictEqual(await batch.claim(), 2)
+    assert.strictEqual(await batch.claim(), 4)
     assert.deepEqual(await batch.states(), ['queued', 'queued'])
 
     // Over the limit on its own photos, the first lot fails once the attachment no longer holds it.
@@ -436,7 +454,7 @@ describe('lot claim inputs', () => {
     assert.deepEqual(await batch.states(), ['unclaimed', 'unclaimed'])
     await attach(null)
     assert.deepEqual(await batch.blockers(), [undefined, undefined])
-    assert.strictEqual(await batch.claim(), 1)
+    assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['failed', 'queued'])
   })
 

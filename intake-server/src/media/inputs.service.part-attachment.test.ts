@@ -2,14 +2,20 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { MEDIA_INPUT_MAX_VERSIONS, type MediaSnapshotDto } from '@invimport/contracts'
 import { checked, TEST_IDS, testId } from '@invimport/contracts/testing'
+import { fakeMediaBatch, FAKE_BATCH, photoIds } from '#test/support/fake-media-batch.ts'
 import { linkedPhotos, withPhotoNotes } from '#test/support/noted-media.ts'
 import { MediaInputUnavailableError } from './input-errors.ts'
-import { scopeMediaInputs } from './inputs.service.ts'
+import { readMediaInputScopeResults, scopeMediaInputs } from './inputs.service.ts'
 
 useSystemClock()
 
 const LOT = testId('2', 1)
 const PART = testId('3', 1)
+const OTHER_PART = testId('3', 2)
+
+type Attached = 'part' | 'other-part' | 'lot' | 'none'
+
+const SUBJECTS = { part: PART, 'other-part': OTHER_PART, lot: LOT, none: PART }
 
 type Media = Partial<Pick<MediaSnapshotDto, 'evidence' | 'groups'>>
 
@@ -39,7 +45,7 @@ function longNotes(): Media {
 }
 
 /** The refusal's reason and whether it names a selected Part attachment. */
-function refusal({ evidence = [], groups = [] }: Media, attached: 'part' | 'lot' | 'none') {
+function refusal({ evidence = [], groups = [] }: Media, attached: Attached) {
   const media = checked('MediaSnapshot', {
     batch_id: testId('1', 2),
     revision: '300',
@@ -48,7 +54,7 @@ function refusal({ evidence = [], groups = [] }: Media, attached: 'part' | 'lot'
     attachments: [
       {
         id: testId('8', 1),
-        subject_id: attached === 'lot' ? LOT : PART,
+        subject_id: SUBJECTS[attached],
         mode: attached === 'none' ? 'unset' : 'selected',
         version_id: attached === 'none' ? null : evidence[0].versions[0].id,
         destination: attached === 'lot' ? 'lot_attachment' : 'part_attachment',
@@ -99,6 +105,28 @@ describe('media inputs', () => {
       assert.deepEqual(refusal(held(), 'none'), [reason, false])
       // A session can take the lot's own attachment, so it never holds the lot.
       assert.deepEqual(refusal(held(), 'lot'), [reason, false])
+      // Nor does the attachment of a Part the lot isn't linked to.
+      assert.deepEqual(refusal(held(), 'other-part'), [reason, false])
     })
   }
+  test('the read says a Part attachment is selected beside a photo still preparing', async () => {
+    const read = async (version: string | null) => {
+      const { client, binding } = fakeMediaBatch({
+        lots: [LOT],
+        parts: [PART],
+        photos: [
+          { n: 1, lots: [LOT] },
+          { n: 2, lots: [LOT], state: null },
+        ],
+        attachments: [{ subject: PART, version, destination: 'part_attachment' }],
+      })
+      return readMediaInputScopeResults(client, binding, FAKE_BATCH, [[LOT, PART]])
+    }
+    const blocked = { kind: 'blocked', code: 'media_not_ready' }
+
+    assert.deepEqual<unknown>(await read(photoIds(1).original), [
+      { ...blocked, partAttachment: true },
+    ])
+    assert.deepEqual<unknown>(await read(null), [blocked])
+  })
 })

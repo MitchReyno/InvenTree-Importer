@@ -74,13 +74,17 @@ export function linkedPhotos(count: number, subjectId: string): Evidence[] {
  * The photos with a note of `length` characters on each. Each upload, link and note raises the
  * media revision, so the notes' versions follow the first two.
  */
-export function withPhotoNotes(photos: readonly Evidence[], length: number): Evidence[] {
+export function withPhotoNotes(
+  photos: readonly Evidence[],
+  length: number,
+  character = 'n',
+): Evidence[] {
   return photos.map((photo, index) => ({
     ...photo,
     note: {
       id: testId('4', 100 + index),
       version: String(1 + 2 * photos.length + index + 1),
-      text: 'n'.repeat(length),
+      text: character.repeat(length),
       actor_id: TEST_IDS.actor,
       created_at: NOTED_AT,
     },
