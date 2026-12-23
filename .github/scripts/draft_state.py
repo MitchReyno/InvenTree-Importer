@@ -34,7 +34,8 @@ def live_draft(repository: str, number: int) -> bool | None:
                 timeout=READ_SECONDS,
             ).stdout.strip()
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"Could not read the pull request: {error}")
+            cause = getattr(error, "stderr", None) or ""
+            print(f"Could not read the pull request: {error} {cause}".rstrip())
             continue
         if reply in ("true", "false"):
             return reply == "true"

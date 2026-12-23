@@ -18,7 +18,7 @@ on:
       e2e:
         type: boolean
         required: true
-      # A draft pull request skips the full suites. The caller reads it when its run starts.
+      # A draft pull request skips the full suites. The caller reads it from the pull request.
       draft:
         type: boolean
         required: true

@@ -88,6 +88,8 @@ class SelectTests(unittest.TestCase):
                 code, output, printed = run_main("select", pull_request(True))
                 self.assertEqual((code, output), (0, "draft=false\n"))
                 self.assertIn("::warning::", printed)
+                if reply is FAILED:
+                    self.assertIn("HTTP 502", printed)
 
     def test_a_read_that_fails_once_is_tried_again(self):
         with gh_replies(FAILED, "true\n"):
