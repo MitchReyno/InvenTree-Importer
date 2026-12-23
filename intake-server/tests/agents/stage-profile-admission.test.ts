@@ -17,18 +17,21 @@ describe('stage-profile-admission', () => {
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
 
-  test('the default local session and the VM stage profile seal /7, while the synthetic bridge seals /6', () => {
+  test('the default local session and the VM stage profile seal /7, while a test-only synthetic bridge seals /6', () => {
     const local = processingConfig(development, {})
     assert.strictEqual(local.profileId, 'synthetic-session/1')
     assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
-    const bridge = processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'bridge' })
+    // Only a test's config object names the bridge; no process can be started on it.
+    const bridge = { ...local, syntheticRoute: 'bridge' as const }
     assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
     const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
     assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
-    assert.throws(
-      () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'unknown' }),
-      /unsupported_synthetic_route/,
-    )
+    for (const route of ['bridge', 'unknown']) {
+      assert.throws(
+        () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: route }),
+        /^unsupported_synthetic_route$/,
+      )
+    }
   })
 
   test('only shared-vm-agent/4 has web access: readiness, the egress policy and protected hosts', () => {

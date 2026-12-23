@@ -111,6 +111,7 @@ function startupFailureCode(error: unknown) {
     'secret_file_invalid',
     'invalid_secrets_directory',
     'secret_store_in_use',
+    'unsupported_synthetic_route',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -142,6 +143,7 @@ async function main() {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
+  const processing = processingConfig(config, process.env)
   // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
   // projections and, below, one for status fences, so neither a stalled projection nor a fence
   // waits behind the other's work; then one for credential command replies and one holding their
@@ -227,7 +229,6 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      const processing = processingConfig(config, process.env)
       registerCapture(server, db.pool, config, read, catalogue, matchCaptureHooks(processing))
       const runtime = {
         deploymentId: process.env.INTAKE_DEPLOYMENT_ID,
