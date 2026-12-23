@@ -11,8 +11,6 @@ import type { Pool, PoolClient } from 'pg'
 import {
   Id,
   examineRecordIssues,
-  FIELD_QUESTION_PROJECTION_BYTES,
-  questionMaterialCount,
   MAX_ANSWER_SUMMARY_BYTES,
   conforms,
   validate,
@@ -2031,8 +2029,6 @@ async function requireRoom(
   label: 'proposals' | 'questions',
   newBytes: number,
   figures = 0,
-  /** Fields the result gives question material for, each projected as a field question. */
-  fieldQuestions = 0,
 ) {
   // Proposals are read per attempt and questions per job, so each limit uses the same scope.
   const rows =
@@ -2053,8 +2049,7 @@ async function requireRoom(
   const allowance =
     RESULT_PROJECTION_BYTES +
     (label === 'questions' ? MAX_ANSWER_SUMMARY_BYTES : 0) +
-    figures * FIGURE_PROJECTION_BYTES +
-    fieldQuestions * FIELD_QUESTION_PROJECTION_BYTES
+    figures * FIGURE_PROJECTION_BYTES
   const projected = BigInt(retained.rows[0].bytes) + BigInt(newBytes + allowance)
   if (projected > BigInt(SESSION_RESULT_BUDGET_BYTES)) {
     refuse('capacity_reached', 'This batch has reached the size limit for retained results.')
@@ -3121,14 +3116,7 @@ export function sessionTools(context: SessionToolContext) {
     }
     const material = await requireMaterialFigures(client, principal, proposal, context)
     const envelope = await sealSessionEnvelope(client, principal, 'proposal', proposal)
-    await requireRoom(
-      client,
-      principal,
-      'proposals',
-      sealed(proposal).bytes.length,
-      material.reduce((total, { figures }) => total + figures.length, 0),
-      questionMaterialCount(proposal),
-    )
+    await requireRoom(client, principal, 'proposals', sealed(proposal).bytes.length)
     const { messageId, streamId } = await retainSessionMessage(client, capture, principal, envelope)
     const value = sealed(proposal)
     const id = randomUUID()

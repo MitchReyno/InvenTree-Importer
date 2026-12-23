@@ -99,6 +99,21 @@ const event = fc.oneof(
 )
 type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
 
+/**
+ * How a run opens: a lot's doubtful facts and an answer to them, mostly with the current basis.
+ * Left to chance, most answers find a lot with nothing doubtful yet or the operator's quantity.
+ */
+const opening = fc
+  .record({
+    lot: fc.nat(1),
+    level: fc.constantFrom('low' as const, 'undetermined' as const),
+    stale: fc.constantFrom(false, false, false, true),
+  })
+  .map(({ lot, level, stale }): Event[] => [
+    { kind: 'facts', lot, level },
+    { kind: 'answer', lot, stale },
+  ])
+
 /** Each active lot's fields and asked questions worked out again from a fresh read. */
 async function freshState(batch: Batch) {
   const { fixture, batchId } = batch
@@ -149,7 +164,7 @@ async function shown(batch: Batch) {
     fixture.config,
     false,
   ).withProcessing(batchId)
-  return { records: read.records.records, questions: read.processing?.field_questions ?? [] }
+  return { records: read.records.records, questions: read.fieldQuestions }
 }
 
 /** The invariants that hold after every step. */
@@ -351,10 +366,17 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         break
       }
       case 'answer': {
-        const lot = lotOf(await snapshotOf(fixture, batchId), step.lot)
-        const question = (await questionsFor(lot.id)).find(
-          (item) => item.field !== 'mpn' && item.field !== 'manufacturer',
-        )
+        const snapshot = await snapshotOf(fixture, batchId)
+        const stockQuestion = async (index: number) => {
+          const lot = lotOf(snapshot, index)
+          const question = (await questionsFor(lot.id)).find(
+            (item) => item.field !== 'mpn' && item.field !== 'manufacturer',
+          )
+          return { lot, question }
+        }
+        // The other lot's question, when the step's lot asks nothing.
+        const first = await stockQuestion(step.lot)
+        const { lot, question } = first.question ? first : await stockQuestion(1 - step.lot)
         if (!question) {
           trace.push('  no stock question')
           saw('answer none')
@@ -592,12 +614,12 @@ describe('field-outcomes-sequence', () => {
       await check(
         'intake/field-outcomes',
         'lead-and-operator',
-        [lowSetting, fc.array(event, { minLength: STEPS, maxLength: STEPS })],
-        async (low, events) => {
+        [lowSetting, opening, fc.array(event, { minLength: STEPS - 2, maxLength: STEPS - 2 })],
+        async (low, opened, events) => {
           const batch = await formedBatch(t, { stageInputs: true })
           const trace: string[] = []
           try {
-            await run(batch, [{ kind: 'settings', low }, ...events], trace)
+            await run(batch, [{ kind: 'settings', low }, ...opened, ...events], trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
           }

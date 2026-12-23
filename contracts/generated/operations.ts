@@ -378,6 +378,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/batches/{id}/field-questions",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "FieldQuestions"
+    }
+  ],
+  [
     "GET /api/v1/batches/{id}/processing/images",
     {
       "timeoutMs": 10000,

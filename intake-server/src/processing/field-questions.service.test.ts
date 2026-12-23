@@ -10,10 +10,13 @@ import {
   captureLot,
   captureSnapshot,
   examineFacts,
+  examineIdentity,
   processingJob,
   processingSnapshot,
 } from '@invimport/contracts/testing'
-import { questionsOf, withFieldQuestions } from './field-questions.service.ts'
+import { MAX_FIELD_QUESTIONS_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
+import { RESULT_PROJECTION_BYTES, sealed } from './model.ts'
+import { batchFieldQuestions, questionsOf } from './field-questions.service.ts'
 
 const SETTINGS: AgentDecisionSettingsDto = {
   low_confidence: 'provisional',
@@ -21,8 +24,8 @@ const SETTINGS: AgentDecisionSettingsDto = {
 }
 const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
 
-/** A `/7` batch whose one agent lot Examine counted at 50, Low, with question material. */
-function lowBatch(lot: object = {}, figures?: QuestionFigureDto[]) {
+/** A `/7` batch with one agent lot, whose one Examine record is `record`: Low at 50 by default. */
+function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: object) {
   const capture = captureSnapshot({
     revision: '2',
     lots: [captureLot({ origin: 'agent', revision: '2', estimated_quantity: '50', ...lot })],
@@ -47,7 +50,7 @@ function lowBatch(lot: object = {}, figures?: QuestionFigureDto[]) {
           {
             id: testId('4', 1),
             message_id: testId('4', 2),
-            value: facts,
+            value: (record ?? facts) as typeof facts,
             currentness: { state: 'current' },
           },
         ],
@@ -110,13 +113,71 @@ describe('field questions service', () => {
     assert.strictEqual(unread.figures, undefined)
   })
 
-  test('a batch without Match’s pipeline is read as it is, with no settings read', async () => {
+  test('no records within the result budget ask more than the read’s own limit holds', () => {
+    const wide = '€'.repeat(500)
+    const ask = (prompt: string) => ({ prompt, free_text: true })
+    const low = (value: unknown, prompt: string, others: unknown[] = []): object => ({
+      value,
+      confidence: 'low',
+      sources: [photo],
+      question: ask(prompt),
+      ...(others.length
+        ? {
+            alternatives: others.map((other) => ({
+              value: other,
+              confidence: 'low',
+              sources: [photo],
+            })),
+          }
+        : {}),
+    })
+    const facts = (prompt: string, others: boolean) =>
+      examineFacts({
+        quantity: { ...low('50', prompt, others ? ['6', '7', '8'] : []), basis: 'Seen.' },
+        packaging: low({ kind: 'Reel', seal: 'sealed' }, prompt),
+        date_code: low('2318', prompt, others ? ['2319', '2320', '2321'] : []),
+        condition: low('new', prompt, others ? ['used'] : []),
+      } as Parameters<typeof examineFacts>[0])
+    const identity = (prompt: string, candidates: number, reason?: string) =>
+      examineIdentity({
+        candidates: Array.from({ length: candidates }, (_, index) => ({
+          mpn: `A${index}`,
+          manufacturer: `B${index}`,
+          confidence: 'low',
+          sources: [photo],
+          ...(reason ? { reason } : {}),
+        })),
+        questions: { mpn: ask(prompt), manufacturer: ask(prompt) },
+      })
+    // The shapes that ask the most for the bytes they are charged: short records with every field
+    // asked, prompts at their limit (a question shows its prompt twice) and many candidates.
+    const shapes = {
+      'short facts': [facts('?', false), 4],
+      'facts with alternatives': [facts('?', true), 4],
+      'facts with long prompts': [facts(wide, false), 4],
+      'a short identity': [identity('?', 1), 2],
+      'an identity with candidates': [identity('?', 8), 2],
+      'an identity with reasons': [identity(wide, 8, wide.slice(0, 160)), 2],
+    } as const
+    for (const [name, [record, asks]] of Object.entries(shapes)) {
+      const { capture, processing, match } = lowBatch({}, undefined, record)
+      const questions = questionsOf(capture, processing, match, SETTINGS)
+      assert.strictEqual(questions.length, asks, name)
+      const charged = sealed(record).bytes.length + RESULT_PROJECTION_BYTES
+      const perByte = Buffer.byteLength(JSON.stringify(questions)) / charged
+      // Half the limit, so figures and the envelope have the other half.
+      assert.isBelow(
+        perByte * SESSION_RESULT_BUDGET_BYTES,
+        MAX_FIELD_QUESTIONS_BYTES / 2,
+        `${name} asks ${perByte.toFixed(2)} bytes for each charged`,
+      )
+    }
+  })
+
+  test('a batch without Match’s pipeline asks nothing, with no settings read', async () => {
     const { capture, processing } = lowBatch()
     const earlier = { ...processing, pipeline: undefined }
     const unused = {} as never
-    assert.strictEqual(
-      await withFieldQuestions(unused, unused, capture, earlier, undefined),
-      earlier,
-    )
+    assert.deepEqual(await batchFieldQuestions(unused, unused, capture, earlier, undefined), [])
   })
 })

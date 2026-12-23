@@ -1,4 +1,4 @@
-// The field question schemas live in `processing.ts`, beside the Processing snapshot that carries them.
+// The field question schemas live in `processing.ts`, beside the question step and figure they use.
 export {
   ANSWERED_FIELDS,
   ASKING_FIELDS,
@@ -9,8 +9,10 @@ export {
   FIELD_QUESTION_READ_AS_MAX_ENTRIES,
   FieldQuestion,
   FieldQuestionChanged,
+  FieldQuestions,
   type AskingField,
   type FieldAnswerDto,
   type FieldQuestionChangedDto,
   type FieldQuestionDto,
+  type FieldQuestionsDto,
 } from './processing.ts'

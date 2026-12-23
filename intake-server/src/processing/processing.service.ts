@@ -11,7 +11,7 @@ import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { startProcessing, cancelProcessing, answerQuestion } from './jobs/jobs.service.ts'
 import { processingActivity, processingSnapshot } from './read.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { matchFor, withFieldQuestions } from './field-questions.service.ts'
+import { fieldQuestionsRead } from './field-questions.service.ts'
 
 export function processingService(pool: Pool, config: ProcessingConfig, lockCapture: LockCapture) {
   return {
@@ -34,15 +34,19 @@ export function processingService(pool: Pool, config: ProcessingConfig, lockCapt
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         await prepareMediaTransaction(client)
         const capture = await captureInTransaction(client, config, batchId)
-        const processing = await processingSnapshot(client, config, capture.snapshot, {
+        return processingSnapshot(client, config, capture.snapshot, {
           startFresh: sessions,
           sessions,
         })
-        if (!sessions) {
-          return processing
-        }
-        const match = await matchFor(client, config, capture.snapshot, processing)
-        return withFieldQuestions(client, config, capture.snapshot, processing, match)
+      })
+    },
+
+    async fieldQuestions(batchId: string) {
+      return transaction(pool, async (client) => {
+        await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        await prepareMediaTransaction(client)
+        const capture = await captureInTransaction(client, config, batchId)
+        return fieldQuestionsRead(client, config, capture.snapshot)
       })
     },
 

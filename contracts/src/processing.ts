@@ -1199,12 +1199,21 @@ export const ProcessingSnapshot = object({
   archived: Type.Optional(Type.Boolean()),
   /** Present when the batch follows `/7`'s pipeline, whose Match step replaces Inventory. */
   pipeline: Type.Optional(Type.Literal('match')),
-  /**
-   * Each asked field's question, worked out from the field model on this read; bounded in bytes
-   * by the batch's result budget, which charges every field with question material.
-   */
-  field_questions: Type.Optional(Type.Array(FieldQuestion, { maxItems: 6000 })),
 })
+
+/** A batch's asked fields, at most one question for each asking field of its hundred lots. */
+const MAX_FIELD_QUESTIONS = 100 * ASKING_FIELDS.length
+
+/**
+ * A batch's field questions, in a read of their own: they are worked out each time, so they take no
+ * room from the agents' retained results or the polled Processing snapshot.
+ */
+export const FieldQuestions = object({
+  batch_id: Id,
+  capture_revision: Revision,
+  questions: Type.Array(FieldQuestion, { maxItems: MAX_FIELD_QUESTIONS }),
+})
+export type FieldQuestionsDto = Static<typeof FieldQuestions>
 export const ProcessingReceipt = object({
   batch_id: Id,
   job_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
@@ -1293,6 +1302,7 @@ export const processingSchemas = {
   ProcessingCommandReceipt,
   ProcessingAnswerReceipt,
   FieldQuestion,
+  FieldQuestions,
   FieldAnswer,
   FieldQuestionChanged,
 }

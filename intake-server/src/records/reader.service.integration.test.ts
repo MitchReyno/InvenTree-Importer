@@ -37,7 +37,7 @@ describe('records reader', () => {
       const read = await reader.withProcessing(batchId)
       const record = read.records.records.find((item) => item.key === `stock_item:${led.lot.id}`)
       assert.ok(record, 'no stock record for the LED lot')
-      return { record, questions: read.processing?.field_questions ?? [] }
+      return { record, questions: read.fieldQuestions }
     }
 
     await lowValues(batch, 'provisional')

@@ -2907,6 +2907,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/field-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description FieldQuestions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FieldQuestions"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/processing/images": {
         parameters: {
             query?: never;
@@ -39700,92 +39748,6 @@ export interface components {
             archived?: boolean;
             /** @constant */
             pipeline?: "match";
-            field_questions?: {
-                lot_id: string;
-                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
-                prompt: string;
-                read_as?: string[];
-                step: {
-                    id: string;
-                    prompt: string;
-                    assumption: string;
-                    answer: {
-                        /** @constant */
-                        kind: "choice";
-                        options: {
-                            id: string;
-                            label: string;
-                            detail?: string;
-                        }[];
-                        other: boolean;
-                    } | {
-                        /** @constant */
-                        kind: "number";
-                    } | {
-                        /** @constant */
-                        kind: "text";
-                    };
-                };
-                figures?: {
-                    source: {
-                        /** @constant */
-                        kind: "evidence_page";
-                        evidence_id: string;
-                        version_id: string;
-                        page: number;
-                    };
-                    view: {
-                        region: {
-                            x: number;
-                            y: number;
-                            width: number;
-                            height: number;
-                        };
-                        quarter_turns: number;
-                        straighten_millidegrees: number;
-                    };
-                    marks?: ({
-                        kind: "circle" | "ellipse" | "box" | "highlight";
-                        geometry: {
-                            x: number;
-                            y: number;
-                            width: number;
-                            height: number;
-                        };
-                        label?: string;
-                    } | {
-                        /** @constant */
-                        kind: "arrow";
-                        geometry: {
-                            from: {
-                                x: number;
-                                y: number;
-                            };
-                            to: {
-                                x: number;
-                                y: number;
-                            };
-                        };
-                        label?: string;
-                    } | {
-                        /** @constant */
-                        kind: "label";
-                        at: {
-                            x: number;
-                            y: number;
-                        };
-                        label: string;
-                    })[];
-                    caption: string;
-                    why: string;
-                    state: "ready" | "preparing" | "failed" | "removed";
-                    evidence_label?: string;
-                    document: boolean;
-                    page_width: number;
-                    page_height: number;
-                }[];
-                basis: string;
-            }[];
         };
         ProcessingReceipt: {
             batch_id: string;
@@ -39903,6 +39865,97 @@ export interface components {
                 page_height: number;
             }[];
             basis: string;
+        };
+        FieldQuestions: {
+            batch_id: string;
+            /** Format: int64 */
+            capture_revision: string;
+            questions: {
+                lot_id: string;
+                field: "mpn" | "manufacturer" | "quantity" | "packaging" | "date_code" | "condition";
+                prompt: string;
+                read_as?: string[];
+                step: {
+                    id: string;
+                    prompt: string;
+                    assumption: string;
+                    answer: {
+                        /** @constant */
+                        kind: "choice";
+                        options: {
+                            id: string;
+                            label: string;
+                            detail?: string;
+                        }[];
+                        other: boolean;
+                    } | {
+                        /** @constant */
+                        kind: "number";
+                    } | {
+                        /** @constant */
+                        kind: "text";
+                    };
+                };
+                figures?: {
+                    source: {
+                        /** @constant */
+                        kind: "evidence_page";
+                        evidence_id: string;
+                        version_id: string;
+                        page: number;
+                    };
+                    view: {
+                        region: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        quarter_turns: number;
+                        straighten_millidegrees: number;
+                    };
+                    marks?: ({
+                        kind: "circle" | "ellipse" | "box" | "highlight";
+                        geometry: {
+                            x: number;
+                            y: number;
+                            width: number;
+                            height: number;
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "arrow";
+                        geometry: {
+                            from: {
+                                x: number;
+                                y: number;
+                            };
+                            to: {
+                                x: number;
+                                y: number;
+                            };
+                        };
+                        label?: string;
+                    } | {
+                        /** @constant */
+                        kind: "label";
+                        at: {
+                            x: number;
+                            y: number;
+                        };
+                        label: string;
+                    })[];
+                    caption: string;
+                    why: string;
+                    state: "ready" | "preparing" | "failed" | "removed";
+                    evidence_label?: string;
+                    document: boolean;
+                    page_width: number;
+                    page_height: number;
+                }[];
+                basis: string;
+            }[];
         };
         FieldAnswer: {
             lot_id: string;
@@ -84652,6 +84705,7 @@ export type ProcessingReceiptV2 = components['schemas']['ProcessingReceiptV2']
 export type ProcessingCommandReceipt = components['schemas']['ProcessingCommandReceipt']
 export type ProcessingAnswerReceipt = components['schemas']['ProcessingAnswerReceipt']
 export type FieldQuestion = components['schemas']['FieldQuestion']
+export type FieldQuestions = components['schemas']['FieldQuestions']
 export type FieldAnswer = components['schemas']['FieldAnswer']
 export type FieldQuestionChanged = components['schemas']['FieldQuestionChanged']
 export type OperatorIssueSeverity = components['schemas']['OperatorIssueSeverity']

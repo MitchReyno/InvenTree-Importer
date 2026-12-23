@@ -4,6 +4,7 @@ import {
   type BatchRecordsDto,
   type ManualWorkspaceDto,
   type OperatorReviewDto,
+  type FieldQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { projectAttention } from '#/attention/projection.ts'
@@ -593,15 +594,16 @@ describe('projection', () => {
       },
       basis: digest,
     })
-    const withFields = {
-      ...processing,
-      jobs: [],
-      field_questions: [asked(lot(2), 'quantity'), asked(lot(2), 'packaging')],
-    } as unknown as ProcessingSnapshotDto
+    const idle = { ...processing, jobs: [] } as unknown as ProcessingSnapshotDto
+    const fieldQuestions = [
+      asked(lot(2), 'quantity'),
+      asked(lot(2), 'packaging'),
+    ] as unknown as FieldQuestionDto[]
 
     const read = projectAttention({
       batchId: batch,
-      processing: withFields,
+      processing: idle,
+      fieldQuestions,
       review,
       manual,
       records,
@@ -626,7 +628,8 @@ describe('projection', () => {
 
     const answered = projectAttention({
       batchId: batch,
-      processing: { ...withFields, field_questions: [] },
+      processing: idle,
+      fieldQuestions: [],
       review,
       manual,
       records,

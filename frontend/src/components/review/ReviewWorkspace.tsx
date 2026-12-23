@@ -22,6 +22,7 @@ import type {
   MediaSnapshotDto,
   OperatorReviewDto,
   ProcessingAnswerDto,
+  FieldQuestionDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
@@ -61,6 +62,7 @@ interface Props {
   mediaUnavailable?: boolean
   mediaLoading?: boolean
   processing?: ProcessingSnapshotDto
+  fieldQuestions?: readonly FieldQuestionDto[]
   /** Drawn from restored snapshots before Capture's read lands; commands are already disabled. */
   displayOnly?: boolean
   /** Why commands wait for a read still landing; they then stay focusable and say so quietly. */
@@ -182,6 +184,7 @@ export function ReviewWorkspace({
   mediaUnavailable,
   mediaLoading,
   processing,
+  fieldQuestions,
   displayOnly = false,
   waitReason,
   selected,
@@ -220,7 +223,7 @@ export function ReviewWorkspace({
   const retired = retiredLotIds(operatorReview, batch)
   const activeLotIds = batch.lots.filter((lot) => !retired.has(lot.id)).map((lot) => lot.id)
   const openQuestions = openQuestionsByLot(processing, batch)
-  const questioned = questionedLotIds(processing, batch)
+  const questioned = questionedLotIds(processing, batch, fieldQuestions)
   const agentLines = processing ? subjectStatuses(processing) : new Map<string, LotStatus>()
   const visibleIds = visibleQueueLotIds(batch, operatorReview, route.filter, questioned)
   const focused = route.lotId && activeLotIds.includes(route.lotId) ? route.lotId : null

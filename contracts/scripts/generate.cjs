@@ -453,6 +453,9 @@ async function main() {
         get: get('ProcessingSnapshot', CAPTURE_TIMEOUT_MS),
         post: post('ProcessingStart', 'ProcessingCommandReceipt', '202'),
       },
+      '/api/v1/batches/{id}/field-questions': {
+        get: get('FieldQuestions', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/processing/images': {
         get: get('ProcessingImagesReview', CAPTURE_TIMEOUT_MS),
       },

@@ -19,6 +19,7 @@ import {
   type FillConfirmation,
   type MediaKinds,
   type FieldQuestionDto,
+  type FieldQuestionsDto,
   type LotField,
   type ProcessingQuestionFigureDto,
   type ProcessingSnapshotDto,
@@ -26,6 +27,8 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
 import { fieldAnswerChange } from './field-answer.ts'
+import { MAX_FIELD_QUESTIONS_BYTES } from './limits.ts'
+import { fail } from './model.ts'
 import { processingSnapshot } from './read.service.ts'
 import { selectBatchProposalFigures, selectDoubtfulIdentityBatch } from './proposals.repository.ts'
 import { figureState, type FigureState } from './questions/question-figures.service.ts'
@@ -95,8 +98,8 @@ function shownFigures(fields: readonly LotField[], states: ProposalFigureStates)
   }
 }
 
-/** The Processing read with its field questions, for a batch that follows `/7`'s pipeline. */
-export async function withFieldQuestions(
+/** Every asked field's question in the batch; none for a batch without `/7`'s pipeline. */
+export async function batchFieldQuestions(
   client: Pool | PoolClient,
   binding: CaptureBinding,
   capture: CaptureSnapshotDto,
@@ -104,16 +107,32 @@ export async function withFieldQuestions(
   match: BatchMatchDto | undefined,
   /** Settings the caller already read in this transaction, so both reads use one row. */
   read?: AgentDecisionSettingsDto,
-): Promise<ProcessingSnapshotDto> {
+): Promise<FieldQuestionDto[]> {
   if (processing.pipeline !== 'match' || !match) {
-    return processing
+    return []
   }
   const settings = read ?? (await readAgentSettings(client, binding))
   const figures = await proposalFigureStates(client, capture.id)
-  return {
-    ...processing,
-    field_questions: questionsOf(capture, processing, match, settings, figures),
+  return questionsOf(capture, processing, match, settings, figures)
+}
+
+/** The field-questions read, within its own size limit. */
+export async function fieldQuestionsRead(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+): Promise<FieldQuestionsDto> {
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  const read = {
+    batch_id: capture.id,
+    capture_revision: capture.revision,
+    questions: await batchFieldQuestions(client, config, capture, processing, match),
   }
+  if (Buffer.byteLength(JSON.stringify(read)) > MAX_FIELD_QUESTIONS_BYTES) {
+    fail('processing_capacity')
+  }
+  return read
 }
 
 /**

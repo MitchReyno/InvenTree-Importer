@@ -164,32 +164,5 @@ export function fieldQuestions(
   })
 }
 
-/**
- * The batch budget's allowance for one field's question in the Processing snapshot: at least the
- * largest question `fieldQuestions` can serialize (both prompts, six options and eight `read_as`
- * entries at their limits, the assumption and the basis), with every unit three UTF-8 bytes.
- * Figures are charged on their own.
- */
-export const FIELD_QUESTION_PROJECTION_BYTES = 10 * 1024 + 512
-
-/** How many fields an Examine record gives question material for, each charged an allowance. */
-export function questionMaterialCount(value: unknown): number {
-  if (typeof value !== 'object' || value === null) {
-    return 0
-  }
-  const record = value as Record<string, unknown>
-  if (record.schema_version === 'examine-identity/2') {
-    const questions = record.questions
-    return typeof questions === 'object' && questions !== null ? Object.keys(questions).length : 0
-  }
-  if (record.schema_version === 'examine-facts/1') {
-    return MATERIAL_FACTS.filter((field) => {
-      const fact = record[field]
-      return typeof fact === 'object' && fact !== null && 'question' in fact
-    }).length
-  }
-  return 0
-}
-
-/** The facts that can carry question material, as `questionMaterialCount` and its SQL count it. */
+/** The facts that can carry question material. */
 export const MATERIAL_FACTS = ['quantity', 'packaging', 'date_code', 'condition'] as const

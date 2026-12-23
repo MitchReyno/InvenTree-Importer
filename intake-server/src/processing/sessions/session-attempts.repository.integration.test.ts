@@ -1,6 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
-import { FIELD_QUESTION_PROJECTION_BYTES } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
@@ -11,7 +10,7 @@ import { selectBatchResultBytes } from './session-attempts.repository.ts'
 useSystemClock()
 
 describe('the batch’s retained result bytes', () => {
-  test('a record is charged its bytes and an allowance for each field it gives question material for', async (t) => {
+  test('a record is charged its bytes and one allowance, whatever question material it gives', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
@@ -47,10 +46,9 @@ describe('the batch’s retained result bytes', () => {
       assert.strictEqual(published.ok, true, JSON.stringify(published))
       return (await retained()) - before - (await recordBytes(published.id))
     }
-    const allowance = (fields: number) =>
-      BigInt(RESULT_PROJECTION_BYTES + fields * FIELD_QUESTION_PROJECTION_BYTES)
+    // Field questions have a read of their own, so they take none of the snapshot's room.
+    const allowance = BigInt(RESULT_PROJECTION_BYTES)
 
-    // The quantity and condition ask; the date code has no material and is charged nothing more.
     const facts = await charged({
       schema_version: 'examine-facts/1',
       subject_id: lot.id,
@@ -67,9 +65,8 @@ describe('the batch’s retained result bytes', () => {
       condition: { determined: false, why: 'The reel is wrapped.', question: ask('New or used?') },
       date_code: { value: '2318', confidence: 'high', sources: [reading] },
     })
-    assert.strictEqual(facts, allowance(2))
+    assert.strictEqual(facts, allowance)
 
-    // Each identity field with material, determined or not.
     const identity = await charged({
       schema_version: 'examine-identity/2',
       subject_id: lot.id,
@@ -84,6 +81,6 @@ describe('the batch’s retained result bytes', () => {
         manufacturer: ask('Who made these LEDs?'),
       },
     })
-    assert.strictEqual(identity, allowance(2))
+    assert.strictEqual(identity, allowance)
   })
 })

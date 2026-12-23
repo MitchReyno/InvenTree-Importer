@@ -639,6 +639,8 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 
 ### PR-B task 3: field questions on the Processing snapshot
 
+**Moved off the snapshot on 2026-12-23** (DF-13); the working-out below is unchanged.
+
 - `ProcessingSnapshot` gains optional `field_questions`, as D5 says ("Field questions add to the Processing snapshot"). The `FieldQuestion` schemas moved into `processing.ts`, beside the snapshot, since `field-questions.ts` imports from `processing.ts` and a cycle would leave the TypeBox values undefined at load; `field-questions.ts` re-exports them.
 - `processing/field-questions.service.ts` works them out for each active lot over the read's capture, Processing and Match, with the settings read once. `processingService.read` adds them when it reads sessions, and the records reader's `withProcessing` read (attention's) adds them over the Match read it already makes. Fill confirmations and media kinds are not read: in the model they change only Research's parameter fields, which never ask.
 - The array is bounded at 6000 (six fields for a thousand lots); the byte budget charged at publish is the real limit (task 3.2).
@@ -651,6 +653,8 @@ PR-A merged as `ccd7462f8` (#1134). PR-B starts on `feat/bi-071-decide-fields-fr
 - The attention route and the header's import part need Changes' grants, which the formed-batch fixture lacks, so the integration test reads the records reader's `withProcessing` read and the header's Processing part; `projectAttention` is covered by a unit test.
 
 ### PR-B task 3: the field-question charge
+
+**Replaced on 2026-12-23** by a read of their own (DF-13, option b); see "PR-B task 3: field questions in their own read".
 
 - `FIELD_QUESTION_PROJECTION_BYTES` is 10.5 KiB: the largest question `fieldQuestions` can serialize is 10,236 bytes (both 500-unit prompts, six options with 80- and 160-unit texts, eight 80-unit `read_as` entries, the assumption, the basis), at three bytes a unit. To get there, `clipText` now turns control characters into spaces and lone surrogates into U+FFFD, so no unit serializes to more than three bytes, and the assumption names the value clipped to a label's 80 units instead of 2048.
 - `questionMaterialCount` (contracts) and the SQL in `selectBatchResultBytes` count the same fields: the four material facts with `question`, and each key of an identity's `questions`. `requireRoom` charges the new record's count.
@@ -891,9 +895,17 @@ A read-only audit compared each case listed in tasks 3.2 and 3.3 with the tests.
   - Mutations caught: RecordsStage dropping the basis, and the basis put on the draft edit too.
   - Batch's one-line spread of `field_basis` into the request has no test of its own.
 
-## Open items
+### PR-B task 3: field questions in their own read
 
-- DF-13, the field-question charge's cap (see "PR-B task 3: the field-question charge"): waiting for Mitch.
+- **Decision (Mitch, 2026-12-23): DF-13 option (b), in PR-B.** Field questions leave the Processing snapshot for `GET /batches/:id/field-questions`, and the charge for question material and figures is removed. A 40-lot batch with a doubtful field on every lot no longer stops Examine.
+- **Why no charge is needed.** A question's text all comes from a retained record, whose bytes the 384 KiB budget already counts. `MAX_FIELD_QUESTIONS_BYTES` (4 MiB) is a guard; a unit test takes the record shapes that ask the most for their bytes and checks each stays under half of it at a full budget.
+- **Removed:** `FIELD_QUESTION_PROJECTION_BYTES`, `questionMaterialCount`, `ProcessingSnapshot.field_questions`, and the two additions to `selectBatchResultBytes`. The Processing read no longer reads Match or the settings, so it is as cheap as before this change.
+- **Server readers.** `batchFieldQuestions` is the one source: the new read, attention (through the records reader's `fieldQuestions`) and the header's count. The answer route and the `field_basis` check still work a lot's questions out again under the lock.
+- **Frontend.** `useFieldQuestions` reads only while demanded: Review and Processing › Examine for a `/7` batch, and Records while the selected record has an asked field. Its key sits under the batch's Processing key, as Match's does, so live hints, polls and the re-read after `field_question_changed` reach it.
+- **Impact check.** Searched `field_questions`, `withFieldQuestions`, `questionMaterialCount` and `FIELD_QUESTION_PROJECTION_BYTES` over the source and tests: every match is changed or removed. A tab restored from session storage shows no field questions until the read lands.
+- **The sequence test's generator.** Its coverage check failed twice while this was checked: no answer had taken effect. The invariants held throughout, and logging each empty answer showed the lot had nothing doubtful yet or the operator's quantity. A run now opens with doubtful facts and an answer to them, and an answer whose lot asks nothing goes to the other lot.
+
+## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
 

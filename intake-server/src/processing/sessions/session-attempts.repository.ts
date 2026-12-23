@@ -1,8 +1,4 @@
-import {
-  FIELD_QUESTION_PROJECTION_BYTES,
-  MATERIAL_FACTS,
-  MAX_ANSWER_SUMMARY_BYTES,
-} from '@invimport/contracts'
+import { MAX_ANSWER_SUMMARY_BYTES } from '@invimport/contracts'
 import { and, asc, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -142,23 +138,8 @@ export function selectBatchResultBytes(client: PoolClient, principalBatchId: str
       + COALESCE((SELECT sum(octet_length(q.spec_bytes)+${RESULT_PROJECTION_BYTES}+${MAX_ANSWER_SUMMARY_BYTES}) FROM public.processing_question q
         WHERE q.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
-        WHERE f.batch_id=$1),0)
-      + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_proposal_figure f
-        WHERE f.batch_id=$1),0)
-      + COALESCE((SELECT count(*)*${FIELD_QUESTION_PROJECTION_BYTES} FROM public.processing_proposal p
-        JOIN public.processing_attempt a ON a.id=p.attempt_id
-        CROSS JOIN LATERAL (SELECT convert_from(p.value_bytes, 'UTF8')::jsonb AS v) j
-        CROSS JOIN LATERAL jsonb_each(CASE
-          WHEN j.v->>'schema_version'='examine-facts/1' THEN j.v - 'schema_version'
-          WHEN j.v->>'schema_version'='examine-identity/2' AND jsonb_typeof(j.v->'questions')='object'
-            THEN j.v->'questions'
-          ELSE '{}'::jsonb END) f
-        WHERE a.batch_id=$1 AND (
-          (j.v->>'schema_version'='examine-identity/2')
-          OR (f.key = ANY($2::text[]) AND jsonb_typeof(f.value)='object' AND f.value ? 'question'))),0)
-      )::text AS bytes`,
-    // Each field with question material, counted as `questionMaterialCount` counts it.
-    [principalBatchId, [...MATERIAL_FACTS]],
+        WHERE f.batch_id=$1),0))::text AS bytes`,
+    [principalBatchId],
   )
 }
 

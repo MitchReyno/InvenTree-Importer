@@ -21,7 +21,7 @@ import { datasheetVersions, fillConfirmations } from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
-import { withFieldQuestions } from '#/processing/field-questions.service.ts'
+import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 
 export interface RecordsReadOptions {
@@ -118,16 +118,16 @@ export function recordsReader(
       // The stage counts, live lots and Match work count from this transaction alone, so a row's
       // parts agree.
       // Attention counts field questions beside the agents' own; Records alone needs none.
-      const asked =
+      const fieldQuestions =
         requireProcessing && processing
-          ? await withFieldQuestions(client, binding, snapshot, processing, match, settings)
-          : processing
+          ? await batchFieldQuestions(client, binding, snapshot, processing, match, settings)
+          : []
       const live = liveLotIds(snapshot)
       const jobs = processing ? activeSubjectJobs(processing.jobs, retiredLotIds(snapshot)) : []
       const stageWork = processing
         ? {
             lots: live.size,
-            steps: countStageWork(jobs, live, asked?.field_questions?.length),
+            steps: countStageWork(jobs, live, fieldQuestions.length),
           }
         : undefined
       const matchWork =
@@ -144,7 +144,7 @@ export function recordsReader(
               snapshot.archived,
             )
           : undefined
-      return { records, processing: asked, match, matchWork, stageWork }
+      return { records, processing, fieldQuestions, match, matchWork, stageWork }
     })
 
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>

@@ -1,10 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
-  FIELD_QUESTION_PROJECTION_BYTES,
   lotStockSelections,
   validate,
   type FieldQuestionDto,
+  type FieldQuestionsDto,
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -29,9 +29,8 @@ import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
-import { MAX_PROCESSING_SNAPSHOT_BYTES, SESSION_RESULT_BUDGET_BYTES } from './limits.ts'
 import { processingActivity } from './read.service.ts'
-import { FIGURE_PROJECTION_BYTES, RESULT_PROJECTION_BYTES } from './model.ts'
+import { RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
 
@@ -44,8 +43,8 @@ describe('field questions', () => {
       batch.fixture.config,
       lockCaptureForEdit,
     )
-    const read = await processing.read(batch.batchId)
-    return (read.field_questions ?? []).filter((question) => question.lot_id === lotId)
+    const read = await processing.fieldQuestions(batch.batchId)
+    return read.questions.filter((question) => question.lot_id === lotId)
   }
 
   /** The lot's asked fields as attention reads them, and the Examine step's question counts. */
@@ -65,9 +64,7 @@ describe('field questions', () => {
     })
     const steps = header.batchSteps.find((entry) => entry.batch_id === batch.batchId)!
     return {
-      asked: (read.processing?.field_questions ?? []).filter(
-        (question) => question.lot_id === lotId,
-      ).length,
+      asked: read.fieldQuestions.filter((question) => question.lot_id === lotId).length,
       examine: read.stageWork!.steps.examine.questions,
       header: steps.steps.examine.questions,
     }
@@ -134,58 +131,48 @@ describe('field questions', () => {
     assert.deepEqual(await openCounts(batch, led.lot.id), before)
   })
 
-  test('each field with question material is charged to the batch, so publishing stops before the snapshot overflows', async (t) => {
+  test('question material takes no room from the batch’s results, and is served by its own read', async (t) => {
     const batch = await formedBatch(t, { stageInputs: true })
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
-    const retained = async () =>
-      BigInt(
-        (await transaction(fixture.api.pool, (client) => batchResultBytes(client, batch.batchId)))
-          .rows[0].bytes,
-      )
     const doubtful = (value: unknown, text: string) => ({
       value,
       confidence: 'low',
       sources: [led.reading],
       question: { prompt: `Is it ${text}?`, free_text: true },
     })
-    const record = (n: number) => ({
-      proposal: {
-        ...facts(led, estimate(led, `${n + 1}`, 'low')).proposal,
-        packaging: doubtful({ kind: 'reel', seal: 'sealed' }, 'a sealed reel'),
-        date_code: doubtful('2318', '2318'),
-        condition: doubtful('new', 'new'),
-      },
-    })
-
-    const before = await retained()
-    const first = await result(session.propose(lead, record(0)))
-    assert.strictEqual(first.ok, true, JSON.stringify(first))
-    // Four fields with material: four allowances beyond the record's own bytes.
-    assert.isAtLeast(Number((await retained()) - before), 4 * FIELD_QUESTION_PROJECTION_BYTES)
-
-    let refused = -1
-    for (let n = 1; n < 20; n += 1) {
-      const next = await result(session.propose(lead, record(n)))
-      if (!next.ok) {
-        assert.strictEqual(next.error, 'capacity_reached')
-        refused = n
-        break
-      }
+    // Sixty-four fields with material: far more than their largest questions would leave room for.
+    for (let n = 0; n < 16; n += 1) {
+      const published = await result(
+        session.propose(lead, {
+          proposal: {
+            ...facts(led, estimate(led, `${n + 1}`, 'low')).proposal,
+            packaging: doubtful({ kind: 'reel', seal: 'sealed' }, 'a sealed reel'),
+            date_code: doubtful('2318', '2318'),
+            condition: doubtful('new', 'new'),
+          },
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
     }
-    // The records alone are small; their field questions fill the budget.
-    assert.isAbove(refused, 0)
-    assert.isBelow(
-      refused,
-      Math.ceil(SESSION_RESULT_BUDGET_BYTES / (4 * FIELD_QUESTION_PROJECTION_BYTES)),
-    )
-    const read = await processingService(fixture.api.pool, fixture.config, lockCaptureForEdit).read(
-      batch.batchId,
-    )
-    validate('ProcessingSnapshot', read)
-    assert.isAtMost(Buffer.byteLength(JSON.stringify(read)), MAX_PROCESSING_SNAPSHOT_BYTES)
+
+    const served = await fixture.http(`/batches/${batch.batchId}/field-questions`)
+    assert.strictEqual(served.status, 200, JSON.stringify(served.value))
+    validate('FieldQuestions', served.value)
+    const read = served.value as FieldQuestionsDto
+    assert.strictEqual(read.capture_revision, (await snapshotOf(fixture, batch.batchId)).revision)
+    // Only the newest record asks.
+    assert.deepEqual(read.questions.map((question) => question.field).sort(), [
+      'condition',
+      'date_code',
+      'packaging',
+      'quantity',
+    ])
+    const snapshot = await fixture.http(`/batches/${batch.batchId}/processing`)
+    assert.strictEqual(snapshot.status, 200)
+    assert.notProperty(snapshot.value, 'field_questions')
   })
 
   test('an answer shown with the current basis is the operator’s value; an old one is refused with the questions as they are', async (t) => {
@@ -690,12 +677,7 @@ describe('field questions', () => {
     )
     assert.strictEqual(
       BigInt(after.rows[0].bytes) - BigInt(before.rows[0].bytes),
-      BigInt(
-        recordBytes.rows[0].bytes +
-          RESULT_PROJECTION_BYTES +
-          FIELD_QUESTION_PROJECTION_BYTES +
-          FIGURE_PROJECTION_BYTES,
-      ),
+      BigInt(recordBytes.rows[0].bytes + RESULT_PROJECTION_BYTES),
     )
 
     // An ask whose only evidence is the photo the question already shows repeats it.

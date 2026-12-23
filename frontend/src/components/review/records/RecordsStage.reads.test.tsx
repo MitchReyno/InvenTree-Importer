@@ -372,13 +372,13 @@ describe('CompanyDecision', () => {
     await waitFor(() => expect(chat).toHaveBeenCalledOnce())
   })
 
-  it('reads a /7 record’s field questions from Processing, even with no agent chat', async () => {
+  it('reads a /7 record’s field questions on their own, without Processing’s snapshot', async () => {
     const user = userEvent.setup()
     const lotId = records.records.find((item) => item.label === 'Carbon film resistor')!.lot_ids[0]
     const processing = {
-      read: vi.fn(async () => ({
-        jobs: [],
-        field_questions: [
+      read: vi.fn(),
+      fieldQuestions: vi.fn(async () => ({
+        questions: [
           {
             lot_id: lotId,
             field: 'quantity',
@@ -419,6 +419,7 @@ describe('CompanyDecision', () => {
     const lines = within(detail).getByRole('list', { name: 'Open questions' })
     expect(await within(lines).findByText('How many resistors are in the bag?')).toBeTruthy()
     expect(within(lines).getByRole('button', { name: 'Answer' })).toBeTruthy()
+    expect(processing.read).not.toHaveBeenCalled()
   })
 
   it('sends an identity answer as the record edit with the question’s basis', async () => {
@@ -447,9 +448,9 @@ describe('CompanyDecision', () => {
     })
 
     const processing = {
-      read: vi.fn(async () => ({
-        jobs: [],
-        field_questions: [question('mpn', 'CF-47B'), question('manufacturer', 'Vishay')],
+      read: vi.fn(),
+      fieldQuestions: vi.fn(async () => ({
+        questions: [question('mpn', 'CF-47B'), question('manufacturer', 'Vishay')],
       })),
       session: vi.fn(),
     } as unknown as ProcessingClient

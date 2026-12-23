@@ -9,7 +9,7 @@ import {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { processingSnapshot, processingSummary } from '#/processing/read.service.ts'
-import { withFieldQuestions } from '#/processing/field-questions.service.ts'
+import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
 import { unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
@@ -30,8 +30,7 @@ async function fieldQuestionCount(
     return 0
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const asked = await withFieldQuestions(client, config, capture, processing, match)
-  return asked.field_questions?.length ?? 0
+  return (await batchFieldQuestions(client, config, capture, processing, match)).length
 }
 
 /** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
