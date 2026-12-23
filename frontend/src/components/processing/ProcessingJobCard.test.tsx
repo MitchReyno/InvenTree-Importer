@@ -6,6 +6,15 @@ import type {
   ProcessingJobDto,
   ProcessingQuestionV2Dto,
 } from '@invimport/contracts'
+import {
+  captureLot,
+  captureNote,
+  captureSnapshot,
+  processingJob,
+  processingSnapshot,
+  TEST_IDS,
+  testId,
+} from '@invimport/contracts/testing'
 import { ProcessingJobCard } from './ProcessingJobCard'
 
 const batch = { lots: [{ id: 'l1', label: 'Reels' }], parts: [] } as unknown as CaptureSnapshotDto
@@ -31,7 +40,7 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
   expect(screen.getByRole('heading', { name: 'Reels · research' })).toBeInTheDocument()
 })
 
-it('labels stale and provisional candidates', () => {
+it('labels stale candidates, and those with a question open', () => {
   const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
 
   const proposal = (id: string, summary: string, currentness: unknown) => ({
@@ -57,8 +66,8 @@ it('labels stale and provisional candidates', () => {
     />,
   )
   expect(screen.getByText('Stale · you corrected what it relied on')).toBeVisible()
-  expect(screen.getByText('Provisional · a question is open')).toBeVisible()
-  expect(screen.getAllByText(/Stale|Provisional/)).toHaveLength(2)
+  expect(screen.getByText('Question open')).toBeVisible()
+  expect(screen.getAllByText(/Stale|Question open/)).toHaveLength(2)
 })
 
 it('tells a lot’s facts record from its identity candidates', () => {
@@ -268,5 +277,66 @@ it.each([
     )
     expect(screen.getByText(line)).toBeVisible()
     expect(screen.getByText(word, { selector: 'span' })).toBeVisible()
+  },
+)
+
+it.each([
+  // The attachment's upload, preparation and choice publish three more events.
+  [
+    'unsupported_processing_input',
+    '9',
+    /waits until that attachment is set to Not chosen in Review/,
+  ],
+  [
+    'retained_evidence_required',
+    '6',
+    /add a photo in Capture and choose this lot under “This evidence supports”.* “Write a note” also works, but that note counts for every lot/,
+  ],
+] as const)(
+  'tells the operator what keeps a waiting lot from a session: %s',
+  (code, sequence, advice) => {
+    const part = {
+      id: testId('3', 1),
+      label: 'Crystal',
+      revision: '1',
+      choice: { mode: 'unset' as const },
+    }
+    const lot = captureLot({ part_subject_id: part.id })
+    // The batch, its Part and its lot, then Check again, its settlement and the decision that queues
+    // the lot, with the empty notes Capture writes for the batch and the lot.
+    const capture = captureSnapshot({
+      revision: '3',
+      parts: [part],
+      lots: [lot],
+      notes: [captureNote(), captureNote({ id: testId('3', 2), subject_id: lot.id })],
+      cursor: { stream_id: TEST_IDS.stream, sequence },
+    })
+    const { jobs } = processingSnapshot(capture, {
+      jobs: [
+        processingJob({
+          id: testId('9', 1),
+          stage: 'images',
+          state: 'unclaimed',
+          blocked_code: code,
+        }),
+        processingJob({ state: 'unclaimed', blocked_code: code }),
+      ],
+      pipeline: 'match',
+    })
+    for (const job of jobs) {
+      const { unmount } = render(
+        <ProcessingJobCard
+          job={job}
+          batch={capture}
+          disabled={false}
+          cancel={vi.fn()}
+          chooseQuestion={vi.fn()}
+        />,
+      )
+      expect(screen.getByRole('heading', { name: `Packet A · ${job.stage}` })).toBeVisible()
+      expect(screen.getByText('Waiting for a session.')).toBeVisible()
+      expect(screen.getByRole('status')).toHaveTextContent(advice)
+      unmount()
+    }
   },
 )

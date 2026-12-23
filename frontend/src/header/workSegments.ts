@@ -39,6 +39,8 @@ export type MatchStageCounts = MatchWorkDto['examine']
  */
 export type BatchCounts = {
   paused: boolean
+  /** The batch is archived, so Resume waits for it to be restored. */
+  archived?: true
   lots: number
   steps: Record<Stage, StageCounts>
   match?: MatchWorkDto
@@ -219,7 +221,7 @@ export function mostPressing(states: WorkState[]): WorkState | undefined {
   return PRESSING.find((state) => states.includes(state))
 }
 
-/** A Processing job's state, counting a held slot as working. */
+/** A Processing job's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
   // A parked job waits for Match or its group's continuation, not for the operator.
   if (item.kind === 'processing' && item.parked) {
@@ -230,12 +232,7 @@ export function jobState(item: WorkItem): WorkState {
     return 'failed'
   }
 
-  return workState(item.state, { occupiesLane: item.kind === 'processing' && item.occupies_lane })
-}
-
-/** Whether a job holds its slot although its logical state has stopped working. */
-export function slotHeld(item: WorkItem) {
-  return item.kind === 'processing' && item.occupies_lane && workState(item.state) !== 'working'
+  return workState(item.state)
 }
 
 function plural(count: number, noun: string) {
@@ -269,8 +266,7 @@ export function batchStepCounts(
     return undefined
   }
   if (attention?.batch_id === batch) {
-    const { paused, lots, steps, match_work: match } = attention.processing
-    return { paused, lots, steps, ...(match ? { match } : {}) }
+    return countsOf(attention.processing)
   }
 
   const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
@@ -278,12 +274,18 @@ export function batchStepCounts(
     return undefined
   }
 
-  return {
-    paused: entry.paused,
-    lots: entry.lots,
-    steps: entry.steps,
-    ...(entry.match_work ? { match: entry.match_work } : {}),
-  }
+  return countsOf(entry)
+}
+
+type CountedRead = Pick<
+  BatchAttentionDto['processing'],
+  'paused' | 'batch_archived' | 'lots' | 'steps' | 'match_work'
+>
+
+/** The counts both reads give a batch, by the same fields. */
+function countsOf(read: CountedRead): BatchCounts {
+  const { paused, batch_archived: archived, lots, steps, match_work: match } = read
+  return { paused, lots, steps, ...(archived ? { archived } : {}), ...(match ? { match } : {}) }
 }
 
 /**
@@ -557,7 +559,6 @@ export function stageSearching(stage: Stage, counts: BatchCounts | undefined) {
   return ownMatch(stage, counts)?.searching ?? 0
 }
 
-/** The questions a batch's heading counts: its agents' and, for a Match batch, Match's. */
 /** Every open question, agents' and Match's, for the batch heading's count. */
 export function batchQuestions(counts: BatchCounts) {
   const agents = PLANNED.reduce((total, stage) => total + counts.steps[stage].questions, 0)
@@ -572,15 +573,52 @@ const ACTIVE: ReadonlySet<WorkState> = new Set([
   'queued',
 ])
 
-/**
- * A counted batch's pill state: its most pressing active row, so the pill and rows share one
- * cause. A batch with no active row reads its listed jobs.
- */
 /** Whether a counted batch has a row with work to show, so its heading carries a pill. */
 export function hasActiveRow(rows: readonly ProgressStep[]) {
   return rows.some((row) => ACTIVE.has(row.state))
 }
 
+/**
+ * The counts with failures set aside, for the chip outside a batch, which claims nothing about
+ * them: a stage's wait or turn then shows instead of the failed job beside it.
+ */
+export function withoutFailures(counts: BatchCounts): BatchCounts {
+  const set = (stage: Stage) => ({ ...counts.steps[stage], failed: 0 })
+
+  return {
+    ...counts,
+    steps: {
+      examine: set('examine'),
+      research: set('research'),
+      images: set('images'),
+      inventory: set('inventory'),
+    },
+  }
+}
+
+/**
+ * Whether a batch's counts have work running or waiting. A pause is not work, and neither is a lot
+ * no one has started: Match counts it as unsettled under Examine, as it does some lots that wait.
+ */
+export function hasWorkUnderWay(steps: BatchCounts['steps'], match: MatchWorkDto | undefined) {
+  const jobs = Object.values(steps).some(
+    (step) => step.running + step.waiting + step.queued + step.questions > 0,
+  )
+  return jobs || (match !== undefined && matchWaits(match))
+}
+
+/** A search, a question or choice for the operator, or a researched lot back with Match. */
+function matchWaits({ examine, research, held, open_questions: asked }: MatchWorkDto) {
+  const searches = [examine, research].some((own) => own.searching + own.unavailable > 0)
+  const choices = held.research.choice + held.images.choice
+
+  return searches || asked + choices + research.unsettled > 0
+}
+
+/**
+ * A counted batch's pill state: its most pressing active row, so the pill and rows share one
+ * cause. A batch with no active row reads its listed jobs.
+ */
 export function countedBatchState(rows: readonly ProgressStep[], jobs: WorkItem[]): WorkState {
   return (
     mostPressing(rows.map((row) => row.state).filter((state) => ACTIVE.has(state))) ??
@@ -764,19 +802,16 @@ const SETTLED = ['ready', 'confirmed', 'finished', 'cancelled', 'superseded', 's
 
 /** A batch's Processing jobs read as one entry; each import run is its own. */
 export function jobGroup(item: WorkItem) {
-  return item.kind === 'processing' ? `processing:${item.batch_id}` : `import:${item.id}`
+  return item.kind === 'processing' ? processingGroup(item.batch_id) : `import:${item.id}`
 }
 
-/** Other entries still under way, apart from the one the indicator names. */
-export function otherOpenJobs(work: WorkItem[], named: WorkItem | undefined) {
-  // A job still holding its slot is under way, whatever its logical state.
-  const open = work
-    .filter(
-      (item) => !SETTLED.includes(item.state) || (item.kind === 'processing' && item.occupies_lane),
-    )
-    .map(jobGroup)
-  const others = new Set(open.filter((group) => !named || group !== jobGroup(named)))
-  return others.size
+export function processingGroup(batchId: string) {
+  return `processing:${batchId}`
+}
+
+/** The entries with a listed job still under way. */
+export function openGroups(work: WorkItem[]) {
+  return work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */

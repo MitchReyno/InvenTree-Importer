@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { MediaEvidenceDto } from './media.ts'
+import type { MediaSnapshotDto } from './media.ts'
 import type { ProcessingRelianceDto } from './processing.ts'
 import {
   citedEntry,
@@ -12,11 +12,17 @@ import {
 
 const id = (n: number) => `3c8f2d51-6e3b-4f9c-8d22-${n.toString(16).padStart(12, '0')}`
 
-const evidence = [
-  { id: id(1), versions: [{ id: id(2), media_type: 'image/jpeg' }] },
-  { id: id(3), versions: [{ id: id(4), media_type: 'application/pdf' }] },
-] as unknown as MediaEvidenceDto[]
-const media = mediaKindsOf(evidence)
+const snapshot = {
+  evidence: [
+    { id: id(1), versions: [{ id: id(2), media_type: 'image/jpeg' }] },
+    { id: id(3), versions: [{ id: id(4), media_type: 'application/pdf' }] },
+  ],
+  removed: [
+    { id: id(11), removed_versions: [{ id: id(12), kind: 'original', media_type: 'image/png' }] },
+    { id: id(13) },
+  ],
+} as unknown as MediaSnapshotDto
+const media = mediaKindsOf(snapshot)
 
 const reliance: ProcessingRelianceDto = {
   fields: ['quantity'],
@@ -31,7 +37,19 @@ const reliance: ProcessingRelianceDto = {
 
 describe('mediaKindsOf', () => {
   test('an image version is a photo and anything else a document', () => {
-    expect(Object.fromEntries(media)).toEqual({ [id(2)]: 'photo', [id(4)]: 'document' })
+    expect(Object.fromEntries(mediaKindsOf({ evidence: snapshot.evidence }))).toEqual({
+      [id(2)]: 'photo',
+      [id(4)]: 'document',
+    })
+  })
+
+  test('a removed photo is still a photo', () => {
+    expect(
+      citedEntry(
+        { kind: 'media_version', evidence_id: id(11), version_id: id(12), sha256: 'c'.repeat(64) },
+        media,
+      ),
+    ).toEqual({ kind: 'photo', evidence_id: id(11), version_id: id(12) })
   })
 })
 
@@ -172,5 +190,14 @@ describe('said', () => {
     const sources = recordSources({ value: 'x', compare: 'exact', entries: [] })
     expect(said(undefined, sources)).toEqual({ sources })
     expect(said('low', sources)).toEqual({ confidence: 'low', sources })
+  })
+
+  test('a value keeps the reason its agent gave', () => {
+    const sources = recordSources({ value: 'x', compare: 'exact', entries: [] })
+    expect(said('low', sources, 'Part of the code is torn off.')).toEqual({
+      confidence: 'low',
+      sources,
+      stated_reason: 'Part of the code is torn off.',
+    })
   })
 })

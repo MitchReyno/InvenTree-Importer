@@ -1,5 +1,6 @@
 import {
   type CaptureSnapshotDto,
+  type ProcessingBlockerDto,
   type ProcessingJobDto,
   type SealedMatchDto,
   type SessionStateDto,
@@ -13,6 +14,7 @@ import {
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 
 /** A generous upper bound for the read-model fields around one proposal or question. */
 export const RESULT_PROJECTION_BYTES = 512
@@ -82,6 +84,8 @@ export interface QueuedLot {
   retry_match: SealedMatchDto | null
   /** The step's instructions saved when the lot was queued; null for none. */
   step_instructions: string | null
+  /** How long it has waited since it was last queued, by the database's clock. */
+  waited_ms: number
 }
 
 /** The stages whose `/7` sessions serve a lot group. */
@@ -193,8 +197,16 @@ export function unseal(bytes: Buffer, digest: Buffer, maxBytes?: number): unknow
 
 const MAX_PROCESSING_HUMAN_NOTES = 1000
 
-function requireNoteCapacity(notes: readonly unknown[]) {
+/** An input takes this many notes; more would fail its contract. */
+export function requireNoteCapacity(notes: readonly unknown[]) {
   if (notes.length > MAX_PROCESSING_HUMAN_NOTES) {
+    fail('processing_input_capacity', 422)
+  }
+}
+
+/** An input holds its media manifest whole, so one over the input's own cap can never be sealed. */
+export function requireMediaRoom(media: RetainedMediaDescriptor) {
+  if (Buffer.byteLength(media.manifest) > MAX_PROCESSING_INPUT_BYTES) {
     fail('processing_input_capacity', 422)
   }
 }
@@ -279,14 +291,16 @@ export function sessionCaptureFields(
   subjectId: string,
   media: RetainedMediaDescriptor,
 ) {
-  const fields = captureInputFields(snapshot, subjectId)
   const decodedMedia = decodeMediaInputs(
     Buffer.from(media.manifest, 'utf8'),
     Buffer.from(media.sha256, 'hex'),
   )
+  // Before any limit: a limit fails the lot, and an attachment only holds it until it is cleared.
   if (decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')) {
     fail('unsupported_processing_input')
   }
+  requireMediaRoom(media)
+  const fields = captureInputFields(snapshot, subjectId)
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
   const subjectScopeMatches = canonical(decodedMedia.subjectIds) === canonical(expectedSubjectIds)
   if (decodedMedia.batchId !== snapshot.id || !subjectScopeMatches) {
@@ -316,4 +330,32 @@ export function sessionCaptureFields(
   }
 
   return { ...fields, notes }
+}
+
+/** What a waiting lot's own inputs can hold it back for, until the operator changes them. */
+const WAITING_INPUT_BLOCKERS = [
+  'unsupported_processing_input',
+  'retained_evidence_required',
+] as const satisfies readonly ProcessingBlockerDto[]
+
+export type WaitingInputBlocker = (typeof WAITING_INPUT_BLOCKERS)[number]
+
+/**
+ * Why no session can take the lot's inputs as they are, or undefined. The claim leaves such a lot
+ * waiting and the Processing read says why. Any other refusal is left to sealing.
+ */
+export function waitingInputBlocker(
+  snapshot: CaptureSnapshotDto,
+  subjectId: string,
+  media: RetainedMediaDescriptor,
+): WaitingInputBlocker | undefined {
+  try {
+    sessionCaptureFields(snapshot, subjectId, media)
+    return undefined
+  } catch (error) {
+    if (!(error instanceof ProcessingError)) {
+      throw error
+    }
+    return WAITING_INPUT_BLOCKERS.find((code) => code === error.code)
+  }
 }

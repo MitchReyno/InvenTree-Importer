@@ -6,7 +6,9 @@ import {
   NativeSessionError,
   retainedCause,
   retainedProviderError,
+  retainedRefusedTool,
   type ProviderErrorDto,
+  type RefusedToolDto,
 } from '#/agents/failures/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
 import { refusalOutcome, TURN_OUTCOMES, type TurnOutcome } from '#/agents/shared-vm/journal.ts'
@@ -17,6 +19,8 @@ export interface TurnEnd {
   outcome: TurnOutcome
   /** The provider's own error kind, reduced to the fixed lists. */
   providerError?: ProviderErrorDto
+  /** What a tool refusal refused, reduced to the fixed lists. */
+  refusedTool?: RefusedToolDto
   /**
    * The specific failure code behind a more general outcome, such as `agent_memory_exhausted`
    * behind `agent_turn_failed`. A sender sends any typed code; a reader keeps a registered one.
@@ -30,13 +34,14 @@ export type TurnEndHop = 'worker' | 'final' | 'probe'
 
 export interface FieldDrop {
   hop: TurnEndHop
-  field: 'provider_error' | 'cause'
+  field: 'provider_error' | 'refused_tool' | 'cause'
   /**
    * `not_accepted`: the envelope carries no such field for this outcome; `no_provider`: the route
    * has no provider to check a provider error against; `not_an_object`: the provider error isn't
-   * an object; `unregistered`: the cause isn't a registered code.
+   * an object; `not_readable`: the refused tool isn't one of a Codex route's; `unregistered`: the
+   * cause isn't a registered code.
    */
-  reason: 'not_accepted' | 'no_provider' | 'not_an_object' | 'unregistered'
+  reason: 'not_accepted' | 'no_provider' | 'not_an_object' | 'not_readable' | 'unregistered'
 }
 
 type DropReport = (drop: FieldDrop) => void
@@ -83,14 +88,15 @@ function workerEnd(error: unknown): TurnEnd {
   return withDetail(outcome, error)
 }
 
-/** An outcome with the error's provider error and, when it differs, its specific code. */
+/** An outcome with the error's provider error, its refused tool and, when it differs, its code. */
 function withDetail(outcome: TurnOutcome, error: unknown): TurnEnd {
-  const providerError = error instanceof NativeSessionError ? error.providerError : undefined
+  const typed = error instanceof NativeSessionError ? error : undefined
   // The specific code the outcome would otherwise hide; an untyped error is agent_unknown.
   const cause = failureCauseCode(error)
   return {
     outcome,
-    ...(providerError ? { providerError } : {}),
+    ...(typed?.providerError ? { providerError: typed.providerError } : {}),
+    ...(typed?.refusedTool ? { refusedTool: typed.refusedTool } : {}),
     ...(cause !== outcome ? { cause } : {}),
   }
 }
@@ -105,38 +111,43 @@ export function turnEndError(end: TurnEnd) {
   }
   return new NativeSessionError(end.outcome, {
     ...(end.providerError ? { providerError: end.providerError } : {}),
+    ...(end.refusedTool ? { refusedTool: end.refusedTool } : {}),
     ...(end.cause ? { cause: new NativeSessionError(end.cause) } : {}),
   })
 }
 
 /**
- * The fields a sender writes: a provider error on a failed turn or login, and a cause that differs
- * from the outcome. The guest has never sent an empty cause; the tool worker has.
+ * The fields a sender writes: a provider error on a failed turn or login, a refused tool on a tool
+ * refusal, and a cause that differs from the outcome. The guest has never sent an empty cause; the
+ * tool worker has.
  */
 function sentFields(end: TurnEnd, sendsEmptyCause: boolean) {
   const carriesProviderError =
     end.providerError &&
     (end.outcome === 'agent_turn_failed' || end.outcome === 'agent_login_required')
+  const carriesRefusedTool = end.refusedTool && end.outcome === 'agent_tool_refused'
   const present = sendsEmptyCause ? end.cause !== undefined : Boolean(end.cause)
   const carriesCause = present && end.cause !== end.outcome
   return {
     ...(carriesProviderError ? { provider_error: end.providerError } : {}),
+    ...(carriesRefusedTool ? { refused_tool: end.refusedTool } : {}),
     ...(carriesCause ? { cause: end.cause } : {}),
   }
 }
 
 /**
  * Keeps the provider error and cause a frame carries when its envelope accepts them for the
- * outcome, and reports every present field it drops.
+ * outcome, and the refused tool of a tool refusal, and reports every present field it drops.
  */
 function receivedFields(
   frame: Record<string, unknown>,
   hop: TurnEndHop,
+  outcome: TurnOutcome,
   accepted: boolean,
   provider: Provider,
   report: DropReport,
-): Pick<TurnEnd, 'providerError' | 'cause'> {
-  const fields: Pick<TurnEnd, 'providerError' | 'cause'> = {}
+): Omit<TurnEnd, 'outcome'> {
+  const fields: Omit<TurnEnd, 'outcome'> = {}
   if (frame.provider_error !== undefined) {
     const providerError = accepted
       ? retainedProviderError(provider, frame.provider_error)
@@ -145,6 +156,16 @@ function receivedFields(
       fields.providerError = providerError
     } else {
       report({ hop, field: 'provider_error', reason: providerErrorDrop(accepted, provider) })
+    }
+  }
+  if (frame.refused_tool !== undefined) {
+    // A probe answers with its outcome alone, whatever that is.
+    const carried = outcome === 'agent_tool_refused' && hop !== 'probe'
+    const refusedTool = carried ? retainedRefusedTool(provider, frame.refused_tool) : undefined
+    if (refusedTool) {
+      fields.refusedTool = refusedTool
+    } else {
+      report({ hop, field: 'refused_tool', reason: carried ? 'not_readable' : 'not_accepted' })
     }
   }
   if (frame.cause !== undefined) {
@@ -182,7 +203,7 @@ export function workerFailure(error: unknown) {
 
 /**
  * The turn end a tool worker's frame stands for, or undefined for any other frame. Only a failed
- * turn or login keeps a provider error and cause.
+ * turn or login keeps a provider error and cause, and only a tool refusal its refused tool.
  */
 export function readWorkerFrame(
   frame: Record<string, unknown>,
@@ -194,7 +215,7 @@ export function readWorkerFrame(
     return undefined
   }
   const accepted = outcome === 'agent_turn_failed' || outcome === 'agent_login_required'
-  return { outcome, ...receivedFields(frame, 'worker', accepted, provider, report) }
+  return { outcome, ...receivedFields(frame, 'worker', outcome, accepted, provider, report) }
 }
 
 /** The guest's last frame for a turn, read by the coordinator with `readFinalFrame`. */
@@ -217,10 +238,13 @@ export function readFinalFrame(
   const failure = turnOutcome(frame.failure)
   if (failure && failure !== 'done') {
     const accepted = failure !== 'resume_unavailable'
-    return { outcome: failure, ...receivedFields(frame, 'final', accepted, provider, report) }
+    return {
+      outcome: failure,
+      ...receivedFields(frame, 'final', failure, accepted, provider, report),
+    }
   }
   if (frame.done === true) {
-    return { outcome: 'done', ...receivedFields(frame, 'final', false, provider, report) }
+    return { outcome: 'done', ...receivedFields(frame, 'final', 'done', false, provider, report) }
   }
   return undefined
 }
@@ -239,5 +263,5 @@ export function readProbeAnswer(
   if (!outcome) {
     return undefined
   }
-  return { outcome, ...receivedFields(answer, 'probe', false, undefined, report) }
+  return { outcome, ...receivedFields(answer, 'probe', outcome, false, undefined, report) }
 }

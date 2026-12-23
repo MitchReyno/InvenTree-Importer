@@ -1,7 +1,10 @@
 import { recordGone, responseObject, type GoneModel } from '#/execution/response.ts'
 
-/** The records other effects are written to, and so must not be once InvenTree deleted them. */
-export type TargetModel = Extract<GoneModel, 'Part' | 'StockItem'>
+/** The records other effects are written to or name, and so can't once InvenTree deleted them. */
+export type TargetModel = Extract<
+  GoneModel,
+  'Part' | 'StockItem' | 'ManufacturerPart' | 'StockLocation'
+>
 
 export interface TargetRecord {
   model: TargetModel
@@ -15,13 +18,16 @@ export interface MissingReply {
   responseBytes: Buffer | null
 }
 
-/** The Part and stock item reads the executor journals, by the `kind` each request names. */
+/** The reads of those records the executor journals, by the `kind` each request names. */
 const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_part: 'Part',
   get_tagged_part: 'Part',
   create_part: 'Part',
   get_stock: 'StockItem',
   create_stock: 'StockItem',
+  manufacturer: 'ManufacturerPart',
+  get_location: 'StockLocation',
+  create_location: 'StockLocation',
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {
@@ -40,7 +46,7 @@ function keyOf(target: TargetRecord) {
 }
 
 /**
- * The Parts and stock items a run's own journal proves deleted, whichever effect's read or check
+ * The records a run's own journal proves deleted, whichever effect's read or check
  * was told so. InvenTree never reuses a PK, so one deleted-record 404 (`recordGone`) is final.
  */
 export function deletedRecords(replies: readonly MissingReply[]): DeletedRecords {

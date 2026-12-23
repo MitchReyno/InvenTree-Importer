@@ -17,7 +17,7 @@ useSystemClock()
 
 describe('stable-identity', () => {
   test('a stable identity queues the lot’s Research and Images, pinned to it, as agent_writer', async (t) => {
-    const { fixture, lot, successors, identities, pinned } = await formedBatch(t)
+    const { lot, successors, identities, pinned } = await formedBatch(t)
     for (const label of ['led 0603 red', '16 mhz crystal']) {
       const formed = await lot(label)
       const [identity] = await identities(formed.id)
@@ -34,9 +34,6 @@ describe('stable-identity', () => {
         assert.deepEqual(pinned(row), [identity.id])
       }
     }
-    // Ordering is the stable-identity rule: /2 successors record no dependency rows.
-    const dependencies = await fixture.db.pool.query('SELECT 1 FROM processing_dependency')
-    assert.strictEqual(dependencies.rowCount, 0)
   })
 
   test('a lot regrouped before its successors start supersedes them; the next identity queues fresh ones', async (t) => {

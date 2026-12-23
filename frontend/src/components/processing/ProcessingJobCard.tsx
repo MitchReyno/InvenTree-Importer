@@ -52,6 +52,10 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
     'Relevant media exceeds the supported input limit. Reduce the selected evidence scope before starting a new attempt.',
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
+  unsupported_processing_input:
+    'A session can’t take the attachment chosen for this lot’s Part. The lot waits until that attachment is set to Not chosen in Review.',
+  retained_evidence_required:
+    'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. “Write a note” also works, but that note counts for every lot in the batch.',
 }
 
 export function ProcessingJobCard({
@@ -131,7 +135,7 @@ export function ProcessingJobCard({
               <Pill tone="warn">Stale · {STALE_REASON[proposal.currentness.reason]}</Pill>
             )}
             {proposal.currentness?.state === 'provisional' && (
-              <Pill tone="neutral">Provisional · a question is open</Pill>
+              <Pill tone="neutral">Question open</Pill>
             )}
           </Paragraph>
           <ProcessingSources proposal={proposal.value} />

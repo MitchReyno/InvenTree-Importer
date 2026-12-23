@@ -183,7 +183,8 @@ export function processingProblem(
 
 /**
  * The fields of an unclaimed job, which has no attempt yet: the server's `waiting` rows (`read.service.ts`)
- * carry only these, and may keep questions from earlier attempts but no proposals.
+ * carry only these, and may name what in its inputs keeps it waiting (`waitingInputBlocker` in
+ * `processing/model.ts`), and may keep questions from earlier attempts but no proposals.
  */
 const UNCLAIMED_FIELDS = new Set([
   'id',
@@ -192,9 +193,12 @@ const UNCLAIMED_FIELDS = new Set([
   'revision',
   'state',
   'can_cancel',
+  'blocked_code',
   'proposals',
   'questions',
 ])
+
+const WAITING_BLOCKERS = new Set(['unsupported_processing_input', 'retained_evidence_required'])
 
 const CLAIMED_FIELDS = ['attempt_id', 'input_sha256', 'attempt_number', 'qualification'] as const
 
@@ -209,6 +213,12 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if (typeof job.can_cancel !== 'boolean') {
       return `job ${job.id} has no can_cancel`
     }
+    if (
+      job.blocked_code &&
+      WAITING_BLOCKERS.has(job.blocked_code) !== (job.state === 'unclaimed')
+    ) {
+      return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
+    }
     if (job.state !== 'unclaimed') {
       // A claimed row always names its attempt in full (`processing/read.service.ts`).
       const missing = CLAIMED_FIELDS.find((field) => job[field] === undefined)
@@ -216,6 +226,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
         return `job ${job.id} is ${job.state} with no ${missing}`
       }
       continue
+    }
+    // Only a Research or Images lot job waits for a claim (`LOT_GROUP_STAGES`, `processing/model.ts`).
+    if (job.stage !== 'research' && job.stage !== 'images') {
+      return `job ${job.id} is ${job.stage} but unclaimed`
     }
     const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
     if (extra || job.proposals.length > 0) {

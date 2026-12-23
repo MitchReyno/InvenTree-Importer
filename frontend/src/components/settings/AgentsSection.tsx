@@ -24,6 +24,7 @@ import { InstructionsForm } from './agents/InstructionsForm'
 import { ProvidersAndSteps } from './agents/ProvidersAndSteps'
 import { SessionsForm } from './agents/SessionsForm'
 import { TagSuggestionsForm } from './agents/TagSuggestionsForm'
+import { UnsureValuesForm } from './agents/UnsureValuesForm'
 import { useRegionVisible } from './agents/useRegionVisible'
 import { AgentsPage } from './agents/AgentsPage'
 import { CardCredential } from './agents/CardCredential'
@@ -214,6 +215,7 @@ export function AgentsSection({
       <AgentSubsection id="descriptions" lead={DESCRIPTIONS_LEAD}>
         <DescriptionsCard style={<DescriptionStyleRow />} />
       </AgentSubsection>
+      <UnsureValuesForm />
       <TagSuggestionsForm />
       <WebResearchForm web={readiness.data?.web} />
     </>
@@ -252,6 +254,7 @@ export function AgentsSection({
       <AgentSubsection id="descriptions" lead={DESCRIPTIONS_LEAD}>
         <DescriptionsCard style={waiting} />
       </AgentSubsection>
+      <AgentSubsection id="confidence">{waiting}</AgentSubsection>
       <AgentSubsection id="tags">{waiting}</AgentSubsection>
       <AgentSubsection id="research">{waiting}</AgentSubsection>
     </>

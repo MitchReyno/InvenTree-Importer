@@ -57,6 +57,7 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/check-list-sequence': 12,
     'intake/claude-turns': 400,
     'intake/dispatch-wait': 10,
+    'intake/lot-claim': 4,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,
@@ -67,6 +68,8 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'frontend/media-upload': 160,
     'frontend/retained-command': 8,
     'frontend/agents-page': 300,
+    'frontend/identity-answer': 10,
+    'frontend/refused-actions': 40,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

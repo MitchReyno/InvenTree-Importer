@@ -36,6 +36,12 @@
     "why": "the case calls checkedProcessGroup from tests/support/process-group.ts and asserts valid and refused process group IDs"
   },
   {
+    "file": "tests/operations/dead-state-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0088_drop_dead_state.sql",
+    "why": "every case applies migration 0088 and asserts what it drops, narrows, keeps or refuses"
+  },
+  {
     "file": "tests/operations/migrate.integration.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/stale-allocations.ts",
@@ -70,6 +76,12 @@
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
+  },
+  {
+    "file": "tests/processing/observation-corrections.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases correct observations in Capture and assert proposalCurrentnessFacts, pinnedIdentityCurrent and group memberships (processing) plus the revision items each session's inbox receives and runSessionTurn's claim (agents)"
   },
   {
     "file": "tests/processing/research-value-sources.integration.test.ts",
@@ -192,14 +204,14 @@
     "why": "cases run raw SQL against the migrated session tables and assert constraints, triggers, role grants and seeded profiles; one replays the session migration on a database at the previous one"
   },
   {
-    "file": "tests/agents/session-worker.functional.test.ts",
-    "reason": "vm-mounted",
-    "why": "starts the real session worker and runs synthetic sessions through the queue; named by the VM smoke scripts"
-  },
-  {
     "file": "tests/agents/shared-vm-admission.functional.test.ts",
     "reason": "vm-mounted",
     "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script"
+  },
+  {
+    "file": "tests/agents/shared-vm-ask-resume.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for a question asked in one turn and answered before the next, run by the deployment smoke script"
   },
   {
     "file": "tests/agents/shared-vm-cancellation.functional.test.ts",
@@ -379,6 +391,12 @@
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0-fake.ts",
     "why": "cases send requests to the InvenTree 1.5.0 fake and assert its replies equal the recorded ones; the last two check the migration 0070 constraint and that manualFixture provisions the fake"
+  },
+  {
+    "file": "tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.5.0-fifth-fake.ts",
+    "why": "cases replay the recorded /5 requests against the fake's /5 behaviour, check its 501 refusals and faults, and the last checks that manualFixture provisions it; src modules only build requests"
   },
   {
     "file": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",

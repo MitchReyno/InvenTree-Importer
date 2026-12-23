@@ -46,11 +46,11 @@ History: Mitch first asked for the waiting items to be carried in app tool resul
 
 ### NS-9. Whether a stale Research note holds its lot in Match: no (2026-12-23)
 
-A noted `research/1` going stale no longer holds the lot. Its search keys stand until Research publishes again, or until the lot's identity revision or Capture binding changes. The output still goes stale and its session is still told. Mitch chose this over re-checking the evidence behind each key, knowing that a key read from evidence corrected later can stand for a while. An amendment says what the lot is, so it still holds the lot when stale and can't rely on the quantity. Design D13.
+A noted `research/1` going stale no longer holds the lot. Its search keys stand until the lot's identity revision or Capture binding changes. (As decided, they also ended when Research published again; NS-10 changed that.) The output still goes stale and its session is still told. Mitch chose this over re-checking the evidence behind each key, knowing that a key read from evidence corrected later can stand for a while. An amendment says what the lot is, so it still holds the lot when stale and can't rely on the quantity. Design D13.
 
-### NS-10. What a dropped key does to a decision already made: open (2026-12-23)
+### NS-10. What republishing does to earlier keys: it only adds (2026-12-24)
 
-Republishing should replace a session's own earlier note, and search again when the keys differ. The evidence and the options are under "Implementation (Match hold)".
+A lot's match note keys stay until its identity revision or Capture binding changes, whatever a later `research/1` leaves out. Mitch first chose to keep a note's keys only while they had found something, then changed to adding only, after seeing that the first choice could drop a useful name that wasn't repeated and lead to a duplicate Part. Mitch accepts that a wrong name can't be withdrawn by leaving it out, and may cause one extra match question. Design D15; the evidence is under "Implementation (Match hold)".
 
 ## Planning
 
@@ -560,7 +560,7 @@ A test batch with a merged amendment that already names `quantity` can still be 
 | What happens                                                                                                                                | Way out                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Examine publishes a new identity                                                                                                            | Yes: the new identity drops the amendments. Not when an operator's correction stands (below)                                                                                                                        |
-| A reading, region, count or same-item correction, a regroup, or a member photo removed                                                      | Yes: Examine's identity is stale too, and the lead is told to look again                                                                                                                                            |
+| A reading or region correction, a regroup, or a member photo removed (a count or same-item correction too, until PR-B left both current)    | Yes: Examine's identity is stale too, and the lead is told to look again                                                                                                                                            |
 | An answer or Part choice that changes `identity`                                                                                            | Yes on an Examine lot: its identity is stale too, and the lead is told                                                                                                                                              |
 | **An answer to a question naming a field that the amendment relies on and Examine's identity doesn't** (`research`, `images` or `markings`) | **No.** Reproduced: the lot is held, the lead is not told, and a new amendment is superseded because it builds on the stale one                                                                                     |
 | **Evidence that only the amendment cites is deleted**, such as a document                                                                   | **No.** From the code: Research and the lead are told to revise what relied on it, but Research's new amendment is superseded in the same way, and nobody is asked for the new Examine identity that would clear it |
@@ -585,7 +585,7 @@ Options:
 - **B. Drop the key and let the rule ask again.** The simplest, and the operator answers twice.
 - **C. Drop the key, and treat a decision as covering any smaller set of candidates.** It changes settlement for every search, and still loses the target of an add stock decision.
 
-The other interactions have a clear answer. A search in flight or an open question refuses the publish. Work recorded just before one is applied under the Match lock, and only the latest search settles. Two sessions' notes are told apart by the job lineage that `processing_identity_work` keeps, and each replaces only its own.
+The other interactions have a clear answer. A search in flight or an open question refuses the publish. Work recorded just before one is applied under the Match lock, and only the latest search settles. A lot has one Research job for life (`UNIQUE (batch_id, subject_id, stage)`), so every note on it comes from one lineage. (This paragraph first said that two sessions' notes had to be told apart, which can't arise.)
 
 ### Found, not fixed
 
@@ -612,11 +612,200 @@ No blocking findings. The reviewer traced preparation, approval, the records pro
 
 The two tests and these notes landed after the round. No server source changed.
 
+## Implementation (PR-B)
+
+### What task 2.1 found (2026-12-23)
+
+`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"` over `intake-server/src`, `intake-server/migrations` and `intake-server/tests`, then each function's own callers. Paths are under `intake-server/src`.
+
+**Callers of `observationCorrected`** (`processing/currentness.service.ts`), all in `capture/evidence-observations.service.ts`:
+
+| Caller               | Reached by                                                                                                                                                | What it passes                                          | After this change                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `retainCorrection`   | The operator's `observation` edit; accepting a suggested revision (`observation_suggestion`); Examine revising its own observation (`record_observation`) | `reading`, `region` and `count`, each only when changed | A count alone leaves the identity; anything with a reading or region stales it |
+| `sameItemChanged`    | The operator's `observation_same_item` edit                                                                                                               | `sameItem` and the other observations it alters         | Leaves the identity                                                            |
+| `bumpObservationSet` | An observation in no lot joining one, by the operator or Examine                                                                                          | `joined`                                                | As before (below)                                                              |
+
+**The basis writer.** `insertIdentityBasis` (`processing/inputs.repository.ts`), through `recordIdentityBasis` (`processing/identity-basis.service.ts`), called once, by `publish` in `agents/tools/handlers.service.ts`.
+
+**Readers of `processing_identity_basis`:**
+
+- `failingSql` (`processing/inputs.repository.ts`) compares `members` and, now, `cited`. It is read through:
+  - `selectFailingProposals`, by `onBrokenBasis` (`read.service.ts`'s `proposalCurrentnessFacts`: Processing, Review and session history), `notCurrent` (publish's reliance check, `brief/brief.service.ts`, `pinnedIdentityCurrent`) and `brokenBases` (`claimPinnedIdentity`, `agents/session/lot-delivery.service.ts`'s `groupNeedsWake`);
+  - `groupMemberPinFailuresSql`, spliced by `match/held.repository.ts` for queue eligibility.
+- `pinnedIdentityCurrent`'s callers: `start-fresh-eligibility.service.ts`, `sessions/session-replacement.service.ts`, `lot-claim.service.ts`, `match/modes.service.ts`, `match/gate.service.ts`, `match/validation.service.ts`, `match/identity-work.service.ts`, `match/answers.service.ts`, `agents/session/group/group-turn.service.ts` and `agents/tools/handlers.service.ts`. They read the answer, not the basis, so none changes.
+- `selectProposalsOnObservations` and `selectProposalsCitingEvidence` (`processing/attempts/attempt-currentness.repository.ts`) read each member's `id`, which the new shape keeps. `selectProposalOwners` there reads `lot_id` only.
+- `processing/grants.ts` grants `INSERT` and `SELECT` on the whole table, so the new column needs no grant.
+
+### The digest
+
+`observationContentSql` (`processing/inputs.repository.ts`): the SHA-256, in hex, of the `jsonb` text of `{readings, region}`. A basis keeps `{id, content}` for each member and each cited observation.
+
+| Column of `capture_evidence_observation`                                              | In         | Why                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `readings` (markings, label text, source kind, confidence)                            | Yes, whole | What the identity was read from. The whole object, because `retainCorrection` calls any change of it a reading change, and a part left out would keep a wrong identity current |
+| `region` (kind, position, size, source size)                                          | Yes, whole | Which item on the page was read                                                                                                                                                |
+| `visible_count`, `same_item_as`                                                       | No         | How many, not what: the facts'                                                                                                                                                 |
+| `revision`, `operator_edited`                                                         | No         | Move on a count, a mark or an edit that changes nothing                                                                                                                        |
+| `status`, `supersedes_observation_id`                                                 | No         | A member or cited observation must be active, which is checked beside the digest                                                                                               |
+| `evidence_version_id`, `page`, `batch_id`, `origin`, `agent_session_id`, `created_at` | No         | The table's guard trigger refuses a change                                                                                                                                     |
+
+**One rule.** The writer and the check share `observationContentSql` through one shape (`keptObservationSql`). The stale write works from the edit in TypeScript, before the row is written, so its half is `leavesIdentity` (`processing/observation-correction.ts`). `inputs.repository.integration.test.ts` runs ten operator edits through Capture and holds the two to the same answer.
+
+**An edit and its exact undo.** A reading corrected and put back leaves the identity stale: the first edit wrote a stale row, which nothing clears, and the lead publishes again. Without a stale row (a path that marks nothing), the digest matches again and the identity reads as current. A count corrected and put back never staled it.
+
+### Readings chosen where the design left something open
+
+- **Research's amendments are left current too (a gap in D6, now stated there).** D6 left out only proposals with a basis, which are Examine's identities. An amendment can't rely on `quantity` (D13), and a stale one holds the lot: the lead is told its identity stands, so nobody would publish the new identity that clears it. An amendment waiting to be merged would also have been superseded.
+- **What an amendment's session is told of a count: nothing.** `observationCorrected` tells lot sessions only of work it staled, so when only the amendment cites the observation, only the lead hears. That is right: the amendment says what the part is, `refuseQuantityReliance` keeps `quantity` out of it, and it can't reach the count through the facts or a `research/1`. If a `research/1` of the same session cites the observation too, that one goes stale and the session is told of the count with it.
+- **A noted `research/1` goes stale like any other output.** An earlier version of this change left it current, because Match then held a lot with a stale note. Since the Match hold change a stale note holds nothing, so the exemption, its `processing_match` join and its `table-ownership.json` entry are gone. The note's key still searches, and the session is told of the count.
+- **A first join keeps today's behaviour.** `bumpObservationSet` also calls `observationCorrected` when an observation in no lot joins one. That is neither a reading, a region, a count nor a mark; it changes a lot's observation set, which stales the identity by D6's own list. `leavesIdentity` is false for it.
+- **The lead's notice for a count also names `quantity`.** D6 gives the field for lot sessions; the spec's "naming the quantity" covers both.
+- **Examine revising its own count** follows the same rule. Its sessions are told "Examine revised an observation's count" with the same endings. D6 words only the operator's.
+- **A reading correction's reason to the lead is unchanged** ("look at its lot again"), as D6 says. The delta's two scenarios for a reading and a region said the lead is told to publish the identity again; they now say what is built. The claim's own check does ask for the identity by name, so its scenario stays.
+- **`cited` is `NOT NULL` with no default**, so `0087` refuses a database that still holds basis rows instead of leaving rows that read as stale. Nothing is changed when it refuses.
+- **Side effect.** An edit that saves an observation unchanged raises its revision, which used to break the basis with no stale row or notice. It no longer does.
+
+### Rows to remove before running
+
+Every `processing_identity_basis` row, so every batch in which a `/7` Examine identity was published. `pnpm dev:wipe-batches` removes them; run it before starting this version. Settings, credentials, profiles and the inventory binding stay.
+
+### Merging `main` (BI-071's server work and the Match hold)
+
+- **Migration.** `0087`, since BI-071 took `0083` to `0085` and BI-077 took `0086`.
+- **`fieldsSuperseded` and `selectProposalsOnFields`** now leave a facts record current when the operator sets the quantity (`RELIED_FIELDS`). That is about a value the operator gave. A corrected count changes what the record was read from, so it still stales the record, whether or not the operator set a quantity. The two paths share no query.
+- **Field questions** (`field-questions.service.ts`) read no basis row and no observation revision. They read each lot's current proposals. After a count correction a facts field's question goes with its stale record, as before, and an identity question now stays open with the same basis, since its identity stands. `identityHoldsStages` therefore keeps holding a doubtful lot through a count correction, where the hold used to lapse and return.
+- **Question material** (`requireMaterialFigures`) checks photos the session was given, not observations' revisions.
+- **Examine's pack** (`0084`) says nothing of what a count makes stale, so it needs no change.
+- **A count from evidence changed since it was read is refused** (`requireEstimateEvidenceRead`). It compares observation revisions, so after a count correction the lead must read again before it publishes facts, which its notice asks for. The tests' lead now reads first.
+- **A corrected evidence note** makes what cites it read as stale with no stale row, so the sequence test's check of the basis leaves such identities out.
+- **`docs/agent-sessions.md`** still said that editing the quantity makes the facts stale. It now says what BI-071 built.
+
+### Impact check of the noted-output change
+
+- **Callers.** `selectProposalsOnObservations` has one caller, `observationCorrected`. `selectProposalsCitingEvidence` (removed evidence) never had an exemption.
+- **Readers of the new stale row.** The Match hold change made the gate, match answers and validation ignore a stale note. Preparation, approval, the records projection and fills each check an output's own staleness, so a count correction now takes a noted output's values out of them until Research publishes again, as it does for any other output citing the observation.
+- **Before the merge.** An output with a match note that goes stale before the writer loop applies it is superseded and its session told ([#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284)). A count correction is one more way to reach that. An amendment waiting to be merged stays current and merges.
+- **Through another output.** A noted output resting on an earlier `research/1` that cites the observation goes stale by the cascade, which has no exemption. No amendment can: `propose` refuses one resting on the lot's `research/1` or facts.
+- **Order.** The exemption reads only the proposal itself, so it no longer depends on whether Match has merged the note.
+
+### The sequence test
+
+`facts-identity-sequence.integration.test.ts` now draws count, reading, region and mixed edits, and same-item marks, between the lead's calls. A count or mark must leave identities, Match and memberships as they were; a reading or region must leave no identity current that keeps the observation. After every step, no identity without a stale row may fail the basis check, which holds the stale writes and the digest to each other over regroups, removals and restores too. At first no run marked a same item, because each lot starts with one observation, so that event first moves the other lot's observation in and names the lot again. Research also publishes outputs with a match note that cite the lot's observation: any correction of it must stale them and tell their session, and a count or mark must leave what Match lets each lot's stages do as it was.
+
+### Existing tests that broke an identity with a count
+
+A count no longer breaks one, so these now correct a reading: `session-continuation-groups.integration.test.ts`, `stage-outputs-successors.integration.test.ts` (two cases), `lot-groups-more.functional.test.ts` and `image-tools.service.functional.test.ts`. `stage-outputs-stale-edits.integration.test.ts`'s count and same-item cases assert the new rule, and its backstop case changes a count first, as its control, then a reading.
+
+### Coordinator's adversarial pass before review (PR-B)
+
+- **The digest against the row.** Every column of `capture_evidence_observation` is in the digest, checked beside it, or immutable by trigger, as the table above says.
+- **The two halves of the rule.** The stale write's `leavesIdentity` and the digest are compared over real edits, so a part added to one and not the other fails.
+- **Routes to a held lot.** The first version exempted noted outputs to avoid a hold, which hid a count correction from Research and left other routes open. PR-H removed the hold, so the exemption went.
+- **`NOT (…)` over nullable values.** `value_bytes` is `NOT NULL` and every session proposal has a `schema_version`, so the exemption can't drop a row by evaluating to null.
+- **Migration order.** Renumbered twice as other changes landed. Check it again before merging.
+
+### Review round 1 (Opus subagent on `f885cfea5`)
+
+No blocking findings. The reviewer traced every observation column, every caller of `observationCorrected` and the basis check's edge cases, and found no identity left current wrongly. 3 non-blocking findings:
+
+1. **"Its identity stands" could be untrue.** After a reading correction, a same-item mark told the lead that a stale identity stood, and following it would leave the lot waiting. Fixed: the reason now says that the correction doesn't change what the lot is, which is always true.
+2. **Accepting a count suggestion can still count as a reading change,** when the suggestion adds a confidence that the operator's edit had dropped. `main` does the same. Filed as [#1294](https://github.com/MitchReyno/InvenTree-Importer/issues/1294); the caller table above holds except for that case.
+3. **The Re-examine flag stays on after facts are published again.** Nothing depends on it. Filed as [#1295](https://github.com/MitchReyno/InvenTree-Importer/issues/1295).
+
+The wording fix and these notes landed after the round.
+
+## Implementation (Accepted match note)
+
+Task 17, on `main` at `1d97bd5b4`. It fixes [#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281) and needs no migration.
+
+### What was reproduced
+
+Each through the real answer route:
+
+- **Add stock and fill what's missing**, on the Part a note found and on the lot's own match beside a note that found nothing: both stages were refused with `identity_changed`, and the claim dropped the lot on every pass.
+- **Decide again**, from add stock to new Part, was refused in the same way.
+- **An operator lot, filling what's missing.** Research's next note changed the core keys to none, since the draft Part they were read from was gone, so the decided question was asked again.
+- **An operator lot, Check again after add stock on a Part a note found.** The note's key was taken as the operator's own and the decided question was asked again.
+
+The two operator faults were seen again with only the gate fixed, so they are separate.
+
+### The rule, traced
+
+The first proposal was that a note also stands when the search behind the decision already carried it. Tracing every write that puts a note in the lot's identity, or changes its revision or binding, showed that the check itself was not needed:
+
+| Write                                                                              | Notes                                                                                                                   |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `applyNote`, after `stillBuildsOn`                                                 | Joins only under the revision and binding it was published under                                                        |
+| `requestSearch` (Check again, drift, a Capture edit, an amendment, a new identity) | Drops every note when the revision or the binding differs. `recordOperatorChoice` goes through it, so it drops them too |
+| `adoptBinding`, after an answer                                                    | The one binding change that keeps them: the decision was made on the search that carried them                           |
+| Settlement (`clear`, `identify`, `keep`) and Decide again                          | Change neither the revision nor the binding                                                                             |
+
+So `notesCurrent` could fail only for the answer's own link, which is the fault.
+
+- **`answers.service.ts`** did not have the fault: it checked the revision alone, which can't differ. Its check is removed with the gate's.
+- **The queue scan** (`matchHolds`) never had the check, and now agrees with the gate on notes. They still differ on a stale amendment outside the sealed pins ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)).
+- **A note published before the answer and applied after it** is superseded, since the outcome it was published under has moved. Tested.
+- **A lot unlinked or relinked after the decision** waits for its binding, and its next search drops the notes. Tested on an Examine lot and an operator lot.
+
+### Impact check
+
+- `notesCurrent`, `proposalMatches`, `selectProposalMatches`: no reader left, removed.
+- `operatorKeysOf`: `recordIdentityWork`, `applyAmendment`, `applyNote` and `operatorKeysNow`. Capture's hook requests a new revision in the same transaction as an edit that changes the identifiers, so the stored request is never behind the draft. A correction that lapsed with no Examine identity was requested with no keys, and still gives none.
+- `operatorKeysNow` keeps reading the latest request for a lot with no evidence whose identity is still Examine's.
+- `bindingContinues` keeps its other readers.
+
+### Found, not fixed
+
+**Check again undoes an operator's correction once its lot is on an existing Part.** Reproduced: an Examine lot whose draft Part corrected its MPN was decided as add stock, then checked again. Match went back to Examine's identity and asked the decided question again. `correctionStands` reads the draft, and the lot no longer has one. It happens with or without a match note, and is on `main` already. `operatorKeysOf` could supply the correction's identifiers. Filed as [#1316](https://github.com/MitchReyno/InvenTree-Importer/issues/1316).
+
+### Coordinator's adversarial pass before review (PR-I)
+
+- **Removing `notesCurrent`.** Every caller of `requestSearch` and `adoptBinding` was read. A new identity revision or binding drops the notes in `requestSearch`. Until that search is requested, the gate's own binding check holds the lot. `adoptBinding` runs only for the operator's own answer, which should keep them.
+- **"Adds nothing" by count.** Passed wrongly: equal counts were taken to mean equal keys. Review round 1 found the exception.
+- **The operator's identifiers.** The request read back is matched on the exact identity with nothing merged, so a note's or an amendment's keys can't be in it.
+- **For the review to test:** whether an operator identity revision can ever lack such a request, and whether anything relied on the removed checks for a reason other than the one they stated.
+
+### Review round 1 (Opus 5.6 subagent on `607b9d4ab`)
+
+1 blocking finding, 4 non-blocking. Removing `notesCurrent` was traced through every writer of the identity, revision and binding and found sound.
+
+1. **Blocking: a house number named as a SKU was taken as adding no key.** The two share one identity in `distinctKeys`, so the count stayed the same while the key turned strong. The lot was never searched with it, and a Part with that SKU could be missed. Fixed: `addsKey` in `keys.ts` compares the strong keys too.
+2. **Deciding an operator's lot again as New Part loses their identifiers** (on `main` already, traced only). Filed as [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324).
+3. **A note's keys can become the operator's when a lot loses all its photos** (on `main` already, traced only). Filed as [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325).
+4. **The capacity message told an amendment that earlier keys stay,** though merging one drops the notes. Fixed: the sentence is gone. An amendment's keys are still counted beside the notes', as on `main`.
+5. **No test covers an operator revision used twice.** Filed as [#1326](https://github.com/MitchReyno/InvenTree-Importer/issues/1326).
+
+Impact check of the fix:
+
+- **Where strength is lost.** Searched for every comparison of key counts or identities (`identityOf`, `distinctKeys`, `keysDigest`, `.length` on keys). `keysDigest` covers whole keys, so it sees the change. No other place counts.
+- **Other keys that share an identity.** `strongKey` depends on a field outside `identityOf` only for `house_number`. An MPN's maker is part of its identity.
+- **The other way round.** A strong key never turns weak, since `distinctKeys` puts strong keys first, so repeating the house number later searches nothing.
+- **Limits.** The upgraded key counts towards the 40 strong keys, as `identityFull` counts strong keys after the merge.
+
+### Review round 2 (Opus 5.6 subagent on `74a1bb412`)
+
+No blocking findings. The reviewer probed `addsKey` over 1,728 combinations of keys that share a value: whenever it said nothing was added, the key list was unchanged. 1 non-blocking finding, fixed after the round: the new case didn't check that each publish was accepted, so a refused one would have passed.
+
+After the round, CI's written-lines rule found `operatorKeysOf` run only by integration tests. A unit test in `state.service.test.ts` now covers it.
+
+## Implementation (Republished notes)
+
+Task 16, in the same PR. It also fixes [#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284).
+
+- **Where the check is.** `recordIdentityWork` compares the keys the identity gives with and without the new output, before the search's bound cuts them. An output that adds none returns before the refusals about earlier work, a moved identity and the limits, as an output with no match note does.
+- **#1284.** `stillBuildsOn` no longer asks whether a note's own output is current. It still asks whether the output rests on a moved outcome, so an answer or a new identity supersedes it.
+- **Limits.** `identityFull` holds both, and the note limit is now refused at publish. Only one piece of work can wait for a lot, so nothing can fill the identity between publish and merge. The strong key limit is tested through `propose` in `identity-work.service.integration.test.ts`, which also closes that file's gap entry; the counts of notes and amendments are unit tested.
+- **While earlier work waits,** an output repeating the waiting one's names is still refused until that is applied, since the lot doesn't have them yet.
+- **Which cases show the rule.** On `main`'s code, the same names again and both #1284 routes fail. The name left out and the new name that finds a Part pass there too: they are controls.
+
+### The sequence test
+
+A sequence test of its own, planned for the first choice, isn't needed. Notes now only join, and all leave together, so nothing depends on the order of publishes. `facts-identity-sequence.integration.test.ts` publishes notes with varying names and corrects the lot before or after the merge. It checks that known names change nothing in Match, that a merged name is searched, that no name leaves while the revision stands, and that a count correction never loses one. On `main`'s code it fails. Each run now starts with one facts publish: the test requires at least one to succeed, and a rough simulation of the generator puts a default search of four runs with none at about one in ten. It happened once here.
+
 ## Open items
 
-- **NS-10** holds task 16 (republishing).
-
-- Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)), and the Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)).
+- Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)). The Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)) and #1284 are fixed in PR-I.
 
 - Known issue #1129 (pre-existing): session history worded every revision as the operator's correction. Fixed apart from this change, for its `override` and `value` notices too. Related: #1129.
 

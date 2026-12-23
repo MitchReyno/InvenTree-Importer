@@ -65,6 +65,18 @@ Each step page SHALL show the step's outputs: readings, sources, crops or matche
 - **WHEN** the operator opens it
 - **THEN** a drawer shows its status timeline, its open questions and a chat, and closing it with Close, Esc or a click on the dimmed page returns to the page.
 
+#### Scenario: A command refused from the drawer
+
+- **GIVEN** a session drawer open over a step page
+- **WHEN** a command sent from it, such as Start fresh, is refused or gets no answer
+- **THEN** the drawer says why, announced and in view wherever it is scrolled, until the next command or until the operator closes it or opens another session. The page behind says it only when the drawer is no longer showing that session.
+
+#### Scenario: The drawer of an archived batch
+
+- **GIVEN** an archived batch, or a Processing read that failed
+- **WHEN** a session's drawer is open
+- **THEN** Send and Retry are closed with the same reason as on the session page.
+
 ### Requirement: Pause and resume agent work
 
 Processing, and each batch group on the Agents page, SHALL offer Pause all for that batch's agent sessions, and the Agents page's summary SHALL offer Pause all agents for every batch at once; each SHALL offer Resume once paused. Pausing SHALL stop the batch's sessions from starting new work, and SHALL NOT cancel a session, discard a queued answer or message, or change any retained output. A paused session SHALL show as paused, and Resume SHALL continue each session from where it stopped. A failed pause or resume SHALL say so and leave the previous state shown.
@@ -276,7 +288,7 @@ The session page SHALL be reached from the drawer's "Open full session", the Age
 
 ### Requirement: Failures in plain words
 
-A failed or stopped session SHALL lead with its recorded cause in plain words, built on the server from its recorded provider error and cause code and shown without debug mode, such as "Couldn't reach Claude: the API was overloaded (HTTP 529)", with what it was doing and when. The failure category's general advice SHALL be offered once behind a help button, and codes SHALL show only in debug mode. A failure recorded before causes were kept SHALL say the cause wasn't recorded.
+A failed or stopped session SHALL lead with its recorded cause in plain words, built on the server from its recorded provider error and cause code and shown without debug mode, such as "Couldn't reach Claude: the API was overloaded (HTTP 529)", with what it was doing and when. The failure's advice SHALL be offered once behind a help button, and codes SHALL show only in debug mode. A failure recorded before causes were kept SHALL say the cause wasn't recorded.
 
 #### Scenario: Provider overloaded
 

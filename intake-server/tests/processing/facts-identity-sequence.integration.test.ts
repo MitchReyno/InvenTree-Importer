@@ -1,16 +1,30 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// Random orders of the lead's identity and facts publishes against operator edits, regroups,
-// evidence removal and restore and successor claims and turns, with the invariants of design
+// Random orders of the lead's identity and facts publishes and Research's noted outputs against
+// operator edits, regroups, evidence removal and restore and successor claims and turns, with the invariants of design
 // "Verification strategy" checked after every step.
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
 import { runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import {
+  citations,
+  inputOf,
+  researchOutput,
+  result,
+  revisions,
+  snapshotOf,
+  tools,
+} from '#test/support/stage-outputs.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
+import { matchGate } from '#/processing/match/gate.service.ts'
 import { transaction } from '#/db/database.ts'
+import { replacedNoteSql } from '#/processing/inputs.repository.ts'
+import { onBrokenBasis } from '#/processing/identity-basis.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { recordsReader } from '#/records/reader.service.ts'
@@ -31,6 +45,9 @@ const STEPS = 10
 /** A run forms its batch and takes ten steps, each a few hundred milliseconds. */
 const RUN_MS = 20_000
 
+const CORRECTIONS = ['count', 'reading', 'region', 'reading and count'] as const
+type Correction = (typeof CORRECTIONS)[number]
+
 /**
  * What the lead does and what lands between its calls. A publish uses the lead's last `read`, so
  * an operator event after a read and before a publish lands between two tool calls of one turn.
@@ -50,12 +67,32 @@ const event = fc.oneof(
     arbitrary: fc.record({ kind: fc.constant('identity_on_facts' as const), lot: fc.nat(1) }),
     weight: 2,
   },
-  { arbitrary: fc.record({ kind: fc.constant('edit' as const), lot: fc.nat(1) }), weight: 1 },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('edit' as const),
+      lot: fc.nat(1),
+      what: fc.constantFrom(...CORRECTIONS),
+    }),
+    weight: 3,
+  },
+  { arbitrary: fc.record({ kind: fc.constant('same_item' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('move' as const), from: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('quantity' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'remove' as const }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'restore' as const }), weight: 1 },
   { arbitrary: fc.constant({ kind: 'note' as const }), weight: 2 },
+  {
+    // Often corrected at once: Research has few chances to publish before other events end its turn.
+    arbitrary: fc.record({
+      kind: fc.constant('noted' as const),
+      lot: fc.nat(1),
+      corrected: fc.constantFrom('no', 'count', 'reading'),
+      /** Whether that correction lands before the note is merged. */
+      early: fc.boolean(),
+      names: fc.subarray(['1N914', '1N4448'], { minLength: 1 }),
+    }),
+    weight: 3,
+  },
   { arbitrary: fc.record({ kind: fc.constant('claim' as const), lot: fc.nat(1) }), weight: 1 },
   { arbitrary: fc.record({ kind: fc.constant('turn' as const), lot: fc.nat(1) }), weight: 1 },
 )
@@ -91,7 +128,10 @@ async function currentFacts(batch: Batch) {
   return byLot
 }
 
-/** What a facts publish must leave as it was: identities, Match and the successors' members. */
+/**
+ * What a facts publish, a count or a same-item mark must leave as it was: identities, Match, what
+ * it lets each lot's stages do and the successors' members.
+ */
 async function identitySide(batch: Batch, lots: readonly Lot[]) {
   const pool = batch.fixture.db.pool
   const identities = await pool.query<{ id: string; stale: string | null }>(
@@ -117,7 +157,71 @@ async function identitySide(batch: Batch, lots: readonly Lot[]) {
       lots.map(async (lot) => String((await readMatch(client, lot.id))?.searchGeneration)),
     ),
   )
-  return { identities: identities.rows, members: members.rows, searches }
+  const gates = await transaction(pool, async (client) => {
+    const found: string[] = []
+    for (const lot of lots) {
+      for (const stage of ['research', 'images'] as const) {
+        const gate = await matchGate(client, lot.id, stage)
+        found.push(`${lot.label} ${stage} ${gate.allowed ? 'allowed' : gate.reason}`)
+      }
+    }
+    return found
+  })
+  return { identities: identities.rows, members: members.rows, searches, gates }
+}
+
+/** The current Research outputs citing the observation, and whether Match has their notes. */
+async function currentResearch(batch: Batch, observationId: string) {
+  const rows = await batch.fixture.db.pool.query<{ id: string; job: string; noted: boolean }>(
+    `SELECT p.id, j.id AS job, COALESCE(
+       convert_from(m.identity_bytes,'UTF8')::jsonb->'notes' ? p.id::text, false) AS noted
+     FROM processing_proposal p
+     JOIN processing_job j ON j.id=processing_proposal_job(p.id) AND j.batch_id=$1
+     LEFT JOIN processing_match m ON m.lot_id=j.subject_id
+     WHERE convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research/1'
+       AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
+             'kind','evidence_observation','evidence_observation_id',$2::text))
+       AND NOT EXISTS (SELECT 1 FROM processing_proposal_stale s WHERE s.proposal_id=p.id)
+     ORDER BY p.id`,
+    [batch.batchId, observationId],
+  )
+  return rows.rows
+}
+
+/** The names Research's notes could give that Match last searched the lot with, and where it was. */
+async function searchedNow(batch: Batch, lotId: string) {
+  const rows = await batch.fixture.db.pool.query<{
+    revision: string
+    generation: string
+    names: string[]
+  }>(
+    `SELECT m.identity_revision::text AS revision, m.search_generation::text AS generation,
+       ARRAY(SELECT k->>'mpn' FROM jsonb_array_elements(
+         convert_from(s.request_bytes,'UTF8')::jsonb->'keys') k WHERE k->>'kind'='mpn') AS names
+     FROM processing_match m
+     JOIN processing_match_search s ON s.lot_id=m.lot_id AND s.generation=m.search_generation
+     WHERE m.lot_id=$1`,
+    [lotId],
+  )
+  return rows.rows[0]
+}
+
+/** A correction stales each of these outputs and tells its session so. */
+async function checkToldStale(
+  batch: Batch,
+  observationId: string,
+  what: string,
+  outputs: Awaited<ReturnType<typeof currentResearch>>,
+) {
+  assert.deepEqual(await currentResearch(batch, observationId), [], 'an output stayed current')
+  for (const { id, job, noted } of outputs) {
+    const changes = (await revisions(batch.fixture, job)).flatMap((item) => item.changes ?? [])
+    assert.ok(
+      changes.some((change) => change.kind === 'proposal' && change.proposal_id === id),
+      `the session of ${id} was not told it is stale`,
+    )
+    saw(`${what} staled a ${noted ? 'noted' : 'plain'} output`)
+  }
 }
 
 async function quantityRecords(batch: Batch) {
@@ -156,6 +260,27 @@ async function checkInvariants(batch: Batch, trace: string[]) {
   for (const [lotId, current] of facts) {
     assert.isAtMost(current.length, 1, `lot ${lotId} has ${current.length} current facts`)
   }
+  // Every change that breaks an identity's kept lot stales it when it is made. A corrected note
+  // stales what cites it as it is read, with no stale row.
+  const { identities } = await identitySide(batch, snapshot.lots)
+  const unstaled = identities.filter((identity) => identity.stale === null).map(({ id }) => id)
+  const broken = await transaction(batch.fixture.db.pool, (client) =>
+    onBrokenBasis(client, { proposalIds: unstaled }),
+  )
+  const onReplaced = await batch.fixture.db.pool.query<{ id: string }>(
+    `SELECT DISTINCT p.id FROM processing_proposal p
+     CROSS JOIN LATERAL jsonb_path_query(
+       jsonb_build_array(p.relies_on, convert_from(p.value_bytes,'UTF8')::jsonb),
+       'lax $.**.sources[*] ? (@.kind == "note")') src
+     WHERE p.id=ANY($1::uuid[]) AND ${replacedNoteSql("(src->>'note_id')::uuid")}`,
+    [unstaled],
+  )
+  const byNote = new Set(onReplaced.rows.map((row) => row.id))
+  assert.deepEqual(
+    [...broken].filter((id) => !byNote.has(id)),
+    [],
+    'an identity with no stale row has a broken basis',
+  )
   // No proposal relies on a facts record.
   const onFacts = await batch.fixture.db.pool.query(
     `SELECT p.id FROM processing_proposal p, jsonb_array_elements(p.relies_on->'sources') s
@@ -206,7 +331,7 @@ async function checkInvariants(batch: Batch, trace: string[]) {
   trace.push('  ok')
 }
 
-async function run(batch: Batch, events: Event[], trace: string[]) {
+async function run(batch: Batch, reader: MatchReader, events: Event[], trace: string[]) {
   const { fixture, batchId } = batch
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)
@@ -247,6 +372,20 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       ],
     }
   }
+  const publishIdentity = (relied: NonNullable<ReturnType<typeof reliance>>, onto: object[]) =>
+    result(
+      session.propose(lead, {
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: relied.lot.id,
+          summary: 'What the lot is.',
+          sources: [note],
+          relies_on: { fields: ['identity'], sources: [...relied.sources, ...onto] },
+          markings: [{ observation_id: relied.observation.id, text: [relied.lot.label] }],
+          candidates: [{ type: relied.lot.label, confidence: 'medium', sources: [relied.reading] }],
+        },
+      }),
+    )
   const operatorEdit = async (change: Record<string, unknown>) => {
     const before = await snapshotOf(fixture, batchId)
     const response = await fixture.http(`/batches/${batchId}/edits`, {
@@ -278,6 +417,47 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       },
       (error: unknown) => `refused: ${String(error)}`,
     )
+  }
+
+  /** The operator corrects the lot's first observation, checking what that must stale and leave. */
+  const correct = async (index: number, what: Correction) => {
+    const fresh = await snapshotOf(fixture, batchId)
+    const observation = firstObservation(fresh, lotOf(fresh, index))
+    if (!observation || observation.region.kind !== 'pixels') {
+      trace.push('  nothing to edit')
+      return
+    }
+    const width = observation.region.width > 2 ? observation.region.width - 1 : 2
+    // Between two readings, so an edit may put an earlier one back.
+    const marking = observation.readings.markings[0] === 'one' ? 'other' : 'one'
+    const before = await identitySide(batch, fresh.lots)
+    const outputs = await currentResearch(batch, observation.id)
+    const status = await operatorEdit({
+      kind: 'observation',
+      observation_id: observation.id,
+      evidence_version_id: observation.evidence_version_id,
+      page: observation.page,
+      region: what === 'region' ? { ...observation.region, width } : observation.region,
+      ...(what.includes('reading') ? { readings: { markings: [marking] } } : {}),
+      ...(what.includes('count') ? { visible_count: (observation.visible_count ?? 0) + 1 } : {}),
+    })
+    trace.push(`  ${what} ${status}`)
+    const after = await identitySide(batch, fresh.lots)
+    if (status === 200) {
+      await checkToldStale(batch, observation.id, what, outputs)
+    }
+    if (what === 'count') {
+      assert.deepEqual(after, before, 'a count correction moved them')
+    } else if (status === 200) {
+      const { rows } = await fixture.db.pool.query<{ id: string }>(
+        `SELECT p.id FROM processing_proposal p
+         JOIN processing_identity_basis b ON b.proposal_id=p.id
+         WHERE b.members->b.lot_id::text @> jsonb_build_array(jsonb_build_object('id',$1::text))
+           AND NOT EXISTS (SELECT 1 FROM processing_proposal_stale s WHERE s.proposal_id=p.id)`,
+        [observation.id],
+      )
+      assert.deepEqual(rows, [], `a ${what} correction left an identity current`)
+    }
   }
 
   await checkInvariants(batch, trace)
@@ -343,28 +523,9 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           trace.push('  no facts to rely on')
           break
         }
-        const published = await result(
-          session.propose(lead, {
-            proposal: {
-              schema_version: 'examine-identity/2',
-              subject_id: relied.lot.id,
-              summary: 'What the lot is.',
-              sources: [note],
-              relies_on: {
-                fields: ['identity'],
-                sources: [
-                  ...relied.sources,
-                  ...(step.kind === 'identity_on_facts'
-                    ? [{ kind: 'proposal', proposal_id: facts!.id }]
-                    : []),
-                ],
-              },
-              markings: [{ observation_id: relied.observation.id, text: [relied.lot.label] }],
-              candidates: [
-                { type: relied.lot.label, confidence: 'medium', sources: [relied.reading] },
-              ],
-            },
-          }),
+        const published = await publishIdentity(
+          relied,
+          step.kind === 'identity_on_facts' ? [{ kind: 'proposal', proposal_id: facts!.id }] : [],
         )
         trace.push(`  ${published.ok ? `published ${published.id}` : published.error}`)
         saw(`${step.kind} ${published.ok ? 'published' : published.error}`)
@@ -373,22 +534,46 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
         }
         break
       }
-      case 'edit': {
-        const fresh = await snapshotOf(fixture, batchId)
-        const observation = firstObservation(fresh, lotOf(fresh, step.lot))
-        if (!observation || observation.region.kind !== 'pixels') {
-          trace.push('  nothing to edit')
+      case 'edit':
+        await correct(step.lot, step.what)
+        break
+      case 'same_item': {
+        let fresh = await snapshotOf(fixture, batchId)
+        const other = firstObservation(fresh, lotOf(fresh, 1 - step.lot))
+        // Each lot starts with one observation; the lead names the lot again once it has two.
+        if (lotOf(fresh, step.lot).evidence_observation_ids?.length === 1 && other) {
+          await operatorEdit({
+            kind: 'observation_move',
+            observation_id: other.id,
+            lot_id: lotOf(fresh, step.lot).id,
+          })
+          read = await snapshotOf(fixture, batchId)
+          const relied = reliance(step.lot)
+          const named = relied && (await publishIdentity(relied, []))
+          trace.push(`  paired, ${named?.ok ? `published ${named.id}` : named?.error}`)
+          fresh = await snapshotOf(fixture, batchId)
+        }
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        if (!first || !second) {
+          trace.push('  one observation')
           break
         }
-        const width = observation.region.width > 2 ? observation.region.width - 1 : 2
-        trace.push(
-          `  ${await operatorEdit({
-            kind: 'observation',
-            observation_id: observation.id,
-            evidence_version_id: observation.evidence_version_id,
-            page: observation.page,
-            region: { ...observation.region, width },
-          })}`,
+        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const before = await identitySide(batch, fresh.lots)
+        const outputs = await currentResearch(batch, second)
+        const status = await operatorEdit({
+          kind: 'observation_same_item',
+          observation_id: second,
+          same_as: marked ? null : first,
+        })
+        trace.push(`  ${marked ? 'cleared' : 'marked'} ${status}`)
+        if (status === 200) {
+          await checkToldStale(batch, second, 'same item', outputs)
+        }
+        assert.deepEqual(
+          await identitySide(batch, fresh.lots),
+          before,
+          'a same-item mark moved them',
         )
         break
       }
@@ -431,6 +616,64 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
       case 'note':
         trace.push(`  ${await media(step.kind)}`)
         break
+      case 'noted': {
+        const fresh = await snapshotOf(fixture, batchId)
+        const lot = lotOf(fresh, step.lot)
+        const observation = firstObservation(fresh, lot)
+        const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')
+        const state = research?.attempt_state
+        if (!observation || !research || (state !== 'queued' && state !== 'running')) {
+          trace.push(`  Research is ${state ?? 'not queued'}`)
+          break
+        }
+        const { manifest } = await inputOf(fixture, research.attempt_id)
+        const output = researchOutput(lot.id, manifest, {
+          match_notes: step.names.map((value) => ({
+            kind: 'alias',
+            text: 'Cross-reference',
+            key: { kind: 'mpn', value },
+          })),
+        })
+        const cited = {
+          kind: 'evidence_observation',
+          evidence_observation_id: observation.id,
+          revision: observation.revision,
+        }
+        const { fields, sources } = output.relies_on
+        const before = await searchedNow(batch, lot.id)
+        const published = await result(
+          session.propose(await running(fixture, research.attempt_id), {
+            proposal: { ...output, relies_on: { fields, sources: [...sources, cited] } },
+          }),
+        )
+        trace.push(`  ${published.ok ? `published ${published.id}` : published.error}`)
+        if (published.ok) {
+          if (step.early && step.corrected !== 'no') {
+            await correct(step.lot, step.corrected)
+          }
+          const merged = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+          trace.push(`  ${merged.join()} ${(await settleMatch(fixture, reader)).join()}`)
+          const after = await searchedNow(batch, lot.id)
+          const known = step.names.every((name) => before.names.includes(name))
+          saw(`noted ${known ? 'known' : 'new'} names: ${merged.join() || 'nothing recorded'}`)
+          if (known) {
+            assert.deepEqual([merged, after], [[], before], 'known names moved Match')
+          }
+          if (merged.includes('merged')) {
+            assert.includeMembers(after.names, step.names, 'a new name was not searched')
+          }
+          if (after.revision === before.revision) {
+            assert.includeMembers(after.names, before.names, 'a name left the lot')
+          }
+          if (step.corrected === 'count') {
+            assert.notInclude(merged, 'superseded', 'a count correction dropped a new name')
+          }
+          if (!step.early && step.corrected !== 'no') {
+            await correct(step.lot, step.corrected)
+          }
+        }
+        break
+      }
       case 'claim': {
         const lot = lotOf(await snapshotOf(fixture, batchId), step.lot)
         trace.push(`  ${(await batch.successors(lot.id)).length} successors`)
@@ -469,9 +712,12 @@ describe('facts-identity-sequence', () => {
         [fc.array(event, { minLength: STEPS, maxLength: STEPS })],
         async (events) => {
           const batch = await formedBatch(t, { stageInputs: true })
+          const { reader } = await fakeMatchReader(t, batch.fixture)
           const trace: string[] = []
           try {
-            await run(batch, events, trace)
+            // Every run publishes facts once: with few runs, the events alone may never manage it.
+            const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
+            await run(batch, reader, [opening, ...events], trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
           }

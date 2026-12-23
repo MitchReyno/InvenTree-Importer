@@ -1,5 +1,6 @@
 import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
+import { importRun } from '#/test/header-work'
 import type { BatchCounts } from './workSegments'
 import { workSummary } from './workSummary'
 
@@ -25,7 +26,6 @@ function job(stage: string, state: string, overrides: Partial<Work> = {}): Work 
     stage,
     state,
     input_current: true,
-    occupies_lane: false,
     blocked_code: null,
     steps: [],
     steps_complete: true,
@@ -61,7 +61,6 @@ function read(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
     active_sessions: [],
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: false,
     paused_batches: [],
     paused_truncated: false,
     ...overrides,
@@ -136,19 +135,17 @@ describe('workSummary inside a batch', () => {
     const summary = workSummary({
       ...inBatch,
       data: read({
-        work: [job('research', 'cancelled', { occupies_lane: true })],
-        active_sessions: [session('research', { state: 'cancelled', session_state: 'cancelled' })],
-        lane_occupied: true,
+        active_sessions: [session('research', { state: 'cancelled' })],
       }),
     })
 
     expect(summary).toMatchObject({ headline: '1 agent working', state: 'working', idle: false })
   })
 
-  it('shows a lane in use when the aggregate flag is set by an unlisted session', () => {
+  it('shows a lane in use when another batch’s session holds it', () => {
     const summary = workSummary({
       ...inBatch,
-      data: read({ work: [job('research', 'ready')], lane_occupied: true }),
+      data: read({ active_sessions: [session('images', { batch_id: other })] }),
     })
 
     expect(summary).toMatchObject({ headline: 'Agent lane in use', state: 'working', idle: false })
@@ -289,15 +286,11 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Research queued', state: 'queued', idle: false })
     })
 
-    const failedImport = {
-      kind: 'import',
+    const failedImport = importRun({
       id: 'd0000000-0000-4000-8000-0000000000f1',
       batch_id: batch,
-      stage: 'inventory',
       state: 'recovery_required',
-      steps: [{ name: 'approval', state: 'confirmed' }],
-      steps_complete: false,
-    } as Work
+    })
 
     it('names a failed import after Processing finished, never idle', () => {
       const summary = workSummary({
@@ -360,7 +353,7 @@ describe('workSummary inside a batch', () => {
     })
 
     it('names the working row, not an older read’s import', () => {
-      const importRunning = { ...failedImport, state: 'running' } as Work
+      const importRunning = importRun({ ...failedImport, state: 'running' })
       const summary = workSummary({
         ...inBatch,
         data: read({ work: [importRunning] }),
@@ -376,7 +369,7 @@ describe('workSummary inside a batch', () => {
         data: read({
           active_sessions: [
             session('research'),
-            session('research', { current: false, session_state: 'cancelled', state: 'cancelled' }),
+            session('research', { current: false, state: 'cancelled' }),
           ],
         }),
         counts: counted(match({}), { research: { ...step, jobs: 2, running: 1, ready: 1 } }),
@@ -431,9 +424,8 @@ describe('workSummary inside a batch', () => {
     const summary = workSummary({
       ...inBatch,
       data: read({
-        work: [job('research', 'failed'), job('images', 'running', { occupies_lane: true })],
+        work: [job('research', 'failed'), job('images', 'running')],
         active_sessions: [session('images')],
-        lane_occupied: true,
       }),
     })
 
@@ -446,7 +438,6 @@ describe('workSummary inside a batch', () => {
       data: read({
         work: [job('research', 'running'), job('images', 'running')],
         active_sessions: [session('research'), session('images')],
-        lane_occupied: true,
       }),
     })
 
@@ -501,7 +492,6 @@ describe('workSummary outside a batch', () => {
         data: read({
           work: [job('images', 'running', { batch_id: other })],
           active_sessions: [session('images', { batch_id: other })],
-          lane_occupied: true,
         }),
       }).headline,
     ).toBe('1 agent working')
@@ -512,11 +502,10 @@ describe('workSummary outside a batch', () => {
       ...outside,
       data: read({
         work: [
-          job('images', 'running', { batch_id: other, occupies_lane: true }),
+          job('images', 'running', { batch_id: other }),
           job('research', 'waiting_for_user', { batch_id: batch }),
         ],
         active_sessions: [session('images', { batch_id: other })],
-        lane_occupied: true,
       }),
     })
 
@@ -527,9 +516,8 @@ describe('workSummary outside a batch', () => {
     const summary = workSummary({
       ...outside,
       data: read({
-        work: [job('images', 'running', { batch_id: other, occupies_lane: true })],
+        work: [job('images', 'running', { batch_id: other })],
         active_sessions: [session('images', { batch_id: other })],
-        lane_occupied: true,
       }),
     })
 

@@ -24,6 +24,7 @@ import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 import { settleDeletedParent, type OwnRecordRead } from './deleted-parent.service.ts'
 import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
 import {
+  closeInterruptedWrites,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -471,6 +472,7 @@ async function verifyStageEffect(
   if (current.remotePks.length !== 1 || !current.createIntentId) {
     throw new Error('unattributed_effect_not_verifiable')
   }
+  await closeInterruptedWrites(context, step, current.remotePks[0])
   if (effect.kind === 'datasheet_fill') {
     return verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
   }

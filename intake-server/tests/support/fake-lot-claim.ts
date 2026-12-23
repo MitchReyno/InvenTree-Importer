@@ -1,0 +1,445 @@
+import type { MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { examineIdentity } from '@invimport/contracts/testing'
+import type { Route } from '@invimport/test-kit/fake-pool'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import {
+  claimLotGroups,
+  lotClaimRuns,
+  type LotClaimPacing,
+} from '#/processing/lot-claim.service.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { sha256 } from '#/digest.ts'
+import { matchResult, UNBOUND } from './match-results.ts'
+import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
+import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
+import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
+import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
+import {
+  FAKE_BINDING,
+  FAKE_STREAM,
+  fakeMediaBatch,
+  type FakeMediaBatch,
+} from './fake-media-batch.ts'
+import type { Tables } from './fake-tables.ts'
+
+/** An identity the operator gave, which pins no proposal. */
+const IDENTITY = { kind: 'operator', revision: '4' }
+
+const decodeIdentityBytes = (bytes: unknown) => JSON.parse(String(bytes)) as { kind: string }
+
+/** The columns a search's result is kept in. */
+function found(result: MatchResult) {
+  const result_bytes = Buffer.from(canonicalRecord(result))
+  return { result_bytes, result_digest: sha256(result_bytes) }
+}
+
+/** A lot's search, its first unless told otherwise, which found nothing in the inventory. */
+function searchRow(lot: string, identity: { kind: string } = IDENTITY, generation = '1') {
+  const request = Buffer.from(
+    canonicalRecord({
+      schema_version: 'bench-intake-match-request/1',
+      batch_id: BATCH,
+      lot_id: lot,
+      generation,
+      keys: matchResult().keys,
+      identity,
+      reason: identity.kind,
+    }),
+  )
+  return {
+    lot_id: lot,
+    generation,
+    batch_id: BATCH,
+    request_bytes: request,
+    request_digest: sha256(request),
+    requested_at: '2026-01-01 00:00:00+00',
+    settlement: 'settled',
+    ...found(matchResult({ lot_id: lot, generation })),
+    settled_at: '2026-01-01 00:00:00+00',
+    attempts: 1,
+    keys_digest: KEYS,
+    retry_after: null,
+  }
+}
+
+/** Three lots Match has cleared, each waiting for a group, oldest first. */
+export function fakeLotClaim({
+  cap = 5,
+  batch = {},
+  tables = {},
+  routes = [],
+}: {
+  /** Lots per session, for either stage. */
+  cap?: number
+  /** What the lots' batch holds, where it is not a photo for each. */
+  batch?: FakeMediaBatch
+  /** Rows, and statements answered first, that a test needs besides. */
+  tables?: Tables
+  routes?: readonly Route[]
+} = {}) {
+  const state = {
+    /** Another pass holds the batch stage's claim. */
+    taken: false,
+    provider: true,
+    /** The step instructions saved now, by step. */
+    instructions: {} as Record<string, string>,
+    /** A lot joined the queue within the quiet period. */
+    recent: false,
+    /** How long each lot has waited, by its job. */
+    waited: new Map<unknown, number>(),
+    slots: 1,
+    /** Examine's identities that went stale. */
+    stale: [] as unknown[],
+  }
+  /** The identities Examine gave, by proposal. */
+  const examined = new Map<unknown, Buffer>()
+  const media = fakeMediaBatch({
+    photos: LOTS.map(({ lot }, index) => ({ n: index + 1, lots: [lot] })),
+    lots: LOTS.map(({ lot }) => lot),
+    ...batch,
+  })
+  const join = (attempt: unknown, job: unknown, input: unknown) => {
+    const order = work.tables.processing_attempt_lot!.length
+    work.tables.processing_attempt_lot!.push(
+      membership(String(attempt), String(job), String(input), order),
+    )
+    return []
+  }
+  const work = fakeLotWork({
+    // The trigger that gives a new attempt its first lot
+    written: (table, row) => {
+      if (table === 'processing_attempt') {
+        join(row.id, row.job_id, row.input_id)
+      }
+    },
+    tables: {
+      capture_batch: [{ id: BATCH, revision: '2', archived: false }],
+      processing_match_search: LOTS.map(({ lot }) => searchRow(lot)),
+      processing_match_question: [],
+      processing_match_answer: [],
+      command: [],
+      outbox: [],
+      agent_session_lineage: [],
+      ui_stream: [{ id: FAKE_STREAM, head: '7' }],
+      ui_event: [],
+      media_command_pin: [],
+      idempotency_record: [],
+      processing_lane: [],
+      ...tables,
+      processing_match_outcome: LOTS.map(({ lot }) =>
+        outcomeRow(outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))),
+      ),
+    },
+    routes: [
+      ...routes,
+      // `selectUnclaimedBatchStages`
+      {
+        match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',
+        reply: () =>
+          work.find('processing_job', { state: 'unclaimed' }).length
+            ? [{ batch_id: BATCH, stage: 'research' }]
+            : [],
+      },
+      // `selectFailedGroups`
+      {
+        match: 'SELECT DISTINCT a.id AS attempt_id, a.batch_id',
+        reply: () =>
+          work
+            .find('processing_attempt', { state: 'failed' })
+            .filter(({ id }) =>
+              work
+                .find('processing_attempt_lot', { attempt_id: id, state: 'active' })
+                .some(({ job_id }) => work.job(job_id)!.current_attempt_id === id),
+            )
+            .map(({ id }) => ({ attempt_id: id, batch_id: BATCH })),
+      },
+      // `tryLockLotClaim`
+      { match: 'pg_try_advisory_xact_lock', reply: () => [{ free: !state.taken }] },
+      // `selectAnyUnclaimedJob` and `selectRecentlyUnclaimedJob`
+      {
+        match: "WHERE batch_id=$1 AND stage=$2 AND state='unclaimed' LIMIT 1",
+        reply: () => work.find('processing_job', { state: 'unclaimed' }),
+      },
+      { match: 'AND unclaimed_since > now()', reply: () => (state.recent ? [{}] : []) },
+      // Processing's roles, in a deployment that has it
+      {
+        match: 'has_table_privilege',
+        reply: () => [{ match: true, processing: true, visible: true }],
+      },
+      // `selectFailingProposals`, `selectProposalValueBytes` and `selectProposalsWithStale`
+      {
+        match: /\$1::uuid.*\$2::uuid\[\]/s,
+        reply: ([, ids]) =>
+          (ids as unknown[])
+            .filter((id) => state.stale.includes(id))
+            .map((id) => ({ root: id, id })),
+      },
+      {
+        match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+        reply: ([id]) => (examined.has(id) ? [{ value_bytes: examined.get(id) }] : []),
+      },
+      {
+        match: 'SELECT p.id,p.value_bytes,p.value_digest',
+        reply: ([ids]) =>
+          (ids as unknown[]).map((id) => {
+            const value_bytes = examined.get(id)!
+            return {
+              id,
+              value_bytes,
+              value_digest: sha256(value_bytes),
+              stale: state.stale.includes(id),
+            }
+          }),
+      },
+      // `upsertMatchSearching`, for a lot Match knows
+      {
+        match: 'INSERT INTO public.processing_match\n',
+        reply: ([lot_id, , identity, revision]) => {
+          const row = work.find('processing_match', { lot_id })[0]!
+          const generation = String(Number(row.search_generation) + 1)
+          Object.assign(row, {
+            search_generation: generation,
+            identity_bytes: identity,
+            identity_revision: revision,
+            binding: work.rebound.get(lot_id) ?? row.binding,
+          })
+          return [{ generation }]
+        },
+      },
+      // `selectKeysDigest`
+      {
+        match: 'SELECT keys_digest FROM public.processing_match_search',
+        reply: ([lot_id, generation]) =>
+          work.find('processing_match_search', { lot_id, generation }),
+      },
+      // `selectLeadInput`: the batch has no lead, so it follows the configuration
+      { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
+      // `selectClaimableJobs`
+      {
+        match: 'AS waited_ms',
+        reply: () =>
+          work
+            .find('processing_job', { state: 'unclaimed' })
+            .map((row) => ({
+              ...row,
+              generation: row.queue_generation,
+              waited_ms: state.waited.get(row.id) ?? 0,
+            }))
+            .sort((a, b) => b.waited_ms - a.waited_ms),
+      },
+      // `selectSettings`: Claude is on for every step
+      {
+        match: 'FROM agent_provider_settings p',
+        reply: () => [
+          [
+            FAKE_BINDING.actorId,
+            FAKE_BINDING.targetId,
+            FAKE_BINDING.targetContextId,
+            '1',
+            'claude',
+            'subscription',
+            'claude-opus-5',
+            3,
+            cap,
+            cap,
+            state.provider ? 'claude' : null,
+            {},
+            state.instructions,
+            '',
+            '',
+            false,
+            'provisional',
+            ['quantity'],
+            false,
+            false,
+            '0',
+            [
+              {
+                provider: 'claude',
+                enabled: state.provider,
+                authentication: 'subscription',
+                default_model: 'claude-opus-5',
+                default_effort: null,
+              },
+            ],
+          ],
+        ],
+      },
+      // `selectLatestMemberInput`
+      {
+        match: 'SELECT m.input_id FROM public.processing_attempt_lot m',
+        reply: ([job]) =>
+          work
+            .find('processing_attempt_lot', { job_id: job })
+            .sort((a, b) => (String(a.joined_at) > String(b.joined_at) ? -1 : 1))
+            .slice(0, 1),
+      },
+      // `lockUnclaimedJobs` and `selectNextAttemptNumber`
+      { match: /state='unclaimed'\s+ORDER BY id FOR UPDATE/, reply: () => [] },
+      {
+        match: 'SELECT (coalesce(max(number),0)+1)::text AS next',
+        reply: ([job]) => [
+          { next: String(work.find('processing_attempt', { job_id: job }).length + 1) },
+        ],
+      },
+      { match: 'SAVEPOINT group_media', reply: () => [] },
+      // The brief: nothing was asked, corrected or flagged in this batch
+      { match: 'FROM public.processing_question q', reply: () => [] },
+      {
+        match: 'SELECT id,label FROM public.media_evidence',
+        reply: ([, ids]) => (ids as string[]).map((id) => ({ id, label: 'Photo' })),
+      },
+      // `selectAttemptedJobs`, which the brief reads only to date the batch's questions
+      { match: 'inner join "processing_lot_work"', reply: () => [] },
+      // `selectOwnedCommand`, and its media binding and pins, which are new
+      {
+        match: 'SELECT 1 FROM public.command WHERE id=$1',
+        reply: ([id, actor_id, target_id, target_context_id]) =>
+          work.find('command', { id, actor_id, target_id, target_context_id }),
+      },
+      { match: /FROM public\.media_command_(binding|pin)/, reply: () => [] },
+      { match: /INSERT INTO public\.media_command_(binding|pin)/, reply: () => [] },
+      // `insertAttemptLot`, `insertSessionLineage` and `insertLotGroup`
+      {
+        match: 'INSERT INTO public.processing_attempt_lot(attempt_id,job_id,input_id)',
+        reply: ([attempt, job, input]) => join(attempt, job, input),
+      },
+      { match: 'INSERT INTO public.agent_session_lineage', reply: () => [] },
+      {
+        match: 'INSERT INTO public.processing_lot_group(',
+        reply: ([attempt_id, lineage_id, stage, lots_per_session]) => {
+          work.tables.processing_lot_group!.push({
+            attempt_id,
+            lineage_id,
+            stage,
+            lots_per_session,
+          })
+          return []
+        },
+      },
+      // The media locks, all held by the one transaction this fake has
+      {
+        match: 'pg_current_xact_id()',
+        reply: () => [{ transaction_id: '1', backend_pid: 1 }],
+      },
+      {
+        match: 'FROM unnest($1::oid[],$2::oid[]) expected(class_id,object_id)',
+        reply: ([ids]) => [{ held: String((ids as string[]).length) }],
+      },
+      { match: 'SELECT 1 FROM pg_catalog.pg_locks', reply: () => [{}] },
+      { match: 'pg_advisory_xact_lock', reply: () => [] },
+    ],
+    // Last, since they answer any other read of the capture tables with nothing
+    fallback: media.reads,
+  })
+  for (const row of work.tables.processing_match!) {
+    const part = batch.lotParts?.[String(row.lot_id)]
+    if (part) {
+      // The media batch's lots are all the operator's
+      row.binding = { ...UNBOUND, operator: true, part_subject_id: part }
+    }
+    row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
+  }
+  for (const { job } of LOTS) {
+    work.leave(job, 'released')
+    Object.assign(work.job(job)!, {
+      state: 'unclaimed',
+      current_attempt_id: null,
+      unclaimed_since: 'now',
+      retry_match: null,
+      step_instructions: null,
+    })
+  }
+  const config = {
+    ...FAKE_BINDING,
+    channelSecret: 'c'.repeat(32),
+    profileId: PROFILE,
+  } as ProcessingConfig
+  const runs = lotClaimRuns()
+  const pacing: LotClaimPacing = {
+    quietMs: 20_000,
+    maxWaitMs: 60_000,
+    slotsToSpare: async () => state.slots,
+  }
+  /** One pass, with how many groups it made. */
+  const claim = (change: Partial<ProcessingConfig> = {}) =>
+    claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  /** The groups made since, each with its lots' sealed inputs in order. */
+  const groups = () =>
+    work.tables
+      .processing_lot_group!.filter(({ attempt_id }) => attempt_id !== GROUP.attempt)
+      .map(({ attempt_id }) =>
+        work.find('processing_attempt_lot', { attempt_id }).map(({ input_id }) => {
+          const [input] = work.find('processing_input', { id: input_id })
+          return decodeSessionInput(
+            input!.manifest_bytes as Buffer,
+            input!.manifest_digest as Buffer,
+          )
+        }),
+      )
+  /**
+   * The lot was searched again, for its identity and keys now, but InvenTree could not be read:
+   * the last outcome stays, with both stages waiting, until `conclude`.
+   */
+  const searchAgain = (lot_id: string, change: { identity_revision?: string; keys?: Buffer }) => {
+    const [row] = work.find('processing_match', { lot_id })
+    const generation = String(work.find('processing_match_search', { lot_id }).length + 1)
+    // The operator's identity takes the capture revision it was given at
+    const identity = change.identity_revision ? { ...IDENTITY, revision: '5' } : IDENTITY
+    work.tables.processing_match_search!.push({
+      ...searchRow(lot_id, identity, generation),
+      ...found(matchResult({ lot_id, generation, searched: 'unavailable' })),
+      settlement: 'unavailable',
+      keys_digest: change.keys ?? KEYS,
+    })
+    Object.assign(row!, {
+      search_generation: generation,
+      settled_generation: generation,
+      state: 'unavailable',
+      waits: ['research', 'images'],
+      identity_bytes: Buffer.from(canonicalRecord(identity)),
+      identity_revision: change.identity_revision ?? row!.identity_revision,
+    })
+  }
+  /** The lot was searched once more, for the same thing, and that led to this outcome, its next. */
+  const conclude = (outcome: MatchOutcomeDto, part?: MatchPartCandidateDto) => {
+    const { lot_id } = outcome
+    const [row] = work.find('processing_match', { lot_id })
+    const last = work.find('processing_match_search', { lot_id }).at(-1)!
+    const generation = String(Number(last.generation) + 1)
+    const candidates = part ? [part] : []
+    const search = {
+      ...searchRow(lot_id, decodeIdentityBytes(row!.identity_bytes), generation),
+      ...found(matchResult({ lot_id, generation, candidates, verdict: part ? 'exact' : 'none' })),
+      keys_digest: last.keys_digest,
+    }
+    work.tables.processing_match_search!.push(search)
+    work.tables.processing_match_outcome!.push({
+      ...outcomeRow(outcome),
+      generation,
+      identity_revision: row!.identity_revision,
+      keys_digest: search.keys_digest,
+      target_part_pk: part?.part.pk ?? null,
+    })
+    Object.assign(row!, {
+      search_generation: generation,
+      settled_generation: generation,
+      outcome_revision: outcome.revision,
+      state: outcomeState(outcome),
+      waits: outcomeWaits(outcome),
+    })
+  }
+  /** Examine, not the operator, said what the lot is, in this proposal. */
+  const examine = (lot: string, proposal_id: string) => {
+    examined.set(proposal_id, Buffer.from(canonicalRecord(examineIdentity({ subject_id: lot }))))
+    const identity = { kind: 'examine', proposal_id }
+    work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(
+      canonicalRecord(identity),
+    )
+    const [search] = work.find('processing_match_search', { lot_id: lot })
+    Object.assign(search!, searchRow(lot, identity))
+  }
+  const states = () => LOTS.map(({ job }) => work.job(job)!.state)
+  return { ...work, claim, conclude, config, examine, groups, searchAgain, state, states }
+}

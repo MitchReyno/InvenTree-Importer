@@ -4,11 +4,15 @@
   "entryPoints": [
     {
       "file": "intake-server/src/agents/session/session-worker-main.ts",
-      "test": "intake-server/tests/agents/session-worker.functional.test.ts"
+      "test": "intake-server/src/agents/session/session-worker-main.functional.test.ts"
     },
     {
       "file": "intake-server/src/agents/shared-vm/guest-main.ts",
       "test": "intake-server/src/agents/shared-vm/guest-main.functional.test.ts"
+    },
+    {
+      "file": "intake-server/src/dev/fake-main.ts",
+      "test": "intake-server/src/dev/setup.functional.test.ts"
     },
     {
       "file": "intake-server/src/dev/media-main.ts",
@@ -126,8 +130,8 @@
       "specs": ["processing-agent-sessions", "processing-coordination", "processing-workspace"],
       "process": true,
       "server": [
-        "intake-server/src/agents/session/sessions.service.functional.test.ts",
-        "intake-server/tests/agents/session-worker.functional.test.ts"
+        "intake-server/src/agents/session/session-worker-main.functional.test.ts",
+        "intake-server/src/agents/session/sessions.service.functional.test.ts"
       ],
       "ui": []
     },
@@ -414,8 +418,8 @@
       "specs": ["processing-coordination"],
       "process": true,
       "server": [
-        "intake-server/src/processing/routes.start.integration.test.ts",
-        "intake-server/tests/agents/session-worker.functional.test.ts"
+        "intake-server/src/agents/session/session-worker-main.functional.test.ts",
+        "intake-server/src/processing/routes.start.integration.test.ts"
       ],
       "ui": []
     },

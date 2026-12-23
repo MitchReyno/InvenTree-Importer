@@ -48,6 +48,13 @@ describe('shared-vm-turn-end', () => {
   // (session-adapters.ts:684–705, codexTurnError). A Claude reader keeps only the status.
   const codexRateLimit = { kind: 'rateLimitExceeded', result: null, http_status: 429 }
   const codexRateLimitAsClaude = { kind: 'unknown', result: null, http_status: 429 }
+  // A Codex refusal (requireCodexItem, session/codex-items.ts).
+  const refusedTool = {
+    event: 'item',
+    type: 'mcpToolCall',
+    server: 'intake',
+    tool: 'read_mcp_resource',
+  } as const
   // Claude's sign-in failure (session-adapters.ts:255–262).
   const login = { kind: 'authentication_failed', result: null, http_status: null }
   const forgedProviderError = { kind: 'API Error: secret', result: 'x', http_status: 7 }
@@ -65,6 +72,7 @@ describe('shared-vm-turn-end', () => {
       type: error.constructor.name,
       code: error.code,
       ...(error.providerError ? { provider_error: error.providerError } : {}),
+      ...(error.refusedTool ? { refused_tool: error.refusedTool } : {}),
       ...(error.cause instanceof NativeSessionError ? { cause: error.cause.code } : {}),
     }
   }
@@ -97,7 +105,6 @@ describe('shared-vm-turn-end', () => {
     error: unknown
     worker: Record<string, unknown>
     final: Record<string, unknown>
-    synthetic: Record<string, unknown>
   }[] = [
     {
       name: 'an unavailable resume',
@@ -105,7 +112,6 @@ describe('shared-vm-turn-end', () => {
       error: new SessionResumeUnavailable(),
       worker: { outcome: 'resume_unavailable' },
       final: { failure: 'resume_unavailable' },
-      synthetic: { failure: 'resume_unavailable' },
     },
     {
       name: 'a login failure',
@@ -113,7 +119,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_login_required'),
       worker: { outcome: 'agent_login_required' },
       final: { failure: 'agent_login_required' },
-      synthetic: { failure: 'agent_login_required' },
     },
     {
       name: 'a login failure with a provider error',
@@ -121,8 +126,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_login_required', { providerError: login }),
       worker: { outcome: 'agent_login_required', provider_error: login },
       final: { failure: 'agent_login_required', provider_error: login },
-      // A synthetic turn has no provider, so its final frame carries no provider error.
-      synthetic: { failure: 'agent_login_required' },
     },
     {
       name: 'a login failure with a wrapped cause',
@@ -130,7 +133,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_login_required', { cause: nse('agent_timeout') }),
       worker: { outcome: 'agent_login_required', cause: 'agent_timeout' },
       final: { failure: 'agent_login_required', cause: 'agent_timeout' },
-      synthetic: { failure: 'agent_login_required', cause: 'agent_timeout' },
     },
     {
       name: 'a failed turn with a provider error',
@@ -138,7 +140,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_turn_failed', { providerError: listed }),
       worker: { outcome: 'agent_turn_failed', provider_error: listed },
       final: { failure: 'agent_turn_failed', provider_error: listed },
-      synthetic: { failure: 'agent_turn_failed' },
     },
     {
       name: 'a failed turn with a provider error and a wrapped cause',
@@ -157,7 +158,6 @@ describe('shared-vm-turn-end', () => {
         provider_error: listed,
         cause: 'agent_memory_exhausted',
       },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     },
     {
       name: 'a memory kill',
@@ -165,7 +165,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_memory_exhausted'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
       final: { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
     },
     {
       name: 'an invalid protocol',
@@ -173,7 +172,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_protocol_invalid'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
       final: { failure: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
     },
     {
       name: 'a resume code outside its class',
@@ -181,7 +179,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('resume_unavailable'),
       worker: { outcome: 'agent_turn_failed', cause: 'resume_unavailable' },
       final: { failure: 'agent_turn_failed', cause: 'resume_unavailable' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'resume_unavailable' },
     },
     {
       // Senders don't check the registry; the readers do.
@@ -190,7 +187,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_invented_code'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_invented_code' },
       final: { failure: 'agent_turn_failed', cause: 'agent_invented_code' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_invented_code' },
     },
     {
       name: 'an untyped error',
@@ -198,7 +194,6 @@ describe('shared-vm-turn-end', () => {
       error: new Error('secret detail'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
       final: { failure: 'agent_turn_failed', cause: 'agent_unknown' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_unknown' },
     },
     {
       name: 'an untyped error whose message is a login code',
@@ -206,7 +201,6 @@ describe('shared-vm-turn-end', () => {
       error: new Error('agent_login_required'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
       final: { failure: 'agent_turn_failed', cause: 'agent_unknown' },
-      synthetic: { failure: 'agent_turn_failed', cause: 'agent_unknown' },
     },
     {
       name: 'a tool refusal',
@@ -214,7 +208,13 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_tool_refused'),
       worker: { outcome: 'agent_tool_refused' },
       final: { failure: 'agent_tool_refused' },
-      synthetic: { failure: 'agent_tool_refused' },
+    },
+    {
+      name: 'a Codex tool refusal',
+      source: 'produced: requireCodexItem',
+      error: nse('agent_tool_refused', { refusedTool }),
+      worker: { outcome: 'agent_tool_refused', refused_tool: refusedTool },
+      final: { failure: 'agent_tool_refused', refused_tool: refusedTool },
     },
     {
       name: 'a policy refusal',
@@ -222,7 +222,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_policy_refused'),
       worker: { outcome: 'agent_policy_refused' },
       final: { failure: 'agent_policy_refused' },
-      synthetic: { failure: 'agent_policy_refused' },
     },
     {
       name: 'a refusal with a provider error',
@@ -230,7 +229,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_tool_refused', { providerError: listed }),
       worker: { outcome: 'agent_tool_refused' },
       final: { failure: 'agent_tool_refused' },
-      synthetic: { failure: 'agent_tool_refused' },
     },
     {
       name: 'a refusal with a wrapped cause',
@@ -238,7 +236,6 @@ describe('shared-vm-turn-end', () => {
       error: nse('agent_tool_refused', { cause: nse('agent_protocol_invalid') }),
       worker: { outcome: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
       final: { failure: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
-      synthetic: { failure: 'agent_tool_refused', cause: 'agent_protocol_invalid' },
     },
     {
       // The worker takes a login from the message; the guest from the code.
@@ -247,7 +244,6 @@ describe('shared-vm-turn-end', () => {
       error: renamed('agent_turn_failed', 'agent_login_required'),
       worker: { outcome: 'agent_login_required', cause: 'agent_turn_failed' },
       final: { failure: 'agent_turn_failed' },
-      synthetic: { failure: 'agent_turn_failed' },
     },
     {
       name: 'a login code with another message',
@@ -255,7 +251,6 @@ describe('shared-vm-turn-end', () => {
       error: renamed('agent_login_required', 'expired'),
       worker: { outcome: 'agent_turn_failed', cause: 'agent_login_required' },
       final: { failure: 'agent_login_required' },
-      synthetic: { failure: 'agent_login_required' },
     },
     {
       // The worker sends an empty cause; the guest leaves it out.
@@ -264,7 +259,6 @@ describe('shared-vm-turn-end', () => {
       error: nse(''),
       worker: { outcome: 'agent_turn_failed', cause: '' },
       final: { failure: 'agent_turn_failed' },
-      synthetic: { failure: 'agent_turn_failed' },
     },
     {
       // The worker reads an unavailable resume's message and cause; the guest reads neither.
@@ -273,7 +267,6 @@ describe('shared-vm-turn-end', () => {
       error: resumeWith('agent_login_required'),
       worker: { outcome: 'agent_login_required', cause: 'resume_unavailable' },
       final: { failure: 'resume_unavailable' },
-      synthetic: { failure: 'resume_unavailable' },
     },
     {
       name: 'an unavailable resume with a wrapped cause',
@@ -281,7 +274,6 @@ describe('shared-vm-turn-end', () => {
       error: resumeWith('resume_unavailable', 'agent_timeout'),
       worker: { outcome: 'resume_unavailable', cause: 'agent_timeout' },
       final: { failure: 'resume_unavailable' },
-      synthetic: { failure: 'resume_unavailable' },
     },
   ]
 
@@ -685,23 +677,17 @@ describe('shared-vm-turn-end', () => {
    * One turn served by the real guest handler, ending with `error` (or done), and the frames the
    * coordinator then reads: the final frame, and the answer a later probe of the same command gets.
    */
-  async function guestEnds(
-    t: TestHooks,
-    root: string,
-    profile: 'shared-vm-agent/1' | 'synthetic-session/1',
-    error: unknown,
-  ) {
-    const route = profile === 'synthetic-session/1' ? 'none' : 'claude-key'
+  async function guestEnds(t: TestHooks, root: string, error: unknown) {
     const command = {
       protocol,
       attemptId: randomUUID(),
       lineage: randomUUID(),
       turn: '1',
-      manifest: guestManifest(profile),
+      manifest: guestManifest('shared-vm-agent/1'),
       text: 'Opening',
       instructions: 'Rules',
       tools: [],
-      credential: guestCredential(route),
+      credential: guestCredential(),
     }
 
     const end = async () => {
@@ -712,26 +698,18 @@ describe('shared-vm-turn-end', () => {
 
     const turn = await pairedGuestSocket(t, root)
     const serving = serveGuestTurn(turn.socket, {
-      ...guestOptions(root, route),
+      ...guestOptions(root),
       runNative: end,
-      runSynthetic: async () => {
-        await end()
-        return undefined as never
-      },
     })
     assert.strictEqual((await turn.coordinator.frame()).ready, protocol)
     turn.coordinator.send(command)
-    if (profile === 'synthetic-session/1') {
-      assert.deepEqual(await turn.coordinator.frame(), { started: true })
-      turn.coordinator.send({ ok: true })
-    }
     // One terminal frame, then the guest ends its stream.
     const final = await turn.coordinator.frame()
     assert.deepEqual(await turn.coordinator.end(), Buffer.alloc(0), 'after the final frame')
     await serving
 
     const probe = await pairedGuestSocket(t, root)
-    const probing = serveGuestTurn(probe.socket, guestOptions(root, route))
+    const probing = serveGuestTurn(probe.socket, guestOptions(root))
     assert.strictEqual((await probe.coordinator.frame()).ready, protocol)
     probe.coordinator.send({ inspectTerminal: command })
     const answer = await probe.coordinator.frame()
@@ -742,25 +720,16 @@ describe('shared-vm-turn-end', () => {
 
   test("the guest's final frame and probe answer for each error, as sent", async (t) => {
     const root = await guestRoot(t)
-    assert.deepEqual(await guestEnds(t, root, 'shared-vm-agent/1', undefined), {
-      final: { done: true },
-      answer: { terminalOutcome: 'done' },
-    })
-    assert.deepEqual(await guestEnds(t, root, 'synthetic-session/1', undefined), {
+    assert.deepEqual(await guestEnds(t, root, undefined), {
       final: { done: true },
       answer: { terminalOutcome: 'done' },
     })
     for (const sent of SENT) {
       const outcome = (sent.final.failure as string | undefined) ?? 'done'
       assert.deepEqual(
-        await guestEnds(t, root, 'shared-vm-agent/1', sent.error),
+        await guestEnds(t, root, sent.error),
         { final: sent.final, answer: { terminalOutcome: outcome } },
         sent.name,
-      )
-      assert.deepEqual(
-        await guestEnds(t, root, 'synthetic-session/1', sent.error),
-        { final: sent.synthetic, answer: { terminalOutcome: outcome } },
-        sent.name + ' (synthetic)',
       )
     }
   })
@@ -951,6 +920,19 @@ describe('shared-vm-turn-end', () => {
       code: 'agent_turn_failed',
       provider_error: codexRateLimitAsClaude,
     })
+  })
+
+  test('both receiving hops keep what a Codex turn was refused for', async (t) => {
+    const kept = {
+      type: 'NativeSessionError',
+      code: 'agent_tool_refused',
+      refused_tool: refusedTool,
+    }
+    const frame = { outcome: 'agent_tool_refused', refused_tool: refusedTool }
+    assert.deepEqual(decoded(await supervisorReads(t, frame, 'codex')), kept)
+    const fixture = await bridgeFixture(t)
+    const final = { failure: 'agent_tool_refused', refused_tool: refusedTool }
+    assert.deepEqual(decoded(await coordinatorReadsFinal(fixture, final, 'codex')), kept)
   })
 
   /** The `turn_end_field_dropped` records `log` gains while `run` settles, without the envelope. */

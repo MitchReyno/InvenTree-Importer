@@ -133,6 +133,8 @@ describe('session-tools', () => {
       const sessionA = await connect(url, a.token)
       const tools = (await sessionA.listTools()).tools.map((tool) => tool.name).sort()
       assert.deepEqual(tools, ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status'])
+      // Codex sessions may list resources only because this server declares none.
+      assert.deepEqual(Object.keys(sessionA.getServerCapabilities() ?? {}), ['tools'])
       await sessionA.close()
     })
   })

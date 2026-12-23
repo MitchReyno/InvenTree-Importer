@@ -449,11 +449,10 @@ test('both children get the resolved profile and route, and no drain setting', (
     const expectedProfile = settings.INTAKE_RUN_AGENTS_IN_VM
       ? 'shared-vm-agent/4'
       : 'synthetic-session/1'
-    const expectedRoute = settings.INTAKE_RUN_AGENTS_IN_VM ? 'bridge' : 'local'
     assert.equal(children.api.INTAKE_PROCESSING_PROFILE, expectedProfile)
     assert.equal(children.worker.INTAKE_PROCESSING_PROFILE, expectedProfile)
-    assert.equal(children.api.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
-    assert.equal(children.worker.INTAKE_SYNTHETIC_ROUTE, expectedRoute)
+    assert.equal(children.api.INTAKE_SYNTHETIC_ROUTE, 'local')
+    assert.equal(children.worker.INTAKE_SYNTHETIC_ROUTE, 'local')
     assert.equal('INTAKE_VM_AGENT_DRAIN' in children.api, false)
     assert.equal('INTAKE_VM_AGENT_DRAIN' in children.worker, false)
   }
@@ -464,7 +463,7 @@ test('both children get the resolved profile and route, and no drain setting', (
     INTAKE_DATABASE_URL: 'postgres://127.0.0.1/api',
     INTAKE_READ_ORIGIN: 'https://inventory.example.com',
     INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
-    INTAKE_SYNTHETIC_ROUTE: 'bridge',
+    INTAKE_SYNTHETIC_ROUTE: 'local',
     INTAKE_TARGET_PROFILE: 'fake',
     INTAKE_SECRETS_DIR: '/state/secrets',
   })

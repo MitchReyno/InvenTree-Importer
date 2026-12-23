@@ -1,3 +1,4 @@
+import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
@@ -36,6 +37,8 @@ const observation = (id: string, version: string, marking: string, lot: string |
 const batch = {
   id: 'b',
   notes: [],
+  parts: [],
+  observations: [],
   lots: [
     {
       id: 'led',
@@ -706,6 +709,43 @@ it('lists every lot formed with its fields once asked to show the rest', async (
 
   expect(within(formed).getByText('Lot g')).toBeVisible()
   expect(within(formed).queryByRole('button', { name: /more lot/ })).not.toBeInTheDocument()
+})
+
+it('shows a lot whose answer was refused, though it comes after the lots listed', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  const many = {
+    ...batch,
+    lots: ids.map((id) => ({
+      ...batch.lots[0]!,
+      id,
+      label: `Lot ${id}`,
+      evidence_observation_ids: [`o-${id}`],
+    })),
+    evidence_observations: ids.map((id) => observation(`o-${id}`, 'v1', `Mark ${id}`, id)),
+  } as unknown as CaptureSnapshotDto
+  keepSent(sentKey(many.id, 'g'), {
+    answering: { basis: 'a'.repeat(64) },
+    edits: { mpn: 'LM337T', manufacturer: 'New maker', name: 'Regulator' },
+    makerSet: true,
+    sending: false,
+  })
+  const dirty: boolean[] = []
+  render(
+    <ExamineView
+      batch={many}
+      lead={lead}
+      edit={async () => false}
+      onDirtyChange={(value) => dirty.push(value)}
+    />,
+  )
+  const formed = within(screen.getByRole('region', { name: 'Lots formed' }))
+  expect(formed.getByText('Lot g')).toBeVisible()
+  expect(formed.queryByText('Lot f')).not.toBeInTheDocument()
+  expect(formed.getByRole('button', { name: 'Show 1 more lot' })).toBeVisible()
+  // The answer is open again there, so leaving the page is guarded.
+  expect(formed.getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('New maker')
+  expect(dirty.at(-1)).toBe(true)
+  act(() => forgetSent(''))
 })
 
 it('releases the guard when Examine unmounts with an unsaved reading', async () => {

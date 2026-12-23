@@ -11,13 +11,22 @@ type Props = {
   refusedAt: string | null
   /** When a session last failed to sign in with the method the card shows. */
   failedAt: string | null
+  /** Why the last Check again didn't run. */
+  checkProblem: string | null
 }
 
 /**
  * What a provider card says of the credential it shows, in full: its rows keep their height by
  * cutting short what doesn't fit, so the sign-in help repeats it.
  */
-export function SignInFacts({ status, savedAt, checkedAt, refusedAt, failedAt }: Props) {
+export function SignInFacts({
+  status,
+  savedAt,
+  checkedAt,
+  refusedAt,
+  failedAt,
+  checkProblem,
+}: Props) {
   const clock = useMinute()
   // The VM's clock, or a minute tick still due, can put a check after the page's clock; it
   // reads as just now rather than in the future.
@@ -27,6 +36,7 @@ export function SignInFacts({ status, savedAt, checkedAt, refusedAt, failedAt }:
   return (
     <Facts>
       <span>Status: {status}</span>
+      {checkProblem && <span>{checkProblem}</span>}
       {refusedAt && (
         <span>
           Refused <EventTime at={refusedAt} />

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { deletedRecords } from './deleted-records.ts'
@@ -20,6 +21,7 @@ import {
   withDeletedTargets,
   withUnconfirmedDependencies,
 } from './state-rules.ts'
+import { writeTarget } from './write-target.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
@@ -36,7 +38,7 @@ export interface SupportedState {
    * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
    * or key another barcode holds. Also an unknown Part attachment (`/1`–`/4`), Part image or gaps
    * fill (`/3`, `/4`) or stock attachment (`/4`) that InvenTree said is deleted, with its Part or
-   * stock item.
+   * stock item, and any unknown create or upload whose own record it said is deleted.
    */
   conflict: SupportedConflictReason | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
@@ -51,12 +53,14 @@ export interface SupportedState {
    */
   dependencyUnconfirmed: boolean
   /**
-   * The one Part or stock item this create made is proven deleted (`deletedRecords`). The create
-   * stays confirmed, since it happened, but nothing more may use its record.
+   * The one record this create made is proven deleted (`deletedRecords`). A confirmed create stays
+   * confirmed, since it happened, but nothing more may use its record.
    */
   recordDeleted: boolean
-  /** Never sent, and the Part or stock item it would be written to is proven deleted. */
+  /** Never sent, and a record it would be written to or name is proven deleted. */
   targetDeleted: boolean
+  /** Confirmed, and the Part or stock item it was written to is proven deleted since. */
+  parentDeleted: boolean
 }
 
 /** Verification never deletes attribution or makes a historical create repeatable. */
@@ -65,7 +69,7 @@ export async function supportedStates(
   runId: string,
   plan: EffectsPlan,
 ): Promise<SupportedState[]> {
-  const attempts = await selectSupportedCreateAttempts(client, runId)
+  const attempts = (await selectSupportedCreateAttempts(client, runId)).map(withWriteTarget)
   for (const row of attempts) {
     if (row.outcome === 'response') {
       if (!row.responseBytes || !row.responseDigest) {
@@ -140,10 +144,12 @@ export async function supportedStates(
     const settledLink =
       recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
     const conflict = link && !settledLink ? undefined : recorded
-    // Recorded only once InvenTree said the effect and its record are both gone (`settleDeletedParent`).
-    const parentMissing =
-      conflict?.reason === 'attachment_parent_missing' || conflict?.reason === 'part_missing'
-    const settled = (link && conflict !== undefined) || parentMissing
+    // Recorded only once InvenTree said what the effect wrote is gone (`deleted-parent.service.ts`).
+    const provenGone =
+      conflict?.reason === 'attachment_parent_missing' ||
+      conflict?.reason === 'part_missing' ||
+      conflict?.reason === 'own_record_missing'
+    const settled = (link && conflict !== undefined) || provenGone
     const unresolved =
       !settled &&
       rows.some(
@@ -155,7 +161,6 @@ export async function supportedStates(
     const confirmed = rows.find(
       (row) => (row.certainty === 'confirmed' && !transfer) || positiveReceipt(row),
     )
-    // TODO(#1157): an update interrupted before its result is kept has no PK here, so no check.
     const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
     const certainty = unresolved ? 'unknown' : confirmed ? 'confirmed' : 'none'
     const latest = rows.at(-1)
@@ -186,13 +191,29 @@ export async function supportedStates(
       dependencyUnconfirmed: false,
       recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
       targetDeleted: false,
+      parentDeleted: false,
     }
   })
-  const linked = withDeletedTargets(plan, withLinkedItems(plan, states), deleted)
-  return withUnconfirmedDependencies(plan, linked)
+  return withUnconfirmedDependencies(plan, withDeletedTargets(plan, states, deleted))
 }
 
-/** The Parts and stock items this run's journal proves deleted, from its own retained replies. */
+type CreateAttempt = Awaited<ReturnType<typeof selectSupportedCreateAttempts>>[number]
+
+/**
+ * A write interrupted before its result was kept may have been sent, and only a result carries
+ * PKs. An update or link can only have changed the record its saved request names, so it is
+ * attributed to that record and can be checked; a create or upload names none.
+ */
+function withWriteTarget(row: CreateAttempt): CreateAttempt {
+  if (row.outcome !== null) {
+    return row
+  }
+  verifyBytes(row.requestBytes, row.requestDigest)
+  const target = writeTarget(strictJson(row.requestBytes.toString('utf8')))
+  return target === null ? row : { ...row, remotePks: [target] }
+}
+
+/** The records this run's journal proves deleted, from its own retained replies. */
 export async function provenDeleted(client: Pool | PoolClient, runId: string) {
   const replies = await selectMissingReplies(client, runId)
   for (const reply of replies) {
@@ -206,23 +227,6 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
     }
   }
   return deletedRecords(replies)
-}
-
-/**
- * A link can only have keyed the item it names, so one interrupted before its result is still
- * attributed to its line's created item and can be read back.
- */
-function withLinkedItems(plan: EffectsPlan, states: SupportedState[]) {
-  return states.map((state) => {
-    if (state.kind !== 'link_stock_barcode' || state.remotePks.length || !state.createIntentId) {
-      return state
-    }
-    const line = plan.effects.find((effect) => effect.operationKey === state.operationKey)
-    const stock = states.find((item) => item.operationKey === line?.dependencies[0])
-    return stock?.certainty === 'confirmed' && stock.remotePks.length === 1
-      ? { ...state, remotePks: stock.remotePks }
-      : state
-  })
 }
 
 /** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */

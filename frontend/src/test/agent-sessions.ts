@@ -56,3 +56,32 @@ export function sessionList(partial: Partial<AgentSessionListDto> = {}): AgentSe
     ...partial,
   }
 }
+
+export type SessionNames = {
+  titles: Readonly<Record<string, string>>
+  /** Lot labels by subject. */
+  labels: Readonly<Record<string, string>>
+  /** Lots that are not retired. */
+  live: readonly string[]
+}
+
+/**
+ * The list as the server sends it to a read with `include_display`: each batch with its title, and
+ * each row with its batch's title and its lot's label and liveness (`sessionRow` in
+ * `intake-server/src/agents/session/sessions.service.ts`). A name already given stays.
+ */
+export function withDisplay(
+  list: AgentSessionListDto,
+  { titles, labels, live }: SessionNames,
+): AgentSessionListDto {
+  return {
+    ...list,
+    batches: list.batches.map((batch) => ({ title: titles[batch.batch_id], ...batch })),
+    sessions: list.sessions.map((row) => ({
+      batch_title: titles[row.batch_id],
+      subject_label: row.subject_id === null ? null : (labels[row.subject_id] ?? null),
+      subject_live_lot: row.subject_id !== null && live.includes(row.subject_id),
+      ...row,
+    })),
+  }
+}

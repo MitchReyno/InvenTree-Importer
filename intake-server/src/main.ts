@@ -112,6 +112,8 @@ function startupFailureCode(error: unknown) {
     'secret_file_invalid',
     'invalid_secrets_directory',
     'secret_store_in_use',
+    'unsupported_synthetic_route',
+    'unsupported_processing_profile',
   ]
   return error instanceof Error && safe.includes(error.message)
     ? error.message
@@ -139,10 +141,11 @@ function bindReadOnlyTarget(
   }
 }
 
-async function main() {
+async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   // Checked at startup, so the switch outside the owned test fake refuses to start.
   const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
+  const processing = configure(config, process.env)
   // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
   // projections and, below, one for status fences, so neither a stalled projection nor a fence
   // waits behind the other's work; then one for credential command replies and one holding their
@@ -228,7 +231,6 @@ async function main() {
             targetContextId: config.targetContextId,
           })
         : undefined
-      const processing = processingConfig(config, process.env)
       registerCapture(server, db.pool, config, read, catalogue, {
         ...matchCaptureHooks(processing),
         ...fieldQuestionHooks(processing),
@@ -364,9 +366,17 @@ function logConfigured() {
   }
 }
 
-if (logConfigured()) {
-  main().catch((error: unknown) => {
+/** Starts the web process. Only a test's own entry module passes another `configure`. */
+export function startWeb(configure = processingConfig) {
+  if (!logConfigured()) {
+    return
+  }
+  main(configure).catch((error: unknown) => {
     log.error({ event: 'web_startup_refused', code: startupFailureCode(error), error })
     process.exitCode = 1
   })
+}
+
+if (import.meta.main) {
+  startWeb()
 }

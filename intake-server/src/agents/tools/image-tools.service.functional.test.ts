@@ -465,7 +465,8 @@ describe('image-tools', () => {
     assert.ok(view.view_seq && view.delivered)
     await recordPhotoRelease(batch.fixture.runner.pool, a.attemptId, view.view_seq)
     await batch.fixture.db.pool.query(
-      'UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1',
+      `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'),
+         revision=revision+1 WHERE id=$1`,
       [a.lot.evidence_observation_ids![0]],
     )
     const publish = (lot: string) =>

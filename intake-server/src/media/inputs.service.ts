@@ -44,7 +44,9 @@ function validatedScopes(
 }
 
 export type MediaInputScopeResult =
-  { kind: 'ready'; inputs: MediaInputs } | { kind: 'blocked'; code: MediaInputBlockerCode }
+  | { kind: 'ready'; inputs: MediaInputs }
+  /** `partAttachment` when the closure also holds a selected Part attachment. */
+  | { kind: 'blocked'; code: MediaInputBlockerCode; partAttachment?: true }
 
 async function readScopedMediaSnapshot(
   client: PoolClient,
@@ -99,6 +101,7 @@ export async function readMediaInputScopeResults(
         return {
           kind: 'blocked',
           code: error.reason === 'not_ready' ? 'media_not_ready' : 'media_input_capacity',
+          ...(error.partAttachment ? { partAttachment: true as const } : {}),
         }
       }
     }),
@@ -226,6 +229,13 @@ export function scopeMediaInputs(
       selectedSubjects.includes(attachment.subject_id) &&
       (attachment.destination !== 'part_attachment' || attachment.mode === 'selected'),
   )
+
+  const unavailable = (reason: MediaInputUnavailableError['reason']) =>
+    new MediaInputUnavailableError(
+      reason,
+      selectedAttachments.some((attachment) => attachment.destination === 'part_attachment'),
+    )
+
   const chosenVersions = new Set(
     selectedAttachments.flatMap((attachment) =>
       attachment.version_id ? [attachment.version_id] : [],
@@ -245,7 +255,7 @@ export function scopeMediaInputs(
       const original = version.kind === 'original'
       if (selected || original) {
         if (version.state !== 'ready') {
-          throw new MediaInputUnavailableError('not_ready')
+          throw unavailable('not_ready')
         }
         versions.push({
           versionId: version.id,
@@ -260,7 +270,7 @@ export function scopeMediaInputs(
     }
   }
   if (versions.length > MEDIA_INPUT_MAX_VERSIONS) {
-    throw new MediaInputUnavailableError('capacity')
+    throw unavailable('capacity')
   }
   versions.sort((left, right) => left.versionId.localeCompare(right.versionId))
   const context = mediaContext(snapshot, relevantEvidence)
@@ -282,7 +292,7 @@ export function scopeMediaInputs(
     }),
   )
   if (bytes.length > MEDIA_INPUT_MAX_BYTES) {
-    throw new MediaInputUnavailableError('capacity')
+    throw unavailable('capacity')
   }
   return {
     batchId: snapshot.batch_id,

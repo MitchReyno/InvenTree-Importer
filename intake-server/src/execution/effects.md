@@ -85,7 +85,7 @@ Attachment reuse is scoped to the target, original import source, resolved Part 
 The original upload supplies the artifact key and expected comment for metadata and byte verification. Stage-effects runners can reuse an upload across Capture subjects or versions.
 Earlier runners require the original transfer key, so preparation blocks an incompatible reuse before reserving stock. An earlier datasheet conflict and an upload awaiting confirmation produce distinct preparation issues.
 
-An update whose reply is lost is still attributed to the record it was sent to. One interrupted before its result is recorded, as by a crash, is not, so nothing can check it (#1157). Nothing is ever resent. A parameter create or update is confirmed by its response only when it names the row's Part (`model_type` `part.part` and `model_id`), template and value, and for an update the row it was sent to; otherwise, or when the response is lost, it stays unknown until `verify_effect` reads that row and finds the same Part, template and value.
+An update whose reply is lost is still attributed to the record it was sent to. So is one interrupted before its result is recorded, as by a crash: its saved request names the record (`effects/write-target.ts`), and the next check first records the write as lost. A create or upload interrupted there names no record, so it can't be checked. Nothing is ever resent. A parameter create or update is confirmed by its response only when it names the row's Part (`model_type` `part.part` and `model_id`), template and value, and for an update the row it was sent to; otherwise, or when the response is lost, it stays unknown until `verify_effect` reads that row and finds the same Part, template and value.
 A Part image is a file: it is confirmed only when the image the Part's `image` field names, downloaded from same-origin `/media/part_images/` (`readPartImageFile`), has the approved version's bytes and hash.
 The executor checks it right after the upload; other bytes, or a lost download, leave it unknown for `verify_effect`. A datasheet follows the Part attachment rules: it is confirmed only by a downloaded-bytes check of its retained remote PK, so an upload interrupted after its PK is retained settles through verification, while one whose response is lost before the PK is retained stays unknown, is shown for manual inspection in InvenTree and is never uploaded again.
 A `/3` stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
@@ -95,27 +95,33 @@ A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deploymen
 
 ## Effects on a deleted record
 
-Someone can delete the Part or stock item an unknown effect was written to. A verification then has three outcomes, and sends nothing in any of them:
+Someone can delete the record an unknown effect made, or the Part or stock item it was written to. A verification then has three outcomes, and sends nothing in any of them:
 
 - **Confirmed**, when the effect's own record still exists and reads back as sent.
-- **Settled as a conflict**, when InvenTree says both the effect's record and the Part or stock item are deleted (`settleDeletedParent` in `effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
-- **Still unknown**, on any other answer to either read, with another verification offered.
+- **Settled as a conflict**, when InvenTree says the effect's own record is deleted, or, for a Part image, that its Part is (`effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
+- **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect (#1328).
 
-The conflict covers Part attachments under `/1`–`/4`, datasheet fills, parameter fills and Part images under `/3` and `/4`, and stock attachments under `/4`.
+`settleDeletedCreate` covers every record create: location, company, Part, parameter, manufacturer, supplier and stock.
+`settleDeletedParent` covers Part attachments under `/1`–`/4`, datasheet fills, parameter fills and Part images under `/3` and `/4`, and stock attachments under `/4`.
 A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
-The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`): first in the check's own read of the attachment or parameter by its known PK, then in a read of the Part or stock item.
-Both are needed because an attachment or parameter can outlive its Part: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part, so the Part's 404 is enough.
-An attachment or datasheet records `attachment_parent_missing`, a Part image or parameter fill `part_missing`.
-An effect with no retained PK can't be verified, so it stays for manual inspection.
+The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
+The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part, so there the Part's 404 is the proof.
+`settleDeletedParent` still reads the Part or stock item, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image or parameter fill `part_missing`. Otherwise, and for every create, the conflict is `own_record_missing`.
+A confirmed effect stays confirmed when its record is deleted later.
+An effect with no retained PK can't be verified, so it stays for manual inspection. That includes a create InvenTree refused because its Part went after the last check (#1244).
 
-One deleted-record 404 for a Part or stock item, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`).
+One deleted-record 404 for a Part, stock item, manufacturer Part or location, in any read or check the run journalled, proves it deleted for the whole run (`provenDeleted`, from `effects/deleted-records.ts`).
 A 404 whose body the journal didn't keep (over 64 KiB, as a file download can answer) proves nothing.
-By the rules in `effects/state-rules.ts`, `supportedStates` then marks two things:
+By the rules in `effects/state-rules.ts`, `supportedStates` then marks three things:
 
-- **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends, and stops if the Part is gone or no longer has its approved name, category and tags.
-- **`targetDeleted`**, on each effect never sent that would be written to it, whether the Part was created, reused or existing. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
+- **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends.
+- **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, a stock line its location, and a new location its parent. A stock line is also marked when its new location is, since that location will never be made. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
+- **`parentDeleted`**, on each confirmed effect written to it. The effect stays confirmed, since InvenTree stored it, and Changes says that its Part or stock item has gone and that what it wrote may be left on nothing.
 
-An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Until InvenTree has given that answer, a new Part's parameter, manufacturer or supplier create can still be sent, because those re-read only their template or company (#1160).
+An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Two cases still offer a resume that can't send (#1335): stock in a reused location that only the run that made it has found deleted, and a write that names a deleted company or parameter template.
+
+A new Part's parameter, manufacturer and supplier creates each read that Part after their template or company and before the witness (`effects/effects-preconditions.service.ts`), and stop unless InvenTree still holds it. They don't compare its name or category, since the run made that Part whatever it is called now. A stock create reads it too, and also stops if it no longer has its approved name, category and tags. A supplier then reads the manufacturer Part it names, which must still be on that Part.
+The read and the create are separate requests, so the Part can still go between them. 1.5.0 then refuses a manufacturer, supplier or stock create, which stays unknown with no PK, but stores a parameter on no Part. That parameter is confirmed, and the next create's read stops the rest and marks it `parentDeleted`. A Part or stock attachment, and a gaps fill that adds a row, can be stored the same way. If no later read finds the Part or stock item gone, nothing says so (#1339).
 
 ## Effects plan 4: barcode attribution, real replies and stock attachments
 

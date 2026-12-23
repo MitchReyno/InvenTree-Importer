@@ -43,7 +43,7 @@ export interface InputCurrency {
 const BATCH_SCOPED = { available: true as const, batchScoped: true as const }
 export type JobMedia = ProcessingMediaAvailability | typeof BATCH_SCOPED
 
-export const lotSubjects = (jobs: readonly SelectedJob[]) =>
+export const lotSubjects = (jobs: readonly { subjectId: string | null }[]) =>
   jobs.flatMap((job) => (job.subjectId === null ? [] : [job.subjectId]))
 
 export function jobMedia(

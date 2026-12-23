@@ -18,6 +18,7 @@ export const AGENT_SUBSECTIONS = [
   'models',
   'instructions',
   'descriptions',
+  'confidence',
   'tags',
   'research',
 ] as const

@@ -2,9 +2,11 @@ import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   type BatchCounts,
+  batchPaused,
   batchStages,
   batchStepCounts,
   capitalised,
+  hasWorkUnderWay,
   jobState,
   PLANNED,
   PLANNED_STEP,
@@ -12,6 +14,7 @@ import {
   type Stage,
   type StageCause,
   type StageStep,
+  withoutFailures,
   workState,
 } from './workSegments'
 
@@ -31,10 +34,12 @@ export type WorkSummary = {
   idle: boolean
   /** The batch the headline is about, so what is shown beside it names the same batch. */
   batchId?: string
-  /** What a counted batch's headline is about, so the bars beside it show the same work. */
+  /** What a headline that names work is about, so the bars beside it show the same work. */
   subject?: 'processing' | 'import'
   /** The import run whose state the headline gives, when its subject is an import. */
   importId?: string
+  /** The headline is a held slot itself; `batchId` is its holder, maybe not the open batch. */
+  heldSlot?: true
 }
 
 export type WorkSummaryInput = {
@@ -61,18 +66,23 @@ function stepOf(stage: string, kind: WorkItem['kind'] | 'session') {
 
 type Entry = { step: string; jobs: number }
 
+/** A pause stops agents, so what they queued or asked waits behind it; imports run on. */
+function pausedState(state: WorkState, paused: boolean): WorkState {
+  return paused && (state === 'queued' || state === 'waiting_for_you') ? 'paused' : state
+}
+
 /** The steps with jobs in a state, in plan order, counting each job once. */
-function stepsIn(state: WorkState, work: WorkItem[], sessions: Session[]): Entry[] {
+function stepsIn(state: WorkState, work: WorkItem[], sessions: Session[], paused = false): Entry[] {
   const jobs = new Map<string, string>()
   for (const item of work) {
-    if (jobState(item) === state) {
+    if (pausedState(jobState(item), paused && item.kind === 'processing') === state) {
       jobs.set(item.id, stepOf(item.stage, item.kind))
     }
   }
   // A session whose job the work list leaves out still counts, once.
   const listed = new Set(work.map((item) => item.id))
   for (const session of sessions) {
-    if (!listed.has(session.job_id) && sessionState(session) === state) {
+    if (!listed.has(session.job_id) && pausedState(sessionState(session), paused) === state) {
       jobs.set(session.job_id, stepOf(session.stage, 'session'))
     }
   }
@@ -92,19 +102,26 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 }
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
-function attention(work: WorkItem[], sessions: Session[], counted: boolean, failures: boolean) {
+function attention(
+  work: WorkItem[],
+  sessions: Session[],
+  read: { counted: boolean; failures: boolean; paused: boolean },
+) {
+  const { counted, failures, paused } = read
   const failed = failures ? stepsIn('failed', work, sessions) : []
-  const waiting = stepsIn('waiting_for_you', work, sessions)
+  const waiting = stepsIn('waiting_for_you', work, sessions, paused)
 
   const short = (entry: Entry) => (counted ? `${entry.step} · ${entry.jobs}` : entry.step)
 
   return [
     ...failed.map((entry) => ({
+      step: entry.step,
       text: phrase(entry, 'failed', counted),
       short: short(entry),
       state: 'failed' as const,
     })),
     ...waiting.map((entry) => ({
+      step: entry.step,
       text: phrase(entry, 'waiting for you', counted),
       short: short(entry),
       state: 'waiting_for_you' as const,
@@ -227,38 +244,82 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
 type CountedRow = { stage: Stage; step: StageStep }
 
 /** "2 agents working" from sessions holding a slot, else the first step with working jobs. */
-function working(work: WorkItem[], sessions: Session[], truncated: boolean): string | undefined {
+function working(
+  work: WorkItem[],
+  sessions: Session[],
+  truncated: boolean,
+): { step: string; text: string } | undefined {
   const holding = sessions.filter((session) => session.occupies_lane).length
   if (holding > 0) {
     const more = truncated ? '+' : ''
-    return `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`
+    return {
+      step: 'Agents',
+      text: `${holding}${more} ${holding === 1 && !more ? 'agent' : 'agents'} working`,
+    }
   }
   const step = stepsIn('working', work, sessions)[0]
 
-  return step && `${step.step} working`
+  return step && { step: step.step, text: `${step.step} working` }
 }
 
-/**
- * Outside a batch, the one batch the headline describes: the first waiting for the operator, else
- * the first with work under way, else the first with queued work.
- */
-// TODO(#588): picks only from listed jobs and sessions, so a counted batch with no listed work is skipped.
-function focusBatch(data: HeaderWorkDto) {
-  const batchesIn = (state: WorkState) => [
-    ...data.work.filter((item) => jobState(item) === state).map((item) => item.batch_id),
-    ...data.active_sessions
-      .filter((session) => sessionState(session) === state)
-      .map((session) => session.batch_id),
-  ]
+/** What an operator looks for first across batches; paused work waits for a Resume, so it is last. */
+const LEADS: WorkState[] = ['waiting_for_you', 'working', 'queued', 'paused']
 
-  return (['waiting_for_you', 'working', 'queued'] as const)
-    .map((state) => batchesIn(state)[0])
-    .find((batch) => batch !== undefined)
+/**
+ * Outside a batch, the headline of the batch that most needs saying, by the headline each would
+ * have of its own; listed work and sessions break a tie, then the read's order of counted batches.
+ */
+function leadingSummary(data: HeaderWorkDto): WorkSummary {
+  const batches = new Set([
+    ...data.work.map((item) => item.batch_id),
+    ...data.active_sessions.map((session) => session.batch_id),
+    ...(data.batch_steps ?? []).map((entry) => entry.batch_id),
+  ])
+  const summaries = [...batches].map((scope) => {
+    const counts = batchStepCounts(data, scope, undefined)
+    return batchSummary({
+      data,
+      scope,
+      counts: counts && withoutFailures(counts),
+      inBatch: false,
+      holder: undefined,
+    })
+  })
+
+  const leading = (state: WorkState) => summaries.find((summary) => summary.state === state)
+
+  const [waiting, working, ...later] = LEADS.map(leading)
+  const holder = laneHolder(data, undefined)
+  return (
+    waiting ??
+    working ??
+    (holder ? heldSummary(holder) : later.find((summary) => summary !== undefined)) ??
+    ACTIVITY
+  )
+}
+
+/** The batch whose session holds a slot: the open one's first, as the lane is shared. */
+function laneHolder(data: HeaderWorkDto, batchId: string | undefined) {
+  const holders = data.active_sessions
+    .filter((session) => session.occupies_lane)
+    .map((session) => session.batch_id)
+  return holders.find((holder) => holder === batchId) ?? holders[0]
+}
+
+function heldSummary(holder: string): WorkSummary {
+  return {
+    headline: 'Agent lane in use',
+    state: 'working',
+    idle: false,
+    batchId: holder,
+    heldSlot: true,
+  }
 }
 
 const UNAVAILABLE: WorkSummary = { headline: 'Status unavailable', idle: false }
 const UPDATING: WorkSummary = { headline: 'Updating…', idle: false }
 const INCOMPLETE: WorkSummary = { headline: 'Status incomplete', idle: false }
+const ACTIVITY: WorkSummary = { headline: 'Agent activity', idle: false }
 
 /**
  * What the masthead says about agent work. Inside a batch it names failed and waiting steps, and
@@ -280,51 +341,97 @@ export function workSummary({
     return UPDATING
   }
 
-  const inBatch = batchId !== undefined
-  const scope = batchId ?? focusBatch(data)
+  if (batchId === undefined) {
+    return leadingSummary(data)
+  }
+  return batchSummary({
+    data,
+    scope: batchId,
+    batchTitle,
+    counts,
+    inBatch: true,
+    holder: laneHolder(data, batchId),
+  })
+}
+
+type BatchSummaryInput = {
+  data: HeaderWorkDto
+  scope: string
+  batchTitle?: string
+  counts: BatchCounts | undefined
+  /** Outside a batch the read leaves out settled failures, so none is named and idle isn't proven. */
+  inBatch: boolean
+  /** The batch holding a slot, which can be another; absent where the caller weighs it itself. */
+  holder: string | undefined
+}
+
+/** One batch's headline, from its counts where a read has them, else from its listed work. */
+function batchSummary(input: BatchSummaryInput): WorkSummary {
+  const { data, scope, batchTitle, counts, inBatch, holder } = input
   const work = data.work.filter((item) => item.batch_id === scope)
   const sessions = data.active_sessions.filter((session) => session.batch_id === scope)
-  // The holder can belong to another batch, target or context the read does not list.
-  const laneHeld =
-    data.lane_occupied || data.active_sessions.some((session) => session.occupies_lane)
-  const active = working(work, sessions, data.sessions_truncated)
-  // Outside a batch, the headline's batch is counted in the same read when the header counts it,
-  // so its headline and bars resolve from the same rows.
-  const scopeCounts = inBatch ? counts : batchStepCounts(data, scope, undefined)
-  if (scopeCounts) {
-    return countedSummary({
-      counts: scopeCounts,
-      work,
-      laneHeld,
-      scope,
-      batchTitle,
-      data,
-      inBatch,
-    })
+  if (counts) {
+    return countedSummary({ ...input, counts, work })
   }
+  // TODO(#1341): an uncounted batch's sessions join its headline but not its bars, so they can differ.
+  const active = working(work, sessions, data.sessions_truncated)
+
+  const about = (state: WorkState, step: string) => headlineSubject(work, state, step)
+
   const counted = !data.work_truncated
-  const needs = attention(work, sessions, counted, inBatch)
+  const paused = batchPaused(data, scope, undefined)
+  const needs = attention(work, sessions, { counted, failures: inBatch, paused })
   if (needs.length > 0) {
-    return needsSummary(needs, active, scope)
+    return {
+      ...needsSummary(needs, active?.text, scope),
+      ...about(needs[0].state, needs[0].step),
+    }
   }
   if (inBatch && data.work_truncated) {
     return INCOMPLETE
   }
   if (active) {
-    return { headline: active, state: 'working', idle: false, batchId: scope }
+    return {
+      headline: active.text,
+      state: 'working',
+      idle: false,
+      batchId: scope,
+      ...about('working', active.step),
+    }
   }
-  if (laneHeld) {
-    return { headline: 'Agent lane in use', state: 'working', idle: false }
+  if (holder) {
+    return heldSummary(holder)
   }
-  const queued = stepsIn('queued', work, sessions)[0]
-  if (queued) {
-    return { headline: `${queued.step} queued`, state: 'queued', idle: false, batchId: scope }
+  for (const state of ['paused', 'queued'] as const) {
+    const next = stepsIn(state, work, sessions, paused)[0]
+    if (next) {
+      return {
+        headline: `${next.step} ${state}`,
+        state,
+        idle: false,
+        batchId: scope,
+        ...about(state, next.step),
+      }
+    }
   }
   if (!inBatch) {
-    return { headline: 'Agent activity', idle: false }
+    return ACTIVITY
   }
 
   return idleSummary(data, batchTitle, scope)
+}
+
+/** What an uncounted batch's headline is about: the first import in its state, or Processing. */
+function headlineSubject(
+  work: WorkItem[],
+  state: WorkState,
+  step: string,
+): Pick<WorkSummary, 'subject' | 'importId'> {
+  if (step !== 'Import') {
+    return { subject: 'processing' }
+  }
+  const run = work.find((item) => item.kind === 'import' && jobState(item) === state)
+  return { subject: 'import', importId: run?.id }
 }
 
 function needsSummary(
@@ -364,16 +471,9 @@ function idleSummary(data: HeaderWorkDto, batchTitle: string | undefined, scope?
  * imports, which the counts don't cover, join them; sessions only name the agents of a row that is
  * working, and a held lane is said apart from the batch.
  */
-function countedSummary(input: {
-  counts: BatchCounts
-  work: WorkItem[]
-  laneHeld: boolean
-  scope: string | undefined
-  batchTitle: string | undefined
-  data: HeaderWorkDto
-  /** Outside a batch the read leaves out settled failures, so none is named and idle isn't proven. */
-  inBatch: boolean
-}): WorkSummary {
+function countedSummary(
+  input: BatchSummaryInput & { counts: BatchCounts; work: WorkItem[] },
+): WorkSummary {
   const { counts, scope } = input
   const segments = processingSegments(input.work, counts, counts.paused)
   const rows = batchStages(counts).map((stage, index) => ({ stage, step: segments[index] }))
@@ -417,8 +517,12 @@ function countedSummary(input: {
   if (imports.working) {
     return summary('Import working', 'working', imports.working)
   }
-  if (input.laneHeld) {
-    return { headline: 'Agent lane in use', state: 'working', detail, idle: false }
+  if (input.holder) {
+    return { ...heldSummary(input.holder), detail }
+  }
+  // Away from a batch, a pause or an untouched lot alone is not work under way.
+  if (!input.inBatch && !hasWorkUnderWay(counts.steps, counts.match)) {
+    return imports.queued ? summary('Import queued', 'queued', imports.queued) : ACTIVITY
   }
   const paused = first('paused')
   if (paused) {
@@ -436,7 +540,7 @@ function countedSummary(input: {
     return summary('Import queued', 'queued', imports.queued)
   }
   if (!input.inBatch) {
-    return { headline: 'Agent activity', idle: false }
+    return ACTIVITY
   }
   // The counts don't cover imports, so a cut work list can't prove the batch idle.
   if (input.data.work_truncated) {

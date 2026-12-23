@@ -53,6 +53,7 @@ function draftList(
       reading: false,
       asked: false,
       overdue: false,
+      refused: null,
       models: held.models,
       readAt: held.checked_at,
       readIn: 'vm',

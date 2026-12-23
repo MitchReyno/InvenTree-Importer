@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import { assert, expect } from 'vitest'
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   gapsFillKey,
   partImageKey,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
+import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fourthEffectsFixture } from './fourth-effects.ts'
 import { stageEffectsFixture } from './stage-effects.ts'
 
@@ -132,4 +134,61 @@ export async function partEffect(
     key: partTransferKey(transfer),
     uncertain: wrongFile,
   }
+}
+
+export async function stateOf(f: PartEffects, runId: string, key: string) {
+  return (await f.states(runId)).find((state) => state.operationKey === key)!
+}
+
+export async function offer(f: PartEffects, runId: string, key: string) {
+  const states = await f.states(runId)
+  const recoveryRequired = (await f.snapshot(runId)).state === 'recovery_required'
+  return supportedEffectResultState(
+    states.find((state) => state.operationKey === key)!,
+    { inactive: true, recoveryRequired },
+    states,
+  )
+}
+
+export async function writes(f: PartEffects) {
+  return (await f.requests()).filter(
+    (record) => record.method !== 'GET' && !record.path.startsWith('/api/barcode/'),
+  )
+}
+
+export async function verify(f: PartEffects, runId: string, key: string) {
+  const recovery = await f.recover(runId, key, 'verify_effect')
+  return f.apply(runId, { recoveryIds: [recovery] })
+}
+
+/** Applies until `done` says the run has got far enough, then stops it as a supervisor does. */
+export async function applyUntil(
+  f: PartEffects,
+  runId: string,
+  done: () => boolean | Promise<boolean>,
+) {
+  let stopping = await done()
+  await f
+    .apply(runId, {
+      stopped: () => stopping,
+      checkpoint: async (phase, kind) => {
+        stopping ||= phase === 'result_committed' && kind === 'create' && (await done())
+      },
+    })
+    .catch((error: Error) => assert.match(error.message, /stop/))
+}
+
+/** An effect never sent on a record proven deleted: truthful, never offered and never sent. */
+export async function assertNeverSent(f: PartEffects, runId: string, key: string) {
+  const state = await stateOf(f, runId, key)
+  assert.deepEqual([state.certainty, state.targetDeleted], ['none', true], state.kind)
+  assert.deepEqual(await offer(f, runId, key), { recovery_action: null, target_deleted: true })
+  await expect(f.recover(runId, key, 'resume_effect')).rejects.toThrow(
+    /effect_create_not_recoverable/,
+  )
+}
+
+/** A later round of the same source, for a lot the first run didn't approve. */
+export function laterRun(f: PartEffects) {
+  return f.reserve({ operations: [f.stock('b', { part: '29' })] })
 }

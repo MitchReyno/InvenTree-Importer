@@ -58,6 +58,17 @@ export const HOST_TEXT_EDITS: HostTextEdit[] = [
   },
   {
     text: 'pack/research',
+    find: ', or {kind: "web_page", url, title} for a page you read',
+    replace: '',
+  },
+  {
+    text: 'pack/research',
+    find: "datasheet for the maker's datasheet or data book, whoever hosts it; manufacturer_page for any other page on the maker's own site; distributor_page for a seller's page",
+    replace:
+      "datasheet for the maker's datasheet or data book; manufacturer_page or distributor_page for a saved copy of the maker's own page or a seller's page",
+  },
+  {
+    text: 'pack/research',
     find: 'Guides: modes, nsn-and-data-books, datasheets,',
     replace: 'Guides: modes, datasheets,',
   },

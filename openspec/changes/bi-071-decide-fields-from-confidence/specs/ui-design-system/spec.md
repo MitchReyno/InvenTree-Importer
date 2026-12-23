@@ -31,3 +31,13 @@ A field that is asked about or holds work SHALL have a line under its row with a
 - **GIVEN** a lot whose MPN is Low while Low values hold
 - **WHEN** the records table renders
 - **THEN** the MPN cell is muted and a sub-row under it reads "Holds Research and Images" with the prompt and an "Answer ›" pill
+
+### Requirement: Questions and holds have their own colours
+
+A question's line SHALL use the accent colour and a hold's the hold colour, a status colour used for nothing else, in both themes. Their text SHALL meet a contrast of 4.5:1 on its ground.
+
+#### Scenario: A question and a hold in one lot
+
+- **GIVEN** a lot with a question on its quantity and a hold on its MPN
+- **WHEN** the lot's rows render
+- **THEN** the question's line is blue and the hold's orange, each with its own icon and label

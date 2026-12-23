@@ -193,6 +193,7 @@ export async function materializeWithMedia(
         )
         return base
       }
+      // TODO(#1262): one subject over the media limit fails the whole read.
       throw error
     }
     if (inputs.versions.length || inputs.attachments.length) {
@@ -212,7 +213,7 @@ export async function materializeWithMedia(
   const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
     mediaEnabled: true,
     lock,
-    mediaKinds: mediaKindsOf(media.evidence),
+    mediaKinds: mediaKindsOf(media),
   })
   const material = materialize(
     snapshot,

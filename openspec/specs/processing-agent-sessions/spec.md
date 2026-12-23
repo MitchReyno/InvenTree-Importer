@@ -18,15 +18,35 @@ A `native-agent/2` session SHALL reach the application only through an app-owned
 - fetch_evidence
 - read_inbox
 
-The session SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. Codex MAY expose only the previously accepted inert exceptions list_mcp_resources, list_mcp_resource_templates, read_mcp_resource and request_user_input: the intake server SHALL expose no resources and server-initiated requests SHALL be refused. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
+The session SHALL have no shell, filesystem, web, arbitrary code execution, collaboration, image generation, arbitrary MCP, inventory-write or approval tools. User skill catalogues and deferred callable tools outside this boundary MUST NOT be available.
 
 A session whose input is `bench-intake-input/7` (`shared-vm-agent/4` or `synthetic-session/1`) SHALL be offered, on its intake tool server, the tools listed above, with the Examine lead keeping read_batch, record_observation, propose_lot and regroup, plus its stage's tools from "Stage tool sets", and no other intake tools. The prohibition above governs `native-agent/2`; a `/7` session's built-in and web tools are those of its profile, as "Stage tool sets" states.
+
+**Codex's own tools.** Codex offers the model tools of its own: list_mcp_resources, list_mcp_resource_templates and read_mcp_resource, which no configuration removes, and request_user_input. In every Codex session, on the host or in the VM, a list_mcp_resources or list_mcp_resource_templates call that names no server SHALL be allowed, because it can list nothing: admission SHALL refuse a session unless the intake server is the only MCP server and reports no resources capability, no resources and no resource templates. Any other tool call that Codex reports and that isn't the session's own SHALL end the turn as a refused tool, including a listing that names a server and a read_mcp_resource call. So SHALL any request Codex sends the app. A call Codex refuses by itself, without reporting it, doesn't reach the app and MAY leave the turn running.
 
 #### Scenario: Session starts with only app tools
 
 - **GIVEN** a queued `native-agent/2` attempt for Claude or Codex
 - **WHEN** the adapter starts the provider session
 - **THEN** the adapter admits only a provider version covered by offline full-surface qualification, verifies the required effective configuration and scoped MCP tools before each fresh or resumed turn, and refuses unknown versions or configuration drift. Runtime checks reject forbidden tool events. Offline qualification does not attest the exact tool list of each subscription request.
+
+#### Scenario: Codex lists MCP resources
+
+- **GIVEN** a running Codex session, on the host or in the VM, whose model calls list_mcp_resources and list_mcp_resource_templates without naming a server
+- **WHEN** Codex reports each call starting and completing
+- **THEN** the turn continues, and what the session goes on to propose is published
+
+#### Scenario: Codex uses another tool of its own
+
+- **GIVEN** a running Codex session
+- **WHEN** Codex reports a read_mcp_resource call, a resource listing that names a server, or another server's tool of the same name, or sends the app a request
+- **THEN** the turn ends as a refused tool
+
+#### Scenario: Intake server with a resource
+
+- **GIVEN** a Codex session whose MCP server status reports a resources capability, a resource or a resource template, or lacks either list
+- **WHEN** the session is admitted
+- **THEN** it is refused before any input is sent
 
 #### Scenario: Wrapped or deferred tools
 
@@ -220,6 +240,8 @@ Processing and session history SHALL display a failure category, an actionable s
 
 **Provider errors.** When a provider ends a turn with a structured error, the details SHALL include the provider's error kind from a fixed list, its result type and HTTP status when it gives them, and never the provider's message text.
 
+**Refused tools.** When a Codex turn ends because it used a tool or sent a request the session doesn't allow, the details SHALL include whether it was an item or a request, and its type from a fixed list. For an MCP tool call they SHALL also include the server and tool, each from a fixed list. An unlisted type, server or tool SHALL be recorded as `unknown`, and the name itself, the call's arguments and its result SHALL NOT be stored in the diagnostic. A build that doesn't know the field SHALL get the details without it.
+
 **Legacy and unknown failures.** These SHALL identify unavailable information without inventing a cause or retry guarantee.
 
 #### Scenario: Operator inspects a failed session
@@ -251,6 +273,12 @@ Processing and session history SHALL display a failure category, an actionable s
 - **GIVEN** a provider error kind, result type or HTTP status outside its fixed list or range
 - **WHEN** the failure is retained
 - **THEN** each field is checked on its own: an unlisted kind is recorded as `unknown`, an unlisted result type or out-of-range status as null, and a listed value beside them is kept. The unrecognized value is not stored.
+
+#### Scenario: Codex turn refused for a tool
+
+- **GIVEN** debug mode on, and a Codex turn that ended for a read_mcp_resource call on the intake server, for a command on the host, or for a call to a server and tool the lists don't have
+- **WHEN** the operator opens Show details
+- **THEN** the panel shows `agent_tool_refused` with, in turn, the item type `mcpToolCall`, server `intake` and tool `read_mcp_resource`; the item type `commandExecution` alone; and `mcpToolCall` with server and tool `unknown`
 
 #### Scenario: Legacy and unknown failures
 
@@ -1166,7 +1194,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the turn's token, from its environment and from the token version mounted for the turn (read at turn start and again at finalization), and every `sk-ant-` token by pattern; the pattern is what covers a token saved during the turn. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -1176,15 +1204,9 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 #### Scenario: Claude token saved during a turn
 
-- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a tool that prints each token it can read
+- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a CLI that prints both and the token it started with
 - **WHEN** the record is finalized, stored and read
 - **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
-
-#### Scenario: The credential store can't be read at the end
-
-- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized well before the capture cutoff
-- **WHEN** the turn finishes, and in a second case fails
-- **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
 
 #### Scenario: Routes without fixed credentials
 
@@ -1458,15 +1480,25 @@ A session whose input is `/7` SHALL start from a brief sealed into its input: th
 
 For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot jobs of its stage, all in the same mode at claim, in one batch, taken at claim, oldest first, from queued lots that Match allows and that are neither superseded nor stale. N SHALL be the attempt's sealed cap for its stage. A lot that becomes ready after the claim SHALL go to a new session. Each lot SHALL keep its own job, and the session SHALL hold one concurrency slot.
 
+A lot whose own inputs no session can take SHALL stay queued with no session, and a session SHALL still be able to take the stage's other lots under the sealing rules below: one whose linked Part has a selected attachment, or one with no photo or meaningful note left. Processing SHALL show such a lot's reason and what to change. Once the operator removes that reason, later claims SHALL treat the lot like any other queued lot, with no other action. A lot whose own notes or media are over what one session input can hold, with no such attachment selected, SHALL fail on its own, and the stage's other lots SHALL still be claimed.
+
 #### Scenario: Three lots in one session
 
 - **GIVEN** a Research cap of 5 and three lots decided as new Parts while a fourth waits on its match question
 - **WHEN** a Research session is claimed
 - **THEN** it serves the three decided lots, and the fourth joins a later session once decided.
 
+#### Scenario: A lot whose Part has a selected attachment
+
+- **GIVEN** a concurrency slot to spare and two lots of a batch with a note, queued for Research, one of them linked to a Part with a selected attachment
+- **WHEN** the claim runs after 20 seconds with no lot queued
+- **THEN** a session serves the other lot, and the linked lot stays queued with a reason naming its Part's attachment.
+- **WHEN** the operator sets the attachment to Not chosen
+- **THEN** a later claim takes the linked lot.
+
 ### Requirement: Lot groups are sealed when a session can start and the queue is still
 
-The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap. Until then the lots SHALL stay queued with no session.
+The claim SHALL seal a lot group only when a session queued now could take a concurrency slot: fewer sessions are already queued for a slot than slots are free under the session limit. It SHALL also wait until no lot still queued has joined or rejoined the stage's queue in that batch within a quiet period of 20 seconds, unless the claim can fill a group to the stage's cap or the oldest lot it can take has been queued for 60 seconds. A lot the claim cannot take now SHALL NOT end the quiet period, however long it has been queued. Until then the lots SHALL stay queued with no session.
 
 #### Scenario: Lots that become ready seconds apart
 
@@ -1485,6 +1517,12 @@ The claim SHALL seal a lot group only when a session queued now could take a con
 - **GIVEN** a Research cap of 2, a concurrency slot to spare and three lots queued for Research within a second
 - **WHEN** the claim next runs
 - **THEN** one session is claimed with the two oldest lots, and the third waits for the quiet period.
+
+#### Scenario: One lot is queued again and again
+
+- **GIVEN** a Research cap of 5, a concurrency slot to spare, one lot queued for Research and another that is queued again every 10 seconds
+- **WHEN** the first lot has been queued for 60 seconds
+- **THEN** the next claim seals a session that serves it.
 
 ### Requirement: Lots per session settings
 
@@ -1740,6 +1778,22 @@ A Research value MAY cite a web page that its proposal lists among its own sourc
 - **GIVEN** a Research session that read a manufacturer's datasheet page and lists it among its proposal's sources
 - **WHEN** it proposes a frequency citing that page, and a tolerance citing a page the proposal does not list
 - **THEN** the frequency's source is accepted and shown as reported by the agent, and the proposal is refused naming the tolerance's source.
+
+### Requirement: Source kinds
+
+A value MAY say what kind of source it came from: a label, a packing slip, handwriting, a distributor's page, the manufacturer's page or a datasheet. The server SHALL refuse, as correctable, a Research value whose kind none of its own sources can be: a page or datasheet kind needs a web page or a file, and a label, packing slip or handwriting needs a source other than a web page. Whose page a web page is SHALL be the agent's word, shown as such. A source kind SHALL NOT change a value's confidence, its use or whether it is imported.
+
+#### Scenario: A value from the manufacturer's page
+
+- **GIVEN** a Research session that read a part's page on its manufacturer's site
+- **WHEN** it proposes the Part's name citing that page as a manufacturer's page
+- **THEN** the proposal is accepted, and Review names the source kind "Manufacturer page" beside the proposed value and lists the page as reported by the agent
+
+#### Scenario: A label kind with only a web page
+
+- **GIVEN** a Research session
+- **WHEN** it proposes a name of kind label that cites only a datasheet's web page
+- **THEN** the proposal is refused naming the value's source kind
 
 ### Requirement: A field an agent could not determine
 

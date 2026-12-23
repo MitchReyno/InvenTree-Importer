@@ -4,12 +4,17 @@ import {
   CLAUDE_ERROR_KINDS,
   CLAUDE_RESULT_TYPES,
   CODEX_ERROR_KINDS,
+  CODEX_ITEM_TYPES,
+  CODEX_REQUEST_METHODS,
+  REFUSED_TOOL_NAMES,
+  REFUSED_TOOL_SERVERS,
   type SessionFailureCode,
   type SessionFailureDto,
   continuationAdvice,
   type SessionContinuationDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
+import { providerErrorGuidance } from './provider-error-guidance.ts'
 
 type Category = SessionFailureDto['category']
 /** Typed into the contracts' code list, so a code the summaries can't name doesn't compile. */
@@ -72,7 +77,6 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
     summary: 'Required evidence could not be delivered.',
     recovery: 'Check that the evidence is available in this batch before explicitly retrying.',
   },
-  // TODO(#1131): a provider's usage limit is reported as this connection failure.
   provider_network: {
     summary: 'The provider connection or protocol failed.',
     recovery: 'Check provider availability and connection settings before explicitly retrying.',
@@ -148,16 +152,67 @@ export function retainedProviderError(
   })
 }
 
+export type RefusedToolDto = NonNullable<SessionFailureDto['refused_tool']>
+
+const REFUSED_TYPES: Record<string, ReadonlySet<string>> = {
+  item: new Set<string>(CODEX_ITEM_TYPES),
+  request: new Set<string>(CODEX_REQUEST_METHODS),
+}
+const REFUSED_SERVERS = new Set<string>(REFUSED_TOOL_SERVERS)
+const REFUSED_NAMES = new Set<string>(REFUSED_TOOL_NAMES)
+
+function listedName(value: unknown, listed: ReadonlySet<string>) {
+  return typeof value === 'string' && listed.has(value) ? value : 'unknown'
+}
+
+/**
+ * What a Codex turn was refused for, reduced to the fixed lists: an unlisted name, which a model
+ * or provider may have written, is `unknown`. Only an MCP tool call has a server and a tool.
+ */
+export function refusedTool(reported: {
+  event: 'item' | 'request'
+  type?: unknown
+  server?: unknown
+  tool?: unknown
+}): RefusedToolDto {
+  const type = listedName(reported.type, REFUSED_TYPES[reported.event]!)
+  const toolCall = type === 'mcpToolCall'
+  return {
+    event: reported.event,
+    type,
+    server: toolCall ? listedName(reported.server, REFUSED_SERVERS) : null,
+    tool: toolCall ? listedName(reported.tool, REFUSED_NAMES) : null,
+  }
+}
+
+/** A refused tool retained from the guest or another boundary, re-checked against the lists. */
+export function retainedRefusedTool(
+  provider: 'claude' | 'codex' | null | undefined,
+  value: unknown,
+): RefusedToolDto | undefined {
+  if (provider !== 'codex' || !value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const { event, type, server, tool } = value as Record<string, unknown>
+  if (event !== 'item' && event !== 'request') {
+    return undefined
+  }
+  return refusedTool({ event, type, server, tool })
+}
+
 export class NativeSessionError extends IntakeError {
   /** The provider's own error kind, when a turn failed with one. */
   readonly providerError?: ProviderErrorDto
+  /** What the session refused, when a Codex turn ended for a tool. */
+  readonly refusedTool?: RefusedToolDto
 
   constructor(
     readonly code: string,
-    options?: ErrorOptions & { providerError?: ProviderErrorDto },
+    options?: ErrorOptions & { providerError?: ProviderErrorDto; refusedTool?: RefusedToolDto },
   ) {
     super(code, options)
     this.providerError = options?.providerError
+    this.refusedTool = options?.refusedTool
   }
 }
 interface Context {
@@ -233,16 +288,24 @@ function known(error: unknown) {
 }
 
 /**
- * A failure's code, with the category and guidance of the cause a VM guest reported for its failed
- * turn, so the turn reads as the same failure on a host would. A provider error is the more
- * specific fact, so a turn that kept one stays a failed turn.
+ * A failure's code, with the category and guidance of what a failed turn reported: its provider's
+ * error, the more specific fact, or else the cause a VM guest sent, so the turn reads as the same
+ * failure on a host would.
  */
-function described(error: unknown, keptProviderError: boolean) {
+function described(
+  error: unknown,
+  provider: Context['provider'],
+  reported: ProviderErrorDto | undefined,
+) {
   const failure = known(error)
-  const causeCode = failureCauseCode(error)
-  if (failure.code !== 'agent_turn_failed' || keptProviderError) {
+  if (failure.code !== 'agent_turn_failed') {
     return failure
   }
+  if (provider && reported) {
+    const guidance = providerErrorGuidance(provider, reported)
+    return { ...failure, ...descriptions[guidance.category], ...guidance }
+  }
+  const causeCode = failureCauseCode(error)
   if (causeCode === 'agent_turn_failed') {
     return failure
   }
@@ -252,8 +315,11 @@ function described(error: unknown, keptProviderError: boolean) {
 
 /** Construct an allowlisted record; never serialize an Error, stack or provider payload. */
 export function sessionFailure(error: unknown, context: Context): SessionFailureDto {
-  const keptProviderError = providerErrorField(error, context.provider)
-  const failure = described(error, 'provider_error' in keptProviderError)
+  const reported =
+    error instanceof NativeSessionError
+      ? retainedProviderError(context.provider, error.providerError)
+      : undefined
+  const failure = described(error, context.provider, reported)
   const causes: SessionFailureDto['causes'] = []
   const seen = new Set<unknown>([error])
   let cause = error instanceof Error ? error.cause : undefined
@@ -291,16 +357,17 @@ export function sessionFailure(error: unknown, context: Context): SessionFailure
         : null,
     causes,
     truncated: Boolean(cause),
-    ...keptProviderError,
+    ...(reported ? { provider_error: reported } : {}),
+    ...refusedToolField(error, context.provider),
   }
 }
 
-function providerErrorField(error: unknown, provider: Context['provider']) {
-  if (!(error instanceof NativeSessionError)) {
+function refusedToolField(error: unknown, provider: Context['provider']) {
+  if (!(error instanceof NativeSessionError) || error.code !== 'agent_tool_refused') {
     return {}
   }
-  const retained = retainedProviderError(provider, error.providerError)
-  return retained ? { provider_error: retained } : {}
+  const retained = retainedRefusedTool(provider, error.refusedTool)
+  return retained ? { refused_tool: retained } : {}
 }
 
 /**

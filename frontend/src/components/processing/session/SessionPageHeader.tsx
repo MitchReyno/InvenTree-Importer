@@ -86,9 +86,8 @@ export function SessionPageHeader({
           { label: 'Inbox read to', value: session.inbox_acked_seq },
         ]}
       >
-        {/* Any session's output, in debug mode; the button and its dialog close with the block. */}
-        {/* TODO(#690): a failed session shows this button beside the header's own. */}
-        {rawOutput && (
+        {/* A failed session has its button above. This one and its dialog close with the block. */}
+        {!failed && rawOutput && (
           <div>
             <RawOutputButton attemptId={current.id} reader={rawOutput} />
           </div>

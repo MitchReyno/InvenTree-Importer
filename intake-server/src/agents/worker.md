@@ -7,7 +7,7 @@
 **Exclude** — Read [runtime authority](ARCHITECTURE.md) for supervisor recovery and [Processing](../processing/ARCHITECTURE.md) for input and job ownership.
 
 Before starting a worker, verify the [session profile](../processing/sessions/session-policy.ts) and authority to use that account. For the shared VM follow [development setup](../../../docs/development-vm.md) or [deployment](../../../tooling/deployment/README.md).
-The stage profile uses `shared-vm-agent/4` and version 7 inputs. The plain VM route and host worker use different tool policies.
+Every profile seals version 7 inputs. The VM worker (`shared-vm-agent/4`) and the host worker (`native-agent/3`) use different tool policies.
 
 ## Host configuration
 
@@ -17,11 +17,11 @@ Neither role can rewrite a sealed native selection.
 
 Set the following on the separate worker; do not load the original inventory environment file:
 
-- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access), or `native-agent/2` for version 6 inputs.
+- `INTAKE_PROCESSING_PROFILE` on both web and worker: `native-agent/3` for [stage sessions](stages.md#the-host-stage-profile-native-agent3) (version 7 inputs, no web access).
 - Matching actor, target, target-context and Processing channel-secret configuration.
 - `INTAKE_AGENT_DATABASE_URL` and `INTAKE_AGENT_SCHEDULER_DATABASE_URL`, both explicit local databases.
 - `INTAKE_AGENT_WRITER_DATABASE_URL`: an `agent_writer` login for the Examine lead session's lot-forming tools, which refuse with `tool_not_allowed` without it.
-  Optional under `native-agent/2`. Under `native-agent/3` the worker also queues leads and groups lots with it, so no lot session starts without it.
+  The worker also queues leads and groups lots with it, so no lot session starts without it.
 - `INTAKE_AGENT_STATE_ROOT`, an absolute, private directory owned by the worker user. Session directories are retained.
 - Optional `INTAKE_CODEX_EXECUTABLE` and `INTAKE_CLAUDE_EXECUTABLE`; defaults are `codex` and `claude` on the worker PATH.
 - Optional `INTAKE_BLOB_ROOT` for authorized image content; absent storage is explicitly unavailable evidence.
@@ -39,16 +39,16 @@ Start work explicitly from a batch's Processing controls. Keep worker and web su
 
 ## Shared VM session driver
 
-The opt-in `shared-vm-agent/1` profile seals the provider, authentication route and model in a v6 input. The session coordinator owns the queue, slot and MCP capability.
+The `shared-vm-agent/4` profile seals the provider, authentication route and model in a `/7` input. The session coordinator owns the queue, slot and MCP capability.
 Its VM driver accepts a guest-initiated TLS 1.3 connection on loopback with a dedicated pairing CA and a verified peer identity.
 The one-turn guest container runs on its own VM Docker engine. The relay transports TLS bytes over Lima stdio. The paired guest mounts its session directory and pairing identity from the guest filesystem.
-A plain provider guest also mounts the selected credential and provider egress socket. For tool turns the worker receives those mounts and the paired supervisor keeps the journal.
+The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal. The plain provider guest, which no profile selects, holds all of these itself.
 The supervisor forwards the validated route, version and run identity; the worker checks all three against the keeper's startup binding before creating a session directory or starting the provider.
 Only the provider container mounts the selected API key, read-only. Key session directories are separate by provider and role and persist across key rotation.
 Probes mount the keeper’s removal records read-only. Key probes and missing-key greetings run without a credential or provider sidecar.
 
 Each relay carries up to `INTAKE_VM_RELAY_TURNS` turn connections at once (1–8, default 8, the most slots a session limit can set), and starts guests only on demand (`lane-offers.ts`).
-A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>` (or `bench-lane/2 none none plain`), with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
+A lane connects and writes `bench-lane/2 <claude|codex> <subscription|api_key> <tools|plain>`, with no guest yet; the coordinator listens with a TCP server that hands a connection starting with a TLS handshake record (`0x16`: a status, catalogue or credential command connection) to its TLS server unchanged, keeps a valid offer line (64 bytes, within 5 s, at most 8 offers) and closes anything else.
 An older relay's offer, one with an earlier `bench-lane/` version by the same rule as the guest services (`guest-services.ts`), is refused and logged once per route as `vm_lane_outdated`. A turn or probe registers as a waiter with its selector (`lane-binding.ts`): `default`, or the version the worker read as in use (`credentialVersion`) for a turn, and `probe` for a probe.
 On each 100 ms poll the coordinator writes `go <selector>` on one offer of the route for a waiter that has no guest starting (and, on any route, not within 30 s of a guest that closed before it was admitted, the time its relay may take to remove a guest still starting on the shared VM; the relay confirms nothing, so this is a time bound).
 The relay then starts the guest on that connection and offers its next lane. Only a guest started from an offer is a turn peer: it must greet with a `lane` naming the start line's selector, the offer's route, the keeper's `run_id`, the version mounted and whether it was missing, consistent with the selector; one that connects without an offer, greets without a lane (an older guest image, also logged as outdated) or names another lane is refused.
@@ -71,12 +71,12 @@ The VM's size bounds its turns (`turns/turn-capacity.ts`). Each turn greeting ca
 With no report yet, or from an older guest, it is 1. The session worker passes it to the runner, and the slot claim uses the smaller of Sessions at once and it, so a session past it stays queued without a slot.
 The coordinator logs `vm_turn_capacity` when it changes.
 
-One turn at a time starts on the VM (`startup-gate.ts`): the driver enters a FIFO gate before it asks for a connection and leaves it at the guest's first `provider`, `sentEffort` or synthetic `started` frame, when the turn ends, or after 120 s.
+One turn at a time starts on the VM (`startup-gate.ts`): the driver enters a FIFO gate before it asks for a connection and leaves it at the guest's first `provider` or `sentEffort` frame, when the turn ends, or after 120 s.
 MCP and progress frames come during admission and don't release it. A turn that waits 180 s for the gate, or is still waiting for the gate or a connection when the bridge closes, throws `SessionCapacityUnavailable` and is requeued as above; cancellation ends the wait.
 Probes don't take the gate.
 
 The coordinator logs four timing events, each a record of its log with a monotonic `at_ms` (`turns/turn-timing.ts`). `vm_turn_acquiring` marks a turn starting to look for a connection, under a sample ID of its own, so a requeued turn's retry is a new sample.
-`vm_turn_admitted` is logged once per sample, at the provider's first validated frame (`provider`, `sentEffort` or synthetic `started`), never for a gate release on failure, timeout or cleanup.
+`vm_turn_admitted` is logged once per sample, at the provider's first validated frame (`provider` or `sentEffort`), never for a gate release on failure, timeout or cleanup.
 It names the route, the peer, whether that peer was already idle when the sample began, and who started its guest. Since each guest serves only the waiter it was started for, that is always this sample and the peer was never idle; the other values (`another_attempt`, `probe`, `older_relay`) are no longer produced.
 `vm_guest_go` marks the coordinator writing a start line on an offer and `vm_guest_greeted` that guest's validated greeting.
 Both carry a launch ID assigned at `go`, the peer, and whether a turn (with its sample ID) or a probe asked. The launch rides from the offer through the TLS greeting to the claim and is dropped when its connection closes; it never changes a lane or gate decision.
@@ -107,7 +107,7 @@ One login is pending at a time. A held sign-in's start from the database that ow
 A start from another database is refused while that login is live. Once that login has run out, the start cancels and abandons it and starts nothing; when that clean-up succeeds it is answered `codex_sign_in_expired`, and the next start begins a login.
 A sign-in stages its own home, so a running Codex subscription turn keeps the version it resolved. To delete a version the guest first asks the turn keeper to retire it, which the keeper refuses (`in_use`) while a turn runs on it; once retired the version is logged out and removed, and the keeper then releases the retirement (`CodexAccount.deleteVersion` in `shared-vm/credentials/codex-login.ts`).
 A credential process whose versions store holds a `sign_out` or `remove_replaced` change, which only earlier builds recorded, stops at start with `version_store_unfinished_change` in its `process_stopped` record and writes no ready file (`decodePending` in `shared-vm/credentials/credential-versions.ts`).
-These turns receive the managed Codex home and a provider-specific outbound proxy. The general relay and Claude relay have neither mount.
+These turns receive the managed Codex home and a provider-specific outbound proxy. A Claude relay's turns have neither mount.
 
 ## Native tools in the shared VM
 

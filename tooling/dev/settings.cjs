@@ -24,7 +24,7 @@ const RETIRED_SETTINGS = [
   },
   {
     name: 'INTAKE_PROCESSING_PROFILE',
-    replacement: 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM, INTAKE_VM_AGENT_TOOLS',
+    replacement: 'INTAKE_USE_MOCK_AI_AGENTS, INTAKE_RUN_AGENTS_IN_VM',
   },
   {
     name: 'INTAKE_READ_ORIGIN',
@@ -35,6 +35,8 @@ const RETIRED_SETTINGS = [
   { name: 'INTAKE_PERSONAL_MANAGEMENT', hint: 'unused; remove it' },
   // Every profile runs agent sessions.
   { name: 'INTAKE_USE_AGENT_SESSIONS', hint: 'unused; remove it' },
+  // Every VM turn has a tool worker.
+  { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' },
   // No start drains a profile.
   { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
 ]
@@ -181,29 +183,23 @@ function resolveReadOnly(settings, targetKind) {
 function resolveProcessing(settings) {
   const mockAgents = switchValue(settings, 'INTAKE_USE_MOCK_AI_AGENTS') ?? true
   const agentsInVm = switchValue(settings, 'INTAKE_RUN_AGENTS_IN_VM') ?? false
-  const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
 
-  if (mockAgents) {
-    return {
-      profile: 'synthetic-session/1',
-      mockAgents,
-      agentsInVm,
-      vmTools,
-    }
+  if (mockAgents && agentsInVm) {
+    throw new DevelopmentSettingsError('scripted_vm_agents_unsupported', [
+      {
+        name: 'INTAKE_USE_MOCK_AI_AGENTS',
+        hint: 'scripted agents run only on the host; set false for real agents in the VM',
+      },
+      { name: 'INTAKE_RUN_AGENTS_IN_VM', hint: 'or leave unset to run them on the host' },
+    ])
   }
-  if (agentsInVm) {
-    return {
-      profile: vmTools ? 'shared-vm-agent/4' : 'shared-vm-agent/1',
-      mockAgents,
-      agentsInVm,
-      vmTools,
-    }
+  if (mockAgents) {
+    return { profile: 'synthetic-session/1', mockAgents, agentsInVm }
   }
   return {
-    profile: 'native-agent/2',
+    profile: agentsInVm ? 'shared-vm-agent/4' : 'native-agent/3',
     mockAgents,
     agentsInVm,
-    vmTools,
   }
 }
 
@@ -252,17 +248,16 @@ function resolveVmPairing(settings, stateDirectory, defaulted) {
 }
 
 /** Whether `pnpm dev` runs the VM side: on for real VM agents unless switched off. */
-function resolveManaged(settings, { mockAgents, agentsInVm }) {
+function resolveManaged(settings, agentsInVm) {
   const requested = switchValue(settings, 'INTAKE_VM_MANAGED')
-  const realVmAgents = agentsInVm && !mockAgents
-  if (requested === true && !realVmAgents) {
+  if (requested === true && !agentsInVm) {
     throw new DevelopmentSettingsError('vm_launch_requires_real_vm_agents', [
       { name: 'INTAKE_VM_MANAGED' },
       { name: 'INTAKE_RUN_AGENTS_IN_VM' },
       { name: 'INTAKE_USE_MOCK_AI_AGENTS' },
     ])
   }
-  return requested ?? realVmAgents
+  return requested ?? agentsInVm
 }
 
 function resolveEvidenceDelivery(settings) {
@@ -276,7 +271,7 @@ function resolveEvidenceDelivery(settings) {
 }
 
 /** The VM `pnpm dev` boots and relays into; a null guest directory is looked up after boot. */
-function resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted) {
+function resolveVmLaunch(settings, pairing, keepRunning, defaulted) {
   const value = (name) => {
     if (present(settings, name)) {
       return settings[name]
@@ -303,7 +298,6 @@ function resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted)
     image,
     pair: pairing.pair,
     port: pairing.port,
-    tools: vmTools,
     evidenceDelivery: resolveEvidenceDelivery(settings),
     keepRunning,
   }
@@ -360,22 +354,20 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
-  const { profile, mockAgents, agentsInVm, vmTools } = resolveProcessing(settings)
-  const syntheticRoute = agentsInVm ? 'bridge' : 'local'
+  const { profile, mockAgents, agentsInVm } = resolveProcessing(settings)
+  const syntheticRoute = 'local'
   if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
     throw new DevelopmentSettingsError('synthetic_route_mismatch', [
-      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute} with the selected agents` },
+      { name: 'INTAKE_SYNTHETIC_ROUTE', hint: `use ${syntheticRoute}` },
     ])
   }
   // Checked whether or not the VM is managed, like the other switches.
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const secretsDir = resolveSecretsDir(settings)
-  const managed = resolveManaged(settings, { mockAgents, agentsInVm })
+  const managed = resolveManaged(settings, agentsInVm)
   const defaulted = []
   const vmPairing = agentsInVm ? resolveVmPairing(settings, stateDirectory, defaulted) : null
-  const vm = managed
-    ? resolveVmLaunch(settings, vmPairing, { vmTools, keepRunning }, defaulted)
-    : null
+  const vm = managed ? resolveVmLaunch(settings, vmPairing, keepRunning, defaulted) : null
   return {
     evidenceImage,
     evidenceDelivery,
@@ -399,11 +391,11 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
  * not the agent switches are on yet, so setup can run before them.
  */
 function resolveVmSetup(settings, { stateDirectory } = {}) {
+  refuseRetiredSettings(settings)
   const defaulted = []
-  const vmTools = switchValue(settings, 'INTAKE_VM_AGENT_TOOLS') ?? true
   const keepRunning = switchValue(settings, 'INTAKE_VM_KEEP_RUNNING') ?? false
   const pairing = resolveVmPairing(settings, stateDirectory, defaulted)
-  return resolveVmLaunch(settings, pairing, { vmTools, keepRunning }, defaulted)
+  return resolveVmLaunch(settings, pairing, keepRunning, defaulted)
 }
 
 /** User-facing and internal target names; only the resolved internal values may reach the policy. */

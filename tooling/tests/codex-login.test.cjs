@@ -269,6 +269,10 @@ test('a retired setting is refused before any state is touched', async () => {
     appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_TARGET_PROFILE: 'local-inventree' }),
     /retired_development_setting/,
   )
+  await assert.rejects(
+    appStateRoot({ INTAKE_APP_STATE: '/nonexistent', INTAKE_VM_AGENT_TOOLS: 'true' }),
+    /retired_development_setting/,
+  )
 })
 
 test('a read-only mock and an overriding mock use the plain mock namespace', async () => {
@@ -317,6 +321,15 @@ test('VM agents with a defaulted pairing resolve the same namespace as without t
   })
   assert.equal(withVm, plain)
   await rm(stateDir, { recursive: true })
+})
+
+test('a login refuses the agent settings `pnpm dev` refuses', async () => {
+  await assert.rejects(appStateRoot({ INTAKE_RUN_AGENTS_IN_VM: 'true' }), {
+    message: 'scripted_vm_agents_unsupported',
+  })
+  await assert.rejects(appStateRoot({ INTAKE_SYNTHETIC_ROUTE: 'bridge' }), {
+    message: 'synthetic_route_mismatch',
+  })
 })
 
 test('an empty app-state override counts as unset', async () => {

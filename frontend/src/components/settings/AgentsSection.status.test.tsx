@@ -33,6 +33,13 @@ vi.mock('#/debug/useReadiness', async () => {
 
 installAgentsSectionTest()
 
+/** What each of a card's live regions says. */
+function announced(provider: 'Claude' | 'Codex') {
+  return within(screen.getByRole('group', { name: provider }))
+    .getAllByRole('status')
+    .map((region) => region.textContent)
+}
+
 describe('provider cards read their sign-in status from the agent VM', () => {
   test('on opening, each card shows its status with no key asked for and no Not checked', async () => {
     const api = await renderAgents()
@@ -167,7 +174,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     )
     fireEvent.click(card.getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(card.getByText('Checking…')).toBeVisible())
-    expect(card.getByRole('status')).toHaveTextContent('Checking Codex sign-in…')
+    expect(announced('Codex')).toContain('Checking Codex sign-in…')
     expectCard('Codex', 'Signed in')
     expect(
       within(screen.getByRole('group', { name: 'Claude' })).queryByText(/Checking…/),
@@ -180,7 +187,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS))
     await waitFor(() => expect(card.queryByText('Checking…')).not.toBeInTheDocument())
     // A screen reader hears the outcome too.
-    expect(card.getByRole('status')).toHaveTextContent('Codex checked: Signed in')
+    expect(announced('Codex')).toContain('Codex checked: Signed in')
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
     // One read for Check again and one for the result. No version was known, so nothing was checked.
     expect(statusReads(api)).toBe(3)
@@ -244,9 +251,7 @@ describe('provider cards read their sign-in status from the agent VM', () => {
     await waitFor(() => expectCard('Codex', 'Checking…'))
     await act(() => vi.advanceTimersByTimeAsync(POLL_LIMIT_MS + POLL_MS * 2))
     await waitFor(() => expectCard('Codex', 'Status timed out'))
-    expect(
-      within(screen.getByRole('group', { name: 'Codex' })).getByRole('status'),
-    ).toHaveTextContent('Codex check didn’t finish in time')
+    expect(announced('Codex')).toContain('Codex check didn’t finish in time')
     const asked = api.providerStatus.mock.calls.length
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 10))
     expect(api.providerStatus.mock.calls.length).toBe(asked)
@@ -429,6 +434,26 @@ describe('a provider card follows the sign-in method it shows', () => {
     await waitFor(() => expectCard('Claude', 'Key saved'))
     expect(statusReads(api)).toBe(readsBefore + 2)
     expect(card.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  test('a refused Check again is said on the card, in full in its help and once to a screen reader', async () => {
+    const api = client()
+    api.providerStatus.mockResolvedValue(providerStatus({ credentials: versionsInUse('unknown') }))
+    await renderAgents(api)
+    const card = within(screen.getByRole('group', { name: 'Claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'API key' }))
+    await waitFor(() => expectCard('Claude', 'Key not checked'))
+    api.checkProvider.mockRejectedValueOnce(new IntakeRequestError(409, 'credential_busy'))
+    fireEvent.click(card.getByRole('button', { name: 'Check again' }))
+
+    const reason =
+      'Couldn’t check. The agent VM is busy with another sign-in check. Try again in a moment.'
+    expect(await card.findByText('Couldn’t check')).toBeVisible()
+    expect(announced('Claude')).toContain(`Claude: ${reason}`)
+    expect(signInHelp('Claude').getByText(reason)).toBeVisible()
+    // It is about the key; the subscription was not checked.
+    fireEvent.click(card.getByRole('button', { name: 'Subscription' }))
+    expect(card.queryByText('Couldn’t check')).not.toBeInTheDocument()
   })
 
   test.each([

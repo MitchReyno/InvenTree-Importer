@@ -6,7 +6,7 @@
 - Linked items: [BI-072 — Notify sessions of overrides](.openspec.yaml).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-match`, `approval-preparation` and `review-workspace`.
 - Reuse decision: no package. One derived rule, `valueNotices`, over BI-071's field model; today's inbox, delivery, wake and staleness carry the rest. Delivery reuses steering, `read_inbox` and resume; responses reuse `ask` and Review's blocking issues.
-- Mitch decided NS-1 to NS-8 on 2026-12-21 ([notes.md](notes.md#decisions)). Mitch decided NS-9 on 2026-12-23; NS-10 is open. Notices use today's delivery (design D11); the live check decides whether task 13 is needed.
+- Mitch decided NS-1 to NS-8 on 2026-12-21 ([notes.md](notes.md#decisions)). Mitch decided NS-9 on 2026-12-23; NS-10 on 2026-12-24. Notices use today's delivery (design D11); the live check decides whether task 13 is needed.
 
 ## Completion and commit ordering
 
@@ -31,7 +31,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | 13   | Server behaviour (conditional)  | A steered item is acknowledged only once the agent could see it, if the check shows a loss          | 12                         |
 | 14   | Sync and archive                | Specs synced and change archived                                                                    | Every other PR merged      |
 | 15   | Server behaviour                | A stale Research note no longer holds its lot in Match; an amendment can’t rely on the quantity     | None; merges before task 2 |
-| 16   | Server behaviour                | A session's new `research/1` replaces its own earlier match note                                    | 15; NS-10 decided          |
+| 16   | Server behaviour                | A new `research/1` only adds search keys to its lot                                                 | 15, 17                     |
+| 17   | Server behaviour                | Accepting a Part no longer stops a lot that has a match note                                        | 15                         |
 
 ## PR delivery map
 
@@ -46,7 +47,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | PR-G   | Settlement keeps accepted-but-unseen steered items pending, if PR-F shows they are lost; otherwise only the record that no change is needed | 13                      | Its scope is decided by PR-F's evidence; small and separate so the check is not held by a fix                           | PR-F merged                                                                                                                                                                                                                                                                      | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-steered-ack`; subject `fix(bi-072-notify-sessions-of-overrides): acknowledge a steered item only once seen`                     | `pnpm test`, the named files locally, the sequence test at `TEST_PROFILE=deep`, full tiers in CI, review, CI green                                     |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup.                   | 14                      | Closes the change once all delivered work has merged                                                                    | Every other bundle merged                                                                                                                                                                                                                                                        | Base `main`; branch `docs/bi-072-notify-sessions-of-overrides-archive`; subject `docs(bi-072-notify-sessions-of-overrides): sync specs and archive`                                          | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge                            |
 | PR-H   | A stale Research note no longer holds its lot in Match, and an amendment can’t rely on the quantity                                         | 15                      | Fixes a hold `main` has today, and PR-B rests on its rule for what must be current                                      | None; merges before PR-B                                                                                                                                                                                                                                                         | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-match-hold`; subject `fix(bi-072-notify-sessions-of-overrides): keep a lot moving when a match note goes stale`                 |                                                                                                                                                        |
-| PR-I   | A session's new `research/1` replaces its own earlier match note                                                                            | 16                      | Waits for a decision that PR-H doesn't need                                                                             | PR-H merged; NS-10 decided                                                                                                                                                                                                                                                       | Base `main`; branch `feat/bi-072-notify-sessions-of-overrides-republished-notes`; subject `feat(bi-072-notify-sessions-of-overrides): replace a republished match note`                      | The sequence at deep, the full tiers in CI, review, CI green                                                                                           |
+| PR-I   | Accepting a Part no longer stops a lot that has a match note, and a new `research/1` only adds search keys                                  | 17, 16                  | Both settle how long a note stands, in the same functions; task 17 comes first and each has its own tests               | PR-H and PR-B merged                                                                                                                                                                                                                                                             | Base `main`; branch `fix/bi-072-notify-sessions-of-overrides-accepted-match-note`; subject `fix(bi-072-notify-sessions-of-overrides): keep a lot moving after a Part is accepted`            | The sequence at deep, the full tiers in CI, review, CI green                                                                                           |
 
 ## 1. The contract additions
 
@@ -80,27 +81,27 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a count or same-item correction leaves the identity current and the lot in its groups; a reading or region correction still stales it and releases the lot, as an interim owned by [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/); the lead is told to publish facts, not the identity, for the first kind.
 
-- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
+- Scope and approach: design D6. A migration adds `processing_identity_basis.cited`; `membersOf` and `insertIdentityBasis` (`processing/inputs.repository.ts`) keep digests of readings and region; `failingSql` compares them; `selectProposalsOnObservations` (`processing/attempts/attempt-currentness.repository.ts`) takes whether the reading or region changed, and otherwise leaves out Examine's identities and Research's amendments; `observationCorrected` and `correctionReason` (`processing/currentness.service.ts`) pass it, word the lead's reason, and, for a correction with no reading or region change, tell lot sessions only when one of their proposals went stale, with fields `['quantity']` and the count wording (design D6). Update `docs/agent-sessions.md` ("Handle operator changes") and the stage pipeline's architecture where they say an observation edit stales the identity, and say there that a reading or region change still releases the lot until `revalidate-stale-lots-in-session`.
 
 - Prerequisites: task 15 (PR-H) merged.
 
-- Acceptance: "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
+- Acceptance: "A corrected count reaches the facts, not the identity"; "Evidence-based currentness" and "Changed facts leave the identity alone" as modified.
 
-- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale. They fail because today every correction stales the identity.
+- TDD approach: RED integration cases: a count correction and a same-item mark each leave the identity current, its group membership active and the claim's pin check passing, with the facts citing the observation stale; a reading correction and a region move each stale the identity and release the lot (controls); a count correction telling a lot session whose Images crop cited the observation with fields `quantity`, and not telling a lot session with nothing stale, while a reading correction still tells both (control); the claim's backstop catching a reading changed by a path that marks nothing stale; and, with Research's parts of the identity (`match-identity-parts.integration.test.ts`), a count correction leaving an amendment current, and staling a noted `research/1` that cites the observation while the lot goes on. They fail because today every correction stales the identity.
 
 - Verification: the new cases and `intake-server/tests/processing/stable-identity.integration.test.ts`, `stage-outputs-stale-edits.integration.test.ts` and `facts-identity-sequence.integration.test.ts` through `pnpm db:intake test:files`, its sequence at `TEST_PROFILE=deep`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework` (`facts-identity-sequence.integration.test.ts`, updated: an observation edit no longer breaks the identity unless it changes a reading or region).
 
 - Risks and decisions: the basis rows change shape, so the PR states that existing batches must be removed first and names them; `pnpm dev:wipe-batches` removes them.
 
-- [ ] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
+- [x] 2.1 Confirm every caller of `observationCorrected` and every reader of `processing_identity_basis` (`grep -rn "observationCorrected(\|membersOf\|failingSql\|identity_basis"`), and record the list in notes.md.
 
-- [ ] 2.2 RED: add the cases above and run them failing for the intended reason.
+- [x] 2.2 RED: add the cases above and run them failing for the intended reason.
 
-- [ ] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
+- [x] 2.3 GREEN: the migration, the basis shape, the check, the flagged stale write and the lead's reason.
 
-- [ ] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
+- [x] 2.4 Update `facts-identity-sequence.integration.test.ts`'s invariants for count and same-item edits, run it at `TEST_PROFILE=deep`, and update the docs named above.
 
-- [ ] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
+- [x] 2.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
 
 ## 3. Blocking questions and flags
 
@@ -422,29 +423,55 @@ After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/gu
 
 - [x] 15.5 Verify the named files, `pnpm test`, `pnpm test:obligations`, `pnpm lint:tests`, `pnpm docs:check` and the impact analysis before commit.
 
-## 16. Republishing replaces a session's own match note
+## 16. Republishing only adds search keys
 
-- PR delivery: PR-I, after PR-H. It is numbered last so that no earlier task moves.
+- PR delivery: PR-I, with task 17, which comes first.
 
-- Outcome: a session's new `research/1` takes the place of its own earlier note in the lot's Match identity, so old search keys don't pile up.
+- Outcome: a session's new `research/1` adds the search keys it brings and removes none. One that brings nothing new changes nothing in Match.
 
-- Scope and approach: design D13, "Open: republishing", once NS-10 is decided. `withNote` and the writer loop (`intake-server/src/processing/match/identity.service.ts`, `identity-work.service.ts`), searching again only when the resulting keys differ.
+- Scope and approach: design D15. `recordIdentityWork` and `stillBuildsOn` (`intake-server/src/processing/match/identity-work.service.ts`), and the limits in one function (`identityFull`, `identity.service.ts`).
 
-- Prerequisites: PR-H merged; NS-10 decided by Mitch.
+- Prerequisites: PR-H merged; task 17; NS-10 decided by Mitch on 2026-12-24.
 
-- Acceptance: a `processing-match` requirement written with the decision.
+- Acceptance: "Research match notes only add keys" in the `processing-match` delta.
 
-- TDD approach: RED integration cases for keys replaced, dropped and unchanged (no search), two sessions' notes, and a decision already made on a candidate only the dropped key found; republishing added to a seeded sequence test.
+- TDD approach: RED integration cases for the same names published again, and for a note waiting to be merged when a quantity edit or a count correction stales its output (#1284); controls for a name left out after its Part was declined, and a new name that finds a Part. `facts-identity-sequence.integration.test.ts` publishes notes with varying names and corrects before the merge.
 
-- Verification: the named files, the sequence at `TEST_PROFILE=deep`, `pnpm test`, `pnpm test:obligations`, the full tiers in CI.
+- Verification: the named files through `pnpm db:intake test:files`, the sequence at `TEST_PROFILE=deep`, `pnpm test`, `pnpm test:obligations`, the full tiers in CI. Flow: `processing-rework`.
 
-- Risks and decisions: NS-10 is open. Until this ships, notes add up to the limit of 32, as on `main` before this change.
+- Risks and decisions: NS-10, decided. A wrong name can't be withdrawn by leaving it out.
 
-- [ ] 16.1 Record NS-10's decision in the design, and write its requirement.
+- [x] 16.1 Record NS-10's decision in the design, and write its requirement.
 
-- [ ] 16.2 RED, then GREEN: the cases above.
+- [x] 16.2 RED, then GREEN: the cases above.
 
-- [ ] 16.3 Verify the gates and the impact analysis before commit.
+- [x] 16.3 Correct `revalidate-stale-lots-in-session`, so a kept identity revision keeps the notes.
+
+- [x] 16.4 Verify the gates and the impact analysis before commit.
+
+## 17. Accepting a Part doesn't stop a lot with a match note
+
+- PR delivery: PR-I, before task 16. It is numbered last so that no earlier task moves.
+
+- Outcome: after add stock or fill what's missing, Research and Images carry on as the decision says, whatever match notes the lot has, and nothing already decided is asked again (#1281).
+
+- Scope and approach: design D14. `notesCurrent` goes from `gate.service.ts`, `answers.service.ts` and `modes.service.ts`; one `operatorKeysOf` (`state.service.ts`) serves `match.service.ts` and `identity-work.service.ts`.
+
+- Prerequisites: PR-H and PR-B merged.
+
+- Acceptance: "No outcome carries across identities" (modified) and "An operator's identifiers stay their own" in the `processing-match` delta.
+
+- TDD approach: RED through the answer route in `intake-server/tests/processing/match-identity-parts.integration.test.ts` and `match.integration.test.ts`: both answers on a Part a note found and on the lot's own match beside a note that found nothing, Decide again, and two operator lots; controls for an unlink, a relink and a note still waiting to be merged.
+
+- Verification: those files and the files that read the gate or Match's identity work, through `pnpm db:intake test:files`; `pnpm test`; `pnpm test:obligations`; the full tiers in CI. Flow: `processing-rework`.
+
+- Risks and decisions: none open. No migration.
+
+- [x] 17.1 RED: reproduce the gate's hold and each operator lot fault separately.
+
+- [x] 17.2 GREEN: remove the second check, and read the operator's identifiers from Match's requests.
+
+- [x] 17.3 Verify the gates and the impact analysis before commit.
 
 ## Delivery evidence and lifecycle follow-up
 

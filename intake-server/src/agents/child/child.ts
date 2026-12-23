@@ -199,7 +199,7 @@ export class AgentChild {
         this.tap((tap) => tap.stdoutLine(effect.line, effect.frame))
         return
       case 'recordInvalidLine':
-        this.tap((tap) => tap.stdoutInvalidLine(effect.bytes))
+        this.tap((tap) => tap.stdoutInvalidLine(effect.bytes, effect.restBytes))
         return
       case 'recordRefused':
         this.tap((tap) => tap.stdoutRefused(effect.bytes, effect.reason))

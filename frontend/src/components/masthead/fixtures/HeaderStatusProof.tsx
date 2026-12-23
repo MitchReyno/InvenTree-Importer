@@ -106,7 +106,6 @@ function stagesWork(paused: boolean): HeaderWorkDto {
       stage,
       state,
       input_current: true,
-      occupies_lane: state === 'running',
       blocked_code: null,
       steps: [{ stage, state }],
       steps_complete: false,
@@ -137,7 +136,6 @@ function stagesWork(paused: boolean): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
   }
 }
 
@@ -165,7 +163,6 @@ function matchWork(): HeaderWorkDto {
       stage,
       state,
       input_current: true,
-      occupies_lane: true,
       blocked_code: null,
       steps: [{ stage, state }],
       steps_complete: false,
@@ -226,7 +223,6 @@ function matchWork(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
   }
 }
 
@@ -353,7 +349,6 @@ export function HeaderStatusProof() {
         paused_truncated: false,
         work_truncated: scenario.current === 'partial',
         sessions_truncated: scenario.current === 'partial',
-        lane_occupied: false,
       }
       if (scenario.current !== 'idle' && scenario.current !== 'unconfigured') {
         // The server's shape: one retained job per Processing step, each carrying that step.
@@ -382,7 +377,6 @@ export function HeaderStatusProof() {
             stage,
             state,
             input_current: true,
-            occupies_lane: state === 'running',
             blocked_code: null,
             steps: [{ stage, state }],
             steps_complete: false,
@@ -419,7 +413,6 @@ export function HeaderStatusProof() {
           latest_status: null,
           current: true,
         })
-        value.lane_occupied = true
       }
       return value
     },

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import type { RecordSourceEntryDto, RecordSourcesDto } from '@invimport/contracts'
 import { WebPageLink } from '#/components/processing/WebPageLink'
+import { useCitedVersion } from '#/media/useCitedVersion'
 import { batchHref } from '#/navigation/batch-route'
 import type { KnownSources } from '#/operator/value-evidence'
 import { STEP_LABELS } from '#/records/model'
@@ -8,6 +9,32 @@ import { color, space, type } from '#/theme/generated/tokens'
 import { ObservationSource } from './ObservationSource'
 
 const stepLabel = (step: string) => STEP_LABELS[step] ?? step
+
+/** The version cited, named as Capture names it, opening the file there at that version. */
+function CitedFile({
+  batchId,
+  entry,
+}: {
+  batchId: string
+  entry: Extract<RecordSourceEntryDto, { kind: 'photo' | 'document' }>
+}) {
+  const cited = useCitedVersion(batchId, entry.version_id)
+
+  return (
+    <span>
+      <a
+        href={batchHref(batchId, {
+          tab: 'capture',
+          photoId: entry.evidence_id,
+          versionId: entry.version_id,
+        })}
+      >
+        {cited?.name ?? 'Open in Capture'}
+      </a>
+      {cited?.deleted && <Muted> · deleted</Muted>}
+    </span>
+  )
+}
 
 type EntryProps = { known: KnownSources; entry: RecordSourceEntryDto }
 
@@ -25,15 +52,12 @@ function SourceEntry({ known, entry }: EntryProps) {
           />
         </Item>
       )
-    // TODO(#1110): two versions of one file read alike and open the same file.
     case 'photo':
     case 'document':
       return (
         <Item>
           <Kind>{entry.kind === 'photo' ? 'Photo' : 'Document'}</Kind>
-          <a href={batchHref(known.batchId, { tab: 'capture', photoId: entry.evidence_id })}>
-            Open in Capture
-          </a>
+          <CitedFile batchId={known.batchId} entry={entry} />
         </Item>
       )
     case 'note': {

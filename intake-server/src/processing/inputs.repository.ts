@@ -12,17 +12,38 @@ export const readyUnobservedOriginals = `FROM public.media_version v
     AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)`
 
 /**
+ * A digest of what an identity takes from an observation: all it reads and its region. Its count
+ * and same-item mark are the facts', its page and version never change, and its status and lot
+ * are checked beside it. `leavesIdentity` is the same rule for the stale write.
+ */
+export const observationContentSql = (row: string) =>
+  `encode(sha256(convert_to(
+    jsonb_build_object('readings',${row}.readings,'region',${row}.region)::text,'UTF8')),'hex')`
+
+/** An observation as a basis keeps it. */
+const keptObservationSql = (row: string) =>
+  `jsonb_build_object('id',${row}.id,'content',${observationContentSql(row)})`
+
+/**
  * The lot's members as Capture shows them now, in the shape a basis keeps: each active one not
- * on removed evidence, with its revision and same-item mark, ordered by id.
+ * on removed evidence, ordered by id.
  */
 export const membersOf = (lot: string) => `COALESCE((
-  SELECT jsonb_agg(jsonb_build_object('id',o.id,'revision',o.revision::text,'same_item_as',o.same_item_as)
-                   ORDER BY o.id)
+  SELECT jsonb_agg(${keptObservationSql('o')} ORDER BY o.id)
   FROM public.capture_lot_evidence_observation m
   JOIN public.capture_evidence_observation o ON o.id=m.evidence_observation_id
   JOIN public.media_version v ON v.id=o.evidence_version_id
   WHERE m.lot_id=${lot} AND m.status='active' AND o.status='active'
     AND NOT ${versionRemovedSql('v')}), '[]'::jsonb)`
+
+/** The observations a proposal cites in what it relies on, in the shape a basis keeps. */
+const citedBy = (proposal: string) => `COALESCE((
+  SELECT jsonb_agg(${keptObservationSql('o')} ORDER BY o.id)
+  FROM public.processing_proposal p
+  CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') src
+  JOIN public.capture_evidence_observation o
+    ON src->>'kind'='evidence_observation' AND o.id=(src->>'evidence_observation_id')::uuid
+  WHERE p.id=${proposal}), '[]'::jsonb)`
 
 /**
  * Whether the note `id` names was replaced: a photo note by a later note of the same photo, a
@@ -95,8 +116,9 @@ export function insertIdentityBasis(
   citedLots: readonly string[],
 ) {
   return client.query(
-    `INSERT INTO public.processing_identity_basis(proposal_id,batch_id,lot_id,members)
-     SELECT $2,$3,$1,jsonb_object_agg(lots.id::text, ${membersOf('lots.id')})
+    `INSERT INTO public.processing_identity_basis(proposal_id,batch_id,lot_id,members,cited)
+     SELECT $2,$3,$1,jsonb_object_agg(lots.id::text, ${membersOf('lots.id')}),
+       ${citedBy('$2')}
      FROM (SELECT DISTINCT unnest(array_append($4::uuid[], $1::uuid)) AS id) lots`,
     [lotId, proposalId, batchId, [...citedLots]],
   )
@@ -195,11 +217,11 @@ function failingSql(batch: string, pins: string, includeStale: string) {
           OR EXISTS (SELECT 1 FROM jsonb_each(b.members) kept(lot, members)
                   WHERE kept.members IS DISTINCT FROM ${membersOf('kept.lot::uuid')})
           OR EXISTS (
-            SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
+            SELECT 1 FROM jsonb_array_elements(b.cited) kept(observation)
             LEFT JOIN public.capture_evidence_observation o
-              ON src->>'kind'='evidence_observation' AND o.id=(src->>'evidence_observation_id')::uuid
-            WHERE src->>'kind'='evidence_observation'
-              AND (o.id IS NULL OR o.status<>'active' OR o.revision::text<>src->>'revision'))
+              ON o.id=(kept.observation->>'id')::uuid
+            WHERE o.status IS DISTINCT FROM 'active'
+              OR kept.observation<>${keptObservationSql('o')})
           OR EXISTS (
             SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
             LEFT JOIN public.capture_lot l

@@ -13,7 +13,14 @@ import {
 import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { fail, sessionCaptureFields, unseal, type RetainedMediaDescriptor } from './model.ts'
+import {
+  fail,
+  requireMediaRoom,
+  requireNoteCapacity,
+  sessionCaptureFields,
+  unseal,
+  type RetainedMediaDescriptor,
+} from './model.ts'
 import { sessionProfiles, vmToolProfile, type SessionProfileId } from './sessions/session-policy.ts'
 import { stageOnlyProfile } from './stage-policy.service.ts'
 
@@ -215,6 +222,7 @@ export function sessionLeadInputManifest(
   if (decoded.batchId !== snapshot.id || decoded.subjectIds.length > 0) {
     fail('processing_media_binding_invalid')
   }
+  requireMediaRoom(media)
   const mediaNotes = [
     ...decoded.context.groups.flatMap((group) => (group.note ? [group.note] : [])),
     ...decoded.context.evidenceNotes.map((item) => item.note),
@@ -228,6 +236,8 @@ export function sessionLeadInputManifest(
       created_at: note.created_at,
       text: note.text,
     }))
+  const notes = [...snapshot.notes, ...automationIntentNotes(snapshot), ...mediaNotes]
+  requireNoteCapacity(notes)
   const policy = sessionProfiles[profile.id as SessionProfileId]
   const manifest = {
     schema_version: 'bench-intake-input/6',
@@ -239,7 +249,7 @@ export function sessionLeadInputManifest(
     subject: null,
     linked_part: null,
     defaults: snapshot.defaults,
-    notes: [...snapshot.notes, ...automationIntentNotes(snapshot), ...mediaNotes],
+    notes,
     observations: snapshot.observations.flatMap((observation) => {
       if (observation.model !== 'part' && observation.model !== 'location') {
         return []
