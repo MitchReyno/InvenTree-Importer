@@ -704,7 +704,7 @@ Two of main's fixtures failed under `/5` because its fake is stricter: parameter
 Reviewed at `1b2b0969` by a fresh Claude Opus 5.6 reviewer: nothing blocking, six findings.
 
 1. **Several large preparations** pass the workspace reply's limit. Already on main; filed as #1363.
-2. **Text InvenTree refuses as HTML.** Checked with 1.5.0's `helpers.py`, its Markdown settings and `nh3`. A no-break space is refused in any detail, and so is a line of notes that ends in two spaces, so both are now cleaned. `<` before a letter (`If<Imax`) and entities (`&deg;`) block with `stock_text_unsupported`. The decoder refuses them too, and the fake gives 501, since no reply is recorded.
+2. **Text InvenTree refuses as HTML.** Checked with 1.5.0's `helpers.py`, its Markdown settings and `nh3`. A no-break space is refused in any detail, and so is a line of notes that ends in two spaces, so both are now cleaned. `<` before a letter (`If<Imax`) and entities (`&deg;`) block with `stock_text_unsupported`. So do the entities HTML reads without a semicolon, found when the fix was checked: `series&parallel` is refused as `&para`. The decoder refuses them too, and the fake gives 501, since no reply is recorded.
 3. **Tags compare in upper case,** as InvenTree does, so `10µF` typed with a micro sign matches one typed with a Greek mu.
 4. **A tag's length** is counted by character, as Capture counts it.
 5. **Rows before approval:** a tag with a comma is quoted, notes keep their line breaks and come last.

@@ -174,7 +174,7 @@ export function stockDetailIssues(
     issues.push(
       issue(
         'stock_text_unsupported',
-        `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. Put a space after each “<”, and write characters instead of codes like “&deg;”.`,
+        `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. Put a space after each “<” and “&”, and write a character like “°” instead of its code.`,
         lotId,
       ),
     )
