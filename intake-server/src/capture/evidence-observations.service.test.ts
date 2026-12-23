@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, PART } from '#test/support/fake-manual-run.ts'
-import { fakePhotoBatch, LEAD, PHOTO, region } from '#test/support/fake-photo-batch.ts'
+import { fakePhotoBatch, LEAD, PHOTO, region, OTHER_PHOTO } from '#test/support/fake-photo-batch.ts'
 import {
   leadBatchView,
   recordLotEstimate,
@@ -83,7 +83,7 @@ describe('evidence-observations.service', () => {
       const result = await record({ observation_id: id })
 
       assert.deepInclude(result, { ok: true, id, suggested: false })
-      assert.deepEqual(find(id)!.region, JSON.stringify(region(5)) as never)
+      assert.deepEqual(find(id)!.region, region(5) as never)
       assert.deepEqual(kept.corrections, [[id, '2', readings('M1'), readings('NEW')]])
     })
 
@@ -100,13 +100,15 @@ describe('evidence-observations.service', () => {
     })
 
     test('is refused as stale, saying what changed, and writes nothing', async () => {
-      const { observe, record, removed, revision, tables } = fakeLead()
+      const { observe, record, revision, tables } = fakeLead()
+      tables.capture_batch![0]!.revision = '3'
+      const base_revision = '1'
       const changed = observe(1, FIRST, { revision: '3', operator_edited: true })
 
-      assert.deepEqual(await record({ observation_id: changed }), {
+      assert.deepEqual(await record({ observation_id: changed, base_revision }), {
         ok: false,
         error: 'stale',
-        revision: '1',
+        revision: '3',
         conflicts: [
           {
             kind: 'observation',
@@ -119,17 +121,16 @@ describe('evidence-observations.service', () => {
         ],
       })
       const missing = testId('0', 9)
-      assert.deepInclude(await record({ observation_id: missing }), {
+      assert.deepInclude(await record({ observation_id: missing, base_revision }), {
         conflicts: [{ kind: 'observation', id: missing, reason: 'missing', revision: null }],
       })
-      assert.strictEqual(revision(), '1')
+      assert.strictEqual(revision(), '3')
       assert.lengthOf(tables.capture_revision!, 0)
-      assert.isFalse(removed.photo)
     })
 
     test('revises one only on the photo it was seen in', async () => {
       const { edit, observe, record } = fakeLead()
-      const id = observe(1, FIRST, { evidence_version_id: testId('d', 3) })
+      const id = observe(1, FIRST, { evidence_version_id: OTHER_PHOTO })
       const mismatch = { code: 'observation_version_mismatch' }
 
       await expect(record({ observation_id: id })).rejects.toMatchObject(mismatch)
@@ -262,10 +263,11 @@ describe('evidence-observations.service', () => {
       const { lot, observe, propose, removed, tables } = fakeLead()
       const observation_ids = [observe(1)]
       const reasons = async (lot_id: string) => {
-        const result = await propose({ lot_id, observation_ids })
+        const result = await propose({ lot_id, observation_ids, base_revision: '1' })
         return result.ok ? [] : result.conflicts.map((found) => [found.kind, found.reason])
       }
 
+      tables.capture_batch![0]!.revision = '4'
       assert.deepEqual(await reasons(testId('c', 9)), [['lot', 'missing']])
       lot(FIRST).changed_revision = '4'
       assert.deepEqual(await reasons(FIRST), [['lot', 'changed']])

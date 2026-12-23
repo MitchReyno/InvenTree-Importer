@@ -1,13 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import {
-  attempt,
-  fakeLotGroup,
-  GROUP,
-  LOTS,
-  membership,
-} from '../../tests/support/fake-lot-group.ts'
+import { attempt, fakeLotGroup, GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
 import { supersedeJobAttempts } from './supersede.service.ts'
 
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
@@ -62,19 +56,29 @@ describe('supersede.service', () => {
   test('a session of the lot’s own ends, with its membership and open questions', async () => {
     const { client, stateOf, tables } = await world()
     tables.processing_attempt = [
-      attempt(OWN, SECOND.job, { state: 'waiting_for_user' }),
+      attempt(OWN, SECOND.job, { number: '2', state: 'waiting_for_user' }),
       attempt(testId('a', 8), SECOND.job, { state: 'failed' }),
       attempt(testId('a', 7), FIRST.job),
     ]
     tables.processing_attempt_lot = [
       membership(OWN, SECOND.job, SECOND.input),
+      { ...membership(testId('a', 8), SECOND.job, SECOND.input), state: 'failed', ended_at: 'now' },
       membership(testId('a', 7), FIRST.job, FIRST.input),
     ]
     tables.processing_lot_group = []
+    tables.processing_job = tables.processing_job!.slice(0, 2)
+    tables.processing_job[0]!.current_attempt_id = testId('a', 7)
+    tables.processing_job[1]!.current_attempt_id = OWN
     tables.processing_question!.push(
       { id: testId('5', 1), job_id: SECOND.job, attempt_id: OWN, state: 'open', revision: '1' },
       { id: testId('5', 2), job_id: SECOND.job, attempt_id: OWN, state: 'answered', revision: '1' },
-      { id: testId('5', 3), job_id: FIRST.job, attempt_id: OWN, state: 'open', revision: '1' },
+      {
+        id: testId('5', 3),
+        job_id: FIRST.job,
+        attempt_id: testId('a', 7),
+        state: 'open',
+        revision: '1',
+      },
     )
 
     await supersedeJobAttempts(client, SECOND.job)
@@ -86,7 +90,7 @@ describe('supersede.service', () => {
     )
     assert.deepEqual(
       tables.processing_attempt_lot.map((row) => row.state),
-      ['released', 'active'],
+      ['released', 'failed', 'active'],
     )
     assert.deepEqual(
       tables.processing_question!.map((row) => row.state),

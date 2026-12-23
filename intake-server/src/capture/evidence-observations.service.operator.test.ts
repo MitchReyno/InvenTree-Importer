@@ -90,6 +90,12 @@ describe('evidence-observations.service', () => {
         await edit({ kind: 'observation_suggestion', observation_id: suggestion.id, decision })
 
         assert.isUndefined(find(suggestion.id))
+        assert.deepInclude(
+          find(id),
+          decision === 'accept'
+            ? { readings: readings('NEW'), region: region(5) }
+            : { readings: readings('M1'), region: region(1) },
+        )
         assert.strictEqual(lotOf(id), FIRST)
         assert.strictEqual(lot(FIRST).operator_edited, decision === 'accept')
         assert.lengthOf(kept.corrections, decision === 'accept' ? 1 : 0, decision)
@@ -104,7 +110,7 @@ describe('evidence-observations.service', () => {
     test('is counted once, and a quantity taken from the counts follows', async () => {
       const { edit, lot, observe, tables } = fakeLead()
       const [bag, again] = [observe(1, FIRST), observe(2, FIRST)]
-      lot(FIRST).estimated_quantity = '2'
+      Object.assign(lot(FIRST), { estimated_quantity: '2', quantity_basis: 'Counted.' })
       await edit({ kind: 'lot', id: FIRST, quantity: { mode: 'set', value: '2' } })
 
       const after = (await edit(mark(again, bag))) as { lots: { id: string; quantity: unknown }[] }

@@ -181,7 +181,7 @@ describe('brief-removal.service', () => {
     }
   })
 
-  test('a note goes with its evidence, whichever version of it is named', async () => {
+  test('a note on removed evidence goes, whichever way it is known', async () => {
     const stays = [note(KEPT.evidence, KEPT.note), note(null, randomUUID())]
 
     const { kept } = await delivered([

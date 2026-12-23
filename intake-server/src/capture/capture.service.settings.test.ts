@@ -133,12 +133,16 @@ describe('capture.service', () => {
 
     test('with a price need a currency, from the lot or the defaults', async () => {
       const { edit } = capture()
-      const priced: Change = {
+      const priced: Extract<Change, { kind: 'lot' }> = {
         kind: 'lot',
         id: FIRST,
         stock: { price, base: { price: { mode: 'inherit' } } },
       }
       assert.strictEqual(await capture().refusal(priced), 'price_currency_required')
+
+      const own = { mode: 'set' as const, value: { amount: '1.5', currency: 'USD' } }
+      const paid = await capture().edit({ ...priced, stock: { ...priced.stock!, price: own } })
+      assert.deepEqual(paid.stock!.lots.at(-1)!.price, own)
 
       await edit({
         kind: 'defaults',

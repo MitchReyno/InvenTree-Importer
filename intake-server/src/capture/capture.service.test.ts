@@ -164,7 +164,7 @@ describe('capture.service', () => {
     })
 
     test('uses only records read in their role', async () => {
-      const { refusal } = capture()
+      const { refusal, tables } = capture()
       const choose = (spec: CapturePartSpecDto): Change => ({
         kind: 'part',
         id: PART,
@@ -175,10 +175,15 @@ describe('capture.service', () => {
         await refusal(choose({ ...SPEC, category: { ...SPEC.category, pk: '7' } as never })),
         'mapping_observation_invalid',
       )
+      const maker = tables.capture_observation!.find((row) => row.model === 'company')!
+      const { mapping } = maker
+      maker.mapping = { kind: 'company', manufacturer: false, supplier: true }
+      assert.strictEqual(await refusal(choose(SPEC)), 'company_role_incompatible')
+      maker.mapping = mapping
       assert.strictEqual(await refusal(choose(SPEC)), 'accepted')
     })
 
-    test('takes a record edit as its next version, and refuses one the spec cannot hold', async () => {
+    test('takes a record edit as its next version, of a Part the batch has', async () => {
       const { edit, refusal } = capture()
       await edit({ kind: 'part', id: PART, choice: { mode: 'create', spec: SPEC } })
       const target = { kind: 'part' as const, part_subject_id: PART }

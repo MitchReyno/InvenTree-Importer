@@ -1,6 +1,6 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { fakeLotGroup } from '../../tests/support/fake-lot-group.ts'
+import { fakeLotGroup } from '#test/support/fake-lot-group.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { commandScope, lockLane } from './scope.service.ts'
 

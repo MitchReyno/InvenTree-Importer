@@ -7,6 +7,18 @@ import type { Row, Tables } from './fake-tables.ts'
 /** The version of the batch's one photo, 100 pixels wide and 80 high. */
 export const PHOTO = testId('d', 1)
 const EVIDENCE = testId('d', 2)
+/** The batch's other photo, the same size. */
+export const OTHER_PHOTO = testId('d', 3)
+const PHOTOS = [
+  { version: PHOTO, evidence: EVIDENCE },
+  { version: OTHER_PHOTO, evidence: testId('d', 4) },
+]
+
+const text = (value: unknown) => (value instanceof Date ? value.toISOString() : String(value))
+const sorted = (rows: Row[], by: (row: Row) => unknown[]) => {
+  const key = (row: Row) => by(row).map(text).join()
+  return [...rows].sort((a, b) => (key(a) < key(b) ? -1 : 1))
+}
 export const LEAD = testId('9', 1)
 
 /**
@@ -16,12 +28,24 @@ export const LEAD = testId('9', 1)
 export function fakePhotoBatch() {
   const removed = { photo: false }
   const kept = { corrections: [] as unknown[][], reexamined: [] as unknown[][] }
-  const observations = () => tables.capture_evidence_observation!
+  /** The rows, with JSON a statement wrote as text read back as PostgreSQL gives it. */
+  const observations = () => {
+    const rows = tables.capture_evidence_observation!
+    for (const row of rows) {
+      for (const column of ['region', 'readings']) {
+        const kept = row[column]
+        row[column] = typeof kept === 'string' ? JSON.parse(kept) : kept
+      }
+    }
+    return rows
+  }
   const members = () => tables.capture_lot_evidence_observation!
   const active = (lot: unknown) =>
     members().filter((row) => row.lot_id === lot && row.status === 'active')
   const count = (rows: Row[]) => [{ count: String(rows.length) }]
-  const visible = () => (removed.photo ? [] : observations())
+  /** By creation then ID, as each read of them is ordered. */
+  const visible = () =>
+    removed.photo ? [] : sorted(observations(), (row) => [row.created_at, row.id])
   const routes: Route[] = [
     // `selectVisibleEvidenceObservations`, in the columns' order in `schema.ts`
     {
@@ -44,7 +68,10 @@ export function fakePhotoBatch() {
     {
       match: 'SELECT lot_id,evidence_observation_id AS observation_id,status',
       reply: () =>
-        members().map((row) => ({ ...row, observation_id: row.evidence_observation_id })),
+        sorted(members(), (row) => [row.lot_id, row.evidence_observation_id]).map((row) => ({
+          ...row,
+          observation_id: row.evidence_observation_id,
+        })),
     },
     // `selectLeadSubjects`
     {
@@ -113,8 +140,11 @@ export function fakePhotoBatch() {
     {
       match: 'from "media_version"',
       reply: (values, text) => {
-        const found = values.includes(PHOTO) && values.includes(BATCH)
-        return found ? [[text.startsWith('select "id"') ? PHOTO : EVIDENCE]] : []
+        const found = PHOTOS.find(({ version }) => values.includes(version))
+        if (!found || !values.includes(BATCH)) {
+          return []
+        }
+        return [[text.startsWith('select "id"') ? found.version : found.evidence]]
       },
     },
     { match: 'from "media_preview"', reply: () => [[1, 100, 80]] },

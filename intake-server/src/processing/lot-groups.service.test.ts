@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import { fakeLotGroup, GROUP, LOTS } from '../../tests/support/fake-lot-group.ts'
+import { attempt, fakeLotGroup, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import {
   attemptMembers,
   endGroupMembership,
@@ -80,11 +80,13 @@ describe('lot-groups.service', () => {
 
     test('has only its own open questions there closed', async () => {
       const { client, group, tables } = await world()
+      const earlier = testId('a', 9)
+      tables.processing_attempt!.push(attempt(earlier, SECOND.job, { state: 'superseded' }))
       tables.processing_question!.push(
         question(1),
         question(2, { state: 'answered' }),
         question(3, { job_id: FIRST.job }),
-        question(4, { attempt_id: testId('a', 9) }),
+        question(4, { attempt_id: earlier }),
       )
 
       const left = await endGroupMembership(client, group, SECOND.job, 'cancelled')

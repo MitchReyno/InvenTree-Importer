@@ -484,6 +484,9 @@ class Statement {
   private upsert(table: string, added: Row[]) {
     const key = this.list(() => this.name())
     this.need(')', 'do', 'update', 'set')
+    if (key.join() !== (this.schema.keys?.[table] ?? ['id']).join()) {
+      throw new Error(`no unique constraint matching the ON CONFLICT specification: ${table}`)
+    }
     const changes = this.list(() => {
       const column = this.name()
       this.need('=')
@@ -491,9 +494,7 @@ class Statement {
     })
     const rows = this.rows(table)
     const written = added.map((row) => {
-      const held = rows.find((other) =>
-        key.every((column) => compare(value(other, column), value(row, column)) === 0),
-      )
+      const held = rows.find((other) => this.sameKey(table, other, row))
       if (!held) {
         rows.push(row)
         return row
@@ -501,6 +502,7 @@ class Statement {
       const set = changes.map(({ column, read }) => [column, read({ [table]: held }, this.values)])
       return Object.assign(held, Object.fromEntries(set))
     })
+    written.forEach((row) => this.schema.written?.(table, row))
     return this.returning(written, table)
   }
 
@@ -555,7 +557,10 @@ function value(row: Row, column: string) {
 
 /** A `like` pattern: `%` is any text and `_` any one character. */
 function like(pattern: string) {
-  const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (pattern.includes('\\')) {
+    throw new Error(`fake_tables_unknown_pattern: ${pattern}`)
+  }
+  const literal = pattern.replace(/[.*+?^${}()|[\]]/g, '\\$&')
   return new RegExp(`^${literal.replaceAll('%', '.*').replaceAll('_', '.')}$`, 's')
 }
 

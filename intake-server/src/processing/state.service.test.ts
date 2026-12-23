@@ -1,12 +1,6 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
-import {
-  attempt,
-  fakeLotGroup,
-  GROUP,
-  LOTS,
-  membership,
-} from '../../tests/support/fake-lot-group.ts'
+import { attempt, fakeLotGroup, GROUP, LOTS, membership } from '#test/support/fake-lot-group.ts'
 import {
   canCancelProcessingAttempt,
   lockProcessingAttempt,
@@ -52,10 +46,8 @@ describe('state.service', () => {
 
   describe('a change of state', () => {
     test('is followed by the job and the group’s other active lots', async () => {
-      const { client, find, jobs, stateOf } = await world()
-      Object.assign(find('processing_attempt_lot', { job_id: THIRD.job })[0]!, {
-        state: 'cancelled',
-      })
+      const { client, find, jobs, leave, stateOf } = await world()
+      leave(THIRD.job, 'cancelled')
       const { job, attempt: found } = await lockProcessingAttempt(client, FIRST.job, GROUP.attempt)
 
       await transitionAttempt(client, job, found, 'waiting_for_user')
@@ -66,11 +58,8 @@ describe('state.service', () => {
     })
 
     test('leaves a lot that left the group, though it still points there', async () => {
-      const { client, find, jobs } = await world()
-      Object.assign(
-        find('processing_attempt_lot', { job_id: SECOND.job, attempt_id: GROUP.attempt })[0]!,
-        { state: 'cancelled' },
-      )
+      const { client, jobs, leave } = await world()
+      leave(SECOND.job, 'cancelled')
       const { job, attempt: found } = await lockProcessingAttempt(client, SECOND.job, GROUP.attempt)
 
       await transitionAttempt(client, job, found, 'ready')
@@ -126,11 +115,8 @@ describe('state.service', () => {
       assert.isFalse(await asked('running', 'ready'))
       assert.isFalse(await asked('waiting_for_user', 'failed'))
 
-      const { client, find } = await world()
-      Object.assign(
-        find('processing_attempt_lot', { job_id: SECOND.job, attempt_id: GROUP.attempt })[0]!,
-        { state: 'released' },
-      )
+      const { client, leave } = await world()
+      leave(SECOND.job, 'released')
       const allowed = await canCancelProcessingAttempt(
         client,
         { id: SECOND.job, current_attempt_id: GROUP.attempt, state: 'waiting_for_user' },

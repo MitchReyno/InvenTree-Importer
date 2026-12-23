@@ -271,9 +271,15 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
       lineage: row.session_lineage_id,
       ...(row.payload as { reason: string; changes: Row[]; brief_revision: string }),
     }))
+  /** Ends a lot's part in the group, as the constraint on `ended_at` requires. */
+  const leave = (job: string, state: string) =>
+    Object.assign(find('processing_attempt_lot', { attempt_id: GROUP.attempt, job_id: job })[0]!, {
+      state,
+      ended_at: 'now',
+    })
   const stateOf = (table: string, id: unknown) => find(table, { id })[0]?.state
   const members = () => tables.processing_attempt_lot!.map((row) => row.state)
-  return { ...fake, tables, find, told, stateOf, members }
+  return { ...fake, tables, find, leave, told, stateOf, members }
 }
 
 const OWNER = {
