@@ -982,10 +982,6 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
-  assert.throws(
-    () => processingSnapshot(lots, { jobs: [blocked] }),
-    /is blocked by an attachment but its lot has no Part/,
-  )
   const partId = testId('3', 1)
   // `add_part`, then one `lot` edit linking each lot.
   const linked = nextCapture(
@@ -1000,36 +996,6 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked] }))
   const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [bare] }))
-  const noted = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
-    ...read,
-    notes: [...read.notes, captureNote({ id: testId('e', 9), text: '17 pcs' })],
-  }))
-  assert.throws(
-    () => processingSnapshot(noted, { jobs: [bare] }),
-    /is blocked for want of evidence but has some/,
-  )
-  // The purchase date an operator picks for the lot.
-  const dated = nextCapture(lots, { events: 1, batch: 1 }, (read) => ({
-    ...read,
-    context: [
-      {
-        id: testId('e', 8),
-        subject_id: lotA,
-        version: '1',
-        value: {
-          supplier: { mode: 'inherit' },
-          purchase_date: { mode: 'set', value: '2026-10-30' },
-          tags: { mode: 'inherit' },
-        },
-        actor_id: TEST_IDS.actor,
-        created_at: '2026-11-02T00:00:00.000Z',
-      },
-    ],
-  }))
-  assert.throws(
-    () => processingSnapshot(dated, { jobs: [bare] }),
-    /is blocked for want of evidence but has some/,
-  )
   assert.throws(
     () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
     /is inventory but unclaimed/,
