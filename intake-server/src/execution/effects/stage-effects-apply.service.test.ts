@@ -272,11 +272,12 @@ describe('stage-effects-apply', () => {
     await expect(run.verify([])).rejects.toThrow('unattributed_effect_not_verifiable')
   })
 
-  test('a deleted parameter on a Part that still exists stays open for another check', async () => {
+  test('a deleted parameter on a Part that still exists settles on its own reply', async () => {
     const run = await parameterReplyLost()
     await run.verify([parameterGone, partFound])
-    assert.deepEqual(run.conflicts(), [])
-    assert.strictEqual((await run.state()).certainty, 'unknown')
+    const ownCheck = { kind: 'parameter_fill', pk: EMPTY_PARAMETER }
+    assert.deepEqual(run.conflicts(), [['own_record_missing', ownCheck]])
+    assert.strictEqual((await run.state()).certainty, 'none')
   })
 
   test('a parameter that reads back as sent is confirmed without reading its Part', async () => {

@@ -121,18 +121,22 @@ describe('part-attachment-apply.service', () => {
     )
   })
 
-  test('a file deleted along with its Part is settled', async () => {
-    const { answer, apply, file, inventory, look } = await start()
-    answer(on('readPartAttachmentMetadata', 'drop'))
-    await apply()
-    answer(() => undefined)
-    inventory.records.delete(`attachment:${FILE}`)
-    inventory.records.set(`create_part:${PART}`, { pk: PART })
-    await look()
-    assert.deepInclude(await file(), { certainty: 'unknown', conflict: null })
-
-    inventory.records.delete(`create_part:${PART}`)
-    await look()
-    assert.deepInclude(await file(), { certainty: 'none', conflict: 'attachment_parent_missing' })
+  test('a deleted file is settled, naming whether its Part went too', async () => {
+    for (const [partToo, conflict] of [
+      [true, 'attachment_parent_missing'],
+      [false, 'own_record_missing'],
+    ] as const) {
+      const { answer, apply, file, inventory, look } = await start()
+      answer(on('readPartAttachmentMetadata', 'drop'))
+      await apply()
+      answer(() => undefined)
+      if (partToo) {
+        inventory.records.delete(`create_part:${PART}`)
+      }
+      assert.deepInclude(await file(), { certainty: 'unknown', remotePks: [FILE] })
+      inventory.records.delete(`attachment:${FILE}`)
+      await look()
+      assert.deepInclude(await file(), { certainty: 'none', conflict })
+    }
   })
 })

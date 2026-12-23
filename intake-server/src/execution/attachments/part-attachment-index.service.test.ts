@@ -6,6 +6,7 @@ import { EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.
 import { effectsRun, LATER_RUN, recordsOf, withholdDatasheet } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import type { Instead } from '#test/support/fake-inventory.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   priorPartTransfer,
@@ -55,6 +56,19 @@ describe('part-attachment-index.service', () => {
     )
 
     await expect(find()).rejects.toMatchObject({ code: 'part_transfer_history_unconfirmed' })
+  })
+
+  test('an upload deleted before it was confirmed is not planned again', async () => {
+    const { find } = await uploaded(([method, given]) =>
+      method === 'readPartAttachmentMetadata' && given === '13001'
+        ? caseNamed('attachment_read_deleted').response
+        : undefined,
+    )
+
+    await expect(find()).rejects.toMatchObject({
+      code: 'part_transfer_history_unconfirmed',
+      message: expect.stringContaining('was deleted in InvenTree'),
+    })
   })
 
   test('a datasheet withheld from its Part is not planned again unseen', async () => {

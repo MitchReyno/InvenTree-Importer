@@ -16,6 +16,8 @@ import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import type { inventoryTransport } from '#/inventory/transport.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
+/** A record the create names: from the catalogue, or a manufacturer Part this run made. */
+type PreconditionRead = ReadOperation | { kind: 'manufacturer'; pk: string }
 
 export async function cataloguePreconditionsComplete(
   deps: ApplyDependencies,
@@ -35,7 +37,10 @@ export async function cataloguePreconditionsComplete(
       step,
       'read',
       read,
-      () => transport.read(context.plan, read),
+      () =>
+        read.kind === 'manufacturer'
+          ? transport.readSupported(context.plan, read.kind, read.pk)
+          : transport.read(context.plan, read),
       recovery,
     )
     try {
@@ -46,7 +51,7 @@ export async function cataloguePreconditionsComplete(
       ) {
         return false
       }
-      if (!mappingAllowsCreate(kind, read, result.bytes, context.plan, step, mappings)) {
+      if (!mappingAllowsCreate(kind, read, result.bytes, context.plan, step, body, mappings)) {
         return false
       }
     } catch {
@@ -74,8 +79,8 @@ function catalogueReads(
   step: EffectStep,
   body: SupportedCreateBody,
   kind: ReturnType<typeof effectStepKind>,
-): ReadOperation[] {
-  const reads: ReadOperation[] = []
+): PreconditionRead[] {
+  const reads: PreconditionRead[] = []
   if (kind === 'create_part') {
     const part = plan.parts.find(
       (part) => part.subjectId === ('partSubjectId' in step ? step.partSubjectId : null),
@@ -95,9 +100,10 @@ function catalogueReads(
     }
     return reads
   }
-  // TODO(#1160): a parameter, manufacturer or supplier create doesn't re-read its new Part.
+  // The records this run made are read last, so as little as possible can happen before the create.
   if (kind === 'parameter') {
     reads.push({ kind: 'get_parameter_template', pk: body.template as string })
+    reads.push({ kind: 'get_part', pk: body.model_id as string })
     return reads
   }
   if (kind === 'create_location') {
@@ -111,17 +117,30 @@ function catalogueReads(
     return reads
   }
   reads.push({ kind: 'get_company', pk: (body.manufacturer ?? body.supplier) as string })
+  reads.push({ kind: 'get_part', pk: body.part as string })
+  // Deleting the Part deletes this too, so finding it says both are still there.
+  if (body.manufacturer_part) {
+    reads.push({ kind: 'manufacturer', pk: body.manufacturer_part as string })
+  }
   return reads
 }
 
 function mappingAllowsCreate(
   kind: ReturnType<typeof effectStepKind>,
-  read: ReadOperation,
+  read: PreconditionRead,
   bytes: Buffer,
   plan: EffectsPlan,
   step: EffectStep,
+  body: SupportedCreateBody,
   mappings: CaptureObservationDto[],
 ) {
+  // Its name and category aren't compared: the run made this Part, whatever it is called now.
+  if (read.kind === 'get_part') {
+    return true
+  }
+  if (read.kind === 'manufacturer') {
+    return responsePk(responseObject(bytes).part) === body.part
+  }
   const model = read.kind.slice(4) as InventoryModelDto
   if (kind === 'parameter') {
     const observed = decodeInventoryObservation({ model: 'parameter_template', pk: read.pk }, bytes)

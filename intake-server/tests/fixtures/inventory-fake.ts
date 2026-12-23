@@ -8,11 +8,13 @@ import {
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
+  notFound,
   detailReadFault,
   deleteOwnRecord,
   changeOwnRecord,
   ownRecordExists,
   type FakeBehaviour,
+  type OwnRecordModel,
 } from './inventree-1.5.0-fake.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -141,8 +143,11 @@ export async function inventoryFake(
               [stockMatch[1]],
             )
           ).rows[0]
-          response.statusCode = stored ? 200 : 404
-          response.end(JSON.stringify(stored ?? {}))
+          if (!stored) {
+            notFound(response, 'StockItem')
+            return
+          }
+          response.end(JSON.stringify(stored))
           return
         }
         const url = new URL(request.url!, 'http://inventory-fake.invalid')
@@ -258,15 +263,15 @@ export async function inventoryFake(
     async deletePart(pk: string) {
       await deletePart(pool, pk)
     },
-    /** Deletes one attachment or parameter, leaving the record it is on. */
-    async deleteOwnRecord(model: 'attachment' | 'parameter', pk: string) {
+    /** Deletes one record a run made, leaving the Part or stock item it is on. */
+    async deleteOwnRecord(model: OwnRecordModel, pk: string) {
       await deleteOwnRecord(pool, model, pk)
     },
     /** Edits an attachment's comment or a parameter's value. */
     async changeOwnRecord(model: 'attachment' | 'parameter', pk: string) {
       await changeOwnRecord(pool, model, pk)
     },
-    async ownRecordExists(model: 'attachment' | 'parameter', pk: string) {
+    async ownRecordExists(model: OwnRecordModel, pk: string) {
       return ownRecordExists(pool, model, pk)
     },
     /** Puts another writer's barcode on an item. */

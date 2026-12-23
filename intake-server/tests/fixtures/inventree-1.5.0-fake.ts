@@ -109,6 +109,11 @@ const NOT_FOUND = {
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },
+  // Nor these: each detail view (company/api.py, stock/api.py) reads through the same `get_object`.
+  Company: { detail: 'No Company matches the given query.' },
+  ManufacturerPart: { detail: 'No ManufacturerPart matches the given query.' },
+  SupplierPart: { detail: 'No SupplierPart matches the given query.' },
+  StockLocation: { detail: 'No StockLocation matches the given query.' },
 }
 
 interface Route {
@@ -329,14 +334,50 @@ async function deleteAttachments(
   }
 }
 
-/** Someone deletes one attachment or parameter in InvenTree, leaving its record. */
-export async function deleteOwnRecord(pool: Pool, model: 'attachment' | 'parameter', pk: string) {
+/** A record a run can make other than a Part or stock item, which `deletePart` and `deleteItem` take. */
+export type OwnRecordModel =
+  | 'attachment'
+  | 'parameter'
+  | 'manufacturer'
+  | 'supplier'
+  | 'location'
+  | 'company'
+
+/**
+ * Someone deletes one record in InvenTree, leaving the Part or stock item it is on. Read from the
+ * source, not recorded: a manufacturer Part takes its supplier Parts
+ * (`SupplierPart.manufacturer_part`, `on_delete=CASCADE`, company/models.py), and a location's items
+ * move to its parent (`StockLocation.delete`, stock/models.py; `handle_tree_delete`,
+ * InvenTree/models.py).
+ */
+export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: string) {
   if (model === 'attachment') {
     await pool.query('DELETE FROM fake_part_attachment WHERE pk = $1', [pk])
     return
   }
-  await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [pk])
-  await pool.query("DELETE FROM fake_supported WHERE pk = $1 AND family = 'parameter'", [pk])
+  if (model === 'location' || model === 'company') {
+    const deleted = await pool.query<{ parent: string | null }>(
+      "DELETE FROM fake_record WHERE pk = $1 AND family = $2 RETURNING body->>'parent' AS parent",
+      [pk, model],
+    )
+    if (model === 'location' && deleted.rowCount) {
+      await pool.query('UPDATE fake_stock SET location = $2 WHERE location = $1', [
+        pk,
+        deleted.rows[0]!.parent,
+      ])
+    }
+    return
+  }
+  if (model === 'parameter') {
+    await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [pk])
+  }
+  await pool.query('DELETE FROM fake_supported WHERE pk = $1 AND family = $2', [pk, model])
+  if (model === 'manufacturer') {
+    await pool.query(
+      "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",
+      [pk],
+    )
+  }
 }
 
 /** Someone edits an attachment's comment or a parameter's value, on a deleted record too. */
@@ -353,15 +394,16 @@ export async function changeOwnRecord(pool: Pool, model: 'attachment' | 'paramet
   )
 }
 
-/** Whether InvenTree still holds an attachment or parameter, on a record or on none. */
-export async function ownRecordExists(pool: Pool, model: 'attachment' | 'parameter', pk: string) {
+/** Whether InvenTree still holds a record, on a Part or stock item or on none. */
+export async function ownRecordExists(pool: Pool, model: OwnRecordModel, pk: string) {
   const found =
     model === 'attachment'
       ? await pool.query('SELECT 1 FROM fake_part_attachment WHERE pk = $1', [pk])
       : await pool.query(
-          `SELECT 1 FROM fake_match_parameter WHERE pk = $1
-           UNION ALL SELECT 1 FROM fake_supported WHERE pk = $1 AND family = 'parameter'`,
-          [pk],
+          `SELECT 1 FROM fake_match_parameter WHERE pk = $1 AND $2 = 'parameter'
+           UNION ALL SELECT 1 FROM fake_supported WHERE pk = $1 AND family = $2
+           UNION ALL SELECT 1 FROM fake_record WHERE pk = $1 AND family = $2`,
+          [pk, model],
         )
   return (found.rowCount ?? 0) > 0
 }
@@ -485,7 +527,8 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
- *   (`detailReadFault` answers the Part's, with the `part_read_*` faults).
+ *   (`detailReadFault` answers the Part's, with the `part_read_*` faults);
+ * - `malformed`: a stock create is stored and its reply names the item and nothing else.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -637,20 +680,24 @@ const UNPROVING_READS: Record<string, (request: IncomingMessage, response: Serve
     lost: (_request, response) => void response.destroy(),
     /** `sequence_deleted_attachment_file.json`: the media proxy's own empty 404. */
     proxy_missing: (_request, response) => mediaReply(response, MEDIA_MISSING),
-    /** `stock_read_deleted.json`: a 404 naming a model neither read asks for. */
-    other_model: (_request, response) => notFound(response, 'StockItem'),
+    /** A 404 naming a model the read doesn't ask for. */
+    other_model: (request, response) =>
+      notFound(response, request.url?.startsWith('/api/stock/') ? 'Part' : 'StockItem'),
     /** `legacy_stock_attachment_route.json`: the unknown-route 404. */
     unknown_route: unknownRoute,
   }
 
+const DETAIL_READ =
+  /^\/api\/(part|attachment|parameter|company\/part\/manufacturer|company\/part|company|stock\/location|stock)\/[1-9][0-9]*\/$/
+
 /**
  * Faults, in either behaviour, that replace a detail read's answer with one of `UNPROVING_READS`:
- * `part_read_<answer>` a Part's, `own_read_<answer>` an attachment's or parameter's.
+ * `part_read_<answer>` a Part's, `own_read_<answer>` any other record's a run can make.
  * `endpoint_not_found` also answers a Part read with the unknown-route 404.
  */
 export function detailReadFault(request: IncomingMessage, response: ServerResponse, fault: string) {
   const path = new URL(request.url ?? '/', 'http://inventree-fake.invalid').pathname
-  const model = /^\/api\/(part|attachment|parameter)\/[1-9][0-9]*\/$/.exec(path)?.[1]
+  const model = DETAIL_READ.exec(path)?.[1]
   if (request.method !== 'GET' || !model) {
     return false
   }
@@ -724,6 +771,10 @@ async function stockCreate(
   const row = await insertStock(pool, requestId, part, location, quantity)
   if (fault === 'drop_response') {
     response.destroy()
+    return
+  }
+  if (fault === 'malformed') {
+    reply(response, 201, [{ pk: Number(row.pk) }])
     return
   }
   const rows = [{ ...STOCK_CREATE_ROW, ...stockFields(row), tags }]

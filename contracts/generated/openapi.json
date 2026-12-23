@@ -20127,6 +20127,10 @@
           {
             "const": "part_missing",
             "type": "string"
+          },
+          {
+            "const": "own_record_missing",
+            "type": "string"
           }
         ]
       },

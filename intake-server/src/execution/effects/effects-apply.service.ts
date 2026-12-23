@@ -17,6 +17,7 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
+import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditionsComplete } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
 import { catalogueEffects, FOURTH_EFFECTS_VERSION, type EffectsPlan } from './effects-plan.ts'
@@ -64,7 +65,6 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
-    // Some creates don't re-read their Part, and InvenTree would store them on none.
     if (current.targetDeleted) {
       continue
     }
@@ -227,7 +227,7 @@ async function selectedRecoveries(deps: ApplyDependencies, recoveryIds: readonly
   return selectSupportedRecoveries(deps.pool, recoveryIds)
 }
 
-// TODO(#1153): an unknown create whose own record was deleted is never settled by this check.
+/** Checks a create against the record it made; one InvenTree says is deleted settles an unknown. */
 async function inspectKnownEffect(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
@@ -255,6 +255,7 @@ async function inspectKnownEffect(
   if (!result) {
     return
   }
+  // TODO(#1328): an unknown create whose record was edited, not deleted, stays unknown for good.
   let outcome: 'matches' | 'missing_or_changed' | 'unavailable' = 'unavailable'
   try {
     outcome =
@@ -277,6 +278,7 @@ async function inspectKnownEffect(
     outcome,
     remotePk,
   )
+  await settleDeletedCreate(deps, context, current, result)
 }
 
 async function stockWritable(

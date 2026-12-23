@@ -29,6 +29,20 @@ describe('deleted-records', () => {
     })
   }
 
+  for (const [kind, model] of [
+    ['manufacturer', 'ManufacturerPart'],
+    ['get_location', 'StockLocation'],
+    ['create_location', 'StockLocation'],
+  ] as const) {
+    test(`a ${kind} read answered as deleted proves that record deleted`, () => {
+      const deleted = deletedRecords([
+        reply({ kind, pk: '9102' }, `No ${model} matches the given query.`),
+      ])
+      assert.ok(deleted.has({ model, pk: '9102' }))
+      assert.ok(!deleted.has({ model: 'Part', pk: '9102' }))
+    })
+  }
+
   const UNPROVING: [string, MissingReply][] = [
     ['another model’s 404', reply({ kind: 'get_part', pk: '144' }, NO_ITEM)],
     ['the unknown-route 404', reply({ kind: 'get_part', pk: '144' }, 'API endpoint not found')],

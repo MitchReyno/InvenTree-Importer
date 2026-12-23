@@ -1,5 +1,5 @@
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import type { DeletedRecords, TargetRecord } from './deleted-records.ts'
+import type { DeletedRecords, TargetModel, TargetRecord } from './deleted-records.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import { stockAttachmentKey } from './fourth-effects-scope.ts'
@@ -54,18 +54,27 @@ export function fileExpectation(
   return undefined
 }
 
-/** The one Part or stock item a create made, or null for any other effect. */
+const CREATED_MODELS: Readonly<Record<string, TargetModel>> = {
+  create_part: 'Part',
+  create_stock: 'StockItem',
+  manufacturer: 'ManufacturerPart',
+  create_location: 'StockLocation',
+}
+
+/** The one record a create made that later effects need, or null for any other effect. */
 export function createdRecord(
   state: Pick<SupportedState, 'kind' | 'remotePks'>,
 ): TargetRecord | null {
   if (state.remotePks.length !== 1) {
     return null
   }
-  const [pk] = state.remotePks
-  if (state.kind === 'create_part') {
-    return { model: 'Part', pk }
-  }
-  return state.kind === 'create_stock' ? { model: 'StockItem', pk } : null
+  const model = Object.hasOwn(CREATED_MODELS, state.kind) ? CREATED_MODELS[state.kind] : null
+  return model ? { model, pk: state.remotePks[0] } : null
+}
+
+function madeBy(states: readonly SupportedState[], key: string | null | undefined) {
+  const create = states.find((item) => item.operationKey === key)
+  return create ? createdRecord(create) : null
 }
 
 /**
@@ -78,13 +87,8 @@ export function writtenTo(
   state: SupportedState,
   states: readonly SupportedState[],
 ): TargetRecord | null {
-  const made = (key: string | null | undefined) => {
-    const create = states.find((item) => item.operationKey === key)
-    return create ? createdRecord(create) : null
-  }
-
   const part = (pk: string | null, key: string | null): TargetRecord | null =>
-    pk === null ? made(key) : { model: 'Part', pk }
+    pk === null ? madeBy(states, key) : { model: 'Part', pk }
 
   if (state.kind === 'create_stock') {
     const line = plan.operations.find((item) => item.operationKey === state.operationKey)
@@ -105,7 +109,32 @@ export function writtenTo(
   return file ? part(file.part, file.partOperationKey) : null
 }
 
-/** Marks each effect never sent whose Part or stock item is proven deleted. */
+/**
+ * The record an effect's body names besides the one it is written to: a supplier Part's
+ * manufacturer Part, or a stock line's location.
+ */
+function alsoNamed(
+  plan: EffectsPlan,
+  state: SupportedState,
+  states: readonly SupportedState[],
+): TargetRecord | null {
+  if (state.kind === 'supplier') {
+    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
+    const manufacturer = states.find(
+      (item) => item.kind === 'manufacturer' && effect?.dependencies.includes(item.operationKey),
+    )
+    return madeBy(states, manufacturer?.operationKey)
+  }
+  if (state.kind !== 'create_stock') {
+    return null
+  }
+  const line = plan.operations.find((item) => item.operationKey === state.operationKey)
+  return line?.location
+    ? { model: 'StockLocation', pk: line.location }
+    : madeBy(states, line?.locationOperationKey)
+}
+
+/** Marks each effect never sent that needs a record proven deleted. */
 export function withDeletedTargets(
   plan: EffectsPlan,
   states: SupportedState[],
@@ -113,7 +142,8 @@ export function withDeletedTargets(
 ) {
   return states.map((state) => {
     const waiting = state.certainty === 'none' && !state.conflict
-    return waiting && deleted.has(writtenTo(plan, state, states))
+    const needs = [writtenTo(plan, state, states), alsoNamed(plan, state, states)]
+    return waiting && needs.some((record) => deleted.has(record))
       ? { ...state, targetDeleted: true }
       : state
   })

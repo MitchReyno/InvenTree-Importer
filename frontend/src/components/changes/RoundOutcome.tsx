@@ -153,8 +153,14 @@ const refusedStock = (run: ManualRunDto, operationKey: string) =>
     (effect) => effect.kind === 'create_stock' && effect.operation_key === operationKey,
   )
 
-/** A stock line never sent, whose Part was deleted in InvenTree. */
-const stockPartDeleted = (run: ManualRunDto, operationKey: string) =>
+/** A stock line whose item InvenTree gave, but which was deleted before it was confirmed. */
+const stockItemDeleted = (run: ManualRunDto, operationKey: string) =>
+  (run.supported_effects ?? []).some(
+    (effect) => effect.operation_key === operationKey && effect.conflict === 'own_record_missing',
+  )
+
+/** A stock line never sent, whose Part or location was deleted in InvenTree. */
+const stockTargetDeleted = (run: ManualRunDto, operationKey: string) =>
   (run.supported_effects ?? []).some(
     (effect) => effect.operation_key === operationKey && effect.target_deleted === true,
   )
@@ -369,8 +375,10 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
               uncertainStock(run, operation, writesTo)
-            ) : stockPartDeleted(run, operation.operation_key) ? (
-              'Not added: its Part was deleted in InvenTree.'
+            ) : stockItemDeleted(run, operation.operation_key) ? (
+              `Stock item ${operation.remote_pk} was deleted in InvenTree. It is never created again.`
+            ) : stockTargetDeleted(run, operation.operation_key) ? (
+              'Not added: its Part or location was deleted in InvenTree.'
             ) : (
               'Not added yet'
             )}
