@@ -184,7 +184,7 @@ function Source({
         step={step}
         confidence={confidence}
         sources={sources}
-        why={valueWhy(undefined, waiting)}
+        why={valueWhy(waiting.stated_reason, waiting)}
       />
     ) : (
       <Small>From {STEP_LABELS[step] ?? step}</Small>

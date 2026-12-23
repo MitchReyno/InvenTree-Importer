@@ -1,4 +1,5 @@
 import type { MediaIdentityLabels } from '#/media/identity-labels'
+import { useEffect, useRef } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { MediaEvidenceDto, MediaVersionDto } from '@invimport/contracts'
@@ -11,18 +12,44 @@ const PREVIEW_HEIGHT = 280
 
 interface Props {
   labels: MediaIdentityLabels
+  /** Each version's name as the rest of the app shows it. */
+  names: MediaIdentityLabels
+  /** The version a link opened the file at: marked and in view. */
+  linkedVersionId?: string
   batchId: string
   evidence: MediaEvidenceDto
   disabled: boolean
   onCrop: (version: MediaVersionDto, page: number) => void
 }
 
-export function MediaEvidenceCard({ batchId, evidence, disabled, onCrop, labels }: Props) {
+export function MediaEvidenceCard({
+  batchId,
+  evidence,
+  disabled,
+  onCrop,
+  labels,
+  names,
+  linkedVersionId,
+}: Props) {
+  const linked = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    linked.current?.scrollIntoView?.({ block: 'start' })
+  }, [linkedVersionId])
+
   return (
     <Card>
       <Subheading>{labels.evidence.get(evidence.id)}</Subheading>
       {evidence.versions.map((version) => (
-        <Version key={version.id}>
+        <Version
+          key={version.id}
+          ref={version.id === linkedVersionId ? linked : undefined}
+          role="group"
+          aria-label={names.versions.get(version.id)}
+          aria-current={version.id === linkedVersionId || undefined}
+        >
+          {version.id === linkedVersionId && (
+            <strong>Linked version: {names.versions.get(version.id)}</strong>
+          )}
           <Small>
             {labels.versions.get(version.id)} · {version.state.replaceAll('_', ' ')}
           </Small>
@@ -89,6 +116,12 @@ const Version = styled.div`
   display: grid;
   gap: ${space[4]};
   overflow-wrap: anywhere;
+
+  &[aria-current] {
+    padding: ${space[4]};
+    border: 2px solid ${color.accent};
+    border-radius: ${radius.card};
+  }
 
   figure {
     display: grid;

@@ -122,6 +122,38 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
   })
 
+  it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
+    const user = userEvent.setup()
+    const reasoned = structuredClone(proposedPart)
+    const page = {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: 'https://example.com/hc49', title: 'HC-49 crystals' }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    Object.assign(reasoned.proposed_values![1], {
+      confidence: 'high',
+      sources: page,
+      source_kind: 'manufacturer_page',
+      stated_reason: 'Printed under the logo.',
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={reasoned}
+        save={vi.fn(async () => true)}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const frequency = screen.getByRole('listitem', { name: 'Frequency: 16 MHz' })
+    expect(frequency).toHaveTextContent('From Research · Manufacturer page')
+    await user.click(within(frequency).getByRole('button', { name: /^Frequency: High confidence/ }))
+    expect(screen.getByText('Printed under the logo.')).toBeInTheDocument()
+  })
+
   it('shows a value’s level and its sources counted by kind, with each listed in its details', async () => {
     const user = userEvent.setup()
     const counted = structuredClone(proposedPart)
@@ -177,6 +209,7 @@ describe('ProposedValues', () => {
     Object.assign(withMaker.proposed_values![1], {
       manufacturer: {
         value: 'Motorola',
+        stated_reason: 'The page is under their name',
         step: 'research',
         confidence: 'medium',
         sources: {
@@ -216,6 +249,7 @@ describe('ProposedValues', () => {
       name: 'Manufacturer: confidence and sources',
     })
     expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('The page is under their name.')
     expect(details).toHaveTextContent('Texas Instruments · from Examine')
   })
 

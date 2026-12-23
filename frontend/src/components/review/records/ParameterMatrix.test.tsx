@@ -79,7 +79,7 @@ const records = [
           proposal_id: 'p',
           source_kind: 'label',
           confidence: 'medium',
-          alternatives: [{ value: '35 V', source_kind: 'distributor_page' }],
+          alternatives: [{ value: '35 V', source_kind: 'datasheet' }],
           chosen_because: 'Using the label.',
         },
       },
@@ -164,7 +164,13 @@ describe('ParameterMatrix', () => {
             proposal_id: 'p',
             confidence: said[index][0],
             sources: said[index][1],
-            ...(index === 1 ? { used: 'provisional', reasons: ['medium', 'no_sources'] } : {}),
+            ...(index === 1
+              ? {
+                  used: 'provisional',
+                  reasons: ['medium', 'no_sources'],
+                  chosen_because: 'The lid gives it',
+                }
+              : {}),
           },
         },
       ],
@@ -196,7 +202,9 @@ describe('ParameterMatrix', () => {
     const cell = screen.getByRole('button', { name: 'CAP-0102, Voltage: 35 V, unconfirmed' })
     expect(within(cell).getByText('35 V')).toHaveAttribute('data-used', 'provisional')
     await userEvent.click(chips[1])
-    expect(screen.getByText(/^Unconfirmed .*Not imported unless confirmed\.$/)).toBeVisible()
+    expect(
+      screen.getByText(/^The lid gives it\. Unconfirmed .*Not imported unless confirmed\.$/),
+    ).toBeVisible()
   })
 
   it('marks a disputed value and a template the category needs, and resolves the dispute', async () => {
@@ -229,7 +237,7 @@ describe('ParameterMatrix', () => {
       name: 'CAP-0101 Voltage: sources disagree',
     })
     expect(conflict).toHaveTextContent(
-      'CAP-0101 Voltage: the label says 25 V; a distributor page says 35 V. Using the label.',
+      'CAP-0101 Voltage: the label says 25 V; the datasheet says 35 V. Using the label.',
     )
     await user.click(within(conflict).getByRole('button', { name: 'Use 35 V' }))
     expect(edit).toHaveBeenCalledWith({

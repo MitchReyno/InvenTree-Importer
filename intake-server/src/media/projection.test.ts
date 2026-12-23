@@ -143,6 +143,7 @@ describe('projection', () => {
         removed_revision: '3',
         removed_at: '2026-01-01T00:00:00.000Z',
         position: 1,
+        removed_versions: [{ id: photos[1].versionId, kind: 'original', media_type: 'image/png' }],
       },
     ])
     assert.deepEqual(

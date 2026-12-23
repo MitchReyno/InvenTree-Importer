@@ -207,4 +207,13 @@ describe('photo links', () => {
     })
     expect(parseBatchRoute(`${b}/capture`)).toMatchObject({ route: { tab: 'capture' } })
   })
+
+  it('opens a photo at one of its versions, and drops a version with no photo', () => {
+    const version = 'f0000000-0000-4000-8000-00000000000f'
+    const route = { tab: 'capture', photoId: photo, versionId: version } as const
+
+    expect(batchRouteHash(b, route)).toBe(`${b}/capture/${photo}/${version}`)
+    expect(parseBatchRoute(`${b}/capture/${photo}/${version}`)).toMatchObject({ route })
+    expect(batchRouteHash(b, { tab: 'capture', versionId: version })).toBe(`${b}/capture`)
+  })
 })

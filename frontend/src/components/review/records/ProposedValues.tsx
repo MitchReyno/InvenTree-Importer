@@ -7,7 +7,7 @@ import type {
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
 import { OutcomeValue } from '#/components/operator/OutcomeValue'
-import { outcomeWords } from '#/records/outcome-words'
+import { outcomeWords, valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
 import { evidenceWords, knownSources, type KnownSources } from '#/operator/value-evidence'
@@ -92,7 +92,7 @@ function ProposedValue({
             step={value.step}
             confidence={value.confidence}
             sources={value.sources}
-            why={outcome}
+            why={valueWhy(value.stated_reason, value)}
           />
           <Small>From {source}</Small>
         </Said>
@@ -124,7 +124,7 @@ function ProposedValue({
               step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
-              why={outcomeWords(value.manufacturer)}
+              why={valueWhy(value.manufacturer.stated_reason, value.manufacturer)}
             />
           )}
         </Said>

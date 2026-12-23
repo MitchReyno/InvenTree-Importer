@@ -1,7 +1,9 @@
-import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import type { RecordSourcesDto } from '@invimport/contracts'
+import { screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { MediaSnapshotDto, RecordSourcesDto } from '@invimport/contracts'
+import type { MediaClient } from '#/media/types'
 import { batchHref } from '#/navigation/batch-route'
+import { render } from '#/test/render'
 import { ConflictList, SourceList } from './ValueSources'
 
 const BATCH = '00000000-0000-4000-8000-000000000001'
@@ -46,12 +48,73 @@ describe('SourceList', () => {
     )
     expect(within(items[1]!).getByRole('link')).toHaveAttribute(
       'href',
-      batchHref(BATCH, { tab: 'capture', photoId: EVIDENCE }),
+      batchHref(BATCH, { tab: 'capture', photoId: EVIDENCE, versionId: VERSION }),
     )
     expect(within(items[4]!).getByRole('link')).toHaveAttribute(
       'href',
       'https://example.com/lm337.pdf',
     )
+  })
+
+  it('tells two versions of one photo apart, each opening Capture at its own', async () => {
+    const crop = '00000000-0000-4000-8000-000000000008'
+
+    const version = (id: string, kind: string) => ({ id, kind, media_type: 'image/jpeg' })
+
+    const snapshot = {
+      evidence: [
+        {
+          id: EVIDENCE,
+          label: 'packet.jpg',
+          versions: [version(VERSION, 'original'), version(crop, 'derived')],
+        },
+      ],
+    } as unknown as MediaSnapshotDto
+    render(
+      <SourceList
+        known={known}
+        entries={[
+          { kind: 'photo', evidence_id: EVIDENCE, version_id: VERSION },
+          { kind: 'photo', evidence_id: EVIDENCE, version_id: crop },
+        ]}
+      />,
+      { clients: { media: { snapshot: vi.fn(async () => snapshot) } as unknown as MediaClient } },
+    )
+
+    const original = await screen.findByRole('link', { name: 'packet.jpg · original' })
+
+    const link = (versionId: string) =>
+      batchHref(BATCH, { tab: 'capture', photoId: EVIDENCE, versionId })
+
+    expect(original).toHaveAttribute('href', link(VERSION))
+    expect(screen.getByRole('link', { name: 'packet.jpg · crop 1' })).toHaveAttribute(
+      'href',
+      link(crop),
+    )
+  })
+
+  it('names a deleted photo, and says it is deleted', async () => {
+    const snapshot = {
+      evidence: [],
+      removed: [
+        {
+          id: EVIDENCE,
+          label: 'packet.jpg',
+          position: 0,
+          removed_versions: [{ id: VERSION, kind: 'original', media_type: 'image/jpeg' }],
+        },
+      ],
+    } as unknown as MediaSnapshotDto
+    render(
+      <SourceList
+        known={known}
+        entries={[{ kind: 'photo', evidence_id: EVIDENCE, version_id: VERSION }]}
+      />,
+      { clients: { media: { snapshot: vi.fn(async () => snapshot) } as unknown as MediaClient } },
+    )
+
+    await screen.findByRole('link', { name: 'packet.jpg · original' })
+    expect(screen.getByRole('listitem')).toHaveTextContent('Photopacket.jpg · original · deleted')
   })
 
   it('says when a source is no longer in the batch', () => {

@@ -616,6 +616,7 @@ function identityPicks(context: LotContext, candidates: readonly Candidate[], ex
         said: identitySaid(value, COMPARES[field], {
           confidence: given.confidence,
           entries: referencedEntries(given.sources, examine.value.relies_on, context.part.media),
+          ...('reason' in given && given.reason ? { reason: given.reason } : {}),
         }),
         value,
         step: 'examine',
