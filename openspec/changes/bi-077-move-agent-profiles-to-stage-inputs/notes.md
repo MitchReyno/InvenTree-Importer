@@ -470,8 +470,13 @@ On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the 
 
 Round 12 (Codex, on `b5485d7d`) found nothing. #1242 then rewrote the `propose` description, which conflicted. `stagePropose` now builds both texts from `main`'s wording: the web one is character for character `main`'s, and the host one leaves out both mentions of a web page. A unit test checks the host text names none.
 
+### 2026-12-23T19:11:16+11:00: PR-B review round 13 (Codex gpt-6.2-sol, on the merge `5eb56a73`)
+
+0 blocking, 1 non-blocking, filed as #1259: #1242's validator names `web_page` as an accepted kind to a host session that sends a malformed source. The next call is refused with the reason, and nothing wrong is stored. Fixing it means passing session rules through the shared validator, which is out of proportion here.
+
 ## Open items
 
+- **#1259** (Medium): a malformed source from a host session is told `web_page` is an accepted kind.
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.
 - **#1171** (Low): the formed-batch fixture's Match results for weak-key lots.

@@ -227,6 +227,7 @@ function publishedProposal(
   if (foreign) {
     throw foreign
   }
+  // TODO(#1259): for a malformed source, a host session is told `web_page` is an accepted kind.
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
   refuseHostWebSources(principal, proposal)
