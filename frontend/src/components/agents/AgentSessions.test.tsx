@@ -440,15 +440,7 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
   expect(within(row).queryByRole('group', { name: /^Recover/ })).not.toBeInTheDocument()
 })
 
-test('an earlier profile’s attempt has no page to open, and a cancelled turn still shows its cause', async () => {
-  const legacy = sessionRow({
-    attempt_id: S.attempt(60),
-    job_id: S.job(60),
-    batch_id: quiet,
-    subject_id: S.lot(4),
-    state: 'ready',
-    session_state: null,
-  })
+test('a cancelled turn still shows its cause', async () => {
   const cancelled = sessionRow({
     attempt_id: S.attempt(61),
     job_id: S.job(61),
@@ -461,16 +453,15 @@ test('an earlier profile’s attempt has no page to open, and a cancelled turn s
   })
   const all = sessionList({
     ...lists.all!,
-    sessions: [legacy, cancelled],
-    batches: [batchSummary(quiet, 2, 2)],
+    sessions: [cancelled],
+    batches: [batchSummary(quiet, 1, 1)],
   })
   render(<AgentSessions client={client({ ...lists, all })} />)
   await screen.findByRole('region', { name: 'Quiet' })
   fireEvent.click(screen.getByRole('button', { name: /^All/ }))
   const group = await screen.findByRole('region', { name: 'Quiet' })
 
-  await within(group).findByText('Research · Ferrite beads')
-  expect(within(group).getAllByRole('link', { name: /^Open session:/ })).toHaveLength(1)
+  await within(group).findByText('Images · Ferrite beads')
   expect(within(group).getByText("The Claude CLI refused this session's setup")).toBeVisible()
 })
 

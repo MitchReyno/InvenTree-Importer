@@ -55,7 +55,7 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
         job_id: id,
         attempt_id: id,
         state: 'running',
-        input_current: false,
+        input_current: true,
       },
     ],
     truncated: false,

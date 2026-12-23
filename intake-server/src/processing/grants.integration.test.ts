@@ -24,8 +24,12 @@ describe('processing grants', () => {
       await grantAgentWriter(admin, writer.name)
 
       await readLane(api.pool)
-      await expect(readLane(runner.pool)).rejects.toMatchObject({ code: '42501' })
-      await expect(readLane(writer.pool)).rejects.toMatchObject({ code: '42501' })
+      for (const { pool } of [runner, writer]) {
+        await expect(readLane(pool)).rejects.toMatchObject({ code: '42501' })
+        await expect(pool.query('SELECT actor_id FROM processing_lane')).rejects.toMatchObject({
+          code: '42501',
+        })
+      }
     } finally {
       await fixture.dispose()
     }

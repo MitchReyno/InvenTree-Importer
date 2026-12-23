@@ -1810,16 +1810,26 @@ test('at phone width a read that is not current names its state, with no cached 
   expect(trigger).not.toHaveTextContent('3')
 })
 
+/** Another batch's cancelled attempt, whose session runs on in its slot until it settles. */
+function heldElsewhere() {
+  const [running] = processingWork().active_sessions
+  return {
+    ...running,
+    batch_id: 'c0000000-0000-4000-8000-00000000000c',
+    attempt_id: 'c1000000-0000-4000-8000-00000000000c',
+    job_id: 'c2000000-0000-4000-8000-00000000000c',
+    state: 'cancelled' as const,
+  }
+}
+
 test('another batch’s cancelled session still holding its slot counts in +N, once with its other work', async () => {
   const api = client()
-  const other = 'c0000000-0000-4000-8000-00000000000c'
-  const [running] = processingWork().active_sessions
-  const cancelled = { ...running, batch_id: other, state: 'cancelled', session_state: 'cancelled' }
-  const data = {
+  const elsewhere = heldElsewhere()
+  const data: HeaderWorkDto = {
     ...work(),
     work: [job('research', 'running', 5)],
-    active_sessions: [running, cancelled],
-  } as HeaderWorkDto
+    active_sessions: [processingWork().active_sessions[0], elsewhere],
+  }
   vi.mocked(api.work).mockResolvedValue(data)
   const view = render(<HeaderStatus client={api} batchId={batchId} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
@@ -1828,32 +1838,51 @@ test('another batch’s cancelled session still holding its slot counts in +N, o
 
   vi.mocked(api.work).mockResolvedValue({
     ...data,
-    work: [...data.work, { ...job('images', 'queued', 6), batch_id: other }],
-  } as HeaderWorkDto)
+    work: [...data.work, { ...job('images', 'queued', 6), batch_id: elsewhere.batch_id }],
+  })
   render(<HeaderStatus client={api} batchId={batchId} />)
   const again = await screen.findByRole('button', { name: 'Workflow activity' })
   await waitFor(() => expect(again).toHaveAccessibleDescription(/1 more job/))
 })
 
-test('a held slot the headline already names is not counted again as more work', async () => {
+test('a held slot the headline already names is not counted again beside other work', async () => {
   const api = client()
-  const [running] = processingWork().active_sessions
+  const none = {
+    jobs: 0,
+    ready: 0,
+    running: 0,
+    waiting: 0,
+    queued: 0,
+    questions: 0,
+    failed: 0,
+    ready_lots: 0,
+  }
   vi.mocked(api.work).mockResolvedValue({
     ...work(),
-    active_sessions: [
+    work: [
+      job('research', 'queued', 5),
+      { ...job('images', 'queued', 6), batch_id: 'd0000000-0000-4000-8000-00000000000d' },
+    ],
+    batch_steps: [
       {
-        ...running,
-        batch_id: 'c0000000-0000-4000-8000-00000000000c',
-        state: 'cancelled',
-        session_state: 'cancelled',
+        batch_id: batchId,
+        paused: false,
+        lots: 1,
+        steps: {
+          examine: none,
+          research: { ...none, jobs: 1, queued: 1 },
+          images: none,
+          inventory: none,
+        },
       },
     ],
-  } as HeaderWorkDto)
+    active_sessions: [heldElsewhere()],
+  })
   render(<HeaderStatus client={api} batchId={batchId} />)
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
 
   await waitFor(() => expect(trigger).toHaveTextContent('Agent lane in use'))
-  expect(trigger).not.toHaveAccessibleDescription(/more job/)
+  expect(trigger).toHaveAccessibleDescription(/1 more job/)
 })
 
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {

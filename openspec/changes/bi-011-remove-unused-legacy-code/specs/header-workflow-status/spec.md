@@ -1,5 +1,21 @@
 ## MODIFIED Requirements
 
+### Requirement: The summary names what needs attention
+
+Inside a batch, the masthead's workflow summary SHALL name that batch's step that failed or waits for the operator, with a count, such as "Research failed · 1" or "Examine waiting for you · 2", failures first. When the read doesn't count the batch's steps and its work list is truncated, it SHALL name those steps without counts. It SHALL NOT claim that all work is done, and SHALL NOT use internal terms such as "Retained work".
+
+#### Scenario: A failed step
+
+- **GIVEN** the open batch, where Research failed on one job and nothing else is running
+- **WHEN** the masthead summary renders
+- **THEN** it reads "Research failed · 1", using the Failed glyph.
+
+#### Scenario: Waiting and failed at once
+
+- **GIVEN** Examine waiting for the operator and Research failed
+- **WHEN** the masthead summary renders
+- **THEN** it names the failure first ("Research failed · 1") and still shows the waiting count.
+
 ### Requirement: An idle summary needs proof
 
 Inside a batch, the summary SHALL say the batch name with "no agents working" only when nothing in it is working, waiting or failed, the active-session read is fresh and complete, and no session in the batch's target context holds a slot. A session of another target context never counts, whether it holds or releases its slot.
@@ -26,7 +42,7 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 - **GIVEN** the open batch with its steps counted, and a work list cut at its limit
 - **WHEN** the masthead summary renders
-- **THEN** it names failed, waiting and working steps with their counts from the steps, which the cut list doesn't affect; with none, it reads "Status incomplete", because imports aren't counted.
+- **THEN** it names failed and waiting steps with the counts the steps give; otherwise it names working, paused or queued work or a held slot, as with a complete list; with none of these it reads "Status incomplete", because imports aren't counted.
 
 #### Scenario: A cancelled session still holding a lane
 

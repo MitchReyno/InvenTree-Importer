@@ -26,20 +26,34 @@ const batch: CaptureSnapshotDto = {
   observations: [],
   cursor: { stream_id: '30000000-0000-4000-8000-000000000003', sequence: '0' },
 }
+/** The Examine lead, cancelled while its session still runs in its slot. */
+const held = {
+  job_id: '40000000-0000-4000-8000-000000000004',
+  attempt_id: '50000000-0000-4000-8000-000000000005',
+}
 const snapshot: ProcessingSnapshotDto = {
   batch_id: batch.id,
   capture_revision: batch.revision,
   runner_status: 'fixture_only',
   cursor: batch.cursor,
-  jobs: [],
+  jobs: [
+    {
+      id: held.job_id,
+      subject_id: null,
+      stage: 'examine',
+      revision: '2',
+      state: 'cancelled',
+      attempt_id: held.attempt_id,
+      input_sha256: 'a'.repeat(64),
+      attempt_number: '1',
+      qualification: 'fixture_only',
+      session_state: 'running',
+      proposals: [],
+      questions: [],
+    },
+  ],
 }
-/** The lead's attempt: its input is no longer current, and its session still holds a slot. */
-const held = {
-  job_id: '40000000-0000-4000-8000-000000000004',
-  attempt_id: '50000000-0000-4000-8000-000000000005',
-}
-// A job whose input isn't current reads as superseded, which is not active work
-// (`currentJobState` in `processing/jobs/job-state.service.ts`, `processingActivity`).
+// A cancelled job is not active work, whatever its session still holds.
 const activity = { jobs: [], truncated: false }
 const noJobs = {
   jobs: 0,
@@ -111,10 +125,10 @@ function retainedApi(activityAvailable: boolean) {
             batch_id: batch.id,
             attempt_id: held.attempt_id,
             stage: 'examine',
-            state: 'superseded',
+            state: 'cancelled',
             input_current: null,
-            blocked_code: 'media_not_ready',
-            steps: [{ stage: 'examine', state: 'superseded' }],
+            blocked_code: null,
+            steps: [{ stage: 'examine', state: 'cancelled' }],
             steps_complete: false,
           },
         ],
@@ -137,7 +151,7 @@ function retainedApi(activityAvailable: boolean) {
             batch_id: batch.id,
             job_id: held.job_id,
             stage: 'examine',
-            state: 'running',
+            state: 'cancelled',
             selection: null,
             actual_model: null,
             progress: 'responding',
@@ -193,7 +207,7 @@ afterEach(() => {
 // Renders the whole app through several navigations: about 3 s alone, so 5 s is too tight under load.
 // TODO(#774): this test sits at the feature per-test budget, so the file is exempt in allow.json.
 test(
-  'Processing deep link uses its own workspace and stale-input physical work remains globally occupied',
+  'Processing deep link uses its own workspace and a cancelled job’s held slot still shows',
   { timeout: 15000 },
   async () => {
     location.hash = `${batch.id}/processing/examine`

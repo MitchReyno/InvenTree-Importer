@@ -110,7 +110,7 @@ Reads still hide records past 14 days, but their rows stay in the database until
 Archives keep the table without its rows.
 
 Migration `0087` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
-Apply it, then refresh the API and coordinator roles' grants the way they were provisioned, before starting the new build: Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)`.
+Apply it, then refresh the API, coordinator and agent writer roles' grants the way they were provisioned, before starting the new build. Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)` on the API role; the other two lose their access to it.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.
 The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all.
