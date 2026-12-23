@@ -4,11 +4,17 @@ import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { snapshot } from '#/execution/authority.service.ts'
 import { applySupportedEffects } from '#/execution/effects/effects-apply.service.ts'
 import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import {
+  authorizeSupportedRequest,
+  checkpointSupportedRequest,
+  recordSupportedConflict,
+  type SupportedJournalContext,
+} from '#/execution/effects/effects-journal.service.ts'
+import type { EffectOperation, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import type { SupportedRecoveryKind } from '#/execution/schema.ts'
-import { fileBytes } from './effects-run-plan.ts'
+import { EXISTING_PART, fileBytes } from './effects-run-plan.ts'
 import { ownedProfile } from './executor-run.ts'
 import { approvedRows, fakeExecutor, RUN, type FakeExecutor } from './fake-executor.ts'
 import { fakeInventory, type Instead } from './fake-inventory.ts'
@@ -119,4 +125,22 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
 export async function newRecordsRun(records: NewRecords = {}, instead?: Instead) {
   const planned = newRecordsPlan(records)
   return { ...planned, ...(await effectsRun(planned.plan, instead)) }
+}
+
+/** Journals a datasheet fill that found a datasheet already on its Part, so sent nothing. */
+export async function withholdDatasheet(context: SupportedJournalContext, step: EffectOperation) {
+  const asked = { kind: 'list_part_attachments', part: EXISTING_PART, limit: '100', offset: '0' }
+  const read = (await authorizeSupportedRequest(context, step, 'read', asked, undefined))!.intentId
+  const row = { pk: 1, model_type: 'part', model_id: Number(EXISTING_PART), comment: 'Datasheet' }
+  const page = { count: 1, next: null, previous: null, results: [row] }
+  const reply = { status: 200, bytes: Buffer.from(JSON.stringify(page)) }
+  const nothing = { pks: [], confirmed: false }
+  await checkpointSupportedRequest(context, step, 'read', read, 'response', reply, nothing)
+  await recordSupportedConflict(
+    context.pool,
+    context.runId,
+    step.operationKey,
+    read,
+    'datasheet_present',
+  )
 }

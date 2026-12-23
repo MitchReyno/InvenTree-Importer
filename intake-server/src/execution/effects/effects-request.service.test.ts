@@ -1,6 +1,7 @@
 import { assert, describe, expect, test } from 'vitest'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { EMPTY_PARAMETER, EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import type { EffectStep } from './effects-step.ts'
@@ -16,8 +17,8 @@ const lost = async (): Promise<Response> => {
 }
 
 /** One effect of a run and the request that sends it, whatever the reply. */
-async function sending(version: 3 | 4 = 3) {
-  const { plan, keys } = newRecordsPlan({ version })
+async function sending(version: 3 | 4 = 3, plan = newRecordsPlan({ version }).plan) {
+  const { keys } = newRecordsPlan({ version })
   const run = await effectsRun(plan)
   const stepOf = (key: string): EffectStep =>
     [...plan.effects, ...plan.operations].find((step) => step.operationKey === key)!
@@ -103,17 +104,32 @@ describe('effects-request.service', () => {
   })
 
   test('an update belongs to the record it was sent to, whatever came back', async () => {
-    const spec = { kind: 'parameter', updatedPk: '5501', body: { data: '1%' } }
+    const { plan, steps, fills } = existingPartPlan()
+    const key = steps.emptyParameter.operationKey
+    const { template, value } = fills.emptyParameter
+    // As `sendStageWrite` asks: the reply must name the row, its Part, its template and the value.
+    const row = { pk: EMPTY_PARAMETER, template, model_type: 'part.part', model_id: EXISTING_PART }
+    const body = { ...row, data: value }
+    const spec = {
+      kind: 'parameter_fill',
+      updatedPk: EMPTY_PARAMETER,
+      sent: { data: value },
+      body,
+    }
     for (const [send, certainty] of [
-      [json(200, { pk: 5501, data: '1%' }), 'confirmed'],
-      [json(200, { pk: 5502, data: '1%' }), 'unknown'],
-      [json(201, { pk: 5501, data: '1%' }), 'unknown'],
+      [json(200, body), 'confirmed'],
+      [json(200, { ...body, pk: '5502' }), 'unknown'],
+      [json(200, { ...body, model_id: '145' }), 'unknown'],
+      [json(200, { ...body, template: '203' }), 'unknown'],
+      [json(200, { ...body, data: '' }), 'unknown'],
+      [json(200, { pk: EMPTY_PARAMETER, data: value }), 'unknown'],
+      [json(201, body), 'unknown'],
       [lost, 'unknown'],
     ] as const) {
-      const { request, keys, state } = await sending()
-      await request('create', spec, send, { key: keys.parameter })
+      const { request, state } = await sending(3, plan)
+      await request('create', spec, send, { key })
 
-      assert.deepInclude(await state(keys.parameter), { certainty, remotePks: ['5501'] })
+      assert.deepInclude(await state(key), { certainty, remotePks: [EMPTY_PARAMETER] })
     }
   })
 

@@ -155,6 +155,9 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     sendStockLink: (barcode: string, pk: string) => {
       const barcode_hash = keyHash(barcode)
+      if ([...records.values()].some((row) => row.barcode_hash === barcode_hash && row.pk !== pk)) {
+        return caseNamed('barcode_link_taken').response
+      }
       Object.assign(item(pk)!, { barcode_hash })
       const linked = caseNamed('barcode_link_free').response
       const stockitem = { pk: Number(pk) }

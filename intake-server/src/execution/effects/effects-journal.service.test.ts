@@ -1,14 +1,14 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { cancelRun } from '#/execution/authority.service.ts'
-import { effectsRun } from '#test/support/effects-run.ts'
+import { existingPartPlan } from '#test/support/effects-run-plan.ts'
+import { effectsRun, withholdDatasheet } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   authorizeSupportedRequest,
   checkpointSupportedRequest,
   recordSupportedAssessment,
-  recordSupportedConflict,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
 import type { SupportedRecoveryKind } from '#/execution/schema.ts'
@@ -141,31 +141,36 @@ describe('effects-journal.service', () => {
     )
   })
 
-  test('a check and a conflict are kept against the step they are about', async () => {
-    const { authorize, keys, location, pool, settle, step } = await journal()
+  test('a check is kept against the create it looked for', async () => {
+    const { authorize, context, location, pool, settle, step } = await journal()
     const sent = await authorize()
     await settle(sent!.intentId, 'transport_loss', { pks: ['12001'], confirmed: false })
-    const look = await authorize('verify', undefined, { kind: 'create_location', pk: '12001' })
+    const asked = { kind: 'create_location', pk: '12001' }
+    const look = (await authorize('verify', undefined, asked))!.intentId
+    const reply = { status: 200, bytes: Buffer.from('{"pk":"12001"}') }
+    await checkpointSupportedRequest(context, step, 'verify', look, 'response', reply, NOTHING)
     await recordSupportedAssessment(
       pool,
       RUN.runId,
       step.operationKey,
-      look!.intentId,
+      look,
       sent!.intentId,
       'matches',
       '12001',
     )
-    assert.deepInclude(await location(), { certainty: 'confirmed', verification: 'matches' })
 
-    const other = await journal()
-    const read = await other.authorize('read')
-    await recordSupportedConflict(
-      other.pool,
-      RUN.runId,
-      keys.createLocation,
-      read!.intentId,
-      'datasheet_present',
-    )
-    assert.strictEqual((await other.location()).conflict, 'datasheet_present')
+    assert.deepInclude(await location(), { certainty: 'confirmed', verification: 'matches' })
+  })
+
+  test('a conflict is kept against the step whose read found it', async () => {
+    const { plan, steps } = existingPartPlan()
+    const { context, state } = await effectsRun(plan)
+    await withholdDatasheet(context, steps.datasheet)
+
+    assert.deepInclude(await state(steps.datasheet.operationKey), {
+      certainty: 'none',
+      conflict: 'datasheet_present',
+    })
+    assert.isNull((await state(steps.newParameter.operationKey)).conflict)
   })
 })

@@ -1,13 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import {
-  authorizeSupportedRequest,
-  recordSupportedConflict,
-} from '#/execution/effects/effects-journal.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
-import { effectsRun, LATER_RUN, recordsOf } from '#test/support/effects-run.ts'
+import { effectsRun, LATER_RUN, recordsOf, withholdDatasheet } from '#test/support/effects-run.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import type { Instead } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
@@ -64,21 +60,7 @@ describe('part-attachment-index.service', () => {
   test('a datasheet withheld from its Part is not planned again unseen', async () => {
     const { plan, fills, steps } = existingPartPlan()
     const run = await effectsRun(plan)
-    const listed = { kind: 'list_part_attachments', part: EXISTING_PART }
-    const read = await authorizeSupportedRequest(
-      run.context,
-      steps.datasheet,
-      'read',
-      listed,
-      undefined,
-    )
-    await recordSupportedConflict(
-      run.pool,
-      RUN.runId,
-      steps.datasheet.operationKey,
-      read!.intentId,
-      'datasheet_present',
-    )
+    await withholdDatasheet(run.context, steps.datasheet)
 
     const again = priorPartTransfer(run.client, plan, {
       ...newRecordsPlan().transfer,

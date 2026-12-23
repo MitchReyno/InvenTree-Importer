@@ -220,11 +220,10 @@ describe('stock-attribution.service', () => {
     assert.deepInclude(await run.link(), { certainty: 'unknown', verification: null })
   })
 
-  test('a key found on another item after the link is a conflict', async () => {
+  test('a key another item takes just before the link is a conflict', async () => {
     const run = await start()
-    run.answer(([method]) => {
-      if (method === 'sendStockLink') {
-        run.inventory.records.get(`create_stock:${ITEM}`)!.barcode_hash = ''
+    run.answer(([method, kind]) => {
+      if (method === 'readSupported' && kind === 'create_stock') {
         run.inventory.records.set('other:55', { pk: '55', barcode_hash: keyHash(KEY) })
       }
       return undefined
