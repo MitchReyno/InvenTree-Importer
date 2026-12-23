@@ -63,6 +63,18 @@ export function webAccess(profileId: string | undefined): 'available' | 'unavail
   return vmToolProfile(profileId) ? 'available' : 'unavailable'
 }
 
+const selectableProfiles: readonly string[] = [
+  'synthetic-session/1',
+  'native-agent/3',
+  'shared-vm-agent/4',
+] satisfies SessionProfileId[]
+
+/** Whether a web process or worker can start on this profile; each one seals only `/7` inputs. */
+export function selectableProfile(profileId: string): profileId is SessionProfileId {
+  return selectableProfiles.includes(profileId)
+}
+
+/** Every profile a stored session may name, the ones no process can start on included. */
 export function isSessionProfile(profileId: string): profileId is SessionProfileId {
   return Object.hasOwn(sessionProfiles, profileId)
 }

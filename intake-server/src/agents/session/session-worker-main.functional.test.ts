@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { singleProvider } from '#test/support/agent-settings.ts'
 import { assert, describe, test } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -9,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
@@ -62,14 +62,8 @@ describe('session-worker', () => {
     )
   }
 
-  /** The session worker on a host profile, whose provider CLIs are both `executable`. */
-  function hostWorker(
-    fixture: Fixture,
-    root: string,
-    stateRoot: string,
-    executable: string,
-    profile: 'native-agent/2' | 'native-agent/3',
-  ) {
+  /** The session worker on the host profile, whose provider CLIs are both `executable`. */
+  function hostWorker(fixture: Fixture, root: string, stateRoot: string, executable: string) {
     return spawn(
       process.execPath,
       ['--import', 'tsx', fileURLToPath(new URL('./session-worker-main.ts', import.meta.url))],
@@ -81,8 +75,7 @@ describe('session-worker', () => {
           USER: process.env.USER,
           INTAKE_AGENT_DATABASE_URL: fixture.runner.url,
           INTAKE_AGENT_SCHEDULER_DATABASE_URL: fixture.scheduler.url,
-          INTAKE_AGENT_WRITER_DATABASE_URL:
-            profile === 'native-agent/3' ? fixture.writer.url : undefined,
+          INTAKE_AGENT_WRITER_DATABASE_URL: fixture.writer.url,
           INTAKE_AGENT_STATE_ROOT: stateRoot,
           INTAKE_CLAUDE_EXECUTABLE: executable,
           INTAKE_CODEX_EXECUTABLE: executable,
@@ -91,7 +84,7 @@ describe('session-worker', () => {
           INTAKE_TARGET_ID: fixture.config.targetId,
           INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
           INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
-          INTAKE_PROCESSING_PROFILE: profile,
+          INTAKE_PROCESSING_PROFILE: 'native-agent/3',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
@@ -242,31 +235,14 @@ describe('session-worker', () => {
     async (t) => {
       const { existsSync } = await import('node:fs')
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'native-agent/2' })
-      own(() => fixture.dispose())
-      const capture = await fixture.seedCapture()
-      await capture.edit({
-        kind: 'add_lot',
-        label: 'Packet C',
-        note: 'Third packet.',
-        part_subject_id: null,
+      // Queued before the worker starts, so its own claim, which leaves a lot unsealed while no
+      // slot is free, does not take the fourth.
+      const { fixture, sessions } = await formedLotSessions(t, {
+        profileId: 'native-agent/3',
+        count: 4,
+        selection: { provider: 'claude', authentication: 'api_key', model: 'fake-claude-model' },
+        sessionConcurrency: 3,
       })
-      await capture.edit({
-        kind: 'add_lot',
-        label: 'Packet D',
-        note: 'Fourth packet.',
-        part_subject_id: null,
-      })
-      const { saveAgentSettings } = await import('#/agents/settings.service.ts')
-      await saveAgentSettings(
-        fixture.api.pool,
-        fixture.config,
-        singleProvider({
-          expected_revision: '0',
-          selection: { provider: 'claude', authentication: 'api_key', model: 'fake-claude-model' },
-          session_concurrency: 3,
-        }),
-      )
       const root = await mkdtemp(join(tmpdir(), 'session-slots-test-'))
       own(() => rm(root, { recursive: true, force: true }))
       const executable = join(root, 'provider.cjs')
@@ -281,7 +257,7 @@ describe('session-worker', () => {
       )
       const stateRoot = join(root, 'state')
       await mkdir(stateRoot, { mode: 0o700 })
-      const worker = hostWorker(fixture, root, stateRoot, executable, 'native-agent/2')
+      const worker = hostWorker(fixture, root, stateRoot, executable)
       let output = ''
       worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
       worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
@@ -300,23 +276,14 @@ describe('session-worker', () => {
         assert.ok(done(value), `${label}: ${JSON.stringify(value)}\n${output}`)
         return value
       }
-      await until(
-        async () => output,
-        (text) => text.includes('session supervisor ready'),
-        'ready',
-      )
-      const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: capture.batch.lots.map((lot) => lot.id),
-        stages: ['research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+      // A host session's directory is named for its job, not its lineage as in the VM.
+      const jobs = new Map(sessions.map((session) => [session.attempt, session.job]))
       const states = async () =>
         (
-          await fixture.db.pool.query<{ session_state: string; job: string }>(
-            `SELECT s.session_state, a.job_id AS job FROM agent_session s
-           JOIN processing_attempt a ON a.id=s.attempt_id ORDER BY s.queued_at, s.attempt_id`,
+          await fixture.db.pool.query<{ session_state: string; attempt: string }>(
+            `SELECT session_state, attempt_id AS attempt FROM agent_session
+             WHERE attempt_id = ANY($1::uuid[]) ORDER BY queued_at, attempt_id`,
+            [[...jobs.keys()]],
           )
         ).rows
       const settled = await until(
@@ -336,8 +303,8 @@ describe('session-worker', () => {
       assert.strictEqual(slots.rowCount, 3)
 
       // A session is `running` before the worker has made its directory.
-      const releaseJob = async (job: string) => {
-        const directory = join(stateRoot, 'sessions', job)
+      const release = async (attempt: string) => {
+        const directory = join(stateRoot, 'sessions', jobs.get(attempt)!)
         await until(
           async () => existsSync(directory),
           (exists) => exists,
@@ -346,16 +313,16 @@ describe('session-worker', () => {
         await writeFile(join(directory, 'release'), '')
       }
       const running = settled.filter((row) => row.session_state === 'running')
-      await releaseJob(running[0].job)
+      await release(running[0].attempt)
       const waiting = settled.find((row) => row.session_state === 'queued')!
       await until(
-        async () => (await states()).find((row) => row.job === waiting.job)?.session_state,
+        async () => (await states()).find((row) => row.attempt === waiting.attempt)?.session_state,
         (value) => value === 'running',
         'the fourth session starts once a slot frees',
       )
       for (const row of settled) {
-        if (!existsSync(join(stateRoot, 'sessions', row.job, 'release'))) {
-          await releaseJob(row.job)
+        if (!existsSync(join(stateRoot, 'sessions', jobs.get(row.attempt)!, 'release'))) {
+          await release(row.attempt)
         }
       }
       await until(
@@ -399,7 +366,7 @@ describe('session-worker', () => {
       )
       const stateRoot = join(root, 'state')
       await mkdir(stateRoot, { mode: 0o700 })
-      const worker = hostWorker(fixture, root, stateRoot, executable, 'native-agent/3')
+      const worker = hostWorker(fixture, root, stateRoot, executable)
       let output = ''
       worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
       worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))

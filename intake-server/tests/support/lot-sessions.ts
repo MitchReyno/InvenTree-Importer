@@ -38,10 +38,12 @@ type LotSessionOptions = {
   count: number
   selection: AgentSelectionDto
   sessionConcurrency: number
+  /** `shared-vm-agent/4` unless given. */
+  profileId?: 'shared-vm-agent/4' | 'native-agent/3'
 }
 
 /**
- * A formed `/4` batch with `count` lots whose Research Match has settled, and no session queued:
+ * A formed stage batch with `count` lots whose Research Match has settled, and no session queued:
  * the lead forms the lots, Match settles them, and every successor sealed then is cancelled, so
  * none holds a place in the slot queue (`queuedAhead`, `src/agents/session/slots.service.ts`).
  * The settings name `selection`, one lot a session. `startSessions` then starts each lot's
@@ -54,7 +56,8 @@ export async function formedLotBatch(t: TestHooks, options: LotSessionOptions) {
     throw new Error(`lot_session_count: ${options.count}`)
   }
   const note = NOTE_ITEMS.slice(0, Math.max(2, options.count)).join('; ')
-  const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4', note })
+  const profileId = options.profileId ?? 'shared-vm-agent/4'
+  const formed = await formedBatch(t, { stageInputs: true, profileId, note })
   const { fixture, batchId } = formed
   const current = await fixture.http('/agent-settings')
   await saveAgentSettings(
@@ -83,25 +86,34 @@ export async function formedLotBatch(t: TestHooks, options: LotSessionOptions) {
   )
   assert.deepEqual(queued.rows, [], 'no session is left queued')
 
+  /** Starts one lot's Research through the Start route, and gives the route's receipt. */
+  const start = async (index: number) => {
+    const started = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: (await formed.read()).revision,
+      subject_ids: [lots[index].id],
+      stages: ['research'],
+    })
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+    return started.value as { job_ids: string[] }
+  }
+
+  /** Starts one lot's Research and gives its job, for a test whose own worker claims it. */
+  const startResearch = async (index: number) => (await start(index)).job_ids[0]
+
   const startSessions = async () => {
     const sessions: LotSession[] = []
-    for (const lot of lots.slice(0, options.count)) {
-      const started = await fixture.http(`/batches/${batchId}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: (await formed.read()).revision,
-        subject_ids: [lot.id],
-        stages: ['research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
-      const [job] = (started.value as { job_ids: string[] }).job_ids
-      const [attempt] = await receiptAttempts(fixture, started.value)
+    for (let index = 0; index < options.count; index += 1) {
+      const receipt = await start(index)
+      const [job] = receipt.job_ids
+      const [attempt] = await receiptAttempts(fixture, receipt)
       const client = await fixture.db.pool.connect()
       const lineage = await sessionLineageFor(client, job).finally(() => client.release())
       sessions.push({ job, attempt, batch: batchId, lineage })
     }
     return sessions
   }
-  return { formed, fixture, startSessions }
+  return { formed, fixture, startResearch, startSessions }
 }
 
 /** `count` queued Research sessions of one formed batch, as `formedLotBatch` starts them. */
