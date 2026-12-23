@@ -652,6 +652,7 @@ export class CodexAccount {
             : new CatalogReadError('unavailable', { cause: error })
         },
       )
+      // TODO(#1269): the pages leave the guest without a check for the sign-in's tokens.
       // A version never changes identity, so it is the list's own fence.
       return { versionId, source: 'cli', cliVersion: codexVersion(userAgent), raw: pages }
     } finally {

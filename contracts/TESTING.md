@@ -15,7 +15,7 @@ All of them run in the `local` tier. A source file with logic has a unit test be
 - `x.test.ts` is pure logic, and `x.policy.test.ts` a check that reads source or generated files as text. The package has no policy test yet.
 - `x.integration.test.ts` is a client test that binds real loopback HTTP listeners: `client.integration.test.ts`, `client.effects.integration.test.ts`, `client-media.integration.test.ts` and `client-processing.integration.test.ts`.
   They are in the normal `test` command and in `test:other`, so their wire coverage runs in CI. `test:unit` leaves them out.
-- A test whose subject is outside `src` sits in `tests/<area>/` and is listed in `tests/placement.json`. `tests/generate/client-policy-generation.contract.test.ts` tests `scripts/generate.cjs`.
+- A test whose subject is outside `src` sits in `tests/<area>/` and is listed in `tests/placement.json`. `tests/generate/client-policy-generation.contract.test.ts` tests `scripts/generate.cjs`, and `schema-references.contract.test.ts` beside it tests `scripts/schema-references.cjs`.
 - Fixtures, support modules and the compile-only cases stay under `tests/`.
 
 The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` and `integration`, listed in `tooling/test-placement/node-projects.cjs`. The placement guard is on in `unit` and `policy`.

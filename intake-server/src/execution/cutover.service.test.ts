@@ -14,7 +14,13 @@ import {
   RUN,
   type FakeExecutor,
 } from '#test/support/fake-executor.ts'
+import { EXISTING_PART } from '#test/support/effects-run-plan.ts'
+import { effectsRun } from '#test/support/effects-run.ts'
+import { earlierEffectsPlan } from '#test/support/new-records-plan.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
 import { CutoverBlockedError, switchEffectsDeployment } from './cutover.service.ts'
+
+useSystemClock()
 
 type Creates = Parameters<typeof journalCreate>[2][]
 
@@ -105,6 +111,43 @@ describe('cutover.service', () => {
       assert.deepInclude(tables.executor_run_retirement![0], { run_id: RUN.runId, reason })
       // A repeat names it again, though it is no longer looked at.
       assert.deepEqual((await run()).retiredRunIds, [RUN.runId])
+    }
+  })
+
+  test('an effects run is held back or retired by what its lost creates can still prove', async (t) => {
+    const plan = earlierEffectsPlan()
+    const partial = { status: 201, body: { pk: '8101' } }
+    for (const [kind, reply, expected] of [
+      // One named record can be checked, but the writes behind it would then be offered.
+      ['create_part', partial, 'recovery_required'],
+      ['create_part', 'drop', 'unattributable_unknown'],
+      // The last write has nothing behind it, so a check of it can wait until after the switch.
+      ['create_stock', { status: 201, body: { pk: '7102' } }, null],
+    ] as const) {
+      const run = await effectsRun(
+        plan,
+        ([method, sent, body]) =>
+          method === 'sendSupported' &&
+          sent === kind &&
+          (kind === 'create_part' || String(body).includes(`"part":"${EXISTING_PART}"`))
+            ? reply
+            : undefined,
+        { claimRoot: await gate(t) },
+      )
+      await run.apply()
+      fenceTarget(run.tables)
+      const cutover = { cutoverId: CUTOVER, activeDispatches: async () => [] }
+      const switched = switchEffectsDeployment(run.pool, cutover)
+
+      if (expected === 'recovery_required') {
+        await expect(switched).rejects.toMatchObject({ blockers: about(expected) })
+        continue
+      }
+      assert.deepEqual((await switched).retiredRunIds, expected ? [RUN.runId] : [])
+      assert.deepEqual(
+        run.tables.executor_run_retirement!.map((row) => row.reason),
+        expected ? [expected] : [],
+      )
     }
   })
 

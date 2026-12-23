@@ -9,6 +9,7 @@ import {
 
 describe('shared-vm-credential-command-check-list', () => {
   const versionId = 'a'.repeat(32)
+  const credential = 'sk-ant-oat01-check-list-sentinel_value'
   const checkedAt = '2026-12-21T04:00:00.000Z'
 
   function page(ids: string[]) {
@@ -35,7 +36,7 @@ describe('shared-vm-credential-command-check-list', () => {
 
   test('a check keeps its pages as a catalogue read sends them', () => {
     const pages = [page(['claude-opus-5-5', 'claude-sonnet-5-5'])]
-    const listed = listedPages(pages)
+    const listed = listedPages(pages, credential)
     assert.deepEqual(listed, [
       {
         data: [
@@ -48,11 +49,18 @@ describe('shared-vm-credential-command-check-list', () => {
   })
 
   test('pages the normaliser refuses, or too large for an answer, are kept as none', () => {
-    assert.strictEqual(listedPages([page(['not a model id'])]), null)
+    assert.strictEqual(listedPages([page(['not a model id'])], credential), null)
     const large = [largePage()]
     assert.strictEqual(claudeApiModels(large).length, 100)
     assert.isAbove(Buffer.byteLength(JSON.stringify(large)), COMMAND_ANSWER_LIMIT - 1024)
-    assert.strictEqual(listedPages(large), null)
+    assert.strictEqual(listedPages(large, credential), null)
+  })
+
+  test('pages that repeat the checked credential are kept as none', () => {
+    const pages = [page(['claude-opus-5-5', credential])]
+    assert.strictEqual(claudeApiModels(pages).length, 2)
+    assert.strictEqual(listedPages(pages, credential), null)
+    assert.isNotNull(listedPages(pages, 'sk-ant-oat01-another_token_0123456789'))
   })
 
   test('the answer frame has the catalogue’s room; requests keep theirs; version 4', () => {
