@@ -341,6 +341,7 @@ export async function editMedia(
           batch_id: batchId,
           revision,
         })
+        // TODO(#1268): over 256 KiB this can't be retained, so no media edit can be saved.
         return operatorMediaSnapshot(client, binding, batchId)
       },
     ),

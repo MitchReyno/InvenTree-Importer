@@ -6,5 +6,6 @@ import type { LotClaimPacing } from '#/processing/lot-claim.service.ts'
  */
 export const UNPACED: LotClaimPacing = {
   quietMs: 0,
+  maxWaitMs: 0,
   slotsToSpare: () => Promise.resolve(1),
 }

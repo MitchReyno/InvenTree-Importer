@@ -1,7 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { singleProvider } from '../support/agent-settings.ts'
-import { test } from 'node:test'
-import assert from 'node:assert/strict'
+import { singleProvider } from '#test/support/agent-settings.ts'
+import { assert, describe, test } from 'vitest'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -9,13 +8,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { formedBatch } from '../support/lot-pipeline.ts'
-import { processingFixture } from '../support/processing.ts'
-import { seedPhoto } from '../support/sessions.ts'
-import { pairedCertificates } from '../support/vm-pairing.ts'
-import { freePort } from '@invimport/test-kit/io'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { processingFixture } from '#test/support/processing.ts'
+import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
-import { describe } from 'node:test'
 
 useSystemClock()
 
@@ -41,27 +37,14 @@ describe('session-worker', () => {
 
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
-  /**
-   * The synthetic session worker, paired with `pairing` when one is given. The worker refuses a
-   * pairing whose synthetic route disagrees, so the route is set from the pairing here, once.
-   */
-  function syntheticWorker(
-    fixture: Fixture,
-    root: string,
-    stateRoot: string,
-    pairing?: { pair: string; port: string },
-  ) {
+  /** The session worker with scripted agents. */
+  function syntheticWorker(fixture: Fixture, root: string, stateRoot: string) {
     return spawn(
       process.execPath,
-      [
-        '--import',
-        'tsx',
-        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
-      ],
+      ['--import', 'tsx', fileURLToPath(new URL('./session-worker-main.ts', import.meta.url))],
       {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        cwd: fileURLToPath(new URL('../../../', import.meta.url)),
         env: {
-          ...(pairing ? { INTAKE_VM_PAIR: pairing.pair, INTAKE_VM_PORT: pairing.port } : {}),
           PATH: process.env.PATH,
           HOME: root,
           USER: process.env.USER,
@@ -73,7 +56,6 @@ describe('session-worker', () => {
           INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
           INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
           INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
-          INTAKE_SYNTHETIC_ROUTE: pairing ? 'bridge' : 'local',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
@@ -90,13 +72,9 @@ describe('session-worker', () => {
   ) {
     return spawn(
       process.execPath,
-      [
-        '--import',
-        'tsx',
-        fileURLToPath(new URL('../../src/agents/session/session-worker-main.ts', import.meta.url)),
-      ],
+      ['--import', 'tsx', fileURLToPath(new URL('./session-worker-main.ts', import.meta.url))],
       {
-        cwd: fileURLToPath(new URL('../../', import.meta.url)),
+        cwd: fileURLToPath(new URL('../../../', import.meta.url)),
         env: {
           PATH: process.env.PATH,
           HOME: root,
@@ -129,16 +107,10 @@ describe('session-worker', () => {
       own(() => fixture.dispose())
       const capture = await fixture.seedCapture()
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
+      own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')
       await mkdir(stateRoot, { mode: 0o700 })
-      const worker = syntheticWorker(
-        fixture,
-        root,
-        stateRoot,
-        process.env.INTAKE_VM_PAIR
-          ? { pair: process.env.INTAKE_VM_PAIR, port: process.env.INTAKE_VM_PORT! }
-          : undefined,
-      )
+      const worker = syntheticWorker(fixture, root, stateRoot)
       let output = ''
       worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
       worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
@@ -169,7 +141,7 @@ describe('session-worker', () => {
         subject_ids: [capture.packetA.id],
         stages: ['research'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const job = async () =>
         ((await fixture.http(`/batches/${capture.batch.id}/processing`)).value as { jobs: Job[] })
           .jobs[0]
@@ -179,14 +151,17 @@ describe('session-worker', () => {
         (value) => value?.state === 'waiting_for_user',
         'first turn waits',
       )
-      assert.equal(waiting.proposals.length, 1)
+      assert.strictEqual(waiting.proposals.length, 1)
       const question = waiting.questions[0]
-      assert.equal(question.state, 'open')
+      assert.strictEqual(question.state, 'open')
       assert.deepEqual(
         question.steps.map((step) => step.id),
         ['left', 'packing'],
       )
-      assert.equal(question.steps[0].assumption, 'Treating the lot as one item until answered.')
+      assert.strictEqual(
+        question.steps[0].assumption,
+        'Treating the lot as one item until answered.',
+      )
 
       const batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
         revision: string
@@ -206,7 +181,7 @@ describe('session-worker', () => {
         },
         randomUUID(),
       )
-      assert.equal(answered.status, 200, JSON.stringify(answered.value))
+      assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
 
       const finished = await until(
         job,
@@ -223,8 +198,8 @@ describe('session-worker', () => {
         'SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2',
         [cited.note_id, capture.batch.id],
       )
-      assert.equal(original.rowCount, 1)
-      assert.equal(
+      assert.strictEqual(original.rowCount, 1)
+      assert.strictEqual(
         cited.text_sha256,
         createHash('sha256').update(original.rows[0].text).digest('hex'),
       )
@@ -233,7 +208,7 @@ describe('session-worker', () => {
         "SELECT id FROM agent_session_inbox WHERE session_lineage_id=$1 AND kind='answer' AND payload->>'question_id'=$2",
         [finished.id, question.id],
       )
-      assert.equal(answerItem.rowCount, 1)
+      assert.strictEqual(answerItem.rowCount, 1)
       assert.ok(
         latest.value.relies_on?.sources.some(
           (source) =>
@@ -246,7 +221,7 @@ describe('session-worker', () => {
         [waiting.attempt_id],
       )
       // The resumed turn's status line may fall inside the status rate limit, so it is optional.
-      assert.equal(outbox.rows[0].kind, 'status')
+      assert.strictEqual(outbox.rows[0].kind, 'status')
       assert.deepEqual(
         outbox.rows.map((row) => row.kind).filter((kind) => kind !== 'status'),
         ['proposal', 'question', 'proposal'],
@@ -260,36 +235,6 @@ describe('session-worker', () => {
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
     },
   )
-
-  // The VM case above pairs only on a real VM; this runs its paired start everywhere.
-  test('a paired synthetic worker starts on the bridge route', { timeout: 60000 }, async (t) => {
-    const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    own(() => fixture.dispose())
-    const root = await mkdtemp(join(tmpdir(), 'session-worker-pair-'))
-    own(() => rm(root, { recursive: true, force: true }))
-    await pairedCertificates(root)
-    const stateRoot = join(root, 'state')
-    await mkdir(stateRoot, { mode: 0o700 })
-    const worker = syntheticWorker(fixture, root, stateRoot, {
-      pair: join(root, 'bench-coordinator'),
-      port: String(await freePort()),
-    })
-    let output = ''
-    worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
-    worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
-    own(stoppable(worker))
-    const deadline = Date.now() + 40000
-    while (
-      !output.includes('session supervisor ready') &&
-      worker.exitCode === null &&
-      Date.now() < deadline
-    ) {
-      await delay(200)
-    }
-    assert.ok(output.includes('session supervisor ready'), output)
-    assert.ok(!output.includes('session_agent_configuration_required'), output)
-  })
 
   test(
     'three sessions run at once through the real queue while a fourth waits for a slot',
@@ -323,11 +268,15 @@ describe('session-worker', () => {
         }),
       )
       const root = await mkdtemp(join(tmpdir(), 'session-slots-test-'))
+      own(() => rm(root, { recursive: true, force: true }))
       const executable = join(root, 'provider.cjs')
       await writeFile(
         executable,
         "#!/usr/bin/env node\nconst FORCED_MODE = 'hold'\n" +
-          (await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
+          (await readFile(
+            new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
+            'utf8',
+          )),
         { mode: 0o700 },
       )
       const stateRoot = join(root, 'state')
@@ -362,7 +311,7 @@ describe('session-worker', () => {
         subject_ids: capture.batch.lots.map((lot) => lot.id),
         stages: ['research'],
       })
-      assert.equal(started.status, 202, JSON.stringify(started.value))
+      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const states = async () =>
         (
           await fixture.db.pool.query<{ session_state: string; job: string }>(
@@ -380,13 +329,22 @@ describe('session-worker', () => {
       )
       await delay(1500)
       const still = await states()
-      assert.equal(still.filter((row) => row.session_state === 'running').length, 3)
+      assert.strictEqual(still.filter((row) => row.session_state === 'running').length, 3)
       const slots = await fixture.db.pool.query(
         'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
       )
-      assert.equal(slots.rowCount, 3)
+      assert.strictEqual(slots.rowCount, 3)
 
-      const releaseJob = (job: string) => writeFile(join(stateRoot, 'sessions', job, 'release'), '')
+      // A session is `running` before the worker has made its directory.
+      const releaseJob = async (job: string) => {
+        const directory = join(stateRoot, 'sessions', job)
+        await until(
+          async () => existsSync(directory),
+          (exists) => exists,
+          'the session has its directory',
+        )
+        await writeFile(join(directory, 'release'), '')
+      }
       const running = settled.filter((row) => row.session_state === 'running')
       await releaseJob(running[0].job)
       const waiting = settled.find((row) => row.session_state === 'queued')!
@@ -408,7 +366,7 @@ describe('session-worker', () => {
       const free = await fixture.db.pool.query(
         'SELECT 1 FROM agent_slot WHERE attempt_id IS NOT NULL',
       )
-      assert.equal(free.rowCount, 0)
+      assert.strictEqual(free.rowCount, 0)
     },
   )
 
@@ -433,7 +391,10 @@ describe('session-worker', () => {
       await writeFile(
         executable,
         '#!/usr/bin/env node\n' +
-          (await readFile(new URL('../fixtures/session-agent.cjs', import.meta.url), 'utf8')),
+          (await readFile(
+            new URL('../../../tests/fixtures/session-agent.cjs', import.meta.url),
+            'utf8',
+          )),
         { mode: 0o700 },
       )
       const stateRoot = join(root, 'state')

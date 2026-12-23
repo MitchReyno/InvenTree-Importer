@@ -23,7 +23,7 @@ export async function startManagementProxy(
 }
 
 /** Both provider-running entrypoints select their socket from the keeper's flags.
- * A paired tool supervisor and a synthetic guest have no provider listener. */
+ * A paired tool supervisor has no provider listener. */
 export async function startGuestProvider(
   env: NodeJS.ProcessEnv,
   options?: { port?: number; egressRoot?: string },

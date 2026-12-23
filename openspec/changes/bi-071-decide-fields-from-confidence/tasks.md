@@ -247,7 +247,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 8.4 GREEN: the settings card and the approval check.
 
-- [ ] 8.5 Verify the frontend checks, the journeys and the demo recording.
+- [x] 8.5 Verify the frontend checks, the journeys and the demo recording.
 
 ## 9. Live VM check
 

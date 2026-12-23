@@ -423,7 +423,7 @@ test('admission opens only for the installed digest, and a malformed installatio
   }
   // A qualification run's own guest directory and image are admitted while the keeper is open.
   const other = w.client(
-    ['launch', runId(3), 'none', 'plain', 'file', w.root, 'runner:other', 'default'],
+    ['launch', runId(3), 'claude', 'plain', 'file', w.root, 'runner:other', 'default'],
     { input: '' },
   )
   assert.equal((await other.done).code, 0)
@@ -1181,6 +1181,7 @@ test('a start with no selector, or one its route cannot take, is refused before 
     ['claude', undefined],
     ['claude', 'latest'],
     ['claude', VERSION_A.toUpperCase()],
+    ['none', 'default'],
     ['none', VERSION_A],
   ]) {
     const args = ['launch', runId(70), route, 'plain', 'file', w.guestDir, IMAGE]
@@ -1188,13 +1189,6 @@ test('a start with no selector, or one its route cannot take, is refused before 
     assert.match((await refused.done).stderr, /invalid_request/, `${route} ${selector}`)
   }
   assert.deepEqual(await w.calls(), [])
-  // The general route takes the default, which mounts nothing and is not missing.
-  const general = runId(71)
-  const launch = w.launch(general, { route: 'none' })
-  const entry = await journaled(w, general)
-  assert.deepEqual([entry.version_id, entry.credential_missing], [null, false])
-  launch.kill('SIGKILL')
-  await w.until(() => w.removed(general), 'removal')
 })
 
 test('the keeper sweeps only stopped turns strictly before the kernel boot time by full ID', async (t) => {

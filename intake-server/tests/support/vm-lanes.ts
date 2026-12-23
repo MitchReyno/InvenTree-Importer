@@ -5,9 +5,8 @@
 // - it reads the start line whole, across reads, and takes only `go default`, `go probe` or
 //   `go <version_id>` (`relay.mjs`, `awaitStart` and `START_LINE`);
 // - the keeper resolves the selector once, when it journals the run: `default` to the route's
-//   default, a named version only while it exists and isn't retired, `probe` to nothing, and the
-//   `none` route to nothing; a version it can't mount is `credential_missing`
-//   (`keeper.mjs`, `resolveSelector`);
+//   default, a named version only while it exists and isn't retired, and `probe` to nothing; a
+//   version it can't mount is `credential_missing` (`keeper.mjs`, `resolveSelector`);
 // - each launch gets a new `run_id` (`relay.mjs`, `carryTurn`), which the keeper passes, with
 //   the selector and the version it mounted, to the guest (`container-specs.mjs`,
 //   `laneEnvironment`), and the guest greets with them (`guest-main.ts`);
@@ -46,7 +45,7 @@ import type { TurnChild } from '#/agents/session/slots.service.ts'
 import type { LaneBinding } from '#/agents/shared-vm/lane-binding.ts'
 
 export type LaneProvider = 'claude' | 'codex'
-export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key' | 'none'
+export type LaneRoute = LaneProvider | 'claude-key' | 'codex-key'
 export type LaneKind = 'tools' | 'plain'
 
 export type { LaneBinding }
@@ -78,7 +77,7 @@ export const TIMING: TurnTiming = {
 
 /** The guest store and the keeper's journal and removal records. */
 export class FakeKeeper {
-  readonly defaults: Record<Exclude<LaneRoute, 'none'>, string | null> = {
+  readonly defaults: Record<LaneRoute, string | null> = {
     claude: null,
     codex: null,
     'claude-key': null,
@@ -99,7 +98,7 @@ export class FakeKeeper {
     const runId = randomUUID()
     let version: string | null = null
     let missing = false
-    if (selector !== 'probe' && route !== 'none') {
+    if (selector !== 'probe') {
       const wanted = selector === 'default' ? this.defaults[route] : selector
       const usable =
         wanted !== null &&
@@ -302,7 +301,7 @@ export function laneRelay(
     sockets.add(lane)
     lane.on('error', () => lane.destroy())
     await once(lane, 'connect')
-    const method = route === 'none' ? 'none' : route.endsWith('-key') ? 'api_key' : 'subscription'
+    const method = route.endsWith('-key') ? 'api_key' : 'subscription'
     lane.write(offerLine ?? `bench-lane/2 ${route.replace('-key', '')} ${method} ${kind}\n`)
     const startLine = new Promise<string>((settle, fail) => {
       let received = Buffer.alloc(0)
@@ -428,7 +427,7 @@ export function realGuest(
   const tools = started.kind === 'tools'
   const route = started.binding.route
   return serveGuestTurn(started.socket, {
-    provider: route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex',
+    provider: route.startsWith('claude') ? 'claude' : 'codex',
     isolated: tools,
     reapProof: tools,
     sessionsRoot: world.sessionsRoot,

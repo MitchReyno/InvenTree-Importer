@@ -11502,7 +11502,7 @@ export interface components {
             version_id: string;
             sha256: string;
         };
-        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
         ProcessingActivity: {
             jobs: {
                 batch_id: string;

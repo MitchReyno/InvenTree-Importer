@@ -102,24 +102,23 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_VM_EVIDENCE_IMAGE`                       | `preview`                              | Set `original` to remove the coordinator's 12 MiB frame limit on an evidence reply; only the 20 MiB upload limit then bounds one. Every fetched image is still the bounded preview, so no reply reaches that frame. Restart the coordinator after changing.                                                                                                                                                                                                                |
 | `INTAKE_VM_EVIDENCE_DELIVERY`                    | `file`                                 | `file` returns a temporary image path and citation metadata without inline image bytes to tool-capable VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Direct and tool-less sessions are unaffected. |
 | `INTAKE_TEST_CATALOGUE_CREATION`                 | unset                                  | `owned_test` lets Review offer and create catalogue drafts before any deployment admits catalogue creation, for tests and demos. Only the mock inventory takes it; with any other inventory, or any other value, the app refuses to start.                                                                                                                                                                                                                                 |
-| `INTAKE_VM_AGENT_TOOLS`                          | `true`                                 | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on scripted agents or agents on the host.                                                                                                                                                                                                                                                                                                    |
+| `INTAKE_VM_AGENT_TOOLS`                          | `true`                                 | With real agents in the VM, `false` selects `shared-vm-agent/1`, which has no tool worker and no web access. It has no effect on agents on the host.                                                                                                                                                                                                                                                                                                                       |
 
 The processing switches select one of the existing profiles, which the startup output names:
 
-| Mock agents | In the VM | Profile                                                               |
-| ----------- | --------- | --------------------------------------------------------------------- |
-| `true`      | `false`   | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs |
-| `true`      | `true`    | `synthetic-session/1` through the VM bridge with `/6` inputs          |
-| `false`     | `false`   | `native-agent/2`                                                      |
-| `false`     | `true`    | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools          |
+| Mock agents | In the VM | Profile                                                                          |
+| ----------- | --------- | -------------------------------------------------------------------------------- |
+| `true`      | `false`   | `synthetic-session/1`, a local scripted Examine lead with `/7` inputs            |
+| `true`      | `true`    | Refused (`scripted_vm_agents_unsupported`): scripted agents run only on the host |
+| `false`     | `false`   | `native-agent/2`                                                                 |
+| `false`     | `true`    | `shared-vm-agent/4`, or `shared-vm-agent/1` without VM tools                     |
 
 Every profile runs agent sessions.
 
 With the mock inventory, first setup provisions the namespace on `owned-fake-effects/4` (`bench-effects-plan/4`), and the mock answers as InvenTree 1.5.0: the API reads with the mock's reader token and the apply worker writes with its writer token.
 A mock namespace from before plan 4 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. With neither `INTAKE_APP_STATE` nor `INTAKE_DEV_ADMIN_URL` set, `pnpm inventree:dev reset --yes --database-server` also clears the old intake dev databases.
 
-The launcher passes the same `INTAKE_SYNTHETIC_ROUTE` to both children. It resolves `local` for scripted host sessions and `bridge` for scripted VM sessions.
-A direct API or worker defaults to the local synthetic session profile. Set `INTAKE_SYNTHETIC_ROUTE=bridge` on both children when using a paired synthetic guest.
+A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
 
 The app refuses to start, before any setup, when settings conflict. Examples are the local switch together with a URL; read-only `false` with a real server, because writes to a real InvenTree are not supported; and a switch set to anything other than true or false.
 Errors never include a value; invalid, retired and conflicting settings are also named.

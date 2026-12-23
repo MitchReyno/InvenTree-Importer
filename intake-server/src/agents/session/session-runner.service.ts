@@ -908,6 +908,7 @@ export async function runSessionTurn(
       const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
       // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
       // pre-existing host turns for their original worker.
+      // TODO(BI-011): the `bridge` wait serves only tests; remove it with that route.
       if (
         !workerRuns(config.profileId, manifest.profile_id) ||
         (manifest.schema_version === 'bench-intake-input/7' &&

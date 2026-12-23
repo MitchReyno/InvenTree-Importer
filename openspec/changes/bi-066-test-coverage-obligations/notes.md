@@ -595,7 +595,7 @@ None yet.
 
 ## Open items
 
-- Task 6.5's tick and the record of PR-E's merge go in the change's next pull request. When PR-E merges, file the cancelled run on `main` as a Low known issue; the owner chose to leave it, and to keep the check's name. Both are in `design.md`'s risks.
+- Task 6.5's tick and the record of PR-E's merge go in the change's next pull request.
 
 - The drafted core-flow list in the design is for the owner to edit before task 5.
 
@@ -606,7 +606,5 @@ None yet.
 - Holding old code's coverage, and making the integration-level measures bind, are BI-067's.
 
 - [#962](https://github.com/MitchReyno/InvenTree-Importer/issues/962): coverage leaves out source a test runs only in a child process, which is why functional tests are held by the flow register and not measured.
-
-- [#913](https://github.com/MitchReyno/InvenTree-Importer/issues/913): a push and a mark-ready together can skip jobs on a mergeable pull request. The Coverage job would be skipped with them, as the design's risks record.
 
 - No Coveralls build for a push to `main` that selects neither suite group, or whose run a later push cancelled (design, "Risks and open decisions"). No owner planned.

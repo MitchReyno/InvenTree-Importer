@@ -940,11 +940,11 @@ def workflow_inputs(caller: str, selected: dict[str, bool]) -> dict[str, bool]:
         flag = re.fullmatch(
             r"\$\{\{ needs\.changes\.outputs\.([\w-]+) == 'true' \}\}", value
         )
-        if flag:
-            inputs[name] = selected[outputs[flag.group(1)]]
-        elif value == "${{ github.event.pull_request.draft == true }}":
+        if value == "${{ needs.changes.outputs.draft == 'true' }}":
             # The runs modelled here are pushes and ready pull requests.
             inputs[name] = False
+        elif flag:
+            inputs[name] = selected[outputs[flag.group(1)]]
         elif value in ("true", "false", "${{ true }}", "${{ false }}"):
             inputs[name] = "true" in value
         elif value == "${{ needs.changes.outputs.coverage-kinds }}":

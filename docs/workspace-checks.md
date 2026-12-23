@@ -65,7 +65,10 @@ Each integration and functional shard starts a fresh disposable PostgreSQL conta
 ## Before merging
 
 Obtain independent review of the exact head and wait for every selected check to pass. This project rule also covers jobs outside GitHub’s required list. A skipped job provides no test evidence.
-A draft skips heavier jobs. Marking it ready after clean review triggers the full selection. Wait for that run. Local pre-commit runs no application tests.
+A draft skips heavier jobs. Marking it ready after clean review triggers the full selection. Wait for that run.
+A run skips them only when its event says draft and the pull request still is one when the run reads it; a failed read runs them. **Draft check** ends a run that skipped, and fails when the pull request is not known to be a draft.
+If it fails, use the newer run or re-run all jobs, because re-running only the failed jobs keeps the skip.
+Local pre-commit runs no application tests.
 
 Check [workflow selection](../.github/workflows/ci.yml) and the live branch rules before changing any job name. From a checkout with GitHub CLI access run
 

@@ -7,11 +7,11 @@
 /** A credential version's ID, as the guest's versions store makes it. */
 const VERSION_ID = /^[0-9a-f]{32}$/
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const ROUTES = ['claude', 'codex', 'claude-key', 'codex-key', 'none'] as const
+const ROUTES = ['claude', 'codex', 'claude-key', 'codex-key'] as const
 const BINDING_KEYS = ['credential_missing', 'route', 'run_id', 'selector', 'version_id']
 const CREDENTIAL_KEYS = ['route', 'run_id', 'version_id']
 
-/** The keeper's route: a provider and method, or `none` for the general relay. */
+/** The keeper's route: a provider and its sign-in method. */
 export type LaneRoute = (typeof ROUTES)[number]
 
 /** What a start line asks the keeper to mount: the route's default, one version, or nothing. */
@@ -87,9 +87,9 @@ function exactKeys(value: unknown, keys: string[]): value is Record<string, unkn
 }
 
 /**
- * A lane binding with exactly its fields, and a version consistent with its selector: a probe or
- * the `none` route mounts nothing and misses nothing; otherwise the version is the one named (or
- * the default's), or none with the credential missing. Throws `invalid_lane` for anything else.
+ * A lane binding with exactly its fields, and a version consistent with its selector: a probe
+ * mounts nothing and misses nothing; otherwise the version is the one named (or the default's), or
+ * none with the credential missing. Throws `invalid_lane` for anything else.
  */
 export function laneBinding(value: unknown): LaneBinding {
   if (
@@ -112,8 +112,7 @@ export function laneBinding(value: unknown): LaneBinding {
 
 /** Whether the binding's mount is one its selector can give. */
 function mountFits(binding: LaneBinding) {
-  const mountsNothing = binding.selector === 'probe' || binding.route === 'none'
-  if (mountsNothing) {
+  if (binding.selector === 'probe') {
     return binding.version_id === null && !binding.credential_missing
   }
   if (binding.credential_missing) {
