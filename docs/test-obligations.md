@@ -25,7 +25,7 @@ The check reads each file's top-level statements with the TypeScript parser:
 | Logic        | A function or class declaration; a `const` whose initializer is itself a function, arrow function or class; an `export default` of one; or a statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it |
 | Declarations | Everything else: imports, exports, types, enums, and a `const` whose initializer is not a function                                                                                                                                   | No test file          |
 
-An intake-server `*.repository.ts` file owes an integration test and no unit test: its logic is its SQL, and a unit test could only compare the statement's text. It may still have a unit test for a rule of its own.
+An intake-server `*.repository.ts` file owes no unit test: its logic is its SQL, which only a real database can prove, so its integration test covers it. A unit test for one is optional.
 
 The rule is about syntax. A schema built by a call is declarations even when the call takes callbacks, and so is a `const` initialized by a call with a side effect.
 
@@ -77,7 +77,7 @@ Some code cannot be shown to work by a unit test, because what it depends on is 
 | Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
 | Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
 
-A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests, except a `*.repository.ts` file, which owes only the integration test.
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests, except a `*.repository.ts` file, which owes no unit test.
 
 What falls under the SQL trigger, so you recognise it: row mapping for JSON columns, dates and 64-bit integers; idempotency keys; outbox and retry records; persisted queues and schedules; caches invalidated from the store; and permission checks written into a query.
 Migrations are not a per-file trigger: every integration test runs them when its database is made.

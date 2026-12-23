@@ -10,7 +10,7 @@ const { classOf } = require('./classify.cjs')
 const { importGraph, namesPath, stringLiterals } = require('./imports.cjs')
 const { PACKAGES, inventory, packageOf, sourceTree } = require('./inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = require('./levels.cjs')
-const { OWED, owesOnlyIntegration, triggerReader } = require('./triggers.cjs')
+const { OWED, owesNoUnitTest, triggerReader } = require('./triggers.cjs')
 
 // The kinds of test a file can owe, with the words for each in a message.
 const KINDS = ['unit-test', 'integration-test', 'functional-test']
@@ -223,7 +223,7 @@ function packageObligations(root, name, register) {
     }
     const kinds = new Set(found.map((trigger) => OWED[trigger]))
     const logic = classOf(text, `${directory}/${file}`) === 'logic'
-    if (logic && !owesOnlyIntegration(name, file)) {
+    if (logic && !owesNoUnitTest(name, file)) {
       kinds.add('unit-test')
       logicFiles += 1
     }

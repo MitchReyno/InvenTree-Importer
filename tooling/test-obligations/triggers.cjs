@@ -134,11 +134,11 @@ function triggerReader(root, name, register) {
 }
 
 /**
- * Whether a file with logic owes its integration test alone: an intake-server repository, whose
- * logic is its SQL. A unit test could only compare the statement's text.
+ * Whether a file owes no unit test for its logic: an intake-server repository, whose logic is its
+ * SQL. Only a real database proves that, so its integration test covers it.
  */
-function owesOnlyIntegration(name, file) {
+function owesNoUnitTest(name, file) {
   return name === 'intake-server' && isRepository(file)
 }
 
-module.exports = { OWED, UNMEASURED_TRIGGERS, owesOnlyIntegration, triggerReader }
+module.exports = { OWED, UNMEASURED_TRIGGERS, owesNoUnitTest, triggerReader }

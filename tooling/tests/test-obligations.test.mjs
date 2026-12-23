@@ -922,7 +922,7 @@ test('a file that runs SQL is marked: a repository, a query on a client, or a qu
   assert.deepEqual(found['src/db/database.ts'], [])
 })
 
-test('a repository with logic owes an integration test alone, in the intake server only', (t) => {
+test('a repository with logic owes no unit test, in the intake server only', (t) => {
   const kindsOwed = (name) => {
     const files = [`${name}/src/things.repository.ts`, `${name}/src/things.service.ts`]
     const directory = repository(t, Object.fromEntries(files.map((file) => [file, QUERY])))
