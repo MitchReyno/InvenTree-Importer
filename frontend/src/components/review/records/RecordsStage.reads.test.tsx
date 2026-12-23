@@ -449,7 +449,7 @@ describe('CompanyDecision', () => {
           other: true,
         },
       },
-      identity: { options: [label, `${label}-ALT`] },
+      identity: { options: [{ value: label }, { value: `${label}-ALT` }] },
       basis,
     })
 

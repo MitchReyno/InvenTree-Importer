@@ -96,11 +96,20 @@ function identityValues(fields: readonly LotField[], step: Step, values: readonl
     return field?.determined && field.text ? { [name]: field.text } : {}
   }
 
+  const own = current('manufacturer')
+  const asked = fields.find((item) => item.key === 'mpn')
+
+  const optionOf = (value: LotFieldValue) => ({
+    value: value.text,
+    // The agent's own MPN goes with its own manufacturer, wherever each was read.
+    ...(value === asked ? own : value.manufacturer ? { manufacturer: value.manufacturer } : {}),
+  })
+
   const options =
     step.answer.kind === 'choice'
-      ? step.answer.options.map((option) => values[Number(option.id)].text)
+      ? step.answer.options.map((option) => optionOf(values[Number(option.id)]))
       : []
-  return { identity: { options, ...current('mpn'), ...current('manufacturer') } }
+  return { identity: { options, ...current('mpn'), ...own } }
 }
 
 /** The step and what the agent read but the step doesn't offer, as the question's `read_as`. */

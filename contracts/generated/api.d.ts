@@ -6372,7 +6372,10 @@ export interface components {
                     page_height: number;
                 }[];
                 identity?: {
-                    options: string[];
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
                     mpn?: string;
                     manufacturer?: string;
                 };
@@ -40166,7 +40169,10 @@ export interface components {
                 page_height: number;
             }[];
             identity?: {
-                options: string[];
+                options: {
+                    value: string;
+                    manufacturer?: string;
+                }[];
                 mpn?: string;
                 manufacturer?: string;
             };
@@ -40261,7 +40267,10 @@ export interface components {
                     page_height: number;
                 }[];
                 identity?: {
-                    options: string[];
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
                     mpn?: string;
                     manufacturer?: string;
                 };
@@ -40374,7 +40383,10 @@ export interface components {
                     page_height: number;
                 }[];
                 identity?: {
-                    options: string[];
+                    options: {
+                        value: string;
+                        manufacturer?: string;
+                    }[];
                     mpn?: string;
                     manufacturer?: string;
                 };

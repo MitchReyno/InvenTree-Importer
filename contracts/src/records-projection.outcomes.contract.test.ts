@@ -494,6 +494,59 @@ describe('a /7 Part’s values', () => {
     assert.notProperty(filled.spec, 'description')
   })
 
+  test('parameters published in another order give the same planned spec', () => {
+    const snapshot = capture({ choice: { mode: 'create', spec } })
+    const [template, mapping] = [903, 905].map((n) =>
+      snapshot.observations.find((item) => item.id === id(n))!,
+    )
+    // A second template of the category, with its mapping.
+    const second = [
+      { ...template, id: id(904), pk: '202', label: 'Output current' },
+      {
+        ...mapping,
+        id: id(906),
+        pk: '302',
+        mapping: { kind: 'category_parameter', category_id: '81', template_id: '202' },
+      },
+    ] as CaptureSnapshotDto['observations']
+    snapshot.observations = [...snapshot.observations, ...second]
+
+    const parameter = (of: object, link: object, name: string, value: string) => ({
+      name,
+      value,
+      template: of,
+      category_mapping: link,
+      sources: [datasheet],
+      confidence: 'high',
+    })
+
+    const given = [
+      parameter(ref(903), ref(905), 'Output voltage', '-1.2 V'),
+      parameter(
+        { ...ref(903), observation_id: id(904), pk: '202' },
+        { ...ref(905), observation_id: id(906), pk: '302' },
+        'Output current',
+        '1.5 A',
+      ),
+    ]
+    const read = (reversed: boolean) => {
+      const input = {
+        capture: snapshot,
+        processing: processing([
+          examineJob(proposal(600, examineIdentity({}))),
+          researchJob(
+            proposal(720, output('high', { parameters: reversed ? [...given].reverse() : given })),
+          ),
+        ]),
+        match: match({}),
+      }
+      return acceptedPartSpec(input, lot, lotOutcomes(input, lot, PROVISIONAL))!.spec
+    }
+
+    assert.lengthOf(read(false).parameters, 2)
+    assert.deepEqual(read(true), read(false))
+  })
+
   test('Confirm all writes what is left to confirm, not a value already filling its field', () => {
     const part = (confidence: string) =>
       partRecords(capture({ choice: { mode: 'create', spec } }), [

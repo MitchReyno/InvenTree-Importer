@@ -88,7 +88,7 @@ export * from './field-questions.ts'
 export * from './lot-fields.ts'
 export * from './value-outcome.ts'
 export {
-  agentIssue,
+  agentIssues,
   lotAgentUse,
   partAgentValues,
   stockSources,

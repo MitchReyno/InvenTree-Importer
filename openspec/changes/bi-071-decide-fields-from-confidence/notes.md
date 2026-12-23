@@ -1030,6 +1030,16 @@ This is the third round to find the same class, and my round 2 search missed it:
 
 **Requirement sweep before round 8.** Rounds 5 to 7 each found one sentence of the specs with no code behind it, so I read every SHALL in the change's deltas against the code and tests. One is only partly met in PR-B: "a provisional value SHALL fill its field marked unconfirmed" holds for a lot's stock record, but a *Part's* provisional value is shown in its proposed values, marked "Unconfirmed", not in its field or the Parameters table. It is not planned, blocks nothing and can be confirmed there. Task 8.2 (PR-C) owns the in-field display and now names it. The settings controls, the chip styles and Processing › Examine's lines are PR-C's by plan.
 
+### PR-B: review round 8 on `e3f433eeb` (Codex, gpt-6.2-sol)
+
+3 blocking, 0 non-blocking. All valid, all fixed.
+
+1. **Choosing another candidate's MPN kept the first candidate's manufacturer**, so confirming would have saved a wrong pair. Each MPN option now carries the manufacturer read beside it (else the item's own maker), and choosing it fills both. A manufacturer the operator has chosen or typed stays. The component fixture gave both candidates one maker, which hid this; it now gives two.
+2. **The same values in another order voided a review.** The values a review binds are now ordered by key, and accepted parameters go into the spec by template.
+3. **Preparation raised only the held issue when a lot had both.** D8 and the requirement name both. `agentIssues` returns every issue; preparation raises them all, and a record still shows the first. Two tests pinned the old behaviour, the sequence test's invariant among them; it now expects exactly the issues the outcomes give.
+
+**Impact check.** `agentIssues` has two callers, Records and `materialize`. `valueUses` feeds both reviews. An option's shape has two readers, the form and the contract.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

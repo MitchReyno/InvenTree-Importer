@@ -31,7 +31,15 @@ describe('IdentityAnswer', () => {
         other: true,
       },
     },
-    identity: { options, mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+    identity: {
+      // Each MPN with the manufacturer read beside it: the second candidate is another company's.
+      options: options.map((value, index) => ({
+        value,
+        ...(field === 'mpn' ? { manufacturer: ['Lite-On', 'Kingbright'][index] } : {}),
+      })),
+      mpn: 'LTST-C191KRKT',
+      manufacturer: 'Lite-On',
+    },
     basis: identityBasis,
   })
 
@@ -111,9 +119,10 @@ describe('IdentityAnswer', () => {
     const user = userEvent.setup()
     const { save, lines, rerender } = show(identityBatch(), questions, IDENTITY_IDS.category)
     await user.click(within(lines).getByRole('button', { name: 'LTST-C190KRKT' }))
+    await user.click(within(lines).getByRole('button', { name: 'Keep Lite-On' }))
     // A newer Examine identity lands while the form is open.
     const newer = 'e'.repeat(64)
-    const identity = { options: ['OTHER'], mpn: 'OTHER', manufacturer: 'Kingbright' }
+    const identity = { options: [{ value: 'OTHER' }], mpn: 'OTHER', manufacturer: 'Kingbright' }
     rerender(
       identityBatch(),
       questions.map((question) => ({ ...question, identity, basis: newer })),
@@ -122,7 +131,7 @@ describe('IdentityAnswer', () => {
     expect(confirm).toBeDisabled()
     expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
     await user.click(within(lines).getByRole('button', { name: 'I’ve checked my answer' }))
-    // What they checked is what is sent, the manufacturer they left alone included.
+    // What they checked is what is sent, the manufacturer included.
     expect(within(lines).getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C190KRKT')
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
     await user.click(confirm)
@@ -158,6 +167,24 @@ describe('IdentityAnswer', () => {
     expect(report).toHaveBeenLastCalledWith(false)
     expect(screen.getByText(/Part is an existing InvenTree Part/)).toBeVisible()
     expect(save).not.toHaveBeenCalled()
+  })
+
+  it('brings each MPN’s own manufacturer, unless the operator has given one', async () => {
+    const user = userEvent.setup()
+    const { lines } = show()
+
+    const choose = (name: string) => user.click(within(lines).getByRole('button', { name }))
+
+    const maker = () => within(lines).getByRole('textbox', { name: 'Manufacturer' })
+
+    await choose('LTST-C190KRKT')
+    expect(maker()).toHaveValue('Kingbright')
+    await choose('Keep LTST-C191KRKT')
+    expect(maker()).toHaveValue('Lite-On')
+    await user.clear(maker())
+    await user.type(maker(), 'Osram')
+    await choose('LTST-C190KRKT')
+    expect(maker()).toHaveValue('Osram')
   })
 
   it('starts from the category Research proposes', async () => {

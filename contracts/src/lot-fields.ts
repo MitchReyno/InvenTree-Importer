@@ -97,6 +97,8 @@ export interface LotFieldValue {
   origin?: string
   /** An identity candidate's reason. */
   reason?: string
+  /** For another candidate's MPN, the manufacturer read with it, else the item's maker. */
+  manufacturer?: string
   /** Whether the field's operator edit takes the value as it stands. */
   editable: boolean
 }
@@ -455,12 +457,14 @@ function identityAlternatives(
     })
   }
   for (const [index, candidate] of examine.value.candidates.entries()) {
+    const own = field === 'mpn' ? asKey(candidate.manufacturer ?? maker?.name) : undefined
     add(candidate[field], {
       confidence: candidate.confidence,
       sources: count(candidate.sources),
       path: 'examine-identity/2:candidates[]',
       origin: originOf(examine.id, `/candidates/${index}`),
       ...(candidate.reason ? { reason: candidate.reason } : {}),
+      ...(own ? { manufacturer: own } : {}),
       editable: true,
     })
   }
@@ -1282,9 +1286,13 @@ export function acceptedPartSpec(
       : []
   }
 
+  // Parameters go in by template, so an output that only reorders them gives the same spec.
+  const candidates = candidatesOf(context.part).sort((left, right) =>
+    (left.template_pk ?? '').localeCompare(right.template_pk ?? ''),
+  )
   let spec = context.spec
   const sources: AgentValueSource[] = []
-  for (const candidate of candidatesOf(context.part)) {
+  for (const candidate of candidates) {
     const values = writes(candidate)
     if (values.length && candidate.current(spec) === undefined) {
       spec = candidate.apply(spec)

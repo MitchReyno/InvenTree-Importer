@@ -221,7 +221,8 @@ describe('fieldQuestions', () => {
     const identity = examineIdentity({
       candidates: [
         { mpn: long, manufacturer: 'Lite-On', confidence: 'low', sources: [photo] },
-        { mpn: 'LTST-C190', confidence: 'low', sources: [photo] },
+        { mpn: 'LTST-C190', manufacturer: 'Kingbright', confidence: 'low', sources: [photo] },
+        { mpn: 'LTST-C170', confidence: 'low', sources: [photo] },
       ],
       questions: { mpn: material('Which MPN?'), manufacturer: material('Who made it?') },
     })
@@ -234,12 +235,21 @@ describe('fieldQuestions', () => {
       assert.isAtMost(mpn.step.answer.options[0].label.length, 80)
     }
     assert.deepEqual(mpn.identity, {
-      options: [long, 'LTST-C190'],
+      // Each with the manufacturer read beside it, and none where the candidate names none.
+      options: [
+        { value: long, manufacturer: 'Lite-On' },
+        { value: 'LTST-C190', manufacturer: 'Kingbright' },
+        { value: 'LTST-C170' },
+      ],
       mpn: long,
       manufacturer: 'Lite-On',
     })
     const maker = questions.find((question) => question.field === 'manufacturer')!
-    assert.deepEqual(maker.identity, { options: [], mpn: long, manufacturer: 'Lite-On' })
+    assert.deepEqual(maker.identity, {
+      options: [{ value: 'Lite-On' }, { value: 'Kingbright' }],
+      mpn: long,
+      manufacturer: 'Lite-On',
+    })
     for (const question of questions) {
       assert.isTrue(Value.Check(FieldQuestion, question))
     }

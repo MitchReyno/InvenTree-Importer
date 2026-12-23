@@ -145,15 +145,14 @@ async function freshState(batch: Batch) {
 type Fresh = Awaited<ReturnType<typeof freshState>>['lots'][number]
 
 /** The issue Review raises for a lot by design D8, worked out from the fresh outcomes. */
-function expectedIssue(fresh: Fresh) {
+function expectedIssues(fresh: Fresh) {
   const agent = fresh.outcomes.filter(({ outcome }) => outcome.from === 'agent')
-  if (agent.some(({ outcome }) => outcome.used === 'held')) {
-    return 'field_unanswered'
-  }
-  if (agent.some(({ field, outcome }) => outcome.used === 'provisional' && field.asks)) {
-    return 'value_unconfirmed'
-  }
-  return undefined
+  return [
+    ...(agent.some(({ outcome }) => outcome.used === 'held') ? ['field_unanswered'] : []),
+    ...(agent.some(({ field, outcome }) => outcome.used === 'provisional' && field.asks)
+      ? ['value_unconfirmed']
+      : []),
+  ]
 }
 
 async function shown(batch: Batch) {
@@ -208,7 +207,7 @@ async function checkInvariants(batch: Batch, trace: string[]) {
       assert.isUndefined(used, `${where}: an agent use on the operator's quantity`)
     }
     // Review's blocking issue is the held values first, then the unconfirmed ones that ask.
-    const issue = expectedIssue(lot)
+    const issue = expectedIssues(lot).at(0)
     const codes = recordCodes(records, lot.lot)
     for (const code of ['field_unanswered', 'value_unconfirmed']) {
       if (code !== issue) {
@@ -540,15 +539,12 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
           const codes = material.issues
             .filter((issue) => issue.lot_id === lot.lot.id)
             .map((issue) => issue.code)
-          const expected = expectedIssue(lot)
-          if (expected) {
-            assert.include(codes, expected, `lot ${lot.lot.label}: Review's issues`)
-          }
-          for (const code of ['field_unanswered', 'value_unconfirmed']) {
-            if (code !== expected) {
-              assert.notInclude(codes, code, `lot ${lot.lot.label}: ${code} in Review`)
-            }
-          }
+          const expected = expectedIssues(lot)
+          assert.sameMembers(
+            codes.filter((code) => ['field_unanswered', 'value_unconfirmed'].includes(code)),
+            expected,
+            `lot ${lot.lot.label}: Review's issues`,
+          )
           // Without an accepted or operator quantity, the lot still needs one.
           const quantity = lot.outcomes.find(({ field }) => field.key === 'quantity')
           const hasQuantity =
@@ -570,7 +566,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
               : [],
             `lot ${lot.lot.label}: the plan's source for its quantity`,
           )
-          saw(`prepare ${expected ?? 'clear'}`)
+          saw(`prepare ${expected.at(0) ?? 'clear'}`)
           if (sources.length) {
             saw('prepare with an accepted quantity')
           }

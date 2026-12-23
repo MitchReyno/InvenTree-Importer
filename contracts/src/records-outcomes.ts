@@ -226,12 +226,15 @@ export interface AgentValueUse {
   used: 'accepted' | 'provisional'
 }
 
+/** By key, so an output that gives the same values in another order changes nothing. */
 const valueUses = (outcomes: readonly FieldOutcome[]): AgentValueUse[] =>
-  outcomes.flatMap(({ field, outcome }) =>
-    outcome.from === 'agent' && (outcome.used === 'accepted' || outcome.used === 'provisional')
-      ? [{ key: field.key, value: field.text, used: outcome.used }]
-      : [],
-  )
+  outcomes
+    .flatMap(({ field, outcome }) =>
+      outcome.from === 'agent' && (outcome.used === 'accepted' || outcome.used === 'provisional')
+        ? [{ key: field.key, value: field.text, used: outcome.used }]
+        : [],
+    )
+    .sort((left, right) => left.key.localeCompare(right.key))
 
 /** The agent values a Part's review binds to: its first lot's, but for the stock item's own. */
 export const partAgentValues = (outcomes: readonly FieldOutcome[]) =>
@@ -268,27 +271,26 @@ export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | un
 }
 
 /**
- * Review's two `/7` issues for a lot (design D8): a held value asks before approval, and a
- * provisional value in a field that asks is confirmed or replaced first.
+ * Review's two `/7` issues for a lot (design D8), the one to settle first leading: held values ask
+ * before approval, and provisional values in fields that ask are confirmed or replaced.
  */
-export function agentIssue(
-  use: LotAgentUse | undefined,
-): { code: 'field_unanswered' | 'value_unconfirmed'; detail: string } | undefined {
+export function agentIssues(use: LotAgentUse | undefined) {
+  const issues: { code: 'field_unanswered' | 'value_unconfirmed'; detail: string }[] = []
   if (use?.held.length) {
-    return {
+    issues.push({
       code: 'field_unanswered',
       detail: `Answer the ${use.held.length > 1 ? 'questions' : 'question'} about this lot’s ${list(use.held)} before approving it.`,
-    }
+    })
   }
   if (use?.unconfirmed.length) {
     const fields = use.unconfirmed
-    return {
+    issues.push({
       code: 'value_unconfirmed',
       detail:
         fields.length > 1
           ? `Confirm or replace the lot’s ${fields.length} unconfirmed values (${list(fields)}) before approving them.`
           : `Confirm or replace the lot’s unconfirmed ${list(fields)} before approving it.`,
-    }
+    })
   }
-  return undefined
+  return issues
 }

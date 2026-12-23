@@ -154,7 +154,7 @@ describe('a /7 lot’s agent values in its plan', () => {
     assert.strictEqual(digest({ ...agent }), digest(agent))
   })
 
-  test('a held value is asked about first, and an unconfirmed one blocks after it', () => {
+  test('a held value and an unconfirmed one each block, the held one first', () => {
     const { capture, lotId } = snapshot()
     const held = materialize(
       capture,
@@ -169,8 +169,10 @@ describe('a /7 lot’s agent values in its plan', () => {
         unconfirmed: ['packaging'],
       }),
     )
-    assert.include(codes(held), 'field_unanswered')
-    assert.notInclude(codes(held), 'value_unconfirmed')
+    assert.deepEqual(
+      codes(held).filter((code) => ['field_unanswered', 'value_unconfirmed'].includes(code)),
+      ['field_unanswered', 'value_unconfirmed'],
+    )
     // A held estimate leaves the lot with no quantity, which it still needs.
     assert.include(codes(held), 'quantity_required')
 

@@ -1170,12 +1170,15 @@ export const FieldQuestion = object({
   ),
   /**
    * On an MPN or manufacturer question, the values Review's identity edit is prefilled with: each
-   * step option's in full, since a label is shortened and may read "Keep …", and the agent's
-   * current MPN and manufacturer, whether or not each is asked.
+   * step option's in full, since a label is shortened and may read "Keep …", an MPN's with the
+   * manufacturer read beside it, if any; and the agent's current MPN and manufacturer, whether or
+   * not each is asked.
    */
   identity: Type.Optional(
     object({
-      options: Type.Array(stageText, { maxItems: 6 }),
+      options: Type.Array(object({ value: stageText, manufacturer: Type.Optional(stageText) }), {
+        maxItems: 6,
+      }),
       mpn: Type.Optional(stageText),
       manufacturer: Type.Optional(stageText),
     }),

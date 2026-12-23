@@ -5,7 +5,7 @@ import {
   agentOrigin,
   agentStockFields,
   askedLines,
-  agentIssue,
+  agentIssues,
   lotAgentUse,
   partAgentValues,
   stockSources,
@@ -41,18 +41,24 @@ const proposed = (
   confirm: null,
 })
 
-test('a held value is asked about before an unconfirmed one, and names every held field', () => {
-  const decision = agentIssue(
+test('held values lead, and unconfirmed ones are raised beside them, each naming its fields', () => {
+  const issues = agentIssues(
     lotAgentUse([
       outcome('packaging', 'provisional', { reasons: ['medium'] }),
       outcome('quantity', 'held'),
       outcome('date_code', 'held'),
     ]),
   )
-  assert.deepEqual(decision, {
-    code: 'field_unanswered',
-    detail: 'Answer the questions about this lot’s quantity and date code before approving it.',
-  })
+  assert.deepEqual(issues, [
+    {
+      code: 'field_unanswered',
+      detail: 'Answer the questions about this lot’s quantity and date code before approving it.',
+    },
+    {
+      code: 'value_unconfirmed',
+      detail: 'Confirm or replace the lot’s unconfirmed packaging before approving it.',
+    },
+  ])
 })
 
 test('the operator’s values and values in fields that don’t ask decide nothing', () => {
@@ -60,13 +66,13 @@ test('the operator’s values and values in fields that don’t ask decide nothi
     ...outcome('quantity', 'accepted'),
     outcome: { used: 'accepted', from: 'operator', reasons: [], asked: false },
   }
-  assert.isUndefined(
-    agentIssue(lotAgentUse([operator, outcome('condition', 'provisional', { asks: false })])),
+  assert.isEmpty(
+    agentIssues(lotAgentUse([operator, outcome('condition', 'provisional', { asks: false })])),
   )
 })
 
 test('three unconfirmed values are listed in order', () => {
-  const decision = agentIssue(
+  const [decision] = agentIssues(
     lotAgentUse([
       outcome('mpn', 'provisional'),
       outcome('manufacturer', 'provisional'),
@@ -74,7 +80,7 @@ test('three unconfirmed values are listed in order', () => {
     ]),
   )
   assert.strictEqual(
-    decision?.detail,
+    decision.detail,
     'Confirm or replace the lot’s 3 unconfirmed values (MPN, manufacturer and condition) before approving them.',
   )
 })
@@ -156,8 +162,8 @@ test('a lot binds the values that fill its fields, and plans only an accepted es
   ])
   assert.deepEqual(use, {
     values: [
-      { key: 'quantity', value: '50', used: 'provisional' },
       { key: 'packaging', value: 'Tube', used: 'accepted' },
+      { key: 'quantity', value: '50', used: 'provisional' },
     ],
     held: [],
     unconfirmed: ['quantity'],
@@ -209,4 +215,14 @@ test('a Part’s review values are the agent’s used ones, without the stock it
     ]),
     [{ key: 'description', value: 'A crystal', used: 'provisional' }],
   )
+})
+
+test('the same values given in another order are the same review values', () => {
+  const values = [
+    { ...outcome('description', 'accepted') },
+    { ...outcome('mpn', 'provisional') },
+    { ...outcome('category', 'accepted') },
+  ]
+  assert.deepEqual(partAgentValues(values), partAgentValues([...values].reverse()))
+  assert.deepEqual(lotAgentUse(values)!.values, lotAgentUse([...values].reverse())!.values)
 })

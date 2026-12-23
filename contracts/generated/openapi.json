@@ -7494,9 +7494,23 @@
                       "maxItems": 6,
                       "type": "array",
                       "items": {
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "type": "string"
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "value"
+                        ],
+                        "properties": {
+                          "value": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          "manufacturer": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          }
+                        }
                       }
                     },
                     "mpn": {
@@ -192646,9 +192660,23 @@
                 "maxItems": 6,
                 "type": "array",
                 "items": {
-                  "minLength": 1,
-                  "maxLength": 256,
-                  "type": "string"
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "value"
+                  ],
+                  "properties": {
+                    "value": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "manufacturer": {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    }
+                  }
                 }
               },
               "mpn": {
@@ -193200,9 +193228,23 @@
                       "maxItems": 6,
                       "type": "array",
                       "items": {
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "type": "string"
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "value"
+                        ],
+                        "properties": {
+                          "value": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          "manufacturer": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          }
+                        }
                       }
                     },
                     "mpn": {
@@ -193852,9 +193894,23 @@
                       "maxItems": 6,
                       "type": "array",
                       "items": {
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "type": "string"
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "value"
+                        ],
+                        "properties": {
+                          "value": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          "manufacturer": {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          }
+                        }
                       }
                     },
                     "mpn": {

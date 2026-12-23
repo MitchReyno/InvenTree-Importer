@@ -4,7 +4,7 @@ import { locationCreateKey, logicalEffectKey } from '#/execution/effects/effects
 import type { InventoryPartSpecDto } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ManualEffectDto, ManualIssueDto } from '@invimport/contracts'
 import {
-  agentIssue,
+  agentIssues,
   type LotAgentUse,
   defaultLocationDraft as sharedDefaultLocationDraft,
   mappedPartSpec,
@@ -459,10 +459,8 @@ export function materialize(
         ),
       )
     }
-    const agentBlock = agentIssue(agent)
-    if (agentBlock) {
-      issues.push(issue(agentBlock.code, agentBlock.detail, lotId))
-    }
+    const agentBlocks = agentIssues(agent)
+    issues.push(...agentBlocks.map(({ code, detail }) => issue(code, detail, lotId)))
     if (quantity.mode !== 'set') {
       issues.push(
         issue('quantity_required', 'Choose an exact positive quantity for this lot.', lotId),
@@ -471,7 +469,7 @@ export function materialize(
       lot.origin === 'agent' &&
       lot.quantity.mode === 'inherit' &&
       agent?.quantity === undefined &&
-      !agentBlock
+      !agentBlocks.length
     ) {
       // An AI lot's count is only an estimate: the operator accepts or replaces it on the lot,
       // never through the batch default.

@@ -29,7 +29,7 @@ function choicesOf(question: FieldQuestionDto | undefined) {
   const values = question?.identity?.options ?? []
   return question?.step.answer.kind === 'choice'
     ? question.step.answer.options.flatMap((option, index) =>
-        values[index] ? [{ ...option, value: values[index] }] : [],
+        values[index] ? [{ ...option, ...values[index] }] : [],
       )
     : []
 }
@@ -80,8 +80,12 @@ export function IdentityAnswer({
 
   const edit = (values: Partial<typeof draft>) => setDraft({ ...draft, ...values })
 
+  // An MPN brings its own manufacturer until the operator gives one.
+  const [makerSet, setMakerSet] = useState(false)
+
   const close = () => {
     reset()
+    setMakerSet(false)
     setAnswering(null)
   }
 
@@ -147,7 +151,10 @@ export function IdentityAnswer({
             key={`mpn:${option.id}`}
             disabled={off}
             onClick={() => {
-              edit({ mpn: option.value })
+              edit({
+                mpn: option.value,
+                ...(makerSet ? {} : { manufacturer: option.manufacturer ?? '' }),
+              })
               start()
             }}
           >
@@ -159,6 +166,7 @@ export function IdentityAnswer({
             key={`maker:${option.id}`}
             disabled={off}
             onClick={() => {
+              setMakerSet(true)
               edit({ manufacturer: option.value })
               start()
             }}
@@ -188,7 +196,10 @@ export function IdentityAnswer({
                 value={draft.manufacturer}
                 maxLength={256}
                 disabled={off}
-                onChange={(event) => edit({ manufacturer: event.target.value })}
+                onChange={(event) => {
+                  setMakerSet(true)
+                  edit({ manufacturer: event.target.value })
+                }}
               />
             </Label>
             {kind !== 'set_mpn' && (
