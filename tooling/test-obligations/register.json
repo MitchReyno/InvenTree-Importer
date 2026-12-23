@@ -77,6 +77,11 @@
       "test": "intake-server/tests/agents/agent-session-rows.integration.test.ts"
     },
     {
+      "file": "intake-server/src/live/routes.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/live/live.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
