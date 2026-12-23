@@ -10,7 +10,7 @@ With this change, the operator confirms the stock item is the right one and rele
 
 ## Where this came from
 
-BI-042 task 8 recommended capturing this rather than building it before external writes, and Mitch agreed on 2026-12-22: "Agree with both, add the backlog item and raise #632". See BI-042's [notes](../bi-042-write-to-real-inventree/notes.md) (open items) and [design](../bi-042-write-to-real-inventree/design.md) ("Risks and open decisions", "A stock photo held by a changed lot").
+BI-042 task 8 recommended capturing this rather than building it before external writes, and Mitch agreed on 2026-12-22: "Agree with both, add the backlog item and raise #632". See BI-042's [notes](../archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) (open items) and [design](../archive/2026-12-23-bi-042-write-to-real-inventree/design.md) ("Risks and open decisions", "A stock photo held by a changed lot").
 
 ## Limits
 

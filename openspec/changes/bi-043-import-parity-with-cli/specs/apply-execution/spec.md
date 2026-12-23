@@ -70,7 +70,7 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 - **WHEN** it applies
 - **THEN** all three effects run under the `/3` runner, which is the target's only writer.
 
-#### Scenario: Owned fake on the fifth version
+#### Scenario: Owned fake on the current version
 
 - **GIVEN** a new `pnpm dev` mock namespace
 - **WHEN** development setup provisions it

@@ -54,6 +54,7 @@ export function supportedEffectResultState(
   if (state.targetDeleted) {
     return { recovery_action: null, target_deleted: true }
   }
+  // TODO(#1244): the operator can't settle one of these after inspecting it.
   const unattributedUnknown = state.certainty === 'unknown' && state.remotePks.length === 0
   const inspection =
     unattributedUnknown &&
