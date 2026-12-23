@@ -2,6 +2,7 @@ import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   type BatchCounts,
+  batchPaused,
   batchStages,
   batchStepCounts,
   capitalised,
@@ -65,18 +66,23 @@ function stepOf(stage: string, kind: WorkItem['kind'] | 'session') {
 
 type Entry = { step: string; jobs: number }
 
+/** A pause stops agents, so what they queued or asked waits behind it; imports run on. */
+function pausedState(state: WorkState, paused: boolean): WorkState {
+  return paused && (state === 'queued' || state === 'waiting_for_you') ? 'paused' : state
+}
+
 /** The steps with jobs in a state, in plan order, counting each job once. */
-function stepsIn(state: WorkState, work: WorkItem[], sessions: Session[]): Entry[] {
+function stepsIn(state: WorkState, work: WorkItem[], sessions: Session[], paused = false): Entry[] {
   const jobs = new Map<string, string>()
   for (const item of work) {
-    if (jobState(item) === state) {
+    if (pausedState(jobState(item), paused && item.kind === 'processing') === state) {
       jobs.set(item.id, stepOf(item.stage, item.kind))
     }
   }
   // A session whose job the work list leaves out still counts, once.
   const listed = new Set(work.map((item) => item.id))
   for (const session of sessions) {
-    if (!listed.has(session.job_id) && sessionState(session) === state) {
+    if (!listed.has(session.job_id) && pausedState(sessionState(session), paused) === state) {
       jobs.set(session.job_id, stepOf(session.stage, 'session'))
     }
   }
@@ -96,9 +102,14 @@ function phrase(entry: Entry, words: string, counted: boolean) {
 }
 
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
-function attention(work: WorkItem[], sessions: Session[], counted: boolean, failures: boolean) {
+function attention(
+  work: WorkItem[],
+  sessions: Session[],
+  read: { counted: boolean; failures: boolean; paused: boolean },
+) {
+  const { counted, failures, paused } = read
   const failed = failures ? stepsIn('failed', work, sessions) : []
-  const waiting = stepsIn('waiting_for_you', work, sessions)
+  const waiting = stepsIn('waiting_for_you', work, sessions, paused)
 
   const short = (entry: Entry) => (counted ? `${entry.step} · ${entry.jobs}` : entry.step)
 
@@ -367,7 +378,8 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
   const about = (state: WorkState, step: string) => headlineSubject(work, state, step)
 
   const counted = !data.work_truncated
-  const needs = attention(work, sessions, counted, inBatch)
+  const paused = batchPaused(data, scope, undefined)
+  const needs = attention(work, sessions, { counted, failures: inBatch, paused })
   if (needs.length > 0) {
     return {
       ...needsSummary(needs, active?.text, scope),
@@ -389,14 +401,16 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
   if (holder) {
     return heldSummary(holder)
   }
-  const queued = stepsIn('queued', work, sessions)[0]
-  if (queued) {
-    return {
-      headline: `${queued.step} queued`,
-      state: 'queued',
-      idle: false,
-      batchId: scope,
-      ...about('queued', queued.step),
+  for (const state of ['paused', 'queued'] as const) {
+    const next = stepsIn(state, work, sessions, paused)[0]
+    if (next) {
+      return {
+        headline: `${next.step} ${state}`,
+        state,
+        idle: false,
+        batchId: scope,
+        ...about(state, next.step),
+      }
     }
   }
   if (!inBatch) {

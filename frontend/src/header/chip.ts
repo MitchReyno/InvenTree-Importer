@@ -5,6 +5,7 @@ import {
   batchPaused,
   batchStepCounts,
   isMatchBatch,
+  jobState,
   processingProgress,
   processingSegments,
   segmentSteps,
@@ -67,16 +68,17 @@ export function chipView(input: {
   const jobs = data.work.filter(
     (item) => item.kind === 'processing' && item.batch_id === subject.batchId,
   )
+  // Outside a batch the bars leave failures out, as the headline does.
+  const drawn = batchId ? jobs : jobs.filter((item) => jobState(item) !== 'failed')
   const own = subject.batchId === batchId ? view.counts : undefined
   const listed = batchStepCounts(data, subject.batchId, undefined)
-  // Outside a batch the bars leave failures out, as the headline does.
   const counts = own ?? (listed && !batchId ? withoutFailures(listed) : listed)
   // With neither counts nor a listed job, only its session is known, which draws no stages.
   const segments = own
     ? view.rows
     : counts || jobs.length
       ? processingSegments(
-          jobs,
+          drawn,
           counts,
           batchPaused(data, subject.batchId, counts),
           [],

@@ -28,6 +28,24 @@ function counted(id: string, research: Partial<typeof none> = {}) {
   }
 }
 
+type ProcessingWork = Extract<HeaderWorkDto['work'][number], { kind: 'processing' }>
+
+/** One of the other batch's listed Research jobs. */
+function job(n: number, state: 'queued' | 'waiting_for_user' | 'running' | 'interrupted') {
+  return {
+    kind: 'processing',
+    id: testId('f', n),
+    batch_id: other,
+    attempt_id: testId('9', n),
+    stage: 'research',
+    state,
+    input_current: true,
+    blocked_code: null,
+    steps: [{ stage: 'research', state }],
+    steps_complete: true,
+  } as ProcessingWork
+}
+
 /** The chip for a read, inside `batchId` or outside any batch. */
 function chip(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
   const { data, view } = opened(read, batchId, fresh)
@@ -94,6 +112,30 @@ describe('chipView', () => {
 
     expect(shown.segments[1].state).toBe(state)
     expect(headline(read)).toBe(words)
+  })
+
+  it.each([
+    ['queued', 'queued'],
+    ['a question', 'waiting_for_user'],
+  ] as const)('says a paused batch the read left uncounted is paused, with %s', (_, state) => {
+    const read = {
+      work: [job(1, state)],
+      paused_batches: [{ batch_id: other, title: 'Heyyy' }],
+    }
+    const shown = chip(read)
+
+    expect(headline(read)).toBe('Research paused')
+    expect(shown.subject).toEqual({ batchId: other })
+    expect(shown.segments[1].state).toBe('paused')
+  })
+
+  it('leaves an uncounted batch’s failed job out of the bars outside a batch', () => {
+    const lost = { ...job(2, 'interrupted'), resume_unavailable: true as const }
+    const read = { work: [lost, job(1, 'running')] }
+    const shown = chip(read)
+
+    expect(headline(read)).toBe('Research working')
+    expect([shown.segments[1].state, shown.running]).toEqual(['working', true])
   })
 
   it('draws nothing for an idle open batch, and counts the batch at work elsewhere', () => {
