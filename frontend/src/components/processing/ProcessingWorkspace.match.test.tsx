@@ -63,7 +63,7 @@ const batch: CaptureSnapshotDto = {
 }
 validate('CaptureSnapshot', batch)
 
-/** A `/7` batch's Processing read: no jobs yet past Examine, and Match in place of Inventory. */
+/** The batch's Processing read: no jobs yet past Examine. */
 const processing: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
@@ -759,109 +759,12 @@ describe('Processing › Match', () => {
   })
 })
 
-describe('Batches without the /7 pipeline keep Inventory', () => {
-  test('a retained /6 batch keeps its Inventory step with its question answerable', async () => {
-    const questionId = id(700)
-    const jobId = id(701)
-    const attemptId = id(702)
-    const retained: ProcessingSnapshotDto = {
-      ...processing,
-      pipeline: undefined,
-      jobs: [
-        {
-          id: jobId,
-          subject_id: tube,
-          stage: 'inventory',
-          revision: '2',
-          state: 'waiting_for_user',
-          attempt_id: attemptId,
-          input_sha256: 'a'.repeat(64),
-          attempt_number: '1',
-          qualification: 'fixture_only',
-          proposals: [],
-          questions: [
-            {
-              id: questionId,
-              job_id: jobId,
-              attempt_id: attemptId,
-              input_sha256: 'a'.repeat(64),
-              revision: '1',
-              state: 'open',
-              subject_id: tube,
-              schema_version: 'bench-intake-question/2',
-              fields: ['identity'],
-              reason: 'Stock #1712 has the same Part and bin.',
-              steps: [
-                {
-                  id: 'answer',
-                  prompt: 'Is the LM358 tube existing stock #1712?',
-                  assumption: 'Treating the tube as new stock.',
-                  answer: { kind: 'text' },
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    }
-    delete retained.pipeline
-    validate('ProcessingSnapshot', retained)
-    const client = clientFor(midway(), retained)
-    mount(client, 'inventory', questionId)
+test('the Overview links Match after the agent steps', async () => {
+  mount(clientFor(midway()), 'overview')
 
-    expect(await screen.findByRole('heading', { name: 'Inventory' })).toBeInTheDocument()
-    const answer = await screen.findByRole('form', { name: 'Pinned application question' })
-    expect(within(answer).getByRole('textbox', { name: 'Your answer' })).toBeInTheDocument()
-    expect(screen.queryByText(/Match in place of Inventory/)).toBeNull()
-    expect(client.match).not.toHaveBeenCalled()
-  })
-
-  test('a batch with no lead keeps Inventory in the Overview and has no Match step', async () => {
-    const noLead: ProcessingSnapshotDto = { ...processing }
-    delete noLead.pipeline
-    const client = clientFor(midway(), noLead)
-    mount(client, 'overview')
-
-    const steps = within(await screen.findByRole('list', { name: 'Steps' }))
-    expect(steps.getByRole('link', { name: 'Inventory' })).toBeInTheDocument()
-    expect(steps.queryByRole('link', { name: /^Match/ })).toBeNull()
-  })
-
-  test('a /7 batch shows Match in the Overview in place of Inventory', async () => {
-    mount(clientFor(midway()), 'overview')
-
-    const steps = within(await screen.findByRole('list', { name: 'Steps' }))
-    expect(steps.getByRole('link', { name: 'Match' })).toHaveAttribute(
-      'href',
-      `#${batchId}/processing/match`,
-    )
-    expect(steps.queryByRole('link', { name: 'Inventory' })).toBeNull()
-  })
-
-  test('the Match route of a batch without it points to Inventory', async () => {
-    const noLead: ProcessingSnapshotDto = { ...processing }
-    delete noLead.pipeline
-    const client = clientFor(midway(), noLead)
-    mount(client, 'match')
-
-    expect(await screen.findByText(/This batch has no Match step/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Inventory' })).toHaveAttribute(
-      'href',
-      `#${batchId}/processing/inventory`,
-    )
-    expect(client.match).not.toHaveBeenCalled()
-  })
-
-  test('the Inventory route of a /7 batch points to Match and shows no Inventory step', async () => {
-    mount(clientFor(midway()), 'inventory')
-
-    expect(
-      await screen.findByText(/This batch’s pipeline has Match in place of Inventory/),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open Match' })).toHaveAttribute(
-      'href',
-      `#${batchId}/processing/match`,
-    )
-    expect(screen.queryByRole('heading', { name: /Inventory/ })).toBeNull()
-  })
+  const steps = within(await screen.findByRole('list', { name: 'Steps' }))
+  const links = steps.getAllByRole('link')
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(
+    ['examine', 'research', 'images', 'match'].map((step) => `#${batchId}/processing/${step}`),
+  )
 })

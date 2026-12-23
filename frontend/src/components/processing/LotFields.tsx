@@ -40,7 +40,7 @@ type Listed = { key: string; label: string; field?: ExamineField; asks: readonly
 export type LotReview = {
   batch: CaptureSnapshotDto
   lotId: string
-  /** The batch's records; absent until read, or on a pipeline without outcomes. */
+  /** The batch's records; absent until read, or where this setup has no records read. */
   records?: readonly BatchRecordDto[]
   questions?: readonly FieldQuestionDto[]
   save: Save

@@ -12,30 +12,25 @@ type WorkItem = HeaderWorkDto['work'][number]
 type Session = HeaderWorkDto['active_sessions'][number]
 
 /** The Processing stages, in plan order. */
-export const PLANNED = ['examine', 'research', 'images', 'inventory'] as const
+export const PLANNED = ['examine', 'research', 'images'] as const
 
 export type Stage = (typeof PLANNED)[number]
-
-/** A Match batch's stages: its Match work shows within Examine and Research, so no fourth row. */
-export const MATCH_PLANNED = ['examine', 'research', 'images'] as const
 
 /** The Processing step each job stage counts under. */
 export const PLANNED_STEP: Record<string, Stage> = {
   examine: 'examine',
   research: 'research',
   images: 'images',
-  inventory: 'inventory',
 }
 
 /** One stage's counted work; the header and attention reads count the same fields. */
 export type StageCounts = BatchAttentionDto['processing']['steps']['examine']
 
-/** One stage's share of a Match batch's Match work. */
+/** One stage's share of the batch's Match work. */
 export type MatchStageCounts = MatchWorkDto['examine']
 
 /**
- * A counted batch: its live lots, whether it is paused, each stage's work and, for a Match batch,
- * its Match work.
+ * A counted batch: its live lots, whether it is paused, each stage's work and its Match work.
  */
 export type BatchCounts = {
   paused: boolean
@@ -46,20 +41,7 @@ export type BatchCounts = {
   match?: MatchWorkDto
 }
 
-/**
- * A batch's stages in plan order: three for a Match batch, else the four with Inventory. Counts
- * say which it is; an uncounted batch goes by the header's list of Match batches.
- */
-export function batchStages(counts: BatchCounts | undefined, matchBatch = false): readonly Stage[] {
-  return counts?.match || (!counts && matchBatch) ? MATCH_PLANNED : PLANNED
-}
-
-/** Whether the header read lists a batch as going through Match. */
-export function isMatchBatch(data: HeaderWorkDto | undefined, batch: string | undefined) {
-  return !!batch && (data?.match_batches?.includes(batch) ?? false)
-}
-
-/** The Match work a stage owns, for a Match batch's Examine and Research. */
+/** The Match work a stage owns: only Examine and Research own any. */
 function ownMatch(stage: Stage, counts: BatchCounts | undefined): MatchStageCounts | undefined {
   if (!counts?.match || (stage !== 'examine' && stage !== 'research')) {
     return undefined
@@ -309,7 +291,7 @@ export function batchPaused(
 }
 
 /**
- * Examine is done once its lead job is ready and, for a Match batch, every lot's Match has settled;
+ * Examine is done once its lead job is ready and every lot's Match has settled;
  * a lot stage once every live lot is ready there.
  */
 function stageDone(stage: Stage, counts: StageCounts, lots: number, match?: StageMatch) {
@@ -454,8 +436,8 @@ export function stageSegment(
 }
 
 /**
- * A lot stage fills to its share of the batch's live lots. Examine fills by its lead job's state,
- * except in a Match batch, where it fills to the lots past it: those whose Match has settled.
+ * A lot stage fills to its share of the batch's live lots, and Examine to the lots past it: those
+ * whose Match has settled.
  */
 function stageFraction(stage: Stage, counts: StageCounts, lots: number, match?: StageMatch) {
   if (lots === 0) {
@@ -480,8 +462,6 @@ export function processingSegments(
   counts: BatchCounts | undefined,
   paused: boolean,
   sessions: readonly Session[] = [],
-  /** An uncounted batch the header lists as going through Match. */
-  matchBatch = false,
 ): StageStep[] {
   // Each step reads as its job does: parked as queued, an unresumable interruption as failed.
   const retained = items.flatMap((item) =>
@@ -501,7 +481,7 @@ export function processingSegments(
     items.flatMap((item) => (item.kind === 'processing' ? [item.attempt_id] : [])),
   )
   const unlisted = sessions.filter((session) => session.current && !listed.has(session.attempt_id))
-  return batchStages(counts, matchBatch).map((stage) => {
+  return PLANNED.map((stage) => {
     const states: RetainedState[] = [
       ...retained
         .filter((own) => 'stage' in own && stageOf(own.stage) === stage)
@@ -591,7 +571,6 @@ export function withoutFailures(counts: BatchCounts): BatchCounts {
       examine: set('examine'),
       research: set('research'),
       images: set('images'),
-      inventory: set('inventory'),
     },
   }
 }
@@ -684,25 +663,9 @@ export function stageStatus(stage: Stage, sessions: readonly Session[], shown?: 
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0]
 }
 
-/**
- * What a stage waits on before it can start, or undefined when the counts can't say. Batch totals
- * can't tell which lot a queued Inventory job is for, so Inventory waits on Research and Images
- * only while one of them has no ready lot at all.
- */
+/** What a stage waits on before it can start, or undefined when the counts can't say. */
 function waitsOn(stage: Stage, counts: BatchCounts | undefined) {
-  if (stage === 'examine' || !counts) {
-    return undefined
-  }
-  if (counts.lots === 0) {
-    return 'Starts when Examine forms lots'
-  }
-  const noLotPastBoth =
-    counts.steps.research.ready_lots === 0 || counts.steps.images.ready_lots === 0
-  if (stage === 'inventory' && noLotPastBoth) {
-    return 'Starts when Research and Images finish a lot'
-  }
-
-  return undefined
+  return stage !== 'examine' && counts?.lots === 0 ? 'Starts when Examine forms lots' : undefined
 }
 
 /** Match's reason for a row whose cause is Match's, else undefined. */

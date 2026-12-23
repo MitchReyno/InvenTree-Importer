@@ -63,7 +63,7 @@ const origin: CaptureOrigin = {
  * Every batch here: created with its note, then the defaults set. The server's stock target is an
  * owned fake: without its binding, marking a lot reviewed is refused (`checkedSelection` in
  * `review/selection.service.ts`). Its agent profile seals `/6` session inputs
- * (`configuredInputVersion` in `processing/stage-policy.service.ts`), so no batch has a Match step,
+ * (`configuredInputVersion` in `processing/stage-policy.service.ts`), so its reads carry no Match work,
  * and no batch has a photo, so none gets an Examine lead (`selectExamineCandidates` in
  * `processing/attempts/attempt-state.repository.ts`).
  */

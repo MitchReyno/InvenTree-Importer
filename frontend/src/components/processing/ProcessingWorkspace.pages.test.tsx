@@ -106,7 +106,7 @@ test('a job with a session opens its timeline and chat in a drawer', async () =>
 
   // The drawer reads its own session, pinned once a fresh read gives its attempt.
   await waitFor(() => expect(history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId))
-  // Every session drawer answers its questions in place, not only Inventory's.
+  // Every session drawer answers its questions in place.
   expect(
     await within(drawer).findByRole('form', {
       name: 'Session question: How many are in Packet A?',
@@ -116,11 +116,11 @@ test('a job with a session opens its timeline and chat in a drawer', async () =>
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
-test('the Inventory drawer answers its open question through the question path', async () => {
+test('the Research drawer answers its open question through the question path', async () => {
   const user = userEvent.setup()
-  const inventoryJob = {
+  const researchJob = {
     ...snapshot.jobs[0],
-    stage: 'inventory' as const,
+    stage: 'research' as const,
     session_state: 'waiting_input' as const,
     questions: [
       {
@@ -139,14 +139,14 @@ test('the Inventory drawer answers its open question through the question path',
       },
     ],
   }
-  const asked: ProcessingSnapshotDto = { ...snapshot, jobs: [inventoryJob] }
+  const asked: ProcessingSnapshotDto = { ...snapshot, jobs: [researchJob] }
   const answered: ProcessingSnapshotDto = {
     ...asked,
     capture_revision: '9',
     jobs: [
       {
-        ...inventoryJob,
-        questions: [{ ...inventoryJob.questions[0], state: 'answered' as const }],
+        ...researchJob,
+        questions: [{ ...researchJob.questions[0], state: 'answered' as const }],
       },
     ],
   }
@@ -158,13 +158,13 @@ test('the Inventory drawer answers its open question through the question path',
     history: vi.fn().mockResolvedValue(waitingHistory()),
     chat: vi.fn(),
   } as ProcessingClient
-  mountView(client, 'inventory', jobId)
-  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  mountView(client, 'research', jobId)
+  const drawer = await screen.findByRole('dialog', { name: 'Research · Packet A' })
   const form = await within(drawer).findByRole('form', {
     name: 'Session question: Is Packet A already in InvenTree?',
   })
   expect(form).toHaveTextContent('Is Packet A already in InvenTree?')
-  expect(within(drawer).getByRole('textbox', { name: 'Message Inventory' })).toBeVisible()
+  expect(within(drawer).getByRole('textbox', { name: 'Message Research' })).toBeVisible()
   // No Agents read lists this session; the header comes from its own history, above the question.
   const header = within(drawer).getByRole('region', { name: 'Session details' })
   expect(header).toHaveTextContent('Claude Opus 5.5 · agent VM · web on')
@@ -401,7 +401,7 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
 })
 
-test('Examine marks a lot with a field question, read only for a batch whose pipeline has them', async () => {
+test('Examine marks a lot with a field question', async () => {
   const quiet: ProcessingSnapshotDto = {
     ...snapshot,
     jobs: snapshot.jobs.map((job) => ({ ...job, questions: [] })),
@@ -412,12 +412,11 @@ test('Examine marks a lot with a field question, read only for a batch whose pip
     questions: [{ lot_id: subjectId, field: 'quantity' }],
   })
 
-  const client = (read: ProcessingSnapshotDto) =>
-    ({
-      ...clientFixture(),
-      read: vi.fn().mockResolvedValue(read),
-      fieldQuestions,
-    }) as unknown as ProcessingClient
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(quiet),
+    fieldQuestions,
+  } as unknown as ProcessingClient
 
   // A lot formed from an observation, so the step lists it.
   const formedBatch = {
@@ -425,27 +424,18 @@ test('Examine marks a lot with a field question, read only for a batch whose pip
     lots: batch.lots.map((lot) => ({ ...lot, evidence_observation_ids: [questionId] })),
   }
 
-  const show = (read: ProcessingSnapshotDto) =>
-    render(
-      <ServerStateProvider scope={scope} client={createServerQueryClient()}>
-        <ProcessingWorkspace
-          batch={formedBatch}
-          client={client(read)}
-          view="examine"
-          navigate={vi.fn()}
-          onDirtyChange={vi.fn()}
-          onSaved={vi.fn().mockResolvedValue(undefined)}
-        />
-      </ServerStateProvider>,
-    )
-
-  show(quiet)
-  const earlier = within(await screen.findByRole('region', { name: 'Lots formed' }))
-  expect(within(earlier.getByLabelText('Lot Packet A')).getByText('Stable')).toBeVisible()
-  expect(fieldQuestions).not.toHaveBeenCalled()
-  cleanup()
-
-  show({ ...quiet, pipeline: 'match' })
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ProcessingWorkspace
+        batch={formedBatch}
+        client={client}
+        view="examine"
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
   const formed = within(await screen.findByRole('region', { name: 'Lots formed' }))
   expect(await within(formed.getByLabelText('Lot Packet A')).findByText('Question')).toBeVisible()
   expect(fieldQuestions).toHaveBeenCalledWith(batchId)

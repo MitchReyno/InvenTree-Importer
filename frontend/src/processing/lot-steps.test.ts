@@ -36,7 +36,7 @@ function lot(lotId: string, label: string, partId: string | null = null): Lot {
 const lots = [lot(resistors, 'Resistors'), lot(diodes, 'GE S2CN1 diodes', part)]
 
 describe('lotSteps', () => {
-  it('gives each lot its Research, Images and Inventory state, Not started without a job', () => {
+  it('gives each lot its Research and Images state, Not started without a job', () => {
     const rows = lotSteps(
       [
         job(1, null, 'examine', 'ready'),
@@ -50,7 +50,7 @@ describe('lotSteps', () => {
     const resistorSteps = rows[1].steps
     expect(resistorSteps.research).toMatchObject({ state: 'done', job: { id: id(2) } })
     expect(resistorSteps.images.state).toBe('working')
-    expect(resistorSteps.inventory).toEqual({
+    expect(rows[0].steps.images).toEqual({
       state: 'not_started',
       job: null,
       partId: null,
@@ -152,7 +152,7 @@ describe('stepSummary', () => {
   })
 
   it('says when a step has no work yet', () => {
-    expect(stepSummary('inventory', lotSteps([], lots), [])).toEqual({
+    expect(stepSummary('images', lotSteps([], lots), [])).toEqual({
       text: 'No work yet',
       state: 'not_started',
     })

@@ -552,7 +552,6 @@ intake-server/src/operations/deployment-provision.service.ts integration-test
 intake-server/src/operations/deployment-provision.service.ts unit-test
 intake-server/src/operations/designate.service.ts integration-test
 intake-server/src/operations/designations.repository.ts integration-test
-intake-server/src/operations/effects-activation.service.ts integration-test
 intake-server/src/operations/grants.ts integration-test
 intake-server/src/operations/history-identity.repository.ts integration-test
 intake-server/src/operations/main.ts unit-test
