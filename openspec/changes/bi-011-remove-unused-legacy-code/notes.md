@@ -494,7 +494,7 @@ Counts and outcomes per round are on the PR.
 
 - **Requests the guest couldn't read (rounds 1 to 3).** The proxy passed on the provider's raw text, so a batch or a byte order mark was unreadable to `evidenceRequest` but not to the tool server, and its image skipped every check. The proxy now forwards only the message `singleMessage` parsed with `strictJson`. This predates the change.
 - **Rendition metadata (round 1).** Staging now checks `delivered` against its contract schema, as the delta asks.
-- **Scale of zero (round 6).** That check would have refused a source so long that its scale rounded to zero; `deliveredScale` keeps it positive.
+- **Scale of zero (rounds 6 and 7).** That check would have refused a source so long that its scale rounded to zero; `deliveredScale` gives such a source its exact ratio.
 - **Records (rounds 3 to 6).** What asks for each outdated-lane refusal is stated once, in design D5.
 - **Filed, all older than this change:** #1202, #1203 and #1207.
 - **Not verified:** what the pinned Claude Code and Codex clients send on the wire.
@@ -502,7 +502,7 @@ Counts and outcomes per round are on the PR.
 ### PR-C impact checks
 
 - **Request path.** `startMcpProxy` has one production caller, `native-turn.ts`. `singleMessage` has one caller, the proxy. API-key turns still run `safeToolRequest` on the original text first.
-- **Delivered image.** `isSessionDeliveredImage` has one production reader, `stageEvidence`. `deliveredScale` has one caller, `boundedImage`, whose scale is read by `fetchEvidenceImage` and one image tool reply. Both accept the new minimum.
+- **Delivered image.** `isSessionDeliveredImage` has one production reader, `stageEvidence`. `deliveredScale` has one caller, `boundedImage`, whose scale is read by `fetchEvidenceImage` and one image tool reply. Both accept an unrounded ratio.
 - **Unread shapes.** Nine malformed evidence calls were sent to the installed MCP server; none that `evidenceRequest` skips returned an image.
 - **Fixtures.** The shared VM tests were searched for made-up evidence identifiers and missing `delivered`.
 

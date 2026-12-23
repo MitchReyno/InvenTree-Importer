@@ -9,9 +9,9 @@ describe('delivered-scale', () => {
     assert.strictEqual(deliveredScale(768, 768), 1)
   })
 
-  test('a source too long for four decimals still gets a scale the contract accepts', () => {
+  test('a source too long for four decimals gets its exact scale, which the contract accepts', () => {
     const scale = deliveredScale(768, 16_000_000)
-    assert.strictEqual(scale, 0.0001)
+    assert.strictEqual(scale, 0.000048)
     const delivered = {
       page: 1,
       width: 768,
