@@ -1,6 +1,6 @@
 # Known issues
 
-**Purpose** — Track defects in merged behaviour from discovery through closure.
+**Purpose** — Track defects and small pieces of technical debt in merged code from discovery through closure.
 
 **Include** — How to check for duplicates, set issue type, priority and effort, link related work and keep code markers in sync.
 
@@ -25,7 +25,7 @@ gh issue list --label known-issue --state open --limit 200
 
 ## Fields
 
-The title is the defect in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list.
+The title is the problem in one line. The body is one heading per section, the same sections the issue form asks for. Do not write those sections as a bullet list.
 The Priority field is required. CI rejects a known issue whose Priority is missing or not one of the four values, and one that still carries a `priority:` label.
 
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
@@ -63,11 +63,11 @@ An unset Effort means "not sized yet". A guess is worse than a blank, because th
 
 ## Filing an issue
 
-File one when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
+File one when the problem exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
 
-1. Search before filing. Look through open and closed issues, not only the open `known-issue` list, using the distinctive words of the defect.
-   A closed issue still counts: comment on it, or reopen it when the defect is still present, instead of creating another number.
-   File a new issue only when none of the matches is this defect.
+1. Search before filing. Look through open and closed issues, not only the open `known-issue` list, using the distinctive words of the problem.
+   A closed issue still counts: comment on it, or reopen it when the problem is still present, instead of creating another number.
+   File a new issue only when none of the matches is this problem.
 
    ```sh
    gh issue list --state all --search "reap deadline" --limit 20
@@ -137,7 +137,7 @@ File one when the defect exists in the branch you will merge into, or arrives wi
    Effort uses the same call with the Effort field and one of its options (XS, S, M, L or XL). A date field takes `dateValue` (`YYYY-MM-DD`) instead of `singleSelectOptionId`.
 
 4. Link the issues that belong together. A relationship is for an overlap: neither issue is part of the other, and neither has to be finished first.
-   A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a defect that has several, and not for a cross-reference.
+   A blocked-by link is for a real dependency. A sub-issue is for a part of a larger issue, such as one site of a problem that has several, and not for a cross-reference.
    `--parent` and `--blocked-by` on `gh issue create` set those at filing. For issues that already exist, `issueId` on `addSubIssue` is the parent:
 
    ```sh
@@ -151,9 +151,9 @@ File one when the defect exists in the branch you will merge into, or arrives wi
 
    `addRelatesTo` takes `issueId` and `relatedIssueId`. `addBlockedBy` takes `issueId` for the blocked issue and `blockingIssueId` for the one that blocks it.
 
-5. Mark a defect that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
+5. Mark a problem that sits at one code site with `TODO(#n): <what is wrong here>`, using the new issue's number, and list `#n` in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
-GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same defect; the search in step 1 is what keeps the list to one issue each.
+GitHub's issue number is the id. There is no local claim file and no per-checkout counter. Two people can still describe the same problem; the search in step 1 is what keeps the list to one issue each.
 
 ## Starting a fix
 
