@@ -80,7 +80,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
   It is enforced and does not scale with the run's speed, so a feature test that waits on real time fails CI rather than slowing the suite.
   An `allow.json` entry exempts every test in its file, as it does a file budget.
 - A slow runner raises every file's time together, so the frontend's and the intake server's file budgets scale with the run's speed: the median time of the package's files that take at least 50 ms, over that median in a reference CI run (`runSpeed` in `budgets.json`), never below 1, and only with at least 20 such files.
-  Only unit files count towards the intake server's, so its slower tiers cannot loosen a budget. The other Node packages' budgets do not scale. Elapsed gates do not scale either, so a slowdown across an enforced run still fails its gate; the component and feature gates report only.
+  Only unit files count towards the intake server's, so its slower tiers cannot loosen a budget. The other Node packages' budgets do not scale. Elapsed gates do not scale either. A slowdown across most files raises the factor and passes, until it takes an enforced run past its gate; the component and feature gates report only.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
 
 ## Run profiles and the test kit

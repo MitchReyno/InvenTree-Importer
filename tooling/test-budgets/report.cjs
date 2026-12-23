@@ -180,7 +180,8 @@ function allowedFor(allow, file) {
  * Where `kinds` names a package's kinds, only those files count, so its other tiers' timings
  * cannot loosen a budget.
  * File budgets scale by it, so a slow runner does not fail files that are slow only because the
- * whole run is; elapsed gates do not, so a slowdown across every file still fails its gate.
+ * whole run is. It cannot tell a slow runner from a change that slows most files: elapsed gates do
+ * not scale, and catch that only once a run passes its gate.
  */
 function runSpeedFactors(files, runSpeed = {}) {
   const references = runSpeed.referenceMedianSeconds ?? {}
