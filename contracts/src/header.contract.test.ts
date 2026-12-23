@@ -14,7 +14,6 @@ const work = {
   paused_truncated: false,
   work_truncated: false,
   sessions_truncated: false,
-  lane_occupied: false,
 }
 
 test('bounded header contracts refuse private session fields and unknown coverage', () => {
@@ -47,6 +46,24 @@ test('bounded header contracts refuse private session fields and unknown coverag
   )
   assert.throws(() => validate('HeaderWork', { ...work, sessions_truncated: undefined }))
   assert.throws(() => validate('HeaderWorkQuery', { batch_id: id, target: 'browser-selected' }))
+})
+
+test('a held slot is a session fact: neither the read nor a job carries a lane flag', () => {
+  const job = {
+    kind: 'processing',
+    id,
+    batch_id: id,
+    attempt_id: id,
+    stage: 'research',
+    state: 'running',
+    input_current: true,
+    blocked_code: null,
+    steps: [{ stage: 'research', state: 'running' }],
+    steps_complete: false,
+  }
+  validate('HeaderWork', { ...work, work: [job] })
+  assert.throws(() => validate('HeaderWork', { ...work, lane_occupied: false }))
+  assert.throws(() => validate('HeaderWork', { ...work, work: [{ ...job, occupies_lane: false }] }))
 })
 
 test('generated header client uses scoped read routes and validated response contracts', async () => {

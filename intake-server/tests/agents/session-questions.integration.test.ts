@@ -705,7 +705,6 @@ describe('session-questions', () => {
       // An answer of one value and no steps fails the answer contract, before the question is read.
       const oneValue = await fixture.http(path, {
         ...base,
-        schema_version: 'bench-intake-answer/1',
         value: { kind: 'clarification', text: 'Same.' },
       })
       assert.deepEqual(

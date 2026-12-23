@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import styled from 'styled-components'
 import {
   AGENT_SESSION_FILTERS,
@@ -57,8 +57,6 @@ type Props = {
     /** Pauses or resumes every batch's sessions at once. */
     pauseAll?: (paused: boolean) => Promise<unknown>
   }
-  /** Optional legacy fallback when a caller supplies session pages without display data. */
-  batches?: (batchId: string) => Promise<BatchNames>
 }
 
 function renderDefaultProvider(settings: {
@@ -150,7 +148,7 @@ function shownBatches(list: AgentSessionListDto, rows: readonly AgentSessionDto[
 }
 
 /** Every agent session in scope, one row per session, grouped by batch, opening on what needs attention. */
-export function AgentSessions({ client, batches }: Props) {
+export function AgentSessions({ client }: Props) {
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const poll = useRetainedPollInterval()
@@ -178,31 +176,13 @@ export function AgentSessions({ client, batches }: Props) {
   // Pause and Resume send no revision, so they wait for a read started after the last live hint.
   const pauseReason = fresh.settledAfterHint ? undefined : (fresh.reason ?? 'Updating…')
   const groups = selected ? shownBatches(selected, rows) : []
-  const embeddedNames = new Map<string, BatchNames>()
+  const names = new Map<string, BatchNames>()
   for (const batch of groups) {
     const batchRows = rows.filter((row) => row.batch_id === batch.batch_id)
     const derived = displayNamesFromPage(batch, batchRows)
     if (derived) {
-      embeddedNames.set(batch.batch_id, derived)
+      names.set(batch.batch_id, derived)
     }
-  }
-  const missingNameGroups = batches
-    ? groups.filter((batch) => !embeddedNames.has(batch.batch_id))
-    : []
-  const names = useQueries({
-    queries: missingNameGroups.map((batch) => ({
-      queryKey: serverQueryKey(scope, 'agent-batch-names', batch.batch_id),
-      queryFn: () => batches!(batch.batch_id),
-    })),
-  })
-
-  const nameOf = (batchId: string) => {
-    const embedded = embeddedNames.get(batchId)
-    if (embedded) {
-      return embedded
-    }
-    const index = missingNameGroups.findIndex((batch) => batch.batch_id === batchId)
-    return index >= 0 ? names[index]?.data : undefined
   }
 
   const limit = settings.data?.session_concurrency
@@ -311,7 +291,7 @@ export function AgentSessions({ client, batches }: Props) {
               </FieldNote>
             )}
             {groups.map((batch) => {
-              const batchNames = nameOf(batch.batch_id)
+              const batchNames = names.get(batch.batch_id)
               const title = batchNames?.title ?? 'Batch'
               const processing = (
                 <a href={batchHref(batch.batch_id, { tab: 'processing', step: 'overview' })}>

@@ -160,7 +160,7 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       assertHeaderScope(result, scope)
       return result
     }),
-    // Live hints cover in-scope work; the timed read verifies the rest of lane occupancy.
+    // Live hints cover this work; the timed read keeps it, and slot occupancy, current without one.
     refetchInterval: poll === false ? OCCUPANCY_VERIFY_MS : poll,
   })
   const [confirmed, setConfirmed] = useState<{ value: InventoryCredentialDto; at: number }>()

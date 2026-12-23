@@ -17,7 +17,6 @@ import {
   jobState,
   processingSegments,
   segmentSteps,
-  slotHeld,
   workState,
   type BatchCounts,
   type RetainedState,
@@ -124,8 +123,7 @@ export function ActivityPopover({
     !work.length &&
     !sessions.length &&
     !data.work_truncated &&
-    !data.sessions_truncated &&
-    !data.lane_occupied
+    !data.sessions_truncated
 
   return (
     <>
@@ -172,11 +170,6 @@ export function ActivityPopover({
         ))}
       {idle && <Note>No agents working</Note>}
       {nothingListed && <Note>No active work listed</Note>}
-      {data?.lane_occupied && !sessions.some((session) => session.occupies_lane) && (
-        <Note>
-          Processing lane occupied; session details are not available in this authorized projection.
-        </Note>
-      )}
       <Footer>
         <Small>
           Last work read: {data ? <EventTime at={data.observed_at} /> : 'Not yet observed'}
@@ -248,15 +241,9 @@ function ProcessingJob({
   }
   // The open batch's pill is its most pressing active row, with none when no row is active.
   const pill = view ? view.pill : state
-  // A slot held by a job that stopped working says so beside Working; a counted open batch's pill
-  // is its rows', which a slot from another read can't explain.
-  const held =
-    !view && !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
   let detail: string | undefined
   if (pill === 'waiting_for_you' && questions > 0) {
     detail = String(questions)
-  } else if (pill === 'working' && held) {
-    detail = 'slot held'
   }
 
   return (
@@ -311,10 +298,6 @@ function ProcessingJob({
             job.kind === 'processing' && (
               <p key={job.id}>
                 {job.stage} · {WORK_STATE[jobState(job)].word} ·{' '}
-                {job.occupies_lane
-                  ? 'Physical lane occupied'
-                  : 'No physical occupancy reported for this attempt'}{' '}
-                ·{' '}
                 {job.input_current === null
                   ? 'Input currency unknown'
                   : job.input_current

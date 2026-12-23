@@ -40,7 +40,6 @@ const KEPT_TABLES = [
   'public.agent_model_catalog',
   'public.agent_vm_model_catalog',
   'public.agent_token_check',
-  'public.agent_vm_drain_fence',
   'public.batch_defaults',
   'public.deployment_designation',
   'public.executor_deployment',
