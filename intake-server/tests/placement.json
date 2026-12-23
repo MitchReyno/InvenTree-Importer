@@ -178,6 +178,11 @@
     "why": "real-VM smoke cases for admission retries and the startup gate, run by the deployment smoke script"
   },
   {
+    "file": "tests/agents/shared-vm-ask-resume.functional.test.ts",
+    "reason": "vm-mounted",
+    "why": "real-VM smoke cases for a question asked in one turn and answered before the next, run by the deployment smoke script"
+  },
+  {
     "file": "tests/agents/shared-vm-cancellation.functional.test.ts",
     "reason": "vm-mounted",
     "why": "runs a turn through startSessionBridge on the VM and asserts a cancelled worker is removed while its sibling stays"

@@ -17,6 +17,7 @@ case $lifecycle in
   gate-cancel) target=controlled-provider deadline=420 mode_deadline=900 ;;
   greeting-cancel) target=controlled-greeting deadline=420 mode_deadline=600 ;;
   raw-output) target=controlled-provider deadline=600 mode_deadline=1500 ;;
+  ask-resume) target=controlled-provider deadline=600 mode_deadline=900 ;;
   *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
 esac
 if [[ -n $target && -n "$app_image" ]]; then
@@ -384,6 +385,11 @@ scenarios() {
       start_relay 2
       INTAKE_TEST_VM_RAW_OUTPUT_PROVIDER=codex INTAKE_TEST_VM_CONTROL=0 watched raw-output-codex test_file tests/agents/shared-vm-raw-output-vm.functional.test.ts
       passed raw-output-codex normal "$codex_case"
+      ;;
+    ask-resume)
+      start_relay 2
+      INTAKE_TEST_VM_CONTROL=0 watched ask-resume test_file tests/agents/shared-vm-ask-resume.functional.test.ts
+      passed ask-resume normal 'a VM turn asks, and the next resumes its provider session with the answer' 'a provider that exits mid-turn is journaled and reported failed'
       ;;
     greeting-cancel)
       start_relay 8

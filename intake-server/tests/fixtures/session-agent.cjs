@@ -424,9 +424,15 @@ async function work(waitForDelivery, opening) {
     const answer = (read.items ?? []).find((item) => item.kind === 'answer')
     if (answer) {
       log({ event: 'answer', payload: answer.payload })
-      await callTool('read_inbox', { after_seq: read.items.at(-1).seq })
+      // A lot group acknowledges by the token its last read gave, any other session by sequence.
+      await callTool('read_inbox', {
+        after_seq: read.items.at(-1).seq,
+        ...(read.read_token ? { read_token: read.read_token } : {}),
+      })
     } else {
-      const asked = await callTool('ask', steppedQuestion(JSON.parse(opening).subject_id))
+      // A stage session's opening is a brief that names no subject, so its test gives one.
+      const subject = settings.subjectId ?? JSON.parse(opening).subject_id
+      const asked = await callTool('ask', steppedQuestion(subject))
       log({ event: 'asked', ok: asked?.ok, id: asked?.id, error: asked?.error })
     }
   }

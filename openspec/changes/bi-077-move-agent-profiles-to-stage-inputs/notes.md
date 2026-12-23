@@ -284,6 +284,44 @@ The three D5 rules held. 2 blocking and 2 non-blocking findings, each checked ag
 
 **Adversarial pass (2026-12-22 14:19 UTC).** Tried rule 1 with a batched POST of two image fetches and one text call: two attempts on one `finish`; with the client closing before `finish`: none. Tried the restored durability against a restart between commit and acknowledgement: the release is persisted, so it survives and the citation follows rule 3. Tried BI-079 PR-A landing before PR-B: PR-B's D5b edit follows the moved helper, and its release helper sits in `server.ts`, which PR-A does not move.
 
+## PR-C: derivation (task 4.0)
+
+### 2026-12-23T19:03:14+11:00: VM runs, registers and fixtures
+
+Read from `smoke.sh`, `check-journals.sh`, the keeper, `runner.Dockerfile`, `qualification.md` and `credentials.md`. No stop condition applies.
+
+| Run | Target | Relays now | After PR-C | Journals |
+| --- | --- | --- | --- | --- |
+| O1, default mode | `controlled-provider` | One flagless general relay, one plain key relay per provider | The two key relays only | `sessions` 2 goes; one per key route stays |
+| O2, `controlled` | `controlled-lifecycle` | Two Claude subscription relays with tools | Unchanged; the first now starts in this branch only | None: it exits before the check |
+| O3, scenario modes | Each mode's own | Claude subscription with tools; `raw-output` also Codex | Unchanged, plus `ask-resume` on `controlled-provider` | None |
+| L1 to L3 | `personal` | Subscription relays | Unchanged | None |
+
+- **Launch check:** O1 loses its synthetic guests. Each key turn still starts `bench-turn-<run>` and its `-egress`, because the mode seeds key versions.
+- **#478:** the guard records a launch when it is a tool turn or its route ends in `-key`. Once the general relay goes, that is every default-mode guest, so `run_guests` covers them all and PR-C can say `Fixes #478`.
+- **Moved file `tests/agents/session-worker.functional.test.ts`** is named by `tests/placement.json`, `KEPT_ON_NODE_TEST`, `test:functional:mounted`, `smoke.sh` and `tooling/test-obligations/register.json` three times: the `session-worker-main.ts` entry point, and the second server test of flows 2 and 29 (counted from 0).
+- **Fixture owners:** `e2e-server.ts` belongs to `pnpm db:intake e2e` (`e2e/playwright.config.ts`), `media-browser.ts` to `run-media-pg.cjs '' browser`, `manual-browser.ts` to `preview:manual` and `part-attachment-browser.ts` to `preview:attachments`.
+
+### 2026-12-23T19:03:14+11:00: The refusal alone
+
+`processingConfig` refuses `bridge`, and `main.ts` calls it before opening a database. Nothing else changed.
+
+- `pnpm typecheck`, `pnpm test:tooling` and the policy tests pass, as do all 27 integration files the search finds.
+- One unit test fails because of it: `tests/agents/stage-profile-admission.test.ts` seals `/6` through the environment. It moves to a config object, as design D6 keeps for tests.
+- Four frontend component tests and one `blob-store` test failed under load. All pass alone.
+- **Departure:** the functional files the search finds were not run. Mitch's rule is that functional tests run in CI only, so CI's functional jobs give their result. By reading, those that set `bridge` in a child's environment are `session-worker`, `stage-briefs`, `stage-replacement` and the callers of `manual-process.ts`.
+
+### 2026-12-23T19:16:12+11:00: The ask-resume mode (tasks 4.1 and 4.2), written and not yet run
+
+The test, its registers, the `ask-resume` smoke mode and the fake's additions are written. Neither has run on a VM, so neither task is ticked and no removal has started.
+
+- **What the fake needed:** `ask-steps` read its subject from the opening's JSON, which a stage brief does not carry, so the test gives `settings.subjectId`. It acknowledged by `after_seq` alone, which a lot group ignores, so it now returns the `read_token` its last read gave. `crash` needed nothing.
+- **Steering:** the test gives the turn no message to deliver, so no steer is ever sent and the fake needs no steer refusal. Only `read_inbox` can bring the answer.
+- **A crash on the VM reads `failed`, not `interrupted`:** the guest reports `agent_turn_failed`, while a host turn reports `agent_process_failed`, which the runner treats as resumable. The test expects `failed`, as design D6 does.
+- **The refusal's code:** `main.ts` printed the general `web_startup_refused` for it. It now prints `unsupported_synthetic_route`; its entry-point test belongs to task 4.3.
+
+**Adversarial pass.** An answer delivered by a steer would pass without `read_inbox`: no delivery is offered. A second conversation would pass if only the final state were read: the test compares the provider session before and after, and the ID the CLI resumed. An unacknowledged answer would pass on the CLI's word: the group's pending count is read from the database, before and after. A CLI that never started would also end `failed`: the test requires its first tool call to have succeeded.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
