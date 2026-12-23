@@ -8,11 +8,11 @@ import { testId } from '@invimport/contracts/testing'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { rawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import { Frames } from '#/agents/shared-vm/frames.ts'
 import type { TurnCredential } from '#/agents/shared-vm/lane-binding.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { clock } from '#/time/clock.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { lotInput } from '#test/support/fake-lot-work.ts'
 import type { nativeTurn } from './native-turn.ts'
@@ -210,7 +210,8 @@ describe('worker-turn', () => {
           provider: 'claude',
           finalize: async (_stop, cutoff) => {
             taken.finalized += 1
-            assert.isAbove(cutoff, rawOutputCutoff(0))
+            const left = cutoff - clock.now()
+            assert.isTrue(left > 0 && left <= 60_000, 'the time its supervisor gave')
             return CAPTURE
           },
         })

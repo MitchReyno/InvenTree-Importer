@@ -314,7 +314,7 @@ describe('raw-output frames', () => {
       assert.strictEqual(system(parts), NOT_INSPECTED)
     })
 
-    test('no text is kept without the budget for all of its work', () => {
+    test('a frame whose first or last work is over the budget keeps only its size', () => {
       const frame = claudeMessage('user', { type: 'tool_result', content: '{"a":1}' })
       let charges = 0
       assert.notStrictEqual(

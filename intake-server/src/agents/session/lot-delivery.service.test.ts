@@ -198,8 +198,8 @@ async function world() {
   }
   const lineages = () => deliveryLineages(client, group, true)
   const lots = new Map(LOTS.map(({ job, lot }) => [job, lot]))
-  const readInbox = async (token?: string) =>
-    readGroupInbox(client, group, await lineages(), lots, token, KEY)
+  const readInbox = async (token?: string, held = lots) =>
+    readGroupInbox(client, group, await lineages(), held, token, KEY)
   const cursorOf = (lineage: string) =>
     String(fake.find('agent_session_cursor', { session_lineage_id: lineage })[0]?.acked_seq ?? 0)
   return {
@@ -432,6 +432,18 @@ describe('lot-delivery.service', () => {
         [later],
       )
       assert.deepEqual([FIRST.job, THIRD.job].map(cursorOf), ['1', '1'])
+    })
+
+    test('says what an acknowledgement changed, though its last lot has left', async () => {
+      const { add, cursorOf, readInbox } = await world()
+      add(FIRST.job)
+      add(THIRD.job)
+      const { readToken } = await readInbox()
+
+      const { acknowledged } = await readInbox(readToken, new Map([[FIRST.job, FIRST.lot]]))
+
+      assert.strictEqual(acknowledged, 'cursor')
+      assert.deepEqual([FIRST.job, THIRD.job].map(cursorOf), ['1', '0'])
     })
 
     test('stops at twenty items, and leaves the rest for the next', async () => {

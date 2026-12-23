@@ -52,7 +52,7 @@ function world(t: TestHooks, { versioned = false } = {}) {
   }
   const seen = { reads: 0, polls: 0 }
   const reader: CatalogReader = {
-    readIn: 'host',
+    readIn: versioned ? 'vm' : 'host',
     source: 'cli',
     fenced: true,
     read: (signal) => {
@@ -204,6 +204,7 @@ describe('model-catalog worker.service', () => {
     test('changes nothing while the guest does not answer, or has none', async (t) => {
       const { logged, round, row, seen, state, time } = world(t)
       await round()
+      const polls = seen.polls
       for (const poll of [
         async () => null,
         async () => {
@@ -215,6 +216,7 @@ describe('model-catalog worker.service', () => {
         await round()
       }
 
+      assert.strictEqual(seen.polls, polls + 2)
       assert.strictEqual(seen.reads, 1)
       assert.deepInclude(await row(), { staleSignIn: false, failure: null })
       assert.deepEqual(logged(), [])

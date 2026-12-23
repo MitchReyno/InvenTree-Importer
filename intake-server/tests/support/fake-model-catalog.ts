@@ -104,12 +104,15 @@ export function fakeModelCatalog(now: () => Date) {
     {
       match: 'INSERT INTO agent_vm_model_catalog AS c',
       reply: (values) => {
+        const known = versions.length
         const row = versionOf(values)
+        // Only a row that was there already moves its sequence on.
+        const later = versions.length === known ? 1 : 0
         return [
           Object.assign(row, {
             reading_since: values[3],
             refresh_requested_at: null,
-            read_seq: step(row.read_seq, 1),
+            read_seq: step(row.read_seq, later),
           }),
         ]
       },

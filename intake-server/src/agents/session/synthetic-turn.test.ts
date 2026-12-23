@@ -225,10 +225,15 @@ describe('synthetic-turn', () => {
         return proposal()
       }
 
-      assert.deepInclude(await identify('MPN=LM358N MAKER=Texas_Instruments ALIAS=H-12'), {
+      const resolved = await identify('MPN=LM358N MAKER=Texas_Instruments ALIAS=H-12')
+      assert.deepInclude(resolved, {
         resolution: 'resolved',
         mpn: 'LM358N',
         manufacturer: 'Texas Instruments',
+      })
+      assert.deepNestedInclude(resolved, {
+        'aliases[0].value': 'H-12',
+        'aliases[0].kind': 'house_number',
       })
       const bare = await identify('MPN=LM358N')
       assert.notProperty(bare, 'manufacturer')
@@ -353,6 +358,16 @@ describe('synthetic-turn', () => {
         jobId: testId('2', index + 1),
         manifest: manifest({ lot: lotId, photo: true }),
       })) as unknown as NonNullable<SessionDriverContext['lots']>
+    /** The tools of a group's session, whose every read gives a token to acknowledge it with. */
+    const groupTools = (replies: Parameters<typeof tools>[0] = {}, inbox: Items = []) =>
+      tools({
+        read_inbox: ({ read_token }) => ({
+          ok: true,
+          items: read_token ? [] : inbox,
+          read_token: 'token',
+        }),
+        ...replies,
+      })
     const group = (call: ReturnType<typeof tools>['call'], resume?: string) =>
       turn(manifest(), call, { lots: lots(), resume })
     const proposals = (given: ReturnType<typeof tools>['given']) =>
@@ -440,9 +455,11 @@ describe('synthetic-turn', () => {
         kind: 'revision',
         payload: { changes: [{ kind: 'lot_left', lot_id: LOT, why: 'released' }] },
       }
-      const { call, given } = tools({}, [left])
+      const { call, given } = groupTools({}, [left])
 
       await group(call)
+
+      assert.deepEqual(given('read_inbox').at(-1), { after_seq: '0', read_token: 'token' })
 
       assert.deepEqual(
         proposals(given).map(({ subject_id }) => subject_id),
@@ -453,7 +470,7 @@ describe('synthetic-turn', () => {
     test('a lot now held, or gone since the read, is passed over; other refusals fail', async () => {
       const refuse = (error: string, scope: SyntheticResult) => {
         let published = false
-        return tools({
+        return groupTools({
           propose: ({ proposal }) => {
             published = true
             return (proposal as { subject_id: string }).subject_id === LOT
@@ -487,7 +504,7 @@ describe('synthetic-turn', () => {
     })
 
     test('a later turn says so, and asks nothing', async () => {
-      const { call, given, names } = tools()
+      const { call, given, names } = groupTools()
 
       await group(call, 'provider-1')
 
