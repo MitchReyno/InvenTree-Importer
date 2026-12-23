@@ -105,7 +105,7 @@ test('the plan empties batches and the rows linked to them', () => {
 })
 
 test('the actor lane is wiped while its row can name an attempt, and left alone once it cannot', () => {
-  // Migration 0087 drops the lane's attempt, and may refuse until this wipe has run at 0086.
+  // Migration 0088 drops the lane's attempt, and may refuse until this wipe has run before it.
   const before = sampleCatalog()
   before.tables.push(table('public', 'processing_lane'))
   before.foreignKeys.push(foreignKey('public', 'processing_lane', 'public', 'operator'))

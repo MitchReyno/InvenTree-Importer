@@ -109,7 +109,7 @@ A worker that loses that connection while running, for example to an idle discon
 Reads still hide records past 14 days, but their rows stay in the database until a restarted worker's sweep deletes them, so restart the session worker after that event.
 Archives keep the table without its rows.
 
-Migration `0087` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
+Migration `0088` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
 Apply it, then refresh the API, coordinator and agent writer roles' grants the way they were provisioned, before starting the new build. Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)` on the API role; the other two lose their access to it.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.

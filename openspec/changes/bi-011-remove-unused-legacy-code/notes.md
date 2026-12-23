@@ -542,7 +542,7 @@ Searched every package, the tooling, the guides, the main specs and the active d
 - **Frontend.** With the job flag gone, the phone chip's "Slot held", the panel's "slot held" and the note about a lane with no listed session had no reachable cause, so they went. That fixes #590. A cancelled session that holds a slot still counts as working, from its session row.
 - **Wipe scope.** Batches go only if an attempt is bound to a retired profile or a job is at a removed stage; the migration refuses otherwise. The six profile rows and any drain-fence row go with the migration.
 - **Open tabs.** An older tab refuses these two reads until it reloads (D9). Nothing it writes changes, so the client write level stays.
-- **Wipe script.** Before `0087` the lane links to attempts, so the wipe empties it with them; afterwards nothing links it, so the wipe leaves it. The drain fence leaves the kept list.
+- **Wipe script.** Before `0088` the lane links to attempts, so the wipe empties it with them; afterwards nothing links it, so the wipe leaves it. The drain fence leaves the kept list.
 - **RED.** On the old code the contract refusals and all four migration cases failed. The lock test's three commands waited for the lane on the old code too; only its immutability case failed.
 - **Core flows: `processing-start`, `workflow-status`.** `routes.start.integration.test.ts` and `ProcessingShell.feature.test.tsx`, whose fixture now shows the slot on the session row.
 - **Pre-review pass.** Tried the migration on a database with a fence, a lane row and a current attempt; an attempt on a retired profile; a job at `reading`; then, once applied, a new job at each removed stage, a changed lane row and a deleted current profile. Tried another actor's lane, and each of Start, Cancel and Start fresh against a held one. Checked that every `lockLane` caller runs as the API role and that `pnpm dev` on a kept database migrates, then refreshes its grants. Nothing further found.
@@ -551,7 +551,7 @@ Searched every package, the tooling, the guides, the main specs and the active d
 
 Counts and outcomes per round are on the PR.
 
-- **Wipe at `0086` (round 1).** The lane was first added to the kept tables, which blocked the very wipe `0087` can ask for. A test now plans at both schemas.
+- **Wipe before `0088` (round 1).** The lane was first added to the kept tables, which blocked the very wipe `0088` can ask for. A test now plans at both schemas.
 - **Dispatch limit (round 1).** Each lot of a group returned its shared command, so a pass could send fewer than ten. The delta already promised the ten oldest. Older than this change.
 - **"+N more" (rounds 1 to 6).** It left out a slot held by another batch, then one held behind the batch's own import, and hid the badge when the headline had no bars. These were one class, so one rule replaces the cases: every open entry, less those the headline and bars show. Working out the headline's and the bars' entries apart dropped a second working batch and counted a named import twice, so one function now finds both. Away from a batch some headlines did not say what they were about; now each one does. A batch the read counts also counts when those counts have work; counting its rows instead made every paused batch look busy. Seeded tests cover the open batch and away from one. The first fault is older than this change.
 - **Truncated work list (round 1).** The delta repeated a main spec rule from before the header counted steps. It now separates counted and uncounted batches, in both requirements that say it; the code is unchanged.
@@ -565,6 +565,9 @@ Counts and outcomes per round are on the PR.
 - **Before round 6.** Listed every headline `workSummary` returns: each names Processing, an import run, a held slot or no work. Ran the seeded test counted and uncounted, away from the batch and with only a cancelled session left. The new cases fail on round 5's code.
 - **Earlier-attempt limit (round 6).** The contract still allowed for a lane row beside the eight slots, so its limit drops by one, to 28.
 - **Before round 7.** Compared the count with `main` for every kind of batch the header can count: paused with nothing started, paused with queued lots, searching, all done, and past the cap. The seeded test now adds such batches, and fails on round 6's code.
+- **Merged with `main` (#1292).** It took `0087`, so this migration is now `0088`. The two touch different tables. The BI-033 plan lists grants this change removes, so it now says to derive them again.
+- **Seeded fixtures (round 7).** Its Match batches no longer have Inventory jobs, and the other batches it counts are all paused, as the server would send them.
+- **Before round 8.** Ran the seeded test on 60,000 seeds. One showed that a researched lot sent back to Match was not counted, as `main` counts it; now it is.
 
 ## Open items
 

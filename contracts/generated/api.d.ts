@@ -13007,6 +13007,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         } | null;
                     } | {
                         /** @constant */
@@ -13026,6 +13030,10 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
+                                authorship?: {
+                                    origin: "agent" | "operator";
+                                    operator_edited: boolean;
+                                };
                             }[];
                             selected_quantity: components["schemas"]["CaptureQuantity"];
                             estimate: {
@@ -13061,6 +13069,13 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
+                        cited_observations?: {
+                            id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            region: components["schemas"]["EvidenceRegion"];
+                            readings: components["schemas"]["EvidenceReadings"];
+                        }[];
                     } | {
                         /** @constant */
                         kind: "question";
@@ -13126,6 +13141,23 @@ export interface components {
                         kind: "revision";
                         fields: components["schemas"]["ProcessingField"][];
                         reason: string;
+                        revision_source?: {
+                            /** @constant */
+                            kind: "operator";
+                            actor_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "session";
+                            stage: "examine" | "research" | "images";
+                            attempt_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "match";
+                        } | {
+                            /** @constant */
+                            kind: "app";
+                        };
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -13200,6 +13232,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         } | null;
                     } | {
                         /** @constant */
@@ -13219,6 +13255,10 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
+                                authorship?: {
+                                    origin: "agent" | "operator";
+                                    operator_edited: boolean;
+                                };
                             }[];
                             selected_quantity: components["schemas"]["CaptureQuantity"];
                             estimate: {
@@ -13254,6 +13294,13 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
+                        cited_observations?: {
+                            id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            region: components["schemas"]["EvidenceRegion"];
+                            readings: components["schemas"]["EvidenceReadings"];
+                        }[];
                     } | {
                         /** @constant */
                         kind: "question";
@@ -13319,6 +13366,23 @@ export interface components {
                         kind: "revision";
                         fields: components["schemas"]["ProcessingField"][];
                         reason: string;
+                        revision_source?: {
+                            /** @constant */
+                            kind: "operator";
+                            actor_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "session";
+                            stage: "examine" | "research" | "images";
+                            attempt_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "match";
+                        } | {
+                            /** @constant */
+                            kind: "app";
+                        };
+                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: components["schemas"]["SessionLatestStatus"] | null;
@@ -13493,6 +13557,10 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
+                        authorship?: {
+                            origin: "agent" | "operator";
+                            operator_edited: boolean;
+                        };
                     } | null;
                 } | {
                     /** @constant */
@@ -13512,6 +13580,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         }[];
                         selected_quantity: components["schemas"]["CaptureQuantity"];
                         estimate: {
@@ -13547,6 +13619,13 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
+                    cited_observations?: {
+                        id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        region: components["schemas"]["EvidenceRegion"];
+                        readings: components["schemas"]["EvidenceReadings"];
+                    }[];
                 } | {
                     /** @constant */
                     kind: "question";
@@ -13612,6 +13691,23 @@ export interface components {
                     kind: "revision";
                     fields: components["schemas"]["ProcessingField"][];
                     reason: string;
+                    revision_source?: {
+                        /** @constant */
+                        kind: "operator";
+                        actor_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "session";
+                        stage: "examine" | "research" | "images";
+                        attempt_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                    } | {
+                        /** @constant */
+                        kind: "app";
+                    };
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -13686,6 +13782,10 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
+                        authorship?: {
+                            origin: "agent" | "operator";
+                            operator_edited: boolean;
+                        };
                     } | null;
                 } | {
                     /** @constant */
@@ -13705,6 +13805,10 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
+                            authorship?: {
+                                origin: "agent" | "operator";
+                                operator_edited: boolean;
+                            };
                         }[];
                         selected_quantity: components["schemas"]["CaptureQuantity"];
                         estimate: {
@@ -13740,6 +13844,13 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
+                    cited_observations?: {
+                        id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        region: components["schemas"]["EvidenceRegion"];
+                        readings: components["schemas"]["EvidenceReadings"];
+                    }[];
                 } | {
                     /** @constant */
                     kind: "question";
@@ -13805,6 +13916,23 @@ export interface components {
                     kind: "revision";
                     fields: components["schemas"]["ProcessingField"][];
                     reason: string;
+                    revision_source?: {
+                        /** @constant */
+                        kind: "operator";
+                        actor_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "session";
+                        stage: "examine" | "research" | "images";
+                        attempt_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "match";
+                    } | {
+                        /** @constant */
+                        kind: "app";
+                    };
+                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: components["schemas"]["SessionHistoryBriefRef"][];

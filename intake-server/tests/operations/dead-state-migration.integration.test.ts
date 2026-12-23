@@ -11,7 +11,7 @@ import { isolatedDatabase, migrateBefore, seedAuthority } from '#test/support/da
 useSystemClock()
 
 describe('dead-state-migration', () => {
-  const MIGRATION = '0087_drop_dead_state.sql'
+  const MIGRATION = '0088_drop_dead_state.sql'
   const RETIRED = [
     'native-agent/1',
     'restricted-research-stub/1',

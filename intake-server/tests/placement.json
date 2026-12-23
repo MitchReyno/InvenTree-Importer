@@ -26,8 +26,8 @@
   {
     "file": "tests/operations/dead-state-migration.integration.test.ts",
     "reason": "outside-src",
-    "subject": "intake-server/migrations/0087_drop_dead_state.sql",
-    "why": "every case applies migration 0087 and asserts what it drops, narrows, keeps or refuses"
+    "subject": "intake-server/migrations/0088_drop_dead_state.sql",
+    "why": "every case applies migration 0088 and asserts what it drops, narrows, keeps or refuses"
   },
   {
     "file": "tests/operations/migrate.integration.test.ts",
@@ -64,6 +64,12 @@
     "reason": "cross-area",
     "areas": ["processing", "agents"],
     "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
+  },
+  {
+    "file": "tests/processing/observation-corrections.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "cases correct observations in Capture and assert proposalCurrentnessFacts, pinnedIdentityCurrent and group memberships (processing) plus the revision items each session's inbox receives and runSessionTurn's claim (agents)"
   },
   {
     "file": "tests/processing/research-value-sources.integration.test.ts",
