@@ -5,14 +5,24 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sealed } from '#/processing/model.ts'
 import { briefPages, lastReadEntries, sealBrief } from './brief-pages.service.ts'
 
-/** Three instructions, each too long to share a page with the next. */
-const instructions = (first: string): BriefEntryDto[] =>
-  [first, 'Second', 'Third'].map((text, index) => ({
+const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+
+/** The batch and its groups' instructions, each too long to share a page with the next. */
+const entriesWith = (first: string): BriefEntryDto[] => [
+  {
+    kind: 'batch',
+    batch_id: id(1),
+    title: 'Bench drawer',
+    defaults: { location: { mode: 'unset' }, quantity: { mode: 'unset' } },
+    web: { public_pages: false, prefer_datasheets: false },
+  },
+  ...[first, 'Second', 'Third'].map((text, index): BriefEntryDto => ({
     kind: 'instruction',
-    instruction_id: `00000000-0000-4000-8000-00000000000${index}`,
-    group_id: null,
+    instruction_id: id(index + 2),
+    group_id: id(index + 5),
     text: `${text} `.padEnd(8000, '€'),
-  }))
+  })),
+]
 
 const brief = (entries: BriefEntryDto[], revision: string): SessionBriefDto => ({
   schema_version: 'bench-intake-brief/1',
@@ -23,7 +33,7 @@ const brief = (entries: BriefEntryDto[], revision: string): SessionBriefDto => (
   entries,
 })
 
-const SEALED = brief(instructions('As sealed'), '3')
+const SEALED = brief(entriesWith('As sealed'), '3')
 const PAGES = briefPages(SEALED)
 
 /** An attempt whose input keeps every page but the first in its page store. */
@@ -51,7 +61,7 @@ function attempt(kept: SessionBriefDto | null) {
 
 describe('the brief an attempt read last', () => {
   test('is its kept current view when it has read one', async () => {
-    const current = brief(instructions('As corrected'), '4')
+    const current = brief(entriesWith('As corrected'), '4')
 
     assert.deepEqual(await attempt(current), current.entries)
   })
