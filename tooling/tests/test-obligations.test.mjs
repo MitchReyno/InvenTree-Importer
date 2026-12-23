@@ -12,7 +12,7 @@ const tool = (name) => require(join(root, 'tooling/test-obligations', name))
 const ts = require('typescript')
 
 const { check, GAP_LIST, KINDS, update } = tool('check.cjs')
-const { classOf } = tool('classify.cjs')
+const { classOf, exportsOnlyRegisters } = tool('classify.cjs')
 const { parseGapList, formatGapList } = tool('gap-list.cjs')
 const { inventory, isInventoryFile } = tool('inventory.cjs')
 const { isUnitLevelTest, projectOfTest } = tool('levels.cjs')
@@ -175,6 +175,58 @@ test('a file of imports, exports, types and consts that are not functions is dec
     'export const pool = openPool()\n',
   ]) {
     assert.equal(classOf(text, 'x.ts'), 'declarations', text)
+  }
+})
+
+test('a file whose functions only pass their own parameters on is forwarding', () => {
+  const imports =
+    "import first, { check, g, h, insertOne, readOne, selectAll, selectOne } from './a.repository.ts'\nimport * as store from './b.repository.ts'\n"
+  for (const text of [
+    'export function read(client, id) {\n  return selectOne(client, id)\n}\n',
+    "export async function queue(client, id) {\n  await insertOne(client, id, 'queued', 1, null)\n}\n",
+    'export const read = (client) => selectAll(client)\nexport const LIMIT = 5\n',
+    'export default (id: string) => readOne(id)\n',
+    'export const FIRST = 1n\nexport const read = (id) => first(id, 0n)\nexport { type Row } from "./a.repository.ts"\n',
+    'export const read = (id) => first(id)\nexport interface Read {}\nexport type Id = string\nexport type { Row } from "./a.repository.ts"\n',
+    'export function f(a: 1): 1\nexport function f(a: 2): 2\nexport function f(a: any) {\n  return g(a)\n}\n',
+    'export function read(...args) {\n  return store.read(...args)\n}\n',
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'forwarding', text)
+  }
+  for (const text of [
+    // Two steps, a value worked out, a default, or a value from elsewhere is logic.
+    'export function f(a) {\n  check(a)\n  return g(a)\n}\n',
+    'export function f(a) {\n  return g(a.id)\n}\n',
+    'export function f(a) {\n  return g(a + 1)\n}\n',
+    'export function f(a = 1) {\n  return g(a)\n}\n',
+    'export function f({ a }) {\n  return g(a)\n}\n',
+    'export function f(a) {\n  return g(a, LIMIT)\n}\n',
+    'export function f(a) {\n  return g(a) ?? 0\n}\n',
+    'export function f(a) {\n  return a.run()\n}\n',
+    'export function f(a) {\n  return store?.read(a)\n}\n',
+    'export function f(a) {\n  return g?.(a)\n}\n',
+    'export default class {}\n',
+    'export function f(a) {\n  return a(1)\n}\n',
+    'export function f(a) {\n  return g(h(a))\n}\n',
+    'export function f(a) {}\n',
+    'export function f(a) {\n  return a\n}\n',
+    // One function with logic makes the file logic, and so does a statement that runs.
+    'export const f = (a) => g(a)\nexport const h = (a) => a.id\n',
+    'export const f = (a) => g(a)\nstart()\n',
+    'export let f = (a) => g(a)\n',
+    // The file's own state or helper is not an import, and a member of an import may be state.
+    'const kept = new Set()\nexport function f(a) {\n  return kept.has(a)\n}\n',
+    'export function f(a) {\n  return g.has(a)\n}\n',
+    'const own = make()\nexport const f = (a) => own(a)\n',
+    'export const f = (a) => g(a)\nexport const made = make()\n',
+    'export const f = (a) => g(a)\nexport const alias = g\n',
+    'export const f = (a) => g(a)\nexport { type Row, h }\n',
+    'export const f = (a) => g(a)\nconst [made = make()] = ""\n',
+    'export const f = function g(a) {\n  return g(a)\n}\n',
+    'export const f = function again() {\n  return g(again)\n}\n',
+    "export const f = (a) => g(a)\nexport { h } from './h.ts'\n",
+  ]) {
+    assert.equal(classOf(`${imports}${text}`, 'x.ts'), 'logic', text)
   }
 })
 
@@ -941,6 +993,94 @@ test('a repository with logic owes no unit test, in the intake server only', (t)
     logicFiles: 2,
     owed: ['src/things.repository.ts unit-test', 'src/things.service.ts unit-test'],
   })
+})
+
+test('a file exports only registers when every export of code declares one', () => {
+  const register = 'export function registerA(app) {\n  app.a()\n}\n'
+  const own = 'function own() {}\n'
+  for (const text of [
+    register,
+    `${register}${own}`,
+    `${register}export async function register(app) {}\n`,
+    `${register}const LIMIT = 5\nexport type A = 1\nexport interface B {}\n`,
+    `${register}type A = 1\nexport type { A }\n`,
+    `${register}type A = 1\nexport { type A }\n`,
+  ]) {
+    assert.equal(exportsOnlyRegisters(text, 'routes.ts'), true, text)
+  }
+  for (const text of [
+    own,
+    `${register}export ${own}`,
+    `${register}export const own = () => 1\n`,
+    `${register}${own}export const alias = own\n`,
+    `${register}export const LIMIT = 5\n`,
+    `${register}export enum Own {}\n`,
+    `${register}export class Own {}\n`,
+    `${register}${own}export { own }\n`,
+    `${register}${own}type A = 1\nexport { type A, own }\n`,
+    `${register}${own}export default own\n`,
+    `${register}${own}export default (own)\n`,
+    `${register}export default () => 1\n`,
+    `${register}export { own } from './own.ts'\n`,
+    `${register}export * from './own.ts'\n`,
+    `${register}export * as own from './own.ts'\n`,
+    'export default function registerA(app) {}\n',
+  ]) {
+    assert.equal(exportsOnlyRegisters(text, 'routes.ts'), false, text)
+  }
+})
+
+test('a file that only forwards owes what its triggers ask for, and no unit test', (t) => {
+  const directory = repository(t, {
+    'intake-server/src/db/database.ts': DATABASE,
+    'intake-server/src/run.ts':
+      "import { transaction } from '#/db/database.ts'\nexport function run(pool) {\n  return transaction(pool)\n}\n",
+    'intake-server/src/start.ts':
+      "import { spawn } from 'node:child_process'\nexport function start(path) {\n  return spawn(path)\n}\n",
+  })
+  assert.deepEqual(
+    packageObligations(directory, 'intake-server', NO_REGISTER)
+      .owed.filter(({ file }) => file !== 'src/db/database.ts')
+      .map(({ file, kind }) => `${file} ${kind}`),
+    ['src/run.ts integration-test', 'src/start.ts functional-test'],
+  )
+})
+
+test('a file that only forwards owes no unit test in any package', (t) => {
+  const forwarder =
+    "import { readOne } from './one.ts'\nexport function read(id) {\n  return readOne(id)\n}\n"
+  for (const name of ['intake-server', 'contracts']) {
+    const directory = repository(t, { [`${name}/src/reads.ts`]: forwarder })
+    assert.deepEqual(packageObligations(directory, name, NO_REGISTER).owed, [])
+  }
+})
+
+test('a route module that exports only register functions owes its integration test alone', (t) => {
+  const register = 'export function registerThings(app) {\n  app.get("/", () => 1)\n}\n'
+  const kindsOwed = (file, text) =>
+    packageObligations(repository(t, { [file]: text }), 'intake-server', NO_REGISTER).owed.map(
+      ({ kind }) => kind,
+    )
+  const both = ['unit-test', 'integration-test']
+  const routes = 'intake-server/src/things/routes.ts'
+
+  assert.deepEqual(kindsOwed(routes, register), ['integration-test'])
+  assert.deepEqual(kindsOwed(routes, `${register}function own(a) {\n  return a + 1\n}\n`), [
+    'integration-test',
+  ])
+  // Named as the placement check names what a unit test may not import.
+  assert.deepEqual(
+    kindsOwed(routes, 'export function register(app) {\n  app.a()\n  app.b()\n}\n'),
+    ['integration-test'],
+  )
+  // Anything else it exports, in any form, can be tested on its own.
+  assert.deepEqual(
+    kindsOwed(routes, `${register}function own(a) {\n  return a + 1\n}\nexport { own }\n`),
+    both,
+  )
+  assert.deepEqual(kindsOwed(routes, `${register}export const own = (a) => a + 1\n`), both)
+  assert.deepEqual(kindsOwed(routes, 'function own(a) {\n  return a + 1\n}\n'), both)
+  assert.deepEqual(kindsOwed('intake-server/src/things.ts', register), ['unit-test'])
 })
 
 test('a repository that also starts a process owes that functional test too', (t) => {
@@ -1833,7 +1973,7 @@ test('under ten written lines, two may be uncovered and three may not', (t) => {
   assert.deepEqual(ruled(directory).rules, [])
 })
 
-test('test files, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
+test('test files, forwarding, SQL, route and workflow files and entry points are left out; process and transport files count', (t) => {
   const directory = repository(t, {
     'intake-server/src/a.ts': LOGIC,
     [REGISTER_FILE]: registerOf({
@@ -1850,6 +1990,14 @@ test('test files, SQL, route and workflow files and entry points are left out; p
   write(directory, {
     'intake-server/src/a.test.ts': steps('a', 10),
     'intake-server/src/things.repository.ts': steps('things', 10),
+    'intake-server/src/reads.ts': `import { readOne } from './one.ts'\n${Array.from(
+      { length: 10 },
+      (_, n) => `export const read${n} = (id) => readOne(id)\n`,
+    ).join('')}`,
+    'intake-server/src/start.ts': `import { spawn } from 'node:child_process'\n${Array.from(
+      { length: 10 },
+      (_, n) => `export const start${n} = (path) => spawn(path)\n`,
+    ).join('')}`,
     'intake-server/src/things/routes.ts': steps('routes', 10),
     'intake-server/src/flow.ts': `import { DBOS } from '@dbos-inc/dbos-sdk'\n${steps('flow', 10)}export const used = DBOS\n`,
     'intake-server/src/worker-main.ts': steps('main', 10),
@@ -1859,6 +2007,8 @@ test('test files, SQL, route and workflow files and entry points are left out; p
     ...unitReport('intake-server', {
       'src/a.test.ts': missed,
       'src/things.repository.ts': missed,
+      'src/reads.ts': missed,
+      'src/start.ts': missed,
       'src/things/routes.ts': missed,
       'src/flow.ts': missed,
       'src/worker-main.ts': missed,
