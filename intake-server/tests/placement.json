@@ -447,6 +447,12 @@
     "why": "most cases publish amendments and assert applyPendingIdentityWork, Match questions and stage ownership; several assert the agents side: runSessionTurn putting a turn back unsent and wakePendingSessions re-queuing a session"
   },
   {
+    "file": "tests/processing/match-identity-parts.integration.test.ts",
+    "reason": "cross-area",
+    "areas": ["processing", "agents"],
+    "why": "the cases assert which identity parts matchGate, match answers and matchIdentityCurrent require to be current (processing), and what propose refuses or stores for Research and the revisions its session is sent (agents)"
+  },
+  {
     "file": "tests/processing/match-validation.integration.test.ts",
     "reason": "cross-area",
     "areas": ["processing", "review"],

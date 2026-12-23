@@ -80,6 +80,7 @@ In scope:
 6. Delivery through today's steering, `read_inbox` and resume (NS-8), with a live check of steering and, only if the check shows a loss, a fix that keeps accepted-but-unseen steered items pending.
 7. A told session's responses: `ask` with `blocks_approval`, and a new `flag` tool for suggestions and problems, with Review showing them and approval blocked by open blocking questions and problems (NS-6).
 8. New Examine, Research and Images pack wording, the cutover, two seeded sequence tests and a live VM check.
+9. A stale Research output that gave Match a search key no longer holds its lot, and an amendment can't rely on the quantity (NS-9; design D13, [#1238](https://github.com/MitchReyno/InvenTree-Importer/issues/1238)).
 
 Non-goals:
 
@@ -116,6 +117,7 @@ None.
 
 - `processing-agent-sessions`: override and value notices, their keys and their wake rule; the `values` brief entry; steered items acknowledged only once seen; blocking questions and flags.
 - `processing-stage-pipeline`: per-value reliance, its publish check and its staleness; which observation edits make the identity stale.
+- `processing-match`: which parts of a lot's Match identity must be current, and what an amendment may rely on.
 - `approval-preparation`: open blocking questions and flagged problems block approval.
 - `review-workspace`: Review shows a session's flags and lets the operator resolve or dismiss them.
 
