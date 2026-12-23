@@ -37,6 +37,7 @@ export function effortLabel(effort: AgentEffortDto) {
  * `readFailed`: the last read of this list failed. `reading`: the server says a read is requested
  * or running, whatever the state of the list shown. `asked`: this browser has asked for a read and
  * the list hasn't been read since. `overdue`: the first read has run long enough to start over.
+ * `refused`: why the last read asked for here didn't start, until a read runs or lands.
  */
 export type ProviderCatalogView = {
   provider: AgentProviderId
@@ -50,6 +51,7 @@ export type ProviderCatalogView = {
   reading: boolean
   asked: boolean
   overdue: boolean
+  refused: string | null
   models: readonly AgentCatalogModelDto[]
   readAt: string | null
   readIn: AgentProviderCatalogDto['read_in']
@@ -81,6 +83,7 @@ function unavailable(provider: AgentProviderId): ProviderCatalogView {
     reading: false,
     asked: false,
     overdue: false,
+    refused: null,
     models: BUILT_IN_MODEL_CATALOG[provider],
     readAt: null,
     readIn: null,
@@ -95,11 +98,14 @@ export type CatalogReads = {
   asked: Record<AgentProviderId, boolean>
   /** The providers whose read has run long enough that a first one may be started over. */
   overdue: Record<AgentProviderId, boolean>
+  /** Why the last read asked for a provider here didn't start. */
+  refused: Record<AgentProviderId, string | null>
 }
 
 const NO_READS: CatalogReads = {
   asked: { claude: false, codex: false },
   overdue: { claude: false, codex: false },
+  refused: { claude: null, codex: null },
 }
 
 /**
@@ -125,6 +131,7 @@ export function catalogViews(
       ...listed,
       asked: reads.asked[provider],
       overdue: listed.waiting && reads.overdue[provider],
+      refused: reads.refused[provider],
     }
   }
 
@@ -188,6 +195,7 @@ function providerView(
     reading: readUnderway(read),
     asked: false,
     overdue: false,
+    refused: null,
     models: read.models,
     readAt: read.read_at,
     readIn: read.read_in,

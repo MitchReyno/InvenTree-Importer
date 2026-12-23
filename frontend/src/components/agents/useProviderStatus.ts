@@ -15,7 +15,9 @@ import type {
 } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
+import { NOT_CHECKED, requestProblem } from './credential-failure'
 import {
+  checkFailed,
   checkingPill,
   keyPill,
   providerPill,
@@ -98,6 +100,31 @@ type SettlingState = {
   latestFresh: number
   /** Fresh reads still out, kept with the scope so a remounted section still sees them. */
   freshOut: number
+}
+
+/** The last check of a version that was refused or got no answer, and what the card says of it. */
+type RefusedCheck = { version: string; text: string }
+
+/** Each provider's refused checks, by the sign-in method checked. */
+type RefusedChecks = Record<AgentProviderId, Partial<Record<CheckedMethod, RefusedCheck>>>
+
+const NONE_REFUSED: RefusedChecks = { claude: {}, codex: {} }
+
+/** Whether a status still has the checked version in use and still can't say how it stands. */
+function refusalStands(
+  status: ProviderStatusDto,
+  provider: AgentProviderId,
+  method: CheckedMethod,
+  version: string,
+) {
+  const answer = status[provider]
+  const inUse = status.credentials?.[provider]
+  if (method === 'api_key') {
+    return inUse?.api_key.version_id === version && checkFailed(keyPill(inUse.api_key, answer))
+  }
+
+  // `checking` is no answer yet: the check it reports may still fail.
+  return inUse?.subscription === version && answer.state === 'unknown'
 }
 
 const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 }
@@ -244,6 +271,16 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     gcTime: Infinity,
   }).data
   const needed = newer(settingsRevision ?? '0', learned)
+  // Kept with the scope as the checks are: one refused while the section is closed is still said.
+  const refusedKey = serverQueryKey(scope, 'provider-check', 'refused')
+  const refusedChecks = useQuery({
+    queryKey: refusedKey,
+    queryFn: () => NONE_REFUSED,
+    enabled: false,
+    initialData: NONE_REFUSED,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data
   const shown = useRef(settingsRevision)
   useEffect(() => {
     shown.current = settingsRevision
@@ -278,6 +315,30 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
 
   function updateSettling(update: (current: SettlingState) => SettlingState) {
     queryClient.setQueryData<SettlingState>(settleKey, (current = NONE_SETTLING) => update(current))
+  }
+
+  function setRefusedCheck(
+    provider: AgentProviderId,
+    method: CheckedMethod,
+    refused: RefusedCheck | undefined,
+  ) {
+    queryClient.setQueryData<RefusedChecks>(refusedKey, (held = NONE_REFUSED) => ({
+      ...held,
+      [provider]: { ...held[provider], [method]: refused },
+    }))
+  }
+
+  /** Drops each refused check this status answers: another version is in use, or a known state. */
+  function dropAnsweredRefusals(status: ProviderStatusDto) {
+    const held = queryClient.getQueryData<RefusedChecks>(refusedKey) ?? NONE_REFUSED
+    for (const provider of ['claude', 'codex'] as const) {
+      for (const method of ['subscription', 'api_key'] as const) {
+        const refused = held[provider][method]
+        if (refused && !refusalStands(status, provider, method, refused.version)) {
+          setRefusedCheck(provider, method, undefined)
+        }
+      }
+    }
   }
 
   /** Settles each change this read answers: its own run's read, ended for Codex. */
@@ -359,6 +420,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
         return freshAt === undefined ? asStanding({ read }) : read
       }
       settleBy(read)
+      dropAnsweredRefusals(read.status)
       adopted?.()
       return read
     } catch (error) {
@@ -471,17 +533,27 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       queryKey: [...checkKey, provider, check.authentication, check.version_id],
       // TODO(#1029): runs on after the scope resets.
       queryFn: async () => {
+        const { authentication: method, version_id: version } = check
         await readAfresh(nextFresh())
+        let refused: RefusedCheck | undefined
         try {
           await send(provider, check)
           // A read of the list sent before the check can't say the read it started.
           await queryClient.cancelQueries({ queryKey: catalogKey })
           void queryClient.invalidateQueries({ queryKey: catalogKey })
-        } catch {
-          // TODO(#1023): the refusal or failure is not said on the card.
+        } catch (error) {
+          refused = { version, text: requestProblem(NOT_CHECKED, error, 'sign-ins') }
         }
         // Asked for only now, so its answer can't be from before the check.
         await readAfresh(nextFresh())
+        const read = queryClient.getQueryState<StatusRead>(queryKey)
+        const answered =
+          read?.status === 'success' &&
+          read.data !== undefined &&
+          !refusalStands(read.data.status, provider, method, version)
+        if (refused && !answered) {
+          setRefusedCheck(provider, method, refused)
+        }
         return true
       },
       retry: false,
@@ -497,6 +569,8 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
    */
   async function checkAgain(provider: AgentProviderId, authentication: CheckedMethod) {
     const version = inPlace(provider).version[authentication]
+    // With no version to check too: this press is the next attempt.
+    setRefusedCheck(provider, authentication, undefined)
 
     const count = (by: number) =>
       setReading((current) => ({ ...current, [provider]: current[provider] + by }))
@@ -529,6 +603,11 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
       }
       return { ...current, changes }
     })
+    // What was said of the credentials before the save says nothing of those it put in use.
+    queryClient.setQueryData<RefusedChecks>(refusedKey, (held = NONE_REFUSED) => ({
+      ...held,
+      ...Object.fromEntries(providers.map((provider) => [provider, {}])),
+    }))
     void readAfresh(freshAt)
   }
 
@@ -745,6 +824,9 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
     /** Check again is running for the provider. */
     checking: checkingNow,
     checkAgain,
+    /** Why the last check of the version in use for a method didn't run, until it is answered. */
+    checkProblem: (provider: AgentProviderId, method: CheckedMethod) =>
+      refusedChecks[provider][method]?.text ?? null,
     settingsAt,
     credentialsSaved,
   }

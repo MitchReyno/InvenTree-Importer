@@ -333,6 +333,12 @@ The card SHALL offer "Check again" only while the pill reports a check that fail
 - **WHEN** the operator chooses Check again
 - **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill stops reporting a failed check, which includes "Checking…" before a known answer.
 
+#### Scenario: Check again is refused
+
+- **GIVEN** a card offering Check again
+- **WHEN** the check is refused or gets no answer
+- **THEN** the card says "Couldn’t check", and announces it with the reason its sign-in help gives, until the next check, a changed credential, or a status read that says how the credential stands.
+
 #### Scenario: The VM checks Codex while it is signed in
 
 - **GIVEN** Codex signed in, and the VM running its own check
@@ -676,6 +682,12 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 - **GIVEN** Claude's list read this morning, a credential in use for the sign-in method the card shows, and a status check that failed
 - **WHEN** the operator chooses Check again on the Claude card and the server accepts the check
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
+
+#### Scenario: Read again is refused
+
+- **GIVEN** a list with Read again, on a card or in an open picker
+- **WHEN** the operator chooses it and the read doesn't start
+- **THEN** "Couldn’t start the read" is announced with its reason and shown on the card and beside the action, and the list shown stays, until the next try or until a read starts or lands.
 
 #### Scenario: Never read
 
