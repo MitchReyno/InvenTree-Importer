@@ -364,7 +364,8 @@ async function boundedText(response: Response, signal: AbortSignal) {
       }
       size += value.byteLength
       if (size > MAX_MODELS_API_BYTES) {
-        await reader.cancel().catch(() => undefined)
+        // Not awaited: a cancel that never settles must not hold the read open.
+        void reader.cancel().catch(() => undefined)
         throw new CatalogReadError('malformed')
       }
       chunks.push(value)

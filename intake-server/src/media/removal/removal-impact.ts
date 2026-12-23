@@ -1,4 +1,5 @@
 import type { CaptureSnapshotDto, MediaEvidenceDto, MediaSnapshotDto } from '@invimport/contracts'
+import { mediaSupportedSubjects } from '../supported-subjects.ts'
 import { selectionsOfVersions } from './removal.service.ts'
 
 type Attachment = MediaSnapshotDto['attachments'][number]
@@ -39,8 +40,7 @@ function ancestors(predecessors: RemovalImpactInput['predecessors'], lotId: stri
 
 /**
  * Mirrors Review's `no_supporting_evidence` rule (`review/model.ts`): a lot is supported by a
- * written note on it, an ancestor or its Part, by present evidence linked to one of those, or by
- * a current attachment selection Processing inputs carry for one of them.
+ * written note on it, an ancestor or its Part, or by present media for one of those.
  */
 function supported(
   subjects: ReadonlySet<string>,
@@ -51,15 +51,8 @@ function supported(
   if (noted) {
     return true
   }
-  const linked = evidence.some((item) =>
-    item.linked_subject_ids.some((subjectId) => subjects.has(subjectId)),
-  )
-  const selected = attachments.some(
-    (selection) =>
-      subjects.has(selection.subject_id) &&
-      (selection.destination === 'lot_attachment' || selection.mode === 'selected'),
-  )
-  return linked || selected
+  const byMedia = mediaSupportedSubjects({ evidence, attachments: [...attachments] })
+  return [...subjects].some((subjectId) => byMedia.has(subjectId))
 }
 
 interface LotSupport {
