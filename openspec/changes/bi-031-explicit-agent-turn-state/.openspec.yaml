@@ -1,16 +1,17 @@
 schema: bench-intake
 created: 2026-12-07
 x-planning:
-  # planning.json estimate: L — two state machines, a settlement retention table, one behaviour fix and three real-VM smoke scenarios, in six PRs.
+  # planning.json estimate: L — two state machines, a settlement retention table, one behaviour fix and three real-VM smoke scenarios, in six PRs, and task 9's two moves in a seventh.
   type: Maintenance
   priority: High
   size: L
   decision: Planned
   conditions: "BI-029 (`capture-agent-raw-output`, plan merged in #329) PR-A
     before the agent child refactor and PR-B before the settlement refactor; not
-    yet satisfied. No other BI item is a prerequisite; within BI-031 the child
+    yet satisfied. No other BI item is a
+    prerequisite of tasks 1 to 8; within BI-031 the child
     refactor and the refused-write fix follow its characterization PR.
-    Optional task 9, folded in from the cancelled BI-080, waits for PR-E and
+    Task 9, folded in from the cancelled BI-080, waits for PR-E and
     for BI-077's host profile and bridge retirement PRs."
   prerequisites:
     - bi-029-capture-agent-raw-output

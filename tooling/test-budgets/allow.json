@@ -114,5 +114,49 @@
   {
     "file": "intake-server/src/processing/field-questions.service.test.ts",
     "issue": 643
+  },
+  {
+    "file": "intake-server/src/execution/attachments/part-attachment-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/attachments/part-attachment-index.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/attachments/stock-attachment-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.recovery.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-apply.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-index.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-output.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-preconditions.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/effects-sent-body.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/execution/effects/stock-attribution.service.test.ts",
+    "issue": 1271
+  },
+  {
+    "file": "intake-server/src/processing/field-questions.service.reads.test.ts",
+    "issue": 1101
   }
 ]

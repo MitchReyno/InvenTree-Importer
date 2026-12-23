@@ -122,6 +122,7 @@ export function deliveryLoop(
 
 // Reject reflected guest credentials before storing admission or sending start metadata.
 function checkGuestMetadata(host: NativeAgentHost, id: string, model: string) {
+  // TODO(#1270): a subscription turn's own token is not checked, here or in `startMcpProxy`.
   const key = host.guestKey?.key
   if (key && !safeGuestOutput([id, model], key)) {
     throw new NativeSessionError('agent_protocol_invalid')

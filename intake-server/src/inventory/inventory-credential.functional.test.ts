@@ -26,7 +26,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MAX_INVENTORY_TOKEN_LENGTH } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
-import { captureLogs } from '#test/support/logs.ts'
+import { captureLogs, loggedErrorLine } from '#test/support/logs.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { registerFrontendAssets } from '#/api/frontend-assets.ts'
@@ -42,6 +42,7 @@ import {
   requireUnpublished,
   openSecretsDir,
   saveCredential,
+  SecretStoreError,
   servesOutside,
 } from '#/inventory/credential-store.ts'
 import {
@@ -678,6 +679,24 @@ describe('inventory-credential', () => {
     await expect(loadSavedCredential(directory, TARGET)).rejects.toMatchObject({
       code: 'secret_file_invalid',
     })
+  })
+
+  test('a saved file malformed at its token is refused without quoting it', async (t) => {
+    const directory = await secretsDir(t)
+    await mkdir(directory, { mode: 0o700 })
+    // Not used elsewhere in this file, so no earlier test has registered it for redaction.
+    const token = 'Zq7unregistered0123456789abcdef'
+    const text = `{"token":${token}}`
+    assert.throws(() => JSON.parse(text) as unknown, /Zq7/, undefined, 'the parser quotes it')
+    await writeFile(join(directory, CREDENTIAL_FILE), text, { mode: 0o600 })
+
+    const error: unknown = await loadSavedCredential(directory, TARGET).catch(
+      (caught: unknown) => caught,
+    )
+    assert.instanceOf(error, SecretStoreError)
+    assert.strictEqual(error.code, 'secret_file_invalid')
+    assert.isUndefined(error.cause)
+    assert.notInclude(loggedErrorLine(error), 'Zq7')
   })
 
   test('without a secrets directory nothing is saved or loaded', async () => {

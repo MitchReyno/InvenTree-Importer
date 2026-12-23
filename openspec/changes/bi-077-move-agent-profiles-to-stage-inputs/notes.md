@@ -487,6 +487,12 @@ Round 12 (Codex, on `b5485d7d`) found nothing. #1242 then rewrote the `propose` 
 
 **Adversarial pass.** Tried a host pack one sentence out of step with `/4` (parity test fails), the old digest (claim refuses it), a second web mention in the new text (the test's word check finds none), and a question figure of an unreleased page (refused by the shared check).
 
+### 2026-12-23T22:23:18+11:00: Round 14 and `main` merged again
+
+- **Round 14** (`c8eef8dc`) found nothing in PR-B. Its two findings are in #1138's code on `main`, filed as #1275 (a not-otherwise-specified question's figures are stored unchecked) and #1276 (an undetermined identity can be published without the observation set).
+- **CI on `c8eef8dc`** passed after one rerun: #1138's random-sequence test drew no doubtful identity, which it counts as a failure (#1278).
+- **`main` merged at `acbff414`** (#1273, #1277). Only the generated contract files conflicted; they were regenerated. Every other line of PR-B's patch is the same as in the reviewed commit, compared by diff, so round 14 still covers it.
+
 ## Open items
 
 - **#1259** (Medium): a malformed source from a host session is told `web_page` is an accepted kind.
