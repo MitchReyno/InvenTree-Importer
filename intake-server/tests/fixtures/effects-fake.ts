@@ -1,5 +1,6 @@
 import { initializePartAttachmentFake, partAttachmentFakeRequest } from './part-attachment-fake.ts'
-import { FIRST_PKS, notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import { ownRecordExists } from './inventree-1.5.0-fake.ts'
+import { FIRST_PKS, locationDeleted, missingPk, notFound, partDeleted, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { createHash } from 'node:crypto'
@@ -49,7 +50,8 @@ export async function initializeEffectsFake(pool: Pool) {
   CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.supported}) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.record}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);
-  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);`)
+  CREATE TABLE IF NOT EXISTS fake_deleted_part(pk text PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS fake_deleted_location(pk text PRIMARY KEY);`)
   await initializePartAttachmentFake(pool)
 }
 
@@ -75,6 +77,11 @@ export async function effectsFakeRequest(
   if (detail && (await partDeleted(pool, detail[1]))) {
     // Both behaviours answer a deleted Part as recorded, since recovery settles only on that shape.
     notFound(response, 'Part')
+    return true
+  }
+  const location = /^\/api\/stock\/location\/([1-9][0-9]*)\/$/.exec(path)
+  if (location && (await locationDeleted(pool, location[1]))) {
+    notFound(response, 'StockLocation')
     return true
   }
   if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
@@ -153,6 +160,13 @@ export async function effectsFakeRequest(
       return true
     }
     const requested = JSON.parse(bytes.toString('utf8'))
+    if (family === 'manufacturer' || family === 'supplier') {
+      const refusal = await missingRelation(pool, requested)
+      if (refusal) {
+        response.writeHead(400).end(JSON.stringify(refusal))
+        return true
+      }
+    }
     const { tags: _ignoredTags, ...withoutTags } = requested
     // `sequence_part_tag_writes.json`: 1.5.0 stores and echoes a Part's tags with or without
     // ?tags=true; the owned fake keeps them only when the request opts in.
@@ -192,8 +206,8 @@ export async function effectsFakeRequest(
       return true
     }
     if (
-      (fault === 'part_malformed' && family === 'part') ||
-      (fault === 'parameter_malformed' && family === 'parameter')
+      // `part_malformed`, `parameter_malformed`, `manufacturer_malformed`, `supplier_malformed`
+      fault === `${family}_malformed`
     ) {
       response.end(JSON.stringify({ pk: row.pk }))
       return true
@@ -230,15 +244,38 @@ export async function effectsFakeRequest(
         family,
       ])
     ).rows[0]
-    if (!row && family === 'parameter') {
-      notFound(response, 'Parameter')
+    if (!row) {
+      notFound(response, SUPPORTED_MODELS[family])
       return true
     }
-    response.statusCode = row ? 200 : 404
-    response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
+    response.end(JSON.stringify({ pk: row.pk, ...row.body }))
     return true
   }
   return false
+}
+
+const SUPPORTED_MODELS = {
+  parameter: 'Parameter',
+  manufacturer: 'ManufacturerPart',
+  supplier: 'SupplierPart',
+} as const
+
+/**
+ * The refusal of a manufacturer or supplier Part naming a deleted Part or manufacturer Part. Both
+ * are related fields of their serializers (company/serializers.py), so DRF's
+ * `PrimaryKeyRelatedField` finds no such row (rest_framework/relations.py; not recorded).
+ */
+async function missingRelation(
+  pool: Pool,
+  { part, manufacturer_part: maker }: { part: string; manufacturer_part?: string | null },
+) {
+  if (await partDeleted(pool, part)) {
+    return { part: [missingPk(part)] }
+  }
+  if (maker && !(await ownRecordExists(pool, 'manufacturer', maker))) {
+    return { manufacturer_part: [missingPk(maker)] }
+  }
+  return null
 }
 
 /** A Match-seeded parameter row in InvenTree's generic parameter shape. */
@@ -397,8 +434,11 @@ async function recordFakeRequest(
     if (!row && BigInt(created[2]) < BigInt(FIRST_PKS.record)) {
       return false
     }
-    response.statusCode = row ? 200 : 404
-    response.end(JSON.stringify(row ? { pk: row.pk, ...row.body } : {}))
+    if (!row) {
+      notFound(response, family === 'company' ? 'Company' : 'StockLocation')
+      return true
+    }
+    response.end(JSON.stringify({ pk: row.pk, ...row.body }))
     return true
   }
   const family =

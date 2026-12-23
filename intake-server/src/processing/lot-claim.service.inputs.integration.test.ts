@@ -3,7 +3,14 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { runs } from '@invimport/test-kit'
 import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 import { check, fc } from '@invimport/test-kit/sequence'
-import type { CaptureSnapshotDto, MediaEditDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import {
+  READ_LEVEL_HEADER,
+  type CaptureSnapshotDto,
+  type MediaEditDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
+import { forReadLevel } from '#/api/read-level.ts'
+import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
@@ -395,6 +402,8 @@ describe('lot claim inputs', () => {
     }
 
     return {
+      fixture,
+      batchId,
       partId,
       first,
       firstPhoto,
@@ -416,6 +425,11 @@ describe('lot claim inputs', () => {
     assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
     assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
+    // A tab from before the reason existed still reads the batch, without it.
+    const read = await readProcessing(batch.fixture, batch.batchId)
+    assert.isNotEmpty(olderBuildIssues('ProcessingSnapshot', read, 5))
+    const older = forReadLevel({ [READ_LEVEL_HEADER]: '5' }, read)
+    assert.deepEqual(olderBuildIssues('ProcessingSnapshot', older, 5), [])
 
     await batch.addPhoto(batch.first)
     assert.strictEqual(await batch.claim(), 2)

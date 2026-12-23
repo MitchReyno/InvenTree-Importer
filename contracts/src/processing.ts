@@ -617,6 +617,7 @@ export const ExamineIdentityV2 = object({
     }),
     { maxItems: 8 },
   ),
+  // TODO(#1338): no reason, though the Examine pack asks for one when the maker is inferred.
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
   nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
   /** The MPN or manufacturer Examine looked for and could not read, with why. */

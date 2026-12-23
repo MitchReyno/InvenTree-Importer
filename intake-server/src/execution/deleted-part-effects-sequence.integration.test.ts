@@ -22,8 +22,8 @@ useSystemClock()
 describe('deleted-part-effects-sequence', () => {
   /**
    * What can land between any two calls one attempt makes, and between attempts: the Part being
-   * deleted, one of the run's own records being deleted or edited, a changed fake fault, an operator cancel, the supervisor stopping apply, or a crash of
-   * the apply child.
+   * deleted, one of the run's own records being deleted or edited, a changed fake fault, an operator
+   * cancel, the supervisor stopping apply, or a crash of the apply child.
    */
   type Event =
     | { kind: 'fault'; value: string }
@@ -31,6 +31,8 @@ describe('deleted-part-effects-sequence', () => {
     /** The Part goes after its last check and before the write, whose reply or file is misread. */
     | { kind: 'orphan' }
     | { kind: 'delete_own' }
+    /** The write is stored and its reply or file is misread, so it is left unknown with its PK. */
+    | { kind: 'misread' }
     | { kind: 'change_own' }
     | { kind: 'cancel' }
     | { kind: 'stop' }
@@ -57,7 +59,7 @@ describe('deleted-part-effects-sequence', () => {
     return version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
   }
   const MISSING = ['part_missing', 'attachment_parent_missing']
-  const REACHED = [...MISSING, 'orphan', 'barred']
+  const REACHED = [...MISSING, 'own_record_missing', 'orphan', 'barred']
 
   const SEEDS = Number(process.env.DELETED_PART_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
@@ -116,8 +118,8 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   function callEvent(random: Random, world: World, call: string): Event | null {
-    if (call === 'intent_committed/create' && random.chance(0.4)) {
-      return { kind: 'orphan' }
+    if (call === 'intent_committed/create' && random.chance(0.5)) {
+      return { kind: random.pick(['orphan', 'misread'] as const) }
     }
     // An attempt passes some 15 checkpoints, so interruptions stay rare enough to get far.
     if (random.chance(0.82)) {
@@ -144,7 +146,7 @@ describe('deleted-part-effects-sequence', () => {
     const unknown = states.some((state) => state.certainty === 'unknown')
     if (random.chance(unknown ? 0.7 : 0.1)) {
       return {
-        kind: random.pick(['delete_part', 'delete_part', 'delete_own', 'change_own'] as const),
+        kind: random.pick(['delete_part', 'delete_own', 'delete_own', 'change_own'] as const),
       }
     }
     return fault(random, world)
@@ -173,12 +175,14 @@ describe('deleted-part-effects-sequence', () => {
     } else if (step.kind === 'delete_part') {
       await f.fixture.fake.deletePart(PART)
       world.deleted = true
-    } else if (step.kind === 'orphan') {
+    } else if (step.kind === 'orphan' || step.kind === 'misread') {
       world.misreading = true
       const sending = (await f.states(runId)).find((state) => state.createIntentId === intentId)
       await f.fixture.fake.fault(misread(world.version, sending?.kind))
-      await f.fixture.fake.deletePart(PART)
-      world.deleted = true
+      if (step.kind === 'orphan') {
+        await f.fixture.fake.deletePart(PART)
+        world.deleted = true
+      }
     } else if (step.kind === 'delete_own' || step.kind === 'change_own') {
       const record = await targetRecord(f, runId)
       if (record && step.kind === 'delete_own') {
@@ -222,8 +226,8 @@ describe('deleted-part-effects-sequence', () => {
    * - each planned effect's write reaches InvenTree at most once, and never after it is confirmed,
    *   settled or barred by a Part proven deleted (`assertSentOnce`);
    * - an effect is barred only once the Part is deleted, stays barred and is never offered;
-   * - an effect settles on a deleted Part only once the Part is deleted and InvenTree holds no
-   *   attachment or parameter of the effect's own, and nothing is sent for it afterwards;
+   * - an effect settles only once InvenTree holds no attachment or parameter of its own, and on a
+   *   deleted Part only once the Part is deleted; nothing is sent for it afterwards;
    * - a confirmed or settled effect stays so;
    * - a run holds at most one unknown effect, which leaves it requiring recovery and, with one
    *   attributed record, offers its verification.
@@ -247,11 +251,15 @@ describe('deleted-part-effects-sequence', () => {
       if (now) {
         world.final.set(state.operationKey, now)
       }
-      if (MISSING.includes(state.conflict ?? '')) {
-        assert.ok(world.deleted, `${state.kind} settles only on a deleted Part`)
+      const onDeletedPart = MISSING.includes(state.conflict ?? '')
+      if (onDeletedPart || state.conflict === 'own_record_missing') {
+        assert.ok(world.deleted || !onDeletedPart, `${state.kind} names a deleted Part`)
         assert.strictEqual(state.certainty, 'none')
         const own = ownRecord(state)
-        assert.ok(own || state.kind === 'part_image', `${state.kind} settles by its known PK`)
+        assert.ok(
+          own || (state.kind === 'part_image' && onDeletedPart),
+          `${state.kind} settles by its known PK`,
+        )
         if (own) {
           const kept = await f.fixture.fake.ownRecordExists(own.model, own.pk)
           assert.ok(!kept, `${state.kind} settles only once its own record is gone`)
@@ -334,17 +342,16 @@ describe('deleted-part-effects-sequence', () => {
   }
 
   /** Why a check that InvenTree answered left an effect unknown. */
-  async function assertBlocked(f: PartEffects, state: SupportedState, world: World) {
+  async function assertBlocked(f: PartEffects, state: SupportedState) {
     const own = ownRecord(state)
     assert.ok(own, `${state.kind} settles or confirms once InvenTree answers`)
     const kept = await f.fixture.fake.ownRecordExists(own.model, own.pk)
-    assert.ok(kept || !world.deleted, `${state.kind} settles once both records are gone`)
+    assert.ok(kept, `${state.kind} settles once its own record is gone`)
   }
 
   /**
    * Once faults stop, a check leaves an attributed effect unknown only while its own record outlives
-   * the Part, was edited, or is gone from a Part that still exists. Deleting both then settles it,
-   * so only an unattributed effect can keep the run and its source blocked: an upload or create
+   * the Part or was edited. Deleting it then settles the effect, so only an unattributed effect can keep the run and its source blocked: an upload or create
    * whose reply was lost, or any write interrupted before its result was kept (#1157 for updates).
    */
   async function drain(f: PartEffects, runId: string, world: World, random: Random, log: string[]) {
@@ -371,10 +378,9 @@ describe('deleted-part-effects-sequence', () => {
         (item) => item.operationKey === choice.key,
       )
       if (checked?.certainty === 'unknown') {
-        await assertBlocked(f, checked, world)
-        log.push('drain: delete_own, delete_part')
+        await assertBlocked(f, checked)
+        log.push('drain: delete_own')
         await land(f, runId, { kind: 'delete_own' }, world)
-        await land(f, runId, { kind: 'delete_part' }, world)
       }
     }
     const states = await invariants(f, runId, world)
@@ -477,7 +483,7 @@ describe('deleted-part-effects-sequence', () => {
 
   for (const version of [3, 4] as const) {
     test(
-      `seeded /${version} sequences send each Part write once and settle it once its Part is deleted`,
+      `seeded /${version} sequences send each Part write once and settle it once what it wrote is deleted`,
       { timeout: 900000 },
       async () => {
         const reached = new Set<string>()
@@ -490,7 +496,7 @@ describe('deleted-part-effects-sequence', () => {
           assert.deepEqual(
             REACHED.filter((outcome) => reached.has(outcome)),
             REACHED,
-            'the default seeds reach both outcomes, an orphan and an effect barred by a deleted Part',
+            'the default seeds reach every outcome, an orphan and an effect barred by a deleted Part',
           )
         }
       },

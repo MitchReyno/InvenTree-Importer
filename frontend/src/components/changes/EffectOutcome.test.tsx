@@ -271,6 +271,70 @@ test('an upload deleted with its record says neither is in InvenTree', () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
+test('a create or upload deleted on its own names the record that went, with no action', () => {
+  render(
+    <EffectOutcome
+      effect={line({
+        kind: 'supplier',
+        label: 'Add supplier part',
+        inputs: {},
+        certainty: 'none',
+        remote_pks: ['9103'],
+        verification: 'missing_or_changed',
+        recovery_action: null,
+        conflict: 'own_record_missing',
+        stock_item: undefined,
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'No longer in InvenTree: record #9103, which held this, was deleted. It isn’t sent again.',
+    ),
+  ).toBeVisible()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('an unsent effect names the record it needed, or both when either could have gone', () => {
+  for (const [kind, needed] of [
+    ['supplier', 'the Part, or the manufacturer part it names,'],
+    ['create_stock', 'its Part, or a location it needs,'],
+    ['create_location', 'the location it was to go in'],
+    ['stock_attachment', 'its stock item'],
+  ] as const) {
+    const view = render(
+      <EffectOutcome
+        effect={fill({ kind, inputs: {}, target_deleted: true })}
+        busy={false}
+        recover={() => {}}
+      />,
+    )
+    expect(
+      screen.getByText(`Not sent, and never will be: ${needed} was deleted in InvenTree.`),
+    ).toBeVisible()
+    view.unmount()
+  }
+})
+
+test('a confirmed effect whose Part was found deleted says what it wrote may be left on nothing', () => {
+  render(
+    <EffectOutcome
+      effect={fill({ certainty: 'confirmed', remote_pks: ['5501'], parent_deleted: true })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      'InvenTree confirmed this when it was sent, but Part 144 has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.',
+    ),
+  ).toBeVisible()
+  expect(screen.getByText('Attributed IDs: 5501')).toBeVisible()
+  expect(screen.queryByText('Historical effect confirmed')).not.toBeInTheDocument()
+})
+
 test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
   const view = render(
     <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,
