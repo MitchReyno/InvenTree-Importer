@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   customType,
   jsonb,
   pgTable,
@@ -139,6 +140,8 @@ export const processingQuestions = pgTable('processing_question', {
   specBytes: bytea('spec_bytes').notNull(),
   specDigest: bytea('spec_digest').notNull(),
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).defaultNow(),
+  /** The asking session needs the answer before the lot is approved; `state` says if it blocks. */
+  blocksApproval: boolean('blocks_approval').notNull().default(false),
 })
 
 export const processingAnswers = pgTable('processing_answer', {

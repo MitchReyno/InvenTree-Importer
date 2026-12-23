@@ -119,6 +119,21 @@ describe('flag', () => {
     assert.throws(() => validate('SessionFlagArgs', { ...raise, extra: true }))
   })
 
+  test('Review reads an open flag with its stage, and resolves one with or without a reason', () => {
+    const shown = { ...raise, id: id(30), stage: 'research', raised_at: '2026-12-24T01:02:03.004Z' }
+    validate('LotFlags', { batch_id: id(1), flags: [shown] })
+    assert.throws(() =>
+      validate('LotFlags', { batch_id: id(1), flags: [{ ...shown, state: 'open' }] }),
+    )
+    validate('FlagResolution', {})
+    validate('FlagResolution', { reason: 'Counted by hand.' })
+    for (const reason of ['', ' ', 'x'.repeat(501)]) {
+      assert.throws(() => validate('FlagResolution', { reason }))
+    }
+    validate('FlagResolutionReceipt', { flag_id: id(30), state: 'resolved' })
+    assert.throws(() => validate('FlagResolutionReceipt', { flag_id: id(30), state: 'open' }))
+  })
+
   test('its result is the flag as it stands', () => {
     const flag = { ...raise, id: id(30), state: 'open', created: true }
     validate('SessionToolResult', { ok: true, pending_inbox: 0, id: id(30), flag })

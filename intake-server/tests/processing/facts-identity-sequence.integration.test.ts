@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 // Random orders of the lead's identity and facts publishes and Research's noted outputs against
-// operator edits, regroups, evidence removal and restore and successor claims and turns, with the invariants of design
+// operator edits, regroups, evidence removal and restore and successor claims and turns, with a session's flag or
+// question, or the operator's answer to one, after each. The invariants of design
 // "Verification strategy" checked after every step.
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
@@ -19,6 +20,7 @@ import {
   snapshotOf,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
@@ -42,8 +44,8 @@ const LABELS = ['led 0603 red', '16 mhz crystal'] as const
 const seen = new Map<string, number>()
 const saw = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1)
 const STEPS = 10
-/** A run forms its batch and takes ten steps, each a few hundred milliseconds. */
-const RUN_MS = 20_000
+/** A run forms its batch and takes ten steps, each about a second with its checks. */
+const RUN_MS = 30_000
 
 const CORRECTIONS = ['count', 'reading', 'region', 'reading and count'] as const
 type Correction = (typeof CORRECTIONS)[number]
@@ -331,10 +333,16 @@ async function checkInvariants(batch: Batch, trace: string[]) {
   trace.push('  ok')
 }
 
-async function run(batch: Batch, reader: MatchReader, events: Event[], trace: string[]) {
+async function run(
+  batch: Batch,
+  reader: MatchReader,
+  { events, responses }: { events: Event[]; responses: Response[] },
+  trace: string[],
+) {
   const { fixture, batchId } = batch
   const session = tools(batch)
   const lead = await running(fixture, batch.leadAttempt)
+  const responding = sessionResponses(batch, LABELS, lead)
   const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
   await grantMedia(fixture.db.pool, fixture.api.name, 'api')
   // No facts cite the photo's own note, so only the last read can show it changed.
@@ -461,7 +469,7 @@ async function run(batch: Batch, reader: MatchReader, events: Event[], trace: st
   }
 
   await checkInvariants(batch, trace)
-  for (const step of events) {
+  for (const [index, step] of events.entries()) {
     trace.push(JSON.stringify(step))
     switch (step.kind) {
       case 'read':
@@ -697,6 +705,16 @@ async function run(batch: Batch, reader: MatchReader, events: Event[], trace: st
       eventsSinceRead += 1
       saw(`${step.kind} ${trace.at(-1)!.trim()}`)
     }
+    // After the step and before the next, so it lands between two calls of the lead's turn.
+    const said = responses[index]
+    if (said) {
+      const outcome = await responding.respond(said)
+      trace.push(`  ${JSON.stringify(said)} ${outcome}`)
+      saw(`${said.kind}: ${outcome}`)
+      // An answer is a Capture edit.
+      eventsSinceRead += outcome === 'answered' ? 1 : 0
+    }
+    await responding.check()
     await checkInvariants(batch, trace)
   }
 }
@@ -709,15 +727,18 @@ describe('facts-identity-sequence', () => {
       await check(
         'intake/facts-identity',
         'lead-and-operator',
-        [fc.array(event, { minLength: STEPS, maxLength: STEPS })],
-        async (events) => {
+        [
+          fc.array(event, { minLength: STEPS, maxLength: STEPS }),
+          fc.array(response, { minLength: STEPS, maxLength: STEPS }),
+        ],
+        async (events, responses) => {
           const batch = await formedBatch(t, { stageInputs: true })
           const { reader } = await fakeMatchReader(t, batch.fixture)
           const trace: string[] = []
           try {
             // Every run publishes facts once: with few runs, the events alone may never manage it.
             const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
-            await run(batch, reader, [opening, ...events], trace)
+            await run(batch, reader, { events: [opening, ...events], responses }, trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
           }

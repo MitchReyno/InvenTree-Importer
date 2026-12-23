@@ -111,6 +111,47 @@ describe('a /7 lot’s agent values in its plan', () => {
     assert.include(codes(materialize(capture, [lotId])), 'quantity_required')
   })
 
+  test('what sessions raised on a lot blocks it and leaves its review facts alone', () => {
+    const { capture, lotId } = snapshot()
+    const read = (blocks: object) =>
+      materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        null,
+        new Map(),
+        new Map(),
+        new Map(Object.entries(blocks)),
+      )
+    const plain = read({ [randomUUID()]: { question: true, problem: true } })
+    const blocked = read({ [lotId]: { question: true, problem: true } })
+    const added = blocked.issues.filter((item) => !codes(plain).includes(item.code))
+    assert.deepEqual(
+      added.map((item) => [item.code, item.lot_id]),
+      [
+        ['question_unanswered', lotId],
+        ['agent_problem_open', lotId],
+      ],
+    )
+    // Settling one needs no new review, so none is part of what a review binds.
+    assert.deepEqual(blocked.bytes, plain.bytes)
+    // A retired lot is never approved, so nothing is raised on it.
+    const retired = materialize(
+      capture,
+      [lotId],
+      new Map(),
+      { ...EMPTY_REVIEW_CONTEXT, retiredLotIds: new Set([lotId]) },
+      new Set(),
+      null,
+      new Map(),
+      new Map(),
+      new Map([[lotId, { question: true, problem: true }]]),
+    )
+    assert.deepEqual(codes(retired), ['lot_retired'])
+  })
+
   test('an accepted estimate is planned as the quantity and bound, with nothing to accept', () => {
     const { capture, lotId } = snapshot()
     const agent: LotAgentUse = {

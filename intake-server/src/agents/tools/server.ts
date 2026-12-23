@@ -82,6 +82,11 @@ const TOOLS = {
     schema: 'SessionAskArgsV2',
     description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working.`,
   },
+  flag: {
+    schema: 'SessionFlagArgs',
+    description:
+      'Tell the operator something about a lot you work on: kind suggestion for another change worth making, or kind problem for something wrong that must be settled before the lot is approved. Give lot_id, the fields it touches and one to 500 characters of text together. An open problem blocks the lot’s approval until the operator resolves it or you withdraw it; a suggestion never blocks. Repeating a flag returns the one you raised, and a resolved one stays resolved. Once one no longer holds, pass withdraw with its ID and nothing else. To ask the operator to decide something, use ask.',
+  },
   reply: {
     schema: 'SessionReplyArgs',
     description: 'Reply to an operator chat message from the inbox.',
@@ -146,7 +151,7 @@ const STAGE_TOOLS = {
   },
   ask: {
     schema: 'SessionStageAskArgs',
-    description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces.`,
+    description: `${ASK_GUIDANCE} Name the fields it affects, use a number step only for a lot's quantity, and keep working. When an open or answered question already covers the same lot and fields, ask returns that question and its answer instead; name new_evidence or the conflict it settles if yours is different, or replaces for the open question it replaces. Set blocks_approval when the operator must answer before the lot is approved: the question must be about one live lot, and a repeat with it set marks the open question it matches.`,
   },
 } as const satisfies Record<string, { schema: keyof typeof schemas; description: string }>
 
@@ -163,7 +168,7 @@ const LEAD_ONLY = new Set(['read_batch', 'record_observation', 'propose_lot', 'r
 /** Tools only a `/7` Research or Images session has. */
 const STAGE_LOT_ONLY = new Set(['read_lot'])
 /** Tools every `/7` session has, and only `/7` sessions. */
-const STAGE_ONLY = new Set(['read_guide'])
+const STAGE_ONLY = new Set(['read_guide', 'flag'])
 /** Tools only a `/7` Research session has. */
 const STAGE_RESEARCH_ONLY = new Set(['read_vocabulary'])
 /** The image tools each `/7` stage has, as "Stage tool sets" lists them. */

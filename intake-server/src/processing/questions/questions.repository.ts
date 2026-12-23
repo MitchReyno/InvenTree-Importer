@@ -111,6 +111,25 @@ export function updateJobOpenQuestions(
   )
 }
 
+/** Marks an open question as blocking approval. Its revision stays, so an answer under way holds. */
+export function updateQuestionBlocking(client: PoolClient, id: string, blocksApproval: boolean) {
+  return client.query(
+    `UPDATE public.processing_question SET blocks_approval=$2
+     WHERE id=$1 AND state='open' AND blocks_approval<>$2`,
+    [id, blocksApproval],
+  )
+}
+
+/** The batch's open questions marked as blocking approval, each with the lot it is about. */
+export function selectBlockingQuestions(client: PoolClient, batchId: string) {
+  return client.query<{ job_id: string; attempt_id: string; lot_id: string }>(
+    `SELECT job_id, attempt_id, convert_from(spec_bytes,'UTF8')::jsonb->>'subject_id' AS lot_id
+     FROM public.processing_question
+     WHERE batch_id=$1 AND state='open' AND blocks_approval`,
+    [batchId],
+  )
+}
+
 /** How many questions a job has asked. */
 export function countJobQuestions(client: PoolClient, jobId: string) {
   return executeDatabaseQuery(

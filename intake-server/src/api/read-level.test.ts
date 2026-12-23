@@ -11,6 +11,7 @@ function read() {
     continuation: { state: 'open' },
     read_underway: false,
     refused_tool: { event: 'item' },
+    blocks_approval: true,
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
       { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
@@ -21,12 +22,14 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('5'), value), value)
+    assert.strictEqual(forReadLevel(at('6'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { refused_tool: _added, ...four } = read()
+    const { blocks_approval: _blocks, ...five } = read()
+    assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
+    const { refused_tool: _added, ...four } = five
     assert.deepEqual(forReadLevel(at('4'), read()) as unknown, four)
     assert.deepEqual(forReadLevel(at('3'), read()) as unknown, { ...four, details: {} })
     assert.deepEqual(forReadLevel(at('2'), read()) as unknown, {

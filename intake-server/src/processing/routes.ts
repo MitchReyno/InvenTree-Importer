@@ -4,6 +4,7 @@ import type { Pool } from 'pg'
 import {
   Id,
   schemas,
+  type FlagResolutionDto,
   type ProcessingStartDto,
   type ProcessingAnswerDto,
   type ProcessingCancellationDto,
@@ -112,6 +113,27 @@ export function registerProcessing(
       '/api/v1/batches/:id/field-questions',
       { schema: { response: { 200: schemas.FieldQuestions } } },
       async (request) => repository.fieldQuestions(id(request)),
+    )
+    scope.get(
+      '/api/v1/batches/:id/flags',
+      { schema: { response: { 200: schemas.LotFlags } } },
+      (request) => repository.flags(id(request)),
+    )
+    scope.post<{ Body: FlagResolutionDto }>(
+      '/api/v1/batches/:id/flags/:flagId/resolution',
+      {
+        schema: {
+          body: schemas.FlagResolution,
+          response: { 200: schemas.FlagResolutionReceipt },
+        },
+      },
+      (request) =>
+        repository.resolveFlag(
+          id(request),
+          id(request, 'flagId'),
+          commandKey(request),
+          request.body,
+        ),
     )
     scope.post<{ Body: ProcessingStartDto }>(
       '/api/v1/batches/:id/processing',

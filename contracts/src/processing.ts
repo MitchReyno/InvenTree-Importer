@@ -987,6 +987,8 @@ const questionBase = {
   session_history: Type.Optional(Type.Boolean()),
   /** The later question of the same job that named this one as the question it replaces. */
   replaced_by: Type.Optional(Id),
+  /** The lot can't be approved while this question is open. */
+  blocks_approval: Type.Optional(Type.Literal(true)),
 }
 /**
  * A question's picture as the read shows it. `ready` pictures are served by the figure route;

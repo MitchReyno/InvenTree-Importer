@@ -599,6 +599,8 @@ test('a question keeps when it was asked, and an older question without the time
   }
   validate('ProcessingQuestion', question)
   validate('ProcessingQuestion', { ...question, asked_at: '2026-11-08T04:30:24.952Z' })
+  validate('ProcessingQuestion', { ...question, blocks_approval: true })
+  assert.throws(() => validate('ProcessingQuestion', { ...question, blocks_approval: false }))
   assert.throws(() => validate('ProcessingQuestion', { ...question, asked_at: '' }))
   assert.throws(() => validate('ProcessingQuestion', { ...question, asked_at: 'yesterday' }))
 })

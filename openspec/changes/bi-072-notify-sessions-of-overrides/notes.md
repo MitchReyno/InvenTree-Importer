@@ -803,6 +803,75 @@ Task 16, in the same PR. It also fixes [#1284](https://github.com/MitchReyno/Inv
 
 A sequence test of its own, planned for the first choice, isn't needed. Notes now only join, and all leave together, so nothing depends on the order of publishes. `facts-identity-sequence.integration.test.ts` publishes notes with varying names and corrects the lot before or after the merge. It checks that known names change nothing in Match, that a merged name is searched, that no name leaves while the revision stands, and that a count correction never loses one. On `main`'s code it fails. Each run now starts with one facts publish: the test requires at least one to succeed, and a rough simulation of the generator puts a default search of four runs with none at about one in ten. It happened once here.
 
+## Implementation (PR-C)
+
+### 3.1 What the code does now
+
+- **Where `ask` checks and stores a question.** The handler in `agents/tools/handlers.service.ts` runs in `withSession` with `capture: true`. That locks the batch row and its subject heads, then the job, the attempt and the session. The design's `readsLot` isn't what decides the subject: a lot session may ask only about its own lot (`subjectId`), a lot group resolves the lot through `principalForLot`, and the lead may name any live lot, any Part or none. `flag` uses the same rule, for lots only.
+- **Where the dedupe happens.** `coveringQuestion` looks through the whole batch's open and answered questions, whichever session asked. A match returns before anything is written. The matched question may belong to another job, so marking it as blocking needs a grant on the column and nothing from the asking job.
+- **What closes a question.** Every path takes a lock that conflicts with the one `ask` holds. The answer, cancel, Start fresh, regroup, identity work and the lot claim lock the batch row for update. A turn's claim takes its share lock. So a question read as open under `ask`'s lock is still open when it is marked.
+- **How preparation and approval lock and read.** Both of preparation's steps and approval lock the same batch row, then read Review's material (`materializeWithMedia`). They run at read committed, so what they read after the lock includes any flag or question committed before it. Approval fails with the first issue's code. BI-071's issues are raised in `materialize` (`review/model.ts`) beside `quantity_required`, from what `lotAgentOutcomes` read.
+
+### Decisions while building
+
+- **The operator's flags have their own read.** `GET /api/v1/batches/{id}/flags` lists the open flags on live lots, and `POST /api/v1/batches/{id}/flags/{flagId}/resolution` resolves a problem or dismisses a suggestion. The design named the command but no read. This follows the field questions' own read, and keeps up to 1,600 flags out of the Processing read and Review's bounded projection.
+- **A question shows its mark.** The Processing read gives `blocks_approval: true` on a question while it is open, for task 4's display. It is a new field on an existing read, so `READ_LEVEL` is now 6.
+- **"Approval refuses a preparation made before either was raised"** is read as: refused while the block stands, with the block's own code. Once it is withdrawn, resolved or closed with the plan unchanged, the same preparation can be approved. BI-071's `field_unanswered` behaves the same way.
+- **No review binds a flag or a question.** Putting them in a lot's review facts would ask for a new review each time one was raised or settled, though no fact changed.
+- **The answerable question decides.** A question blocks only while the Processing read shows it open. That read calls an open row superseded once its job's input is no longer current, and the operator could then never answer it.
+- **Resolving doesn't move the batch's revision.** It is not a Capture edit, so it needs no expected revision and conflicts with no one's open edit. A flag closed meanwhile is refused as `flag_closed`.
+- **A flag has the limits of a question:** 100 for each lineage, and its bytes count toward the batch's result budget.
+- **`fieldAskedTwice` still applies.** A session can't mark BI-071's own field question as blocking. Asking about an asked field needs a named conflict, as before. A session with no conflict to name uses `flag`.
+- **Session history doesn't list flags.** The design asks for none, and an outbox kind would be needed.
+- **The flow evidence is in `records-proposed.integration.test.ts`**, not `manual.functional.test.ts` as the plan had it. Only the former has a batch whose agent-made lot reaches approval through the real routes with its sessions still able to call tools.
+
+No stored row is incompatible with migration 0089. Existing questions read as not blocking.
+
+### Who counts a lot's blocking issues
+
+Searched for `materializeWithMedia(`, `checkedSelection(`, `.issues`, `blockingIssues`, `field_unanswered` and `quantity_required` in `intake-server/src`, `contracts/src` and `frontend/src`. All server readers go through `materialize`, so each counts the two new issues.
+
+| Reader                                                                                                                                      | Counts them                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Mark reviewed, and preparation's first step (`checkedSelection`)                                                                            | Yes. Both refuse with them                                                               |
+| Preparation's second step (`prepare-selection.service.ts`)                                                                                  | Yes, read again under the lock                                                           |
+| Approval (`approve-preparation.service.ts`)                                                                                                 | Yes, read again under the lock                                                           |
+| Manual workspace: lots, `reviewed` and listed preparations (`manual.service.ts`)                                                            | Yes                                                                                      |
+| Preparation tree's reason a lot is unticked (`manual.service.ts`)                                                                           | Yes, from the operator review                                                            |
+| Operator review: lot issues and preparation currency (`operator-review/`)                                                                   | Yes                                                                                      |
+| Review states of an edit's preview (`review-state.service.ts`)                                                                              | Reads bytes only, which they don't change                                                |
+| Inbox's blocked count, attention's ready count                                                                                              | Yes                                                                                      |
+| `changes/model.ts`, `DecisionPanel`, `IssuePanel`, `ReviewTable`, `LotStatusChips`, `TableWorkspace`, `ReviewWorkspace`, `proposed-lots.ts` | Yes, by severity or by any issue                                                         |
+| `ApprovalCheck`, `ISSUE_FILTERS`, `problem-actions.ts`                                                                                      | Show the server's message under their default. Task 4 adds their own wording and actions |
+| Records' `decision` (`records-projection.ts`)                                                                                               | No. It describes the record's own fields                                                 |
+
+### What can land between two calls
+
+`ask`, `flag`, the operator's resolve, both locked steps of preparation and approval each hold the batch row for their whole transaction. Nothing lands inside one, so only the gaps between them matter.
+
+| Event                                                        | A blocking question                                                  | A flag                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------- |
+| The lot is released, regrouped, replaced or its attempt ends | Closes, and stops blocking                                           | Stays open. The next session of its lineage can withdraw it |
+| The lot is split or merged                                   | Its lot is retired, so it blocks nothing                             | The same. It is not shown and can't be resolved             |
+| The operator answers                                         | Stops blocking. A later repeat returns the answer and blocks nothing | No effect                                                   |
+| The question is replaced                                     | Closes. The new one carries its own mark                             | No effect                                                   |
+| The operator resolves, then the session withdraws            | No effect                                                            | The withdrawal is refused. The resolution stands            |
+| The session withdraws, then the operator resolves            | No effect                                                            | Refused as `flag_closed`                                    |
+| A second flag, or a repeat                                   | No effect                                                            | A repeat returns the first. A ninth of its kind is refused  |
+| Raised after preparation and before approval                 | Approval is refused                                                  | Approval is refused for a problem only                      |
+| The batch is archived                                        | No call is accepted                                                  | The same, for the session and the operator                  |
+
+The pass before review tried each row of that table, plus two sessions flagging one lot, a repeat on a full lot, a flag of another batch, text the database can't hold, a reused command key, and a question whose job was replaced or left unclaimed. It found the gap in the brief listed under "Open items" and nothing else to change.
+
+This does depend on event order, so `facts-identity-sequence.integration.test.ts` now runs one of these after each of its steps. It keeps a model of the flags and marks, and checks after every step that a lot is blocked by exactly its open problems and its marked questions still answerable. The responses are a second list, so the test's own events come as often as before.
+
+### Coordinator's adversarial pass on task 3
+
+- **Who can lift a block.** Withdrawal compares the flag's lineage with the caller's job, and the table refuses a resolution with no operator. The session's role can't write one.
+- **A block missed at approval.** Preparation's second step and approval both read again under the batch lock that `ask` and `flag` take, so neither can commit unseen.
+- **A block nobody can lift.** A question no longer answerable doesn't block. A problem always can be resolved while its lot is live, and a retired lot is never approved.
+- **Found:** a later session can't see its lineage's open flags, though D12 promises that it can withdraw them. To be fixed in this PR.
+
 ## Open items
 
 - Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)). The Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)) and #1284 are fixed in PR-I.
@@ -830,3 +899,5 @@ A sequence test of its own, planned for the first choice, isn't needed. Notes no
 - From review round 3 (N4), for task 5: an override can show null on both sides, Examine's `{ unknown }` against the operator's `{ cleared }`. The server's wording function must say "cleared" or "marked unknown" rather than null.
 
 - From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
+
+- From task 3: a session's brief doesn't list its lineage's open flags. A later session can withdraw one, but learns its ID only by raising the same flag again, which returns it. Until that is decided, a problem from an earlier session is usually left for the operator to resolve.

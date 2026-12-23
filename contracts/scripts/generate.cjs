@@ -456,6 +456,10 @@ async function main() {
       '/api/v1/batches/{id}/field-questions': {
         get: get('FieldQuestions', CAPTURE_TIMEOUT_MS),
       },
+      '/api/v1/batches/{id}/flags': { get: get('LotFlags', CAPTURE_TIMEOUT_MS) },
+      '/api/v1/batches/{id}/flags/{flagId}/resolution': {
+        post: post('FlagResolution', 'FlagResolutionReceipt', '200', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/batches/{id}/processing/images': {
         get: get('ProcessingImagesReview', CAPTURE_TIMEOUT_MS),
       },

@@ -7,7 +7,7 @@ import { READ_LEVEL_HEADER } from '@invimport/contracts'
  * and activity reads; level 3 added whether a model list is being read to the catalogue read;
  * level 4 added who made a revision or a reading, and a proposal's observations, to the session
  * history and batch activity reads; level 5 added what a turn was refused for to the failure
- * details read.
+ * details read; level 6 added whether a question blocks approval to the Processing read.
  * Each name is unique to its field across those reads.
  */
 const FIELD_LEVEL: Readonly<Record<string, number>> = {
@@ -23,6 +23,7 @@ const FIELD_LEVEL: Readonly<Record<string, number>> = {
   revision_source: 4,
   change_kinds: 4,
   refused_tool: 5,
+  blocks_approval: 6,
 }
 
 /** The read level a request declares; 0 for a build from before read levels. */

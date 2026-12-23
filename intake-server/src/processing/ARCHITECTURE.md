@@ -33,6 +33,15 @@ Answer handling takes capture locks before the job/attempt/question locks, reuse
 
 Application questions cannot represent native permission handles. A cancelled or superseded attempt is never revived.
 
+### What a session can hold approval on
+
+A `/7` session can answer back in two ways that block its lot's approval. Both take the capture lock, as preparation and approval do, so each commits wholly before or wholly after either.
+
+- **A question marked `blocks_approval`** blocks while the operator can still answer it. The mark is kept beside the question, never in its sealed text, and is never cleared: the question's state decides. A repeat with the mark marks the open question it matched without moving its revision, so an answer already under way still holds.
+- **A flagged problem** (`flags/`) blocks until the operator resolves it with a reason or the lineage that raised it withdraws it. The lineage is the job, so the lot's next session of that stage can withdraw it. A suggestion never blocks.
+
+`lotAgentOutcomes` reads both beside the lot's agent values, and `materialize` raises `question_unanswered` and `agent_problem_open`. No review binds them, because settling one changes no fact. A retired lot is blocked by neither, and a split or merged lot's successors don't inherit its flags.
+
 ## UI and retained display
 
 Processing has Overview, Examine, Research, Images, Inventory and Match views under the existing five primary stages. Question forms pin their first exact question/context; polling updates validity without replacing the editing target or resetting dirty input. Global navigation uses the inherited dirty guard. Complete question/proposal payloads are compared with their accepted sealed producer message before display or answering.

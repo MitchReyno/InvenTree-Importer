@@ -37,6 +37,8 @@ import { figureState, type FigureState } from './questions/question-figures.serv
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
+import { batchSessionBlocks } from './flags/session-blocks.service.ts'
+import type { SessionBlocks } from './flags/session-blocks.ts'
 import { batchMatchIn } from './match/read.service.ts'
 import { leadInputProfile } from './stage-policy.service.ts'
 
@@ -299,17 +301,20 @@ export async function lotAgentOutcomes(
   outcomes: Map<string, FieldOutcome[]>
   /** What each selected lot's Part takes from its agent values, by Part. */
   parts: Map<string, PartAgentUse>
+  /** What sessions raised on any lot of the batch that blocks its approval, by lot. */
+  blocks: Map<string, SessionBlocks>
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
   const parts = new Map<string, PartAgentUse>()
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return { outcomes, parts }
+    return { outcomes, parts, blocks: new Map() }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const blocks = await batchSessionBlocks(client, capture.id, processing.jobs)
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
-    return { outcomes, parts }
+    return { outcomes, parts, blocks }
   }
   const settings = await readAgentSettings(client, binding, options.lock)
   const input = {
@@ -341,5 +346,5 @@ export async function lotAgentOutcomes(
       parts.set(partId, { values, ...(filled ? { filled } : {}) })
     }
   }
-  return { outcomes, parts }
+  return { outcomes, parts, blocks }
 }

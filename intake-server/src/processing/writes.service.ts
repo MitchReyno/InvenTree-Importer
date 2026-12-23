@@ -15,7 +15,11 @@ import {
   insertQuestionFigure,
   insertQuestionReplacement,
 } from './questions/question-details.repository.ts'
-import { insertQuestion, updateQuestionState } from './questions/questions.repository.ts'
+import {
+  insertQuestion,
+  updateQuestionBlocking,
+  updateQuestionState,
+} from './questions/questions.repository.ts'
 import type { processingMessages, processingProposals, processingQuestions } from './schema.ts'
 
 export function setReadyJobWaiting(client: PoolClient, memberJobId: string, attemptId: string) {
@@ -28,6 +32,10 @@ export function setQuestionState(
   id: string,
 ) {
   return updateQuestionState(client, state, id)
+}
+
+export function setQuestionBlocking(client: PoolClient, id: string) {
+  return updateQuestionBlocking(client, id, true)
 }
 
 export function addSessionMessage(client: PoolClient, row: typeof processingMessages.$inferInsert) {

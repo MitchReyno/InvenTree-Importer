@@ -557,7 +557,7 @@ describe('stage-profile', () => {
     })
   })
 
-  test('a /6 session is offered neither read_guide nor read_vocabulary', async (t) => {
+  test('a /6 session is offered none of read_guide, read_vocabulary and flag', async (t) => {
     const legacy = await formedBatch(t)
     const { row } = await successorOf(legacy, 'led 0603 red', 'research')
     const token = await running(legacy.fixture, row.attempt_id)
@@ -565,6 +565,7 @@ describe('stage-profile', () => {
       const names = await toolNames(await open(legacy.deps.toolUrl, token))
       assert.strictEqual(names.includes('read_guide'), false)
       assert.strictEqual(names.includes('read_vocabulary'), false)
+      assert.notInclude(names, 'flag')
     })
   })
 

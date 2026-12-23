@@ -185,6 +185,7 @@
         "processing_input_page",
         "processing_job",
         "processing_lane",
+        "processing_lot_flag",
         "processing_lot_group",
         "processing_lot_restart",
         "processing_lot_work",
@@ -205,6 +206,7 @@
       ],
       "decisions": {
         "agent_session_lineage": "Moved from agents: processing's lot-group claim creates every group lineage; agents only read it.",
+        "processing_lot_flag": "Processing's record beside its questions: agents raise and withdraw flags and the operator resolves them, all through its services.",
         "processing_proposal_figure": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",

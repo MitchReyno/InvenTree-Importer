@@ -28,6 +28,9 @@ import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-f
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { confirmImages, crops } from '#test/support/stage-images.ts'
+import { problem, suggestion } from '#test/support/lot-flags.ts'
+import { tools as batchTools } from '#test/support/stage-outputs.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { pinnedValidationRefusal } from '#/processing/match/validation.service.ts'
 
 useSystemClock()
@@ -432,6 +435,84 @@ describe('records-proposed', () => {
     assert.strictEqual(proposed.result.ok, true, JSON.stringify(proposed.result))
     return proposed.result.id
   }
+
+  test('a problem or a blocking question raised after preparation refuses its approval until it is settled', async (t) => {
+    const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      identify: true,
+      note: REEL,
+      fixture: pipeline,
+      store: manual.store,
+    })
+    const { fixture, batchId } = batch
+    const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+    const research = (await batch.successors(reel.id)).find((job) => job.stage === 'research')!
+    await runSessionTurn(batch.deps, research.attempt_id, new AbortController().signal)
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    await settleMatch(fixture, manual.matchReader)
+    const question = (await matchOf(fixture, batchId)).questions.find(
+      (item) => item.lot_id === reel.id && item.state === 'open',
+    )!
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      {
+        expected_question_revision: question.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+      },
+    )
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    await readyToPrepare(fixture, manual, batchId, reel.id)
+    const session = batchTools(batch)
+    const lead = await running(fixture, batch.leadAttempt)
+    const flagOf = async (args: object) => {
+      const output = (await session.flag(lead, args)).result
+      assert.ok(output.ok && output.flag, JSON.stringify(output))
+      return output.flag
+    }
+    const preview = await preparedLots(fixture, batchId, [reel.id])
+    const refusal = async () => {
+      const refused = await approve(fixture, preview)
+      return [refused.status, (refused.value as { code: string }).code]
+    }
+
+    // A suggestion leaves the preparation as it was; a problem and a blocking question don't.
+    await flagOf(suggestion(reel.id))
+    const trouble = await flagOf(problem(reel.id))
+    assert.deepEqual(await refusal(), [409, 'agent_problem_open'])
+    const again = await fixture.http(`/batches/${batchId}/preparations`, {
+      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      selected_lot_ids: [reel.id],
+    })
+    assert.strictEqual(again.status, 200, JSON.stringify(again.value))
+    const blocked = again.value as { status: string; issues: { code: string }[] }
+    assert.strictEqual(blocked.status, 'blocked')
+    assert.deepEqual(
+      blocked.issues.map((issue) => issue.code),
+      ['agent_problem_open'],
+    )
+    await flagOf({ withdraw: trouble.id })
+
+    const asked = await session.ask(lead, {
+      schema_version: 'bench-intake-question/2',
+      subject_id: reel.id,
+      reason: 'The reel looks opened.',
+      fields: ['research'],
+      title: 'Is it unused?',
+      steps: [
+        { id: 'state', prompt: 'Is it unused?', assumption: 'Unused.', answer: { kind: 'text' } },
+      ],
+      blocks_approval: true,
+    })
+    assert.ok(asked.result.ok, JSON.stringify(asked.result))
+    assert.deepEqual(await refusal(), [409, 'question_unanswered'])
+    // Its session is replaced, which closes the question; the plan never changed.
+    await transaction(fixture.db.pool, (client) => supersedeJobAttempts(client, batch.leadJob))
+    const approved = await approve(fixture, preview)
+    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
+  })
 
   test('a noted research/1 made stale by a quantity edit leaves the lot to prepare, without the values it gave', async (t) => {
     const { manual, fixture: pipeline } = await pipelineFixture({
