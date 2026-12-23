@@ -282,7 +282,7 @@ export function fakeLotGroup(added: Tables = {}, routes: readonly Route[] = []) 
   return { ...fake, tables, find, leave, told, stateOf, members }
 }
 
-const OWNER = {
+export const OWNER = {
   actor_id: testId('c', 2),
   target_id: testId('c', 3),
   target_context_id: testId('c', 4),
