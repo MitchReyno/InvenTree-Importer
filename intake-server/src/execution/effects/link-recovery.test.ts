@@ -1,5 +1,11 @@
 import { assert, describe, test } from 'vitest'
-import { linkRecovery, type LinkFacts, type LinkState } from './link-recovery.ts'
+import {
+  linkChoicesOffered,
+  linkRecovery,
+  onlyLinkChoices,
+  type LinkFacts,
+  type LinkState,
+} from './link-recovery.ts'
 
 const receipt = (sequence: number, outcome: NonNullable<LinkFacts['receipt']>['outcome']) => ({
   sequence,
@@ -37,6 +43,12 @@ const stock = link({
 
 const recovery = (fields: Partial<LinkFacts>, states: LinkState[] = [stock]) =>
   linkRecovery(link({ linkFacts: facts(fields) }), states)
+
+/** The run's states with its sent link as `fields` leave it, inspected as its latest receipt says. */
+const linkedRun = (fields: Partial<LinkFacts>, settled: Partial<LinkState> = {}) => {
+  const linkFacts = facts(fields)
+  return [stock, link({ linkFacts, verification: linkFacts.receipt?.outcome ?? null, ...settled })]
+}
 
 describe('link-recovery', () => {
   test('only an unknown link of one item, with no conflict, has a recovery', () => {
@@ -82,5 +94,40 @@ describe('link-recovery', () => {
       recovery({ resendBlocked: 5, receipt: receipt(6, 'unavailable') }),
       'verify_effect',
     )
+  })
+
+  test('only a resend or a settle is a link choice', () => {
+    const chosen = (kind: string) => onlyLinkChoices([{ operationKey: 'link', kind }])
+    assert.ok(chosen('resend_link'))
+    assert.ok(chosen('settle_without_link'))
+    assert.ok(!chosen('verify_effect'))
+    assert.ok(!chosen('resume_effect'))
+    assert.ok(!onlyLinkChoices([]))
+  })
+
+  // An earlier apply child may record what it was doing after the operator has chosen again.
+  test('a link choice is offered until the journal moves on from it', () => {
+    const resent = (outcome: NonNullable<LinkFacts['receipt']>['outcome']) => ({
+      resent: true,
+      latestLink: 6,
+      receipt: receipt(7, outcome),
+    })
+    const lostAgain = linkedRun(resent('missing_or_changed'))
+    const linked = linkedRun(resent('matches'), { certainty: 'confirmed' })
+    const unreadable = linkedRun(resent('unavailable'))
+    const settled = linkedRun(resent('missing_or_changed'), {
+      certainty: 'none',
+      conflict: 'link_not_attributed',
+    })
+
+    const resend = [{ operationKey: 'link', kind: 'resend_link' }]
+    assert.ok(linkChoicesOffered(resend, linkedRun({})))
+    assert.ok(!linkChoicesOffered(resend, lostAgain))
+    assert.ok(!linkChoicesOffered(resend, linked))
+
+    const settle = [{ operationKey: 'link', kind: 'settle_without_link' }]
+    assert.ok(linkChoicesOffered(settle, lostAgain))
+    assert.ok(!linkChoicesOffered(settle, unreadable))
+    assert.ok(!linkChoicesOffered(settle, settled))
   })
 })

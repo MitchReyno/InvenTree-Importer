@@ -13,6 +13,8 @@ import type {
 export const MATCH_STEP_ID = 'decision'
 /** Choice steps offer at most six options, so at most two Part candidates get their own. */
 const OPTION_PARTS = 2
+/** The longest option label a choice step may carry. */
+const OPTION_LABEL_CHARACTERS = 80
 
 /** The content a match question carries, before it is stored with its pins. */
 export interface MatchQuestionContent {
@@ -70,28 +72,55 @@ function partName(candidate: MatchPartCandidateDto) {
   return candidate.part.ipn ? `${candidate.part.ipn} · ${candidate.part.name}` : candidate.part.name
 }
 
+const FILL_ENDING = ", and fill what's missing"
+
+const labelName = ({ part }: MatchPartCandidateDto) => part.ipn ?? part.name
+
+/**
+ * Names the Part, and what follows it. Every label must read differently, so the Part's number
+ * follows a name that is cut to fit, that another offered Part shares, or that ends as a label
+ * itself may: with a number or the fill ending.
+ */
+function addStockLabel(
+  candidate: MatchPartCandidateDto,
+  offered: readonly MatchPartCandidateDto[],
+  ending = '',
+) {
+  const start = 'Add stock to '
+  const text = labelName(candidate)
+  const name = [...text]
+  const room = OPTION_LABEL_CHARACTERS - start.length - ending.length
+  const shared = offered.filter((other) => labelName(other) === text).length > 1
+  const endsLikeLabel = /\(Part \d+\)$/.test(text) || text.endsWith(FILL_ENDING)
+  if (name.length <= room && !shared && !endsLikeLabel) {
+    return `${start}${text}${ending}`
+  }
+  const number = ` (Part ${candidate.part.pk})`
+  const whole = name.length + number.length <= room
+  const shown = whole ? text : `${name.slice(0, room - number.length - 1).join('')}…`
+  return `${start}${shown}${number}${ending}`
+}
+
 /** The options a candidates question offers, each with what it does. */
 export function candidateOptions(candidates: readonly MatchCandidateDto[]) {
   const options: { id: string; label: string; detail?: string; effect: MatchOptionEffect }[] = []
-  partCandidates(candidates)
-    .slice(0, OPTION_PARTS)
-    .forEach((candidate, index) => {
-      const name = candidate.part.ipn ?? candidate.part.name
-      options.push({
-        id: `add_stock_${index + 1}`,
-        label: `Add stock to ${name}`.slice(0, 80),
-        detail: 'No research · a stock photo',
-        effect: { kind: 'decision', decision: 'add_stock', partPk: candidate.part.pk },
-      })
-      if (fillable(candidate)) {
-        options.push({
-          id: `fill_gaps_${index + 1}`,
-          label: `Add stock to ${name}, and fill what's missing`.slice(0, 80),
-          detail: 'Research only what InvenTree lacks · a stock photo',
-          effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
-        })
-      }
+  const offered = partCandidates(candidates).slice(0, OPTION_PARTS)
+  offered.forEach((candidate, index) => {
+    options.push({
+      id: `add_stock_${index + 1}`,
+      label: addStockLabel(candidate, offered),
+      detail: 'No research · a stock photo',
+      effect: { kind: 'decision', decision: 'add_stock', partPk: candidate.part.pk },
     })
+    if (fillable(candidate)) {
+      options.push({
+        id: `fill_gaps_${index + 1}`,
+        label: addStockLabel(candidate, offered, FILL_ENDING),
+        detail: 'Research only what InvenTree lacks · a stock photo',
+        effect: { kind: 'decision', decision: 'fill_gaps', partPk: candidate.part.pk },
+      })
+    }
+  })
   options.push(
     {
       id: 'new_part',

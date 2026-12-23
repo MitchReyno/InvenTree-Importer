@@ -1337,6 +1337,12 @@
           "function": "lockWorkflowDispatch",
           "fingerprint": "331bd2629a88e83e",
           "count": 1
+        },
+        {
+          "file": "src/review/dispatches.repository.ts",
+          "function": "selectWorkflowDispatch",
+          "fingerprint": "25dc6faee304726f",
+          "count": 1
         }
       ]
     },
@@ -2856,6 +2862,31 @@
       "constants": ["commands"],
       "locks": ["for(\"update\",ObjectLiteralExpression(of:T:manualDispatches))"],
       "reason": "Locks a workflow's dispatch and reads its command, found by the command's workflow ID."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "25dc6faee304726f",
+      "count": 1,
+      "access": "read",
+      "tables": { "command": "db", "manual_dispatch": "review" },
+      "constants": ["commands"],
+      "reason": "Reads a workflow's dispatch and its command, found by the command's workflow ID, before the runner locks the dispatch row."
+    },
+    {
+      "file": "src/review/dispatches.repository.ts",
+      "fingerprint": "6956d8defa22f5bf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "executor_cancel": "execution",
+        "manual_approval": "review",
+        "manual_dispatch": "review",
+        "manual_preparation": "review",
+        "manual_prepare_command": "review",
+        "manual_run": "review"
+      },
+      "constants": ["executorCancels"],
+      "reason": "Pages the runner's queued dispatches whose run has a cancellation, so the runner can settle every revoked one whatever else is queued."
     },
     {
       "file": "src/review/dispatches.repository.ts",

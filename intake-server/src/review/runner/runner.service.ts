@@ -1,27 +1,49 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
 import { publishManualRun } from '#/review/events.service.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
 import {
+  claimDispatch,
+  lockRunDispatchDecision,
   lockWorkflowDispatch,
-  setDispatchState,
+  noteDispatchWait,
+  selectCancelledQueuedDispatches,
+  selectWorkflowDispatch,
   selectUndeliveredDispatches,
   settleDispatch,
   settleRunningDispatch,
 } from '#/review/dispatches.repository.ts'
+import { selectCommandById } from '#/db/command.repository.ts'
+import { selectionRevoked } from '#/execution/cancellation.service.ts'
+import type { KeyedFailureRun } from '#/events/failure-run.ts'
 import { verifyBytes } from '#/db/authority.ts'
-import { loadRun, snapshot } from '#/execution/authority.service.ts'
+import {
+  loadRun,
+  snapshot,
+  type RunAuthority,
+  type StockSnapshot,
+} from '#/execution/authority.service.ts'
+import { settleRun } from '#/execution/apply.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import {
   verificationOnlySelection,
   verifyEarlierRun,
 } from '#/execution/verification-entry.service.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.service.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { selectedLinks } from '#/execution/effects/effects-recovery.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.service.ts'
+import { journalOffers, selectionOffered, type DispatchSelection } from './dispatch-offer.ts'
+import {
+  isWriterWait,
+  waitReason,
+  type DispatchAttempt,
+  type DispatchWait,
+} from './dispatch-wait.ts'
 
 export interface ManualRunnerConfig {
   runnerDatabaseUrl: string
@@ -41,6 +63,14 @@ export interface ManualRunnerConfig {
 /** Dispatches one delivery pass sends at most. */
 const DISPATCHES_PER_PASS = 10
 
+/** The code on a dispatch settled because a cancellation revoked it before it was claimed. */
+const DISPATCH_CANCELLED = 'dispatch_cancelled'
+
+/** The code on a dispatch settled because its run no longer offers what it asks for. */
+const DISPATCH_NOT_OFFERED = 'dispatch_not_offered'
+
+type NeverRuns = typeof DISPATCH_CANCELLED | typeof DISPATCH_NOT_OFFERED
+
 /** One bounded delivery pass. Scheduler ACK grants no physical ownership or new approved scope. */
 export async function dispatchManualCommands(
   pool: Pool,
@@ -54,105 +84,90 @@ export async function dispatchManualCommands(
   return result.length
 }
 
-/** A resumed scheduler step is inspection-only once a dispatch was claimed.
- * Only a new explicit original-run recovery selection can authorize further attempts.
- * `send` is the identity read's transport seam, for controlled tests only.
+/**
+ * One pass over every queued dispatch whose run has a cancellation, settling each that will never
+ * run (`neverRuns`). It runs from the runner's own loop, so a cancelled dispatch settles and its
+ * source is released even while another dispatch holds the queue's only worker. With `failures`,
+ * one dispatch's failure is reported under its ID and the pass goes on to the rest; without, it
+ * is thrown.
  */
-export async function executeManualDispatch(
+export async function settleRevokedDispatches(
+  pool: Pool,
+  config: ManualRunnerConfig,
+  failures?: KeyedFailureRun,
+) {
+  let settled = 0
+  let after = 0n
+  for (;;) {
+    // Pages of candidates, so one that stays queued (a recovery chosen after the cancellation,
+    // or one that fails) never hides those behind it.
+    const page = await selectCancelledQueuedDispatches(pool, config, after, DISPATCHES_PER_PASS)
+    for (const dispatch of page) {
+      after = dispatch.sequence
+      try {
+        if (await settleCommandIfNeverRuns(pool, config, dispatch.command_id)) {
+          settled += 1
+        }
+        failures?.succeeded(dispatch.id)
+      } catch (error) {
+        if (!failures) {
+          throw error
+        }
+        failures.failed(dispatch.id, { dispatch_id: dispatch.id, error })
+      }
+    }
+    if (page.length < DISPATCHES_PER_PASS) {
+      return settled
+    }
+  }
+}
+
+async function settleCommandIfNeverRuns(pool: Pool, config: ManualRunnerConfig, commandId: string) {
+  const command = (await selectCommandById(pool, commandId))[0]
+  const payload: unknown = strictJson(command.payloadBytes.toString('utf8'))
+  return transaction(pool, async (client) => {
+    return settleIfNeverRuns(
+      client,
+      await readDispatch(client, config, command.workflowId, payload),
+    )
+  })
+}
+
+/**
+ * One attempt at a dispatch, run as a durable step. A resumed step is inspection-only once the
+ * dispatch was claimed; only a new explicit original-run recovery selection authorizes further
+ * attempts. Before the claim, a failure that can pass leaves the dispatch queued and returns
+ * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch
+ * that will never run (`neverRuns`) is settled, never claimed, and an attempt that sees the
+ * runner's stop before its claim claims nothing.
+ * `checkWriter` is the designated writer's identity check, replaceable only by controlled tests.
+ */
+export async function attemptManualDispatch(
   pool: Pool,
   config: ManualRunnerConfig,
   workflowId: string,
   payload: unknown,
-  send?: typeof fetch,
-) {
-  // Before the dispatch is claimed, so a changed writer leaves it queued.
-  await requireDesignatedWriter(pool, config.deploymentId, config.profile, send)
-  const retained = await transaction(pool, async (client) => {
-    const result = await lockWorkflowDispatch(client, workflowId)
-    const row = result[0]
-    if (!row) {
-      throw new Error('manual_dispatch_authority_missing')
-    }
-    verifyBytes(row.payload_bytes, row.payload_digest)
-    verifyBytes(row.recovery_bytes, row.recovery_digest)
-    const authority = await loadRun(client, row.run_id)
-    if (
-      row.command_actor !== row.actor_id ||
-      row.actor_id !== authority.actorId ||
-      row.target_id !== config.profile.targetId ||
-      row.target_context_id !== config.profile.contextId ||
-      authority.plan.deploymentId !== config.deploymentId ||
-      row.handler_version !== authority.plan.build ||
-      row.queue_name !== DISPATCH_QUEUE ||
-      canonical(payload) !== row.payload_bytes.toString('utf8')
-    ) {
-      throw new Error('manual_dispatch_binding_mismatch')
-    }
-    const recovery: unknown = strictJson(row.recovery_bytes.toString('utf8'))
-    if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
-      throw new Error('manual_dispatch_binding_mismatch')
-    }
-    const recoveryIds = recovery as string[]
-    const approvalDigest = authority.planDigest
-    const expected = recoveryIds.length
-      ? {
-          runId: row.run_id,
-          approvalId: authority.approvalId,
-          planDigest: approvalDigest,
-          dispatchId: row.id,
-          recoveryIds,
-        }
-      : { runId: row.run_id, approvalId: authority.approvalId, planDigest: approvalDigest }
-    if (
-      canonical(expected) !== row.payload_bytes.toString('utf8') ||
-      (recoveryIds.length
-        ? row.kind !== RECOVERY_KIND || row.workflow_id !== recoveryWorkflowId(row.id)
-        : row.kind !== 'apply' || row.command_id !== authority.commandId)
-    ) {
-      throw new Error('manual_dispatch_binding_mismatch')
-    }
-    const original = await snapshot(client, row.run_id)
-    const verificationOnly = await verificationOnlySelection(
-      client,
-      row.run_id,
-      authority.plan,
-      recoveryIds,
+  checkWriter: () => Promise<void> = () =>
+    requireDesignatedWriter(pool, config.deploymentId, config.profile),
+  stopping: () => boolean = () => false,
+): Promise<DispatchAttempt<StockSnapshot>> {
+  const writerWait = await writerWaitReason(checkWriter)
+  let retained: Retained
+  try {
+    retained = await transaction(pool, (client) =>
+      retainDispatch(client, config, workflowId, payload, writerWait, stopping),
     )
-    // Once the target has switched, an earlier run's verification runs read-only in this process,
-    // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
-    const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
-    if (config.verifyOnly && !switched) {
-      // Before the switch the earlier runner still serves every dispatch, writes included.
-      throw new Error('verification_only_runner_not_switched')
+  } catch (error) {
+    if (waitReason(error) === 'database_unavailable') {
+      return { kind: 'waiting', reason: 'database_unavailable' }
     }
-    const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
-    if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
-      await settleDispatch(client, row, 'interrupted', 'verification_only_runner')
-      await publishManualRun(client, row.run_id)
-      return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
-    }
-    if (
-      row.state !== 'queued' ||
-      (!verificationOnly && original.state === 'recovery_required') ||
-      (!verificationOnly && original.state === 'settled_complete')
-    ) {
-      if (row.state === 'running') {
-        await settleDispatch(
-          client,
-          row,
-          original.state === 'settled_complete' ? 'finished' : 'interrupted',
-          original.state === 'settled_complete' ? null : 'original_run_inspection_required',
-        )
-        await publishManualRun(client, row.run_id)
-      }
-      return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
-    }
-    await setDispatchState(client, row, 'running')
-    await publishManualRun(client, row.run_id)
-    return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds, readOnly }
-  })
+    throw error
+  }
+  if (retained.kind === 'waiting') {
+    return { kind: 'waiting', reason: retained.reason }
+  }
   if (!retained.launch) {
-    return snapshot(pool, retained.runId)
+    return { kind: 'decided', result: await snapshot(pool, retained.runId) }
   }
   try {
     const result = retained.readOnly
@@ -164,8 +179,9 @@ export async function executeManualDispatch(
         await publishManualRun(client, retained.runId)
       }
     })
-    return result
+    return { kind: 'decided', result }
   } catch (error) {
+    // TODO(#1154): a database lost here leaves the dispatch running and its workflow in ERROR.
     await transaction(pool, async (client) => {
       const changed = await settleRunningDispatch(
         client,
@@ -178,6 +194,277 @@ export async function executeManualDispatch(
       }
     })
     throw new Error('apply_interrupted_inspect_original_run', { cause: error })
+  }
+}
+
+/**
+ * One attempt that refuses rather than waits: the reason a dispatch would wait is thrown. For
+ * callers outside the runner's workflow, such as tests that drive a dispatch directly.
+ * `send` is the identity read's transport seam, for controlled tests only.
+ */
+export async function executeManualDispatch(
+  pool: Pool,
+  config: ManualRunnerConfig,
+  workflowId: string,
+  payload: unknown,
+  send?: typeof fetch,
+) {
+  const outcome = await attemptManualDispatch(pool, config, workflowId, payload, () =>
+    requireDesignatedWriter(pool, config.deploymentId, config.profile, send),
+  )
+  if (outcome.kind === 'waiting') {
+    throw new Error(outcome.reason)
+  }
+  return outcome.result
+}
+
+/** The writer check's wait reason, or `null` once it passes; a permanent refusal is thrown. */
+async function writerWaitReason(checkWriter: () => Promise<void>) {
+  try {
+    await checkWriter()
+    return null
+  } catch (error) {
+    const reason = waitReason(error)
+    if (!reason) {
+      throw error
+    }
+    return reason
+  }
+}
+
+type Retained =
+  | { kind: 'waiting'; reason: DispatchWait }
+  | { kind: 'retained'; launch: false; runId: string; dispatchId: string; recoveryIds: string[] }
+  | {
+      kind: 'retained'
+      launch: true
+      runId: string
+      dispatchId: string
+      recoveryIds: string[]
+      readOnly: boolean
+    }
+
+interface CheckedDispatch {
+  row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
+  authority: RunAuthority
+  recoveryIds: string[]
+}
+
+interface ReadDispatch extends CheckedDispatch {
+  verificationOnly: boolean
+  /** Why it is queued and will never run, with its settled source already released. */
+  neverRuns: NeverRuns | null
+}
+
+/**
+ * Takes the run's dispatch-decision lock, then locks the workflow's dispatch and checks it against
+ * its command and run; a mismatch is refused. The source of a dispatch that will never run is
+ * released between the two, so the target is never locked while the dispatch row is held. Under the
+ * decision lock a queued dispatch stays queued and its revocation cannot change.
+ */
+async function readDispatch(
+  client: PoolClient,
+  config: ManualRunnerConfig,
+  workflowId: string,
+  payload: unknown,
+): Promise<ReadDispatch> {
+  // The payload's run is checked against the dispatch below; a false one is refused there.
+  await lockRunDispatchDecision(client, payloadRunId(payload))
+  const seen = await checkedDispatch(
+    client,
+    config,
+    payload,
+    await selectWorkflowDispatch(client, workflowId),
+  )
+  const verificationOnly = await verificationOnlySelection(
+    client,
+    seen.row.run_id,
+    seen.authority.plan,
+    seen.recoveryIds,
+  )
+  // Decided once: a journal an earlier apply child still moves on after this is apply's to refuse.
+  const refusal =
+    seen.row.state === 'queued' ? await neverRuns(client, seen, verificationOnly) : null
+  if (refusal) {
+    // No other dispatch of the run can need the source: the run offers no new start or recovery
+    // while its latest dispatch is queued, and checks that under the decision lock.
+    await releaseSettledSource(config, seen.authority)
+  }
+  const read = await checkedDispatch(
+    client,
+    config,
+    payload,
+    await lockWorkflowDispatch(client, workflowId),
+  )
+  return { ...read, verificationOnly, neverRuns: refusal }
+}
+
+/**
+ * Why a queued dispatch will never run, or `null` while it may: a cancellation revoked it, or its
+ * run no longer offers what it asks for. Nothing would deliver it again, so it must be settled.
+ */
+async function neverRuns(
+  client: PoolClient,
+  { row, authority, recoveryIds }: CheckedDispatch,
+  verificationOnly: boolean,
+): Promise<NeverRuns | null> {
+  if (await selectionRevoked(client, row.run_id, recoveryIds)) {
+    return DISPATCH_CANCELLED
+  }
+  let selection: DispatchSelection = 'other'
+  if (verificationOnly) {
+    selection = 'checks'
+  } else if (isEffectsPlan(authority.plan)) {
+    selection = await selectedLinks(client, row.run_id, authority.plan, recoveryIds)
+  }
+  // The journal is read only when it decides: a cancellation waits for this lock.
+  const offered =
+    selectionOffered(selection) ?? journalOffers((await snapshot(client, row.run_id)).state)
+  return offered ? null : DISPATCH_NOT_OFFERED
+}
+
+function payloadRunId(payload: unknown) {
+  const runId = (payload as { runId?: unknown } | null)?.runId
+  if (typeof runId !== 'string') {
+    throw new Error('manual_dispatch_binding_mismatch')
+  }
+  return runId
+}
+
+async function checkedDispatch(
+  client: PoolClient,
+  config: ManualRunnerConfig,
+  payload: unknown,
+  result: Awaited<ReturnType<typeof lockWorkflowDispatch>>,
+): Promise<CheckedDispatch> {
+  const row = result[0]
+  if (!row) {
+    throw new Error('manual_dispatch_authority_missing')
+  }
+  verifyBytes(row.payload_bytes, row.payload_digest)
+  verifyBytes(row.recovery_bytes, row.recovery_digest)
+  const authority = await loadRun(client, row.run_id)
+  if (
+    row.command_actor !== row.actor_id ||
+    row.actor_id !== authority.actorId ||
+    row.target_id !== config.profile.targetId ||
+    row.target_context_id !== config.profile.contextId ||
+    authority.plan.deploymentId !== config.deploymentId ||
+    row.handler_version !== authority.plan.build ||
+    row.queue_name !== DISPATCH_QUEUE ||
+    canonical(payload) !== row.payload_bytes.toString('utf8')
+  ) {
+    throw new Error('manual_dispatch_binding_mismatch')
+  }
+  const recovery: unknown = strictJson(row.recovery_bytes.toString('utf8'))
+  if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
+    throw new Error('manual_dispatch_binding_mismatch')
+  }
+  const recoveryIds = recovery as string[]
+  const approvalDigest = authority.planDigest
+  const expected = recoveryIds.length
+    ? {
+        runId: row.run_id,
+        approvalId: authority.approvalId,
+        planDigest: approvalDigest,
+        dispatchId: row.id,
+        recoveryIds,
+      }
+    : { runId: row.run_id, approvalId: authority.approvalId, planDigest: approvalDigest }
+  if (
+    canonical(expected) !== row.payload_bytes.toString('utf8') ||
+    (recoveryIds.length
+      ? row.kind !== RECOVERY_KIND || row.workflow_id !== recoveryWorkflowId(row.id)
+      : row.kind !== 'apply' || row.command_id !== authority.commandId)
+  ) {
+    throw new Error('manual_dispatch_binding_mismatch')
+  }
+  return { row, authority, recoveryIds }
+}
+
+/** Settles a queued dispatch that will never run, launching nothing. */
+async function settleIfNeverRuns(client: PoolClient, read: ReadDispatch) {
+  if (!read.neverRuns) {
+    return false
+  }
+  await settleDispatch(client, read.row, 'finished', read.neverRuns)
+  await publishManualRun(client, read.row.run_id)
+  return true
+}
+
+/** Under the dispatch row's lock: refuses, settles, waits or claims the dispatch. */
+async function retainDispatch(
+  client: PoolClient,
+  config: ManualRunnerConfig,
+  workflowId: string,
+  payload: unknown,
+  writerWait: DispatchWait | null,
+  stopping: () => boolean,
+): Promise<Retained> {
+  const read = await readDispatch(client, config, workflowId, payload)
+  const { row, authority, recoveryIds, verificationOnly } = read
+  // Once the target has switched, an earlier run's verification runs read-only in this process,
+  // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
+  const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
+  if (config.verifyOnly && !switched) {
+    // Before the switch the earlier runner still serves every dispatch, writes included.
+    throw new Error('verification_only_runner_not_switched')
+  }
+  const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
+  const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+  if (await settleIfNeverRuns(client, read)) {
+    return { ...retained, launch: false }
+  }
+  if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
+    await settleDispatch(client, row, 'interrupted', 'verification_only_runner')
+    await publishManualRun(client, row.run_id)
+    return { ...retained, launch: false }
+  }
+  if (row.state !== 'queued') {
+    if (row.state === 'running') {
+      const original = await snapshot(client, row.run_id)
+      await settleDispatch(
+        client,
+        row,
+        original.state === 'settled_complete' ? 'finished' : 'interrupted',
+        original.state === 'settled_complete' ? null : 'original_run_inspection_required',
+      )
+      await publishManualRun(client, row.run_id)
+    }
+    return { ...retained, launch: false }
+  }
+  if (writerWait) {
+    // A database lost during the check is not recorded: the next attempt checks again.
+    if (isWriterWait(writerWait)) {
+      const noted = await noteDispatchWait(client, row, writerWait)
+      if (noted.rowCount) {
+        await publishManualRun(client, row.run_id)
+      }
+    }
+    return { kind: 'waiting', reason: writerWait }
+  }
+  if (stopping()) {
+    return { kind: 'waiting', reason: 'runner_stopping' }
+  }
+  await claimDispatch(client, row, 'running')
+  await publishManualRun(client, row.run_id)
+  return { ...retained, launch: true, readOnly }
+}
+
+/**
+ * Releases the run's source as apply does once its journal is safely settled, with apply's own
+ * role; a source another run has reserved since is left alone.
+ */
+async function releaseSettledSource(config: ManualRunnerConfig, authority: RunAuthority) {
+  const db = database(config.applyDatabaseUrl)
+  try {
+    await settleRun(db.pool, authority)
+  } catch (error) {
+    if (!(error instanceof Error && error.message === 'source_reserved')) {
+      throw error
+    }
+  } finally {
+    await db.close()
   }
 }
 

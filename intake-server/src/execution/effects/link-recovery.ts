@@ -73,3 +73,28 @@ export function linkRecovery(state: LinkState, states: readonly LinkState[]): Li
   const resendable = !facts.resent && dependencyMet(state.kind, stock) && !otherUnknown
   return resendable ? 'resend_link' : 'settle_without_link'
 }
+
+/** A recovery as the operator selected it: the effect and what to do with it. */
+export interface SelectedKind {
+  operationKey: string
+  kind: string
+}
+
+/** Whether a dispatch selects only resends or settles of links; a start selects nothing. */
+export function onlyLinkChoices(selected: readonly SelectedKind[]) {
+  return (
+    selected.length > 0 &&
+    selected.every(({ kind }) => kind === 'resend_link' || kind === 'settle_without_link')
+  )
+}
+
+/** Judges link choices by the rule that offered them, on the run's current states. */
+export function linkChoicesOffered(
+  selected: readonly SelectedKind[],
+  states: readonly LinkState[],
+) {
+  return selected.every(({ operationKey, kind }) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state !== undefined && linkRecovery(state, states) === kind
+  })
+}

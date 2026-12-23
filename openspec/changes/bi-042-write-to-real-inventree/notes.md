@@ -60,6 +60,14 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **Observations, not defects:** the header said "No provider can run agents" while scripted sessions ran; the uploaded datasheet PDF became a lot of its own, which was left out of the selection; a resume continues only the selected effect, so the stock photo needed its own resume after the link.
 - **Stack ownership:** the reset and `up` ran from this change's worktree, so the stack's Compose working directory is that checkout. `up` from another checkout refuses with `inventree_dev_owned_by_other_checkout` until `pnpm inventree:dev down` runs here.
 
+- **2026-12-22T23:57+11:00, changed writer (old code):** with Mitch's approval, a throwaway writer user and token were made in the local InvenTree, the credential file was backed up, and the runner was given the throwaway token through a source reload (a full `pnpm dev` restart runs `inventree:dev up`, which reissues `intake-writer`'s token). Run `71b816d9` (one lot of Part 1, with a photo) was queued: the runner refused with `writer_identity_changed`, nothing was sent and the dispatch stayed `queued`. With the token restored byte for byte and `pnpm dev` restarted, the run never started: the DBOS workflow had ended in `ERROR` and its outbox row was acknowledged. Filed as #1152 (see "Unexpected challenges"). The throwaway user and token were deleted afterwards.
+- **2026-12-23T00:47+11:00, #1152 fix, no wipe:** Evidence is kept outside the repository for the PR.
+  - Run `71b816d9`, stranded by the old code, is not rescued. "Request cancellation" was accepted, but the run stays `queued` with its source guard held. Its lot can't be prepared again: `source_history_unsettled`, and the contribution already has an approval.
+  - Changed writer: a new run (`1ded8254`) was queued while the runner held a throwaway user's token. It waited with nothing sent, logged one `manual_dispatch_waiting` and its round named the reason. Once the token was restored and the runner restarted, DBOS recovered the waiting workflow and the run completed with one stock item (8) carrying one key, and its photo.
+  - Server stopped: only `inventree-server` was stopped before a new run (`229b5bdb`) was queued. It waited on `writer_identity_unreadable`. Once the server was healthy again it started within the one-minute backoff and completed with one stock item (9) carrying one key. The stack was healthy afterwards.
+  - Reload while waiting: a third run (`4f2224f1`) waited through two source reloads with the server stopped, then completed with one stock item (10) carrying one key.
+  - Cleanup: the throwaway user and token are deleted, and the credential file is identical to its backup. `intake-writer` has one token, and `pnpm dev` is stopped.
+
 ## Unexpected challenges
 
 - **2026-12-22T02:29+11:00, task 8.1:** The `up` after the reset, and one `pnpm inventree:dev seed` after it, both failed with `inventree_dev_seed_import_failed`. Run by hand, `invimport parameters --write` then succeeded, creating the last 40 of 158 templates, and the next `seed` finished cleanly (22 fixtures created). The seed discards the importer's output, so the cause of the first failures is unknown. Not fixed here; filed as #1149 (see "Open items").
@@ -81,6 +89,9 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-11T13:51+11:00, task 7:** The recording created only `bi04x-recording-51d508` records on the shared stack: category 126, location 11, Part 14 with an image, stock item 40 with attachment 15, and then created and deleted its own stock item 41, Part 15 and attachment 16 to record the deleted reads.
 
 - **2026-12-21T23:28+11:00, task 6 (PR-E):** BI-043 (`bi-043-import-parity-with-cli`) relies on "BI-042's generalised cutover" for `/4`→`/5` (its design "Cutover from /4 to /5", rollback, proposal prerequisites and task 8). Task 6 no longer builds it. BI-043's task 8 now carries a replan note; its design and proposal still describe the cutover and need reworking before that task starts.
+
+- **2026-12-22T23:57+11:00, closeout:** a writer check that failed before the claim stranded the run (#1152). The runner acknowledged the outbox row on delivery, then the workflow threw `writer_identity_changed`, or `writer_identity_unreadable` whenever InvenTree didn't answer. That left the workflow in `ERROR` and nothing ever delivered the dispatch again. Fixed in this change (see "Decisions made during implementation").
+- **2026-12-23T00:36+11:00, #1152 fix:** a source reload while a dispatch waited stopped all of `pnpm dev`. The runner drained for 30 s, then stayed alive on the waiting workflow's DBOS sleep timer past the supervisor's 45 s grace. The runner now exits once its main loop has stopped (`exitOnceStopped`). `dispatch-wait.dbos.functional.test.ts` stops a worker during a wait and expects it to exit; without the exit the test fails. The fix was also verified live through two reloads.
 
 ## Decisions made during implementation
 
@@ -137,6 +148,27 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
     - BI-042 `notes.md`'s PR-D rounds 4 and 6 ("revisits #632's priority", "operator release"): dated review history; unchanged.
   - No `ARCHITECTURE.md` mentions either.
 
+- **2026-12-23T00:47+11:00, #1152:** a pre-claim failure that can pass makes the workflow wait durably; it does not fail the dispatch.
+  - **The attempt:** `attemptManualDispatch` returns `waiting` and leaves the dispatch queued with its reason in `safe_code`, which the run reports as `dispatch_waiting`. Each attempt is a recorded DBOS step (`manualDispatchAttempt`). Between attempts, a `DBOS.sleep` runs from 2 s, doubling to 1 min. A restart replays the recorded attempts and resumes the pause.
+  - **Rejected:** a check that gates delivery would still need a second check before the claim, and that check could strand the run in the same way. Making the outbox row deliverable again doesn't work, because DBOS won't run a workflow ID it has already finished.
+  - **Pre-claim failures that wait:**
+    - `writer_identity_changed`;
+    - `writer_identity_unreadable`, which includes 5xx, timeout, 401 and an echoed token;
+    - a lost or refused intake database: socket errors, class 08 and 28, 57P01–57P03, 53300, 40001 and 40P01, and node-postgres's lost-connection messages. It is waited on but never recorded or shown.
+  - **Permanent pre-claim failures, which fail the dispatch as before:**
+    - `apply_runner_profile_refused`;
+    - `manual_dispatch_authority_missing`;
+    - `manual_dispatch_binding_mismatch` and a digest mismatch;
+    - `verification_only_runner_not_switched`;
+    - any other database error.
+
+    None leaves a reachable run stuck: the runner binds its profile to the designation at start, the designation is immutable, a verify-only runner starts only after the switch, and the rest mean tampering.
+  - **Cancel while waiting:** a cancelled start settles `finished` without the writer, as apply would find it: no intents, the source guard released with apply's own role (`settleRun` through `applyDatabaseUrl`, as `verifyInProcess` already connects).
+  - **Logging:** one `manual_dispatch_waiting` and one `manual_dispatch_resumed` per workflow per runner process (`keyedFailureRun`). A recovered workflow logs its replayed wait once more.
+- **2026-12-23T01:55+11:00, #1152, after the coordinator's pre-review pass:**
+  - **Only writer waits are stored and shown.** `database_unavailable` is no longer written to `safe_code` or offered by the contract: a lost database can't be reported through that same database. A check that lost the database before a claim that reaches it waits without recording anything.
+  - **The unconfirmed-writer banner now holds in every case.** `writer_identity_unreadable` also covers a refused token's 401 and an unreadable reply, so the banner names both causes. Both banners say a replaced token takes effect only when the runner restarts.
+
 - **2026-12-23T00:07+11:00, #632 (fixed after task 8, before any external server is designated):** the parent read that settles an unknown `/4` attachment on a deleted record now covers `/3` Part attachments and `/3` and `/4` stage effects through one rule, `execution/effects/deleted-parent.service.ts` (design D6). This closes the open item Mitch raised to Medium on 2026-12-22. Decisions:
   - **A second outcome, `part_missing`.** A Part image and a parameter fill aren't attachments, and the reason is stored for good and shown in the Added view, so they don't reuse `attachment_parent_missing`. A datasheet fill is an attachment and does. This cost migration 0081, a contract literal and one sentence.
   - **A verification keeps to the Part its write was sent to.** A Part image on a Part this run created did nothing on `verify_effect` once the Part's own create had been inspected as missing, so it could not have settled.
@@ -154,7 +186,19 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
   - `review/runner/runner-config.ts` refuses an owned profile holding `owned-fake-effects/4` (`effectsCapable`), so the `/4` fixture writes a runner config no runner can load yet.
   - Under the 1.5.0 behaviour the fake's `/api/attachment/` handler answers Part attachments, so the `/3` Part-attachment faults (`part_attachment_wrong_content`, `_redirect`, `_oversized`, `_wrong_parent`, `_malformed`, `_drop`) don't apply; task 5 restores wrong-bytes and redirect coverage for `/4`.
   - All four are in task 5's scope and 5.3.1/5.3.6 since review round 1.
-- A full "run stays queued" scenario test (a changed writer refused with `writer_identity_changed` before any mutation) waits for a designated deployment that runs `/4`. It is still outstanding: task 8 exercised successful designated dispatch and crash recovery, not a changed writer, and `tests/execution/designation.functional.test.ts` covers the refusal with an identity stub and a `manual-no-dispatch` runner.
+- The "run stays queued" scenario for a changed writer was qualified on the local stack on 2026-12-23, after the #1152 fix, together with a stopped server (see "Local qualification run"). Tests cover the wait with scripted checks: `review/runner/runner.service.integration.test.ts`, `runner.service.functional.test.ts` (including a seeded sequence) and `dispatch-wait.dbos.functional.test.ts`.
+- \#1152 limits, deferred because fixing them is out of proportion to this change:
+  - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
+  - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
+  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs. Since the \#1172 fix the runner also claims a barcode link's `resend_link` and `settle_without_link`, so a cancel just after either claim reaches it too: the link stays unknown and its source held.
+  - \#1211 (Low, filed by the coordinator; `TODO(#1211)` at `STATES.running` in `RoundOutcome.tsx`): an inspection of an unfinished round is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now" though it only reads. It predates this change (review round 5).
+  - \#1173 (Low, filed by the coordinator; `TODO(#1173)` at the cancel's early return in `run-commands.service.ts`): a waiting inspection of a completed run can't be cancelled, since the run reports `settled_complete` and a cancel returns early. It predates this change (review round 3).
+  - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
+  - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
+  - While the database is down, the round keeps any earlier writer reason, or shows none.
+  - A wait timer that fires between DBOS's shutdown and the runner's exit runs one attempt against a closing pool. That attempt fails, and the workflow stays `PENDING` because DBOS has stopped.
+  - If the database is lost while the claim commits, the attempt may wait after the claim landed. The next attempt then finds the dispatch claimed and settles it `interrupted` for inspection, though nothing was sent.
+  - Out of scope, after the claim: if the database is lost while apply runs or settles, the dispatch can stay `running` with its workflow in `ERROR`. That is the existing behaviour for a claimed dispatch, and it is not changed here. Filed as #1154 (Medium) and marked `TODO(#1154)` in `runner.service.ts`.
 - The shared local stack adopted the media proxy in task 8.1 (2026-12-22): `inventree-proxy` holds `127.0.0.1:4320` and attachment downloads were confirmed through it. Done; kept here because review round 1 asked for the record.
 - A stock photo held by a lot found changed is never sent; the line settles `settled_incomplete` (deferred limit, design "Risks and open decisions"). Task 8 was to decide whether an operator release is needed.
   - **Decided by Mitch on 2026-12-22:** "Agree with both, add the backlog item and raise #632". No release is built before external writes; it is captured as [`bi-082-release-held-stock-photos`](../bi-082-release-held-stock-photos/README.md) (BI-082, Low), which owns this limit.
@@ -780,6 +824,385 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 - The coordinator's pre-review pass matched each behaviour named as recorded to its fixture under `intake-server/tests/fixtures/inventree-1.5.0/`: `sequence_part_tag_writes`, `parameter_create` and `sequence_parameter_update`, the manufacturer and supplier Part lists, `manufacturer_create`, `barcode_link_taken`, `stock_read_deleted`, `part_read_deleted`, `attachment_read_deleted`, `attachment_over_upload_limit`, `user_me_*` and `sequence_invalid_token`.
 - Following the reviewer's note, recommendation (a) now says the photo is also held when its dependency's latest inspection is `unavailable`, as `dependencyReady` reads it. The recommendation itself is unchanged.
 
+### Pre-review pass (#1152 fix), 2026-12-23T01:20+11:00
+
+**Tried:**
+- **A restart at every point:**
+  - mid-wait: the DBOS process test and the live runs;
+  - between the check and the claim, where the claim is row-locked and a repeat only inspects;
+  - after the claim, where a changed or passing check only inspects.
+- **A token changed after the check:** the token is read once at runner start, so a change needs a restart, and a claimed dispatch is then only inspected.
+- **A cancel:** before the check, during it and between attempts, in the seeded sequence; the run settles, releases the guard and sends nothing.
+- **Duplicate deliveries after a decision:** they only inspect.
+- **A binding mismatch:** it refuses before any wait is noted.
+- **A lost database:** the attempt waits and notes nothing.
+- **Log noise:** one warning per wait over 75 s live.
+- **Request rate:** the backoff is capped at 1 min. Live, the run resumed 59 s after the server was healthy.
+- **A reload while waiting:** this found the `pnpm dev` stop, now fixed and tested.
+- **The run the old code stranded:** it is not rescued; see "Open items".
+
+**Found:** the `pnpm dev` stop and a refused database login (class 28), both folded in. Also, a literal `'running'` written in the repository broke the written-values rule; the service now passes it.
+
+**Seed search:** `runner.service.functional.test.ts` passed at `ci` and at `deep` (97 s).
+
+### Coordinator's pre-review pass (#1152 fix, `d450cad6`), 2026-12-23T01:55+11:00
+
+**Checked:**
+- The writer check runs before the claim.
+- A resumed claim is only inspected.
+- If a claim commits but its acknowledgement is lost, the dispatch settles as interrupted and is never relaunched.
+- `releaseCancelledStart` takes no lock that the outer transaction holds.
+- Every reader of `safe_code` (`git grep -nE "safeCode|safe_code"`).
+
+**Found:**
+- The unconfirmed-writer banner said "can't reach … once it answers", which is false for a refused token or an unreadable reply. It is reworded for every case. The spec scenario, now "Writer identity unconfirmed", and the design say the same. `designation.functional.test.ts` now covers a 401.
+- `database_unavailable` should not be stored or shown. It is now an internal wait only. `runner.service.integration.test.ts` covers a check that lost the database followed by a claim that reaches it; when the wait was recorded, the test failed.
+
+**Filed:** #1154, for a database lost after the claim.
+
+### Review round 1 (#1152 fix, reviewed head `b0d32a5b`), 2026-12-23T02:25+11:00
+
+Codex found ten blocking findings and one non-blocking. Findings 2–5 are one class: the durable wait holds the queue's only worker, so cancelling and stopping depended on it. They are fixed by three rules, each in one place, not case by case.
+
+**Rule A: cancellation is independent of the queue and the writer (findings 2, 3, 4).**
+- `selectionRevoked` (`execution/cancellation.service.ts`) decides whether a dispatch is revoked: any cancellation for a start; for a recovery, a cancellation version other than the one each of its selections recorded (`selectRecoverySelectionVersions` reads all three recovery tables).
+- `settleIfRevoked` (`review/runner/runner.service.ts`) applies it under the dispatch row's lock and the run's decision lock (`lockRunDispatchDecision`). A revoked dispatch is settled `finished` with `dispatch_cancelled`, and the source is released through apply's `settleRun`, which releases it only where the journal is safely settled and keeps it for unknown effects.
+- The runner loop calls it for every queued dispatch each pass (`settleRevokedDispatches`), whatever the queue is doing; one dispatch's failure is reported under its ID and the pass goes on. The claim calls it too, before the writer wait or the claim, so a revoked dispatch is never claimed, whether the check passed or not. The workflow that wakes later finds the dispatch settled and ends quietly.
+- The web's start, cancel and recover take the same advisory lock before the run's lock, so a cancellation lands wholly before the runner's decision or after its claim. The old `isCancelledStart` path is gone.
+- The run shows a revoked queued dispatch as `stopping`, with no writer reason (finding 7's server half).
+
+**Rule B: a stopping runner claims nothing and never abandons an apply child (finding 5).** `runnerLifecycle` (`review/runner/runner-lifecycle.ts`) tracks every attempt. Once signalled, an attempt returns `runner_stopping` without claiming. `drainRunner` stops new claims, runs DBOS's 30 s drain and then waits, without a limit, for every attempt still running, so an apply child is reaped and its host claim released before the runner exits. `exitOnceStopped` and the reload fix are unchanged.
+
+**Rule C: failure sorting (finding 1).** Before the claim, `57014` (statement timeout; `db/database.ts` sets `statement_timeout: 5000`), `25P03` (`idle_in_transaction_session_timeout: 10000`, also there) and `55P03` (lock not available; no `lock_timeout` or `NOWAIT` is set on this path, so it is unreachable but harmless) now wait. Still permanent, after checking: `57P04` (database dropped), `40003` (commit outcome unknown), class `58` (system or I/O error) and class `XX` (internal error); none comes from a setting in `db/database.ts`.
+
+**The rest:**
+- 6: the changed-writer banner says the token "didn't identify as" the writer, which is all the check knows (`designation.service.ts` compares the user ID and the username). The unconfirmed banner gives the server not answering, a refused token or an unreadable reply as possible causes. The spec scenarios say the same.
+- 7: a revoked queued round's heading is "Cancelling; nothing more is sent", with no banner and no "Waiting for the supervised runner" line. A queued round is titled "Queued for the supervised runner", or "Queued, waiting for the writer check", never "waiting to be queued". The Added strip says "Adding now" only while a round runs, and otherwise "Stopping", "Waiting for the writer check" or "Queued".
+- 8: the design's failure behaviour now separates a writer refusal, which shows its reason, from a lost or timed-out database, which shows none.
+- 9: `tests/support/workers/dispatch-wait-worker.ts` is in `clock-rule.json`'s `testEntryPoints`; `pnpm test:tooling` is now part of the checks.
+- 10: the DBOS process tests own the database, scheduler, claim directory and each worker through `ownedResources` and `stoppable`; every wait is bounded (`until`, `settlesWithin`).
+- Non-blocking: `maxRecoveryAttempts` is a one-line workflow option in DBOS 5.4.0 (`WorkflowConfig`), so `intakeCommand` sets it to 1,000,000; a dispatch may wait across many restarts.
+
+**Tests, each shown failing against its regression first:** a held row lock past `statement_timeout` waits, then the run applies once (57014 removed: fails); a cancelled run behind a waiting one is settled by the loop pass (pass emptied: fails); a cancelled start with a passing check is never claimed, and a cancelled waiting recovery is settled with its source released (claim-side check removed: four fail); a fresh recovery after the cancellation applies once (release removed: fails); a cancellation waits for the runner's decision lock (web lock removed: fails); a stopping attempt claims nothing (stop check removed: fails); `settled` covers an apply in flight (drain skipped: fails); the DBOS worker exits only after a claimed attempt ends and its claim is released, and a writer returning during shutdown is not claimed (drain or stop flag removed: fail); one unreadable dispatch doesn't block the pass (rethrow: fails); the round components (previous UI: three fail).
+
+**Sequence test:** `seeded sequences of two runs` generates two runs, each a start or a recovery, with attempts whose check passes or fails, cancels before an attempt, during its writer check or racing it, loop passes, stops before an attempt, during its check or once it claimed, and restarts. After every step: a dispatch cancelled before its decision is settled as cancelled and never launched; at most one stock create per run; no claim outlives its attempt; the source is held exactly while the run's dispatch is queued; no host claim is left. The first searches found three counterexamples, all in the model: a racing cancel the attempt didn't decide revokes the dispatch, and a runner stopped before an attempt claims nothing. The model was fixed and each replays clean.
+
+**Impact check:**
+- Readers of dispatch state (`git grep -nE "manualDispatches\.state|dispatchState|dispatch_state|lockWorkflowDispatch|selectUndeliveredDispatches|selectQueuedDispatches"`, and `git grep -lnE "manualDispatches|manual_dispatch"` for other modules): `runs.service.ts` (state, recovery offers, `/4` inactivity: a revoked dispatch is still `queued`, so no recovery is offered until it settles; fine), `header/imports.service.ts` (shows `stopping`; fine), `review/cutover.service.ts` (counts a queued non-verification dispatch as a possible writer until the loop settles it; conservative, fine), the runner's own paths (all now go through `readDispatch`), `RoundOutcome.tsx` and `Added.tsx` (updated).
+- Readers of `safe_code` (`git grep -nE "safeCode|safe_code"`): `runs.service.ts` (`queuedWaitReason`, now null for a revoked dispatch), the repository writers, and `grants.ts` (the runner's column grant already covers it). `dispatch_cancelled` is read nowhere as a wait reason, since `isWriterWait` accepts only the two writer codes.
+- Readers of the cancellation version (`git grep -nE "cancellationVersion|selectCancelVersion|cancelVersion|cancel_version|selectCancels\b|selectionRevoked"`): apply's `/3` stock path, the attachment and effects journals, the recovery selections and `authority.service.ts` all compare a selection's version with the current one, the same rule as `selectionRevoked`. They are left as they are: the effects files belong to another change, and the rule matches.
+- Where the touched state is set and cleared: `dispatch_cancelled` is set once, under the row lock and the run's decision lock, and never cleared. A runner transaction that fails after `settleRun` committed leaves the dispatch queued with its source released; the next pass settles it, `settleRun` finds nothing to release (`source_reserved` is taken as that), and the dispatch can't launch meanwhile because it is revoked.
+
+### Adversarial pass on rules A, B and C (round 1 fixes), 2026-12-23T03:05+11:00
+
+**Tried against A:**
+- A cancellation landing in each gap of the decision: before the row lock, between the row lock and the decision lock (the revocation check runs after the decision lock, on a fresh read, so it sees it), and while the runner holds the decision lock (the web waits on it and lands after the claim, where apply sees it). Tested by `a cancellation waits while the runner decides a dispatch of its run`.
+- A recovery selected after the cancellation: not revoked, applies once. A recovery whose journal holds an unknown effect: settled as cancelled, the source kept by `settleRun`.
+- Two runners at once (a reload): both may pass the same queued dispatch; the second finds it settled under the row lock and skips it.
+- One dispatch that can't be read: it used to stop the whole pass, so every dispatch behind it would wait. Found here and fixed: failures are reported per dispatch and the pass goes on (`one dispatch that cannot be read does not hold back settling the others`).
+- The runner's transaction failing after `settleRun` committed (an idle-transaction timeout while `settleRun` waits on the target row): the dispatch stays queued with its source released; it can't launch, being revoked, and the next pass settles it.
+- Lock order: the runner takes the dispatch row, then the decision lock, then `settleRun`'s run locks on a second connection; the web takes the decision lock before the run's locks and never locks a dispatch row. No cycle.
+- A verify-only runner: its config always carries the apply URL, so it can settle a revoked dispatch of the deployment it serves.
+
+**Tried against B:**
+- A stop before an attempt, during its writer check and once it claimed, in the seeded sequence; a writer that returns during shutdown, in the DBOS process test.
+- An attempt that settles a revoked dispatch while stopping: allowed, since it sends nothing; it is tracked, so the runner waits for it.
+- DBOS's drain giving up while an apply runs: `drainRunner` still waits for it, and the worker exits 0 only after its claim directory is gone.
+
+**Tried against C:** each SQLSTATE now waited on was matched with the setting or statement that raises it (`statement_timeout` and `idle_in_transaction_session_timeout` in `db/database.ts`; `55P03` needs `lock_timeout` or `NOWAIT`, neither used on this path), and each still permanent with the reason it can't pass by waiting.
+
+**Found and folded in:** the per-dispatch isolation above. The seeded search's three counterexamples were all in the test's model, not the code: a racing cancel the attempt didn't decide revokes the dispatch, and a runner already stopped before an attempt claims nothing, even when the step stops it again after the claim.
+
+### Live repeats after review round 1 (`2ae2e616`), 2026-12-23T02:55+11:00
+
+On the local stack, without a wipe or a throwaway user; evidence on the PR.
+
+- **Cancelling a waiting run, and one behind it.** With only `inventree-server` stopped, run A waited for the writer and run B queued behind it, never attempted. Cancelling B in the UI settled it through the runner's loop: `dispatch_cancelled`, source released, nothing sent, A unchanged. Cancelling A showed `stopping` with no wait reason for 0.6 s, then `settled_incomplete` at 0.8 s with its source released.
+- **Stopping while waiting, the writer back during the shutdown.** Run C waited; `pnpm dev` was stopped and the server started a second later. The runner drained for 30 s and exited with C still queued and unclaimed. After a restart C resumed and applied once (one stock item with its photo).
+- **Observed, not a defect:** a cancelled dispatch's workflow keeps the queue's worker until its pause ends (up to 1 min), so the next dispatch starts that much later; and when it wakes, it logs `manual_dispatch_resumed` though it only found the dispatch settled.
+
+### Coordinator's second pre-review pass (`8c6fd75e`), 2026-12-23T03:30+11:00
+
+**Checked:** the runner's lock order (dispatch row, then the advisory lock, then the run's locks) against the web's (advisory lock, then the run's) and `settleRun`'s separate connection; the claim against a stop; the drain with a live child; a revoked start and a revoked recovery; the UI's state precedence.
+
+**Found:**
+- The loop's pass took the ten oldest queued dispatches, cancelled or not, so with more than ten waiting a later cancellation was settled only once earlier ones moved: rule A still depended on the queue. Fixed: the pass reads only queued dispatches of runs with a cancellation (`selectCancelledQueuedDispatches`) and pages through all of them, so a recovery chosen after the cancellation (queued, not revoked) or a dispatch that keeps failing never hides the rest. Tests: twelve queued with the newest cancelled (failed before the fix), and a full page of such recoveries ahead of a cancelled start (failed with a single page).
+- `Added.tsx`'s component comment had moved onto `roundsActivity`; moved back.
+- #1159 filed for a cancellation after a `/4` recovery's claim; named in the design's Risks, the open items and a `TODO(#1159)` at the throw.
+
+### Review round 2 (#1152 fix, reviewed head `475c7a32`), 2026-12-23T13:20+11:00
+
+Codex found three blocking findings. The owner approved a narrow finish: fix the first two, correct the docs for the third, one narrow review, then merge. `origin/main` (`250897ec`, with the #632 fix) was merged first; only `notes.md` conflicted, and both sides were kept.
+
+**1. Lock order (fixed).** The web took the target and source locks (`lockedCapture`) before the dispatch-decision lock, while the runner held the decision lock and then waited, on apply's separate connection, for the same target in `settleRun`. A repeated cancel that reached the target first while the runner settled a revoked dispatch blocked both until the 5 s statement timeout. PostgreSQL can't see the cycle, since one side waits in the application.
+
+- **Searched**, by `git grep` for `lockRunDispatchDecision`, `lockWorkflowDispatch`, `shareTargetDispatches`, `lockRun(`, `lockedCapture(`, `lockStockSource(`, `lockTarget(`, `lockTargetRevision(`, `lockCaptureForInputs(`, `settleRun(`, `publishManualRun(` and every `.for(` in `src/execution`, `src/review` and `src/db`. Each path that takes two of the six locks:
+  - the web's start, cancel and recover (`run-commands.service.ts`): decision lock, then target, source guard, capture and batch (`lockedCapture`), run row (`lockRun`), then the stream head (`publishManualRun`). The decision lock was third; now it is first.
+  - preparation, selection and approval (`prepare-selection.service.ts`, `selection.service.ts`, `approve-preparation.service.ts`): target, source guard, capture and batch, then the stream head. No decision lock: an approval creates its run, which has no dispatch yet.
+  - apply, the effects and attachment journals, verification and `settleRun` (`lockRun`): target, source guard, run row. None takes the decision lock or a dispatch row.
+  - the runner's attempt and its revocation pass (`readDispatch`): the decision lock, then the dispatch row, then the stream head. It used to lock the dispatch row first. A revoked dispatch's source is now released, on apply's connection, while the runner holds only the decision lock, before it locks the dispatch row.
+  - `settleRunningDispatch`, after apply: dispatch row, then the stream head.
+  - the target switch (`switchEffectsDeployment` with `activeManualDispatches`): target, then every dispatch row of the target's runs. This was a second cycle: the runner held a dispatch row while apply's connection waited for the target the switch held, and the switch waited for that row. Fixed by the same reordering.
+  - processing's `lockCaptureForInputs`: capture and batch only.
+- **The order**, now in `execution/ARCHITECTURE.md` and design D9: the dispatch-decision lock, the target, the source guard, the capture and batch, the run row, the dispatch row, then the stream head.
+- **Under the decision lock** a queued dispatch stays queued and its revocation can't change: every change to a queued dispatch (`claimDispatch`, `settleDispatch`, `noteDispatchWait`) runs in `retainDispatch` or `settleIfRevoked`, after `readDispatch` takes it, and every cancellation and selection takes it too. So the revocation read before the row lock still holds once the row is locked. The release before the settle is safe because revocation is permanent and the run offers no new dispatch while this one is queued.
+- **Tests, red first:** a repeated cancel and the runner's settle, each reaching the target first behind a held target lock, both finish well inside the statement timeout, and whichever came second waits for the advisory lock (red on the old web order: the settle hit the statement timeout). The runner's settle and the switch's lock order both finish (red on the old runner order). Faults: the web's lock moved back, the runner's release moved after the row lock, the runner's decision lock removed, and the release removed each fail at least one test.
+
+**2. Cancel on a waiting check (fixed).** A run that needs checking keeps `recovery_required` while its chosen check is queued, so the round offered no Cancel and called it "Needs checking".
+
+- **Server, in `manualRunSnapshot`:** a revoked queued dispatch shows `stopping` whatever the journal waits for, a check included. A queued or running check keeps `recovery_required`, so the UI can tell a revoked check from one chosen after an earlier cancellation. Once the runner settles a revoked check, the dispatch is finished and the check is offered again; chosen again, it records the current cancellation version, isn't revoked, and runs.
+- **UI (`RoundOutcome.tsx`, `Added.tsx`):** `activeCheck` is a run that needs checking whose dispatch is queued or running, which counts as activity. Only a queued check is cancellable (the coordinator's third pass). The heading says "Check queued, waiting for the writer check", "Check queued for the supervised runner" or "Checking results in InvenTree", the strip says "Checking now" for a running check, the waiting banner says the check starts, and the warning about unknown effects stays, on a revoked check too.
+- **Tests, red first:** four component tests (waiting, queued, running and revoked checks) and a control for a settled check offered again; a server test in `supported-effects.functional.test.ts` waits a check on the writer, cancels it, sees `stopping`, settles it, sees the check offered again, chooses it and runs it once (red on the old snapshot). Each of seven UI faults fails a component test.
+- **Decision:** a running check offers no Cancel: it is read-only and short, and nothing says a cancellation would stop it. A cancel sent while the check is queued can still land just after its claim, which is #1159's path.
+
+**3. A claim as the stop arrives (docs only).** The stop check runs inside the claim's transaction, just before the claim, so a stop that arrives after it lets the claim commit and launch. The comments in `runner-lifecycle.ts`, `dispatch-wait.ts` and `attemptManualDispatch`, design D9 and its failure behaviour, and `execution/ARCHITECTURE.md` now say so: a stop seen before the claim's transaction writes the claim means nothing is claimed; a claim already under way may commit, and the runner waits for that attempt to end before it exits. Round 1's notes above ("a stopping runner claims nothing") are dated history and are left as written.
+
+**Sequence test:** the sweep event now sends a cancel of one run while the sweep settles, so a repeated cancel races the settlement, and a cancel of an undecided run lands before or after the sweep reads it. The model takes which from the dispatch. A cancelled check isn't in the model: its runs are stock starts and resumes on the plain fixture, and a check needs the effects fixture and a faulted apply. The scenario test covers it. The `ci` and `deep` profiles passed.
+
+**Impact check of the fixes:**
+- Readers of the reordered locks: every path listed above; none now takes them out of order.
+- Readers of the `stopping` state: `run-commands.service.ts` reads only `settled_complete` and `queued`, and recovery offers read the journal, not the reported state. `historyIssues` and the workspace read the execution snapshot, not this one. The UI's `needsAttention` and `roundSummary` still count a revoked check by its unknown effects.
+- `readDispatch` now throws `manual_dispatch_binding_mismatch` before reading the row when the payload names no run; a missing dispatch with a good payload still throws `manual_dispatch_authority_missing`.
+- `selectWorkflowDispatch` is a new joined read, listed in `table-ownership.json`.
+
+**Written lines.** Measured as the #632 notes describe (`pnpm coverage frontend intake-server`, then `node tooling/test-obligations/written-lines.cjs --coverage coverage`). Before: 83 of 105 (79.0%). The run's reported state and wait reason moved out of `manualRunSnapshot` into `review/run-state.ts` (`reportedRunState`, `dispatchWaiting`), with a unit test of each case, and a component control covers a round being added beside a queued check. After: 100 of 118 (84.7%). Still run only by database tests: `selectionRevoked` (`cancellation.service.ts`), `revokedDispatch` in `runs.service.ts`, and `exitOnceStopped`'s default `process.exit`; `runner.service.ts` and `run-commands.service.ts` have SQL triggers, so the rule leaves them out.
+
+### Coordinator's third pre-review pass (`b08676d1`), 2026-12-23T14:41+11:00
+
+**Checked:**
+- Every path's lock order against the documented one.
+- The dispatch re-read after the source release: only the runner changes a dispatch's state, and the switch only shares the rows.
+- A release that commits before a failed settle: the next pass repeats it safely.
+- `reportedRunState` against the rule it replaced.
+- The heading, strip and banner in each state.
+
+**Found:** Cancel was offered on a running check, which opened a UI path to #1159 on a check that is read-only, short and shows no sign of stopping when cancelled. Fixed: Cancel is offered on a check only while its dispatch is queued. A running check keeps "Checking results in InvenTree" and "Checking now", without the button. The component test was changed first and failed on the previous UI. D9, the #1159 risk, the spec scenario and the round 2 notes above now say so.
+
+### Merge of `origin/main` (`a968b202`: #1155, #1158, #1162), 2026-12-23T15:18+11:00
+
+One conflict: `runs.service.ts`'s imports. This branch added `selectionRevoked`, and #1155 added `usesLocationDraft`; both were kept. Nothing on the branch, tests and fixtures included, uses what #1155 and #1158 removed or renamed. The search: every exported name and every identifier of six or more characters that their diff removes from `intake-server`, `contracts/src`, `media-decoder`, `frontend` and `test-kit` and that no longer appears on `main`, matched against this branch's own diff. There were 63 such identifiers, including `LegacyMediaRecipe`, and none appears. Comparing the branch's diff before and after the merge, every added and removed line is the same.
+
+### Review round 3 (#1152 fix, reviewed `5eb42f8b..fc6d97e7`), 2026-12-23T15:18+11:00
+
+The review model changed for this round: reviews still run through Codex, and the owner changed its model from GPT-6.2 Sol to GPT-6.3 Astra. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
+
+**1. Untrue labels (fixed).** `recovery_required` with a queued or running dispatch isn't always a check. An ordinary apply reads that way while a create's reply is outstanding (`effects-state.service.ts`, `authority.service.ts`), and a barcode resend or settle is queued the same way. "Checking results in InvenTree" and "Checking now" could therefore show during a real write.
+- **Decision:** no new server field. The wording is true for all of them: "Request queued for the supervised runner", "Request queued, waiting for the writer check", "The runner is working on this round", the strip's "Working in InvenTree", and the banner's "The request starts once…". `activeCheck` is renamed `activeRequest`, and `Starts` takes `round` or `request`. The cancel comment no longer calls a running request read-only. Cancel stays on queued requests only.
+- **Tests first:** a request waiting for the writer, a queued check, a queued barcode resend, a running check, and an apply with a create reply outstanding. Each fails on the earlier wording and asserts that no "Check queued" or "Checking" text appears.
+- **Searched:** `git grep` for `activeCheck`, `Check queued`, `Checking results`, `Checking now`, `'check'` and `Starts` in `frontend/src`. All matches are in `RoundOutcome.tsx`, `Added.tsx` and their test, and all were changed. Round 2's entry above keeps its wording as history.
+
+**2. Unscoped lock count (fixed).** The race test's `pg_locks` count now counts only a waiting advisory lock in the fixture's database with the run's dispatch-decision key, read as `readSupervisorHolder` reads its key.
+
+**3. Positional type (fixed).** `run-state.test.ts` uses `ManualRunDto['state']`.
+
+**4. and 5. Older defects (filed, not fixed).** #1172 (High): a barcode link's resend or settle chosen in the app is never claimed or settled. #1173 (Low): a waiting inspection of a completed run can't be cancelled. Both are in the design's Risks and the open items, with a TODO at the claim gate for the first and `TODO(#1173)` at the cancel's early return.
+
+**Impact check:**
+- Readers of the renamed predicate: `RoundOutcome.tsx` (heading, cancel, waiting paragraph, banner) and `Added.tsx` (strip); nothing else imports it.
+- The server is unchanged, apart from the two TODO comments.
+- The test query changes only what counts as a second waiter.
+- Docs: design D9, the spec's check scenario plus a new scenario for a request under way, and the Risks now say "request". `ARCHITECTURE.md` speaks only of a revoked check being offered again, which is still true.
+
+### Coordinator's pre-review pass (`8b0a6ac2`), 2026-12-23T15:29+11:00
+
+The coordinator read three things:
+- For every run state: the round's heading, the strip, the waiting banner and whether Cancel is offered.
+- The race test's lock query: how it splits the advisory key into `classid`, `objid` and `objsubid`, and that it counts only the fixture's database.
+- The merge's resolution of the `runs.service.ts` imports.
+
+The pass found one thing: round 3's entry said the owner chose GPT-6.3 Astra in place of Codex. Only the model changed, and that entry now says so.
+
+### Owner's decisions, 2026-12-23
+
+- \#1172 is fixed in its own PR, after this one merges and before BI-042 is archived.
+- Functional tests run only in CI, not locally. These were left to CI for this round:
+  - `tests/execution/supported-effects.functional.test.ts` was stopped mid-run on the merge, so it has no local result.
+  - `src/review/manual-runner.functional.test.ts` was not run.
+  - `src/review/runner/runner.service.functional.test.ts` and `src/review/runner/dispatch-wait.dbos.functional.test.ts` ran on the merge `a27806f7` (6/6 and 4/4), before the rule arrived. Neither ran on `8b0a6ac2`.
+
+### Review round 4 (#1152 fix, reviewed `8b0a6ac2`), 2026-12-23T15:42+11:00
+
+Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings, all in Changes › Added and its tests. This is the second round to find untrue wording, so the class is now fixed by one rule rather than case by case.
+
+**Rule (design D9):** the page says a result isn't known. It never says something is being checked, because an unknown result doesn't mean a check is under way. Naming how a result can be checked is fine.
+
+**1. Affirmative claims (fixed).** Four places said a check was under way whatever the run was doing:
+- the strip's "N being checked" pill, now "N uncertain";
+- a stock line under a plan before `/4`, now "Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.";
+- a matched `/4` stock line, now "Packet D’s result isn’t known yet. It is never created again.";
+- a Part line, now "Its result isn’t known yet; it is never created again."
+
+`checking()` is renamed `uncertain()`, and `beingChecked` is renamed `uncertainCount`. Their comments and the comments above `Added` and `RoundOutcome` follow.
+
+**2. Whole-page test (added first, seen failing).** For each active snapshot, the rendered page, strip included, has no `/being checked|Checking|Check queued/i`; "needs checking" and "writer check" are allowed. The snapshots are a queued check, a check waiting for the writer, a queued resend, a running check, an apply with a reply outstanding, and a cancelled request. All six failed on `8b0a6ac2`.
+
+**3. Real snapshots (fixed).** The shared fixture is replaced by `SNAPSHOTS`, built as `review/runs.service.ts` reports a `/4` run, with the server code cited beside the builder:
+- The journal holds one unknown effect at most (`execution/authority.service.ts` `snapshot`, `execution/effects/link-recovery.ts`), and stock operations derive from the `create_stock` effects.
+- A check has one unknown stock create with its PK.
+- A resend has a confirmed stock create and its dependent unknown link, which names the item.
+- An outstanding Part create has its stock create unsent, with no PK.
+- While the dispatch is active, no effect offers a recovery (`review/supported-effect-result.ts`).
+
+**4. Types (fixed).** The effect helper takes `SupportedEffectResultDto['kind']` and returns `SupportedEffectResultDto`, with no cast.
+
+**5. Docs.** The `changes-commit` delta's requirement and its three scenarios now say the result isn't known yet. The main spec's "being checked by its import reference" (`openspec/specs/changes-commit/spec.md:62`) is left for the archive. The notes' timestamps for the third pass, the merge, round 3 and the round 3 pass were corrected to their commit times.
+
+**Searches.**
+
+`git grep -niE "being checked|beingChecked"` over the repository, archive excluded:
+
+| Match | Applied? |
+| --- | --- |
+| `frontend/src/components/changes/Added.tsx:71`, `:113` | Yes |
+| `frontend/src/components/changes/RoundOutcome.tsx:66`, `:69`, `:164`, `:259`, `:262` | Yes |
+| `frontend/src/components/changes/Added.test.tsx:232`, `:505`, `:512`, `:531`, `:571`, `:601`, `:645`, `:693` | Yes |
+| `frontend/src/ManualWorkflow.test.tsx:263` | Yes |
+| `openspec/changes/bi-042-write-to-real-inventree/specs/changes-commit/spec.md:25`, `:36`, `:48`, `:54` | Yes |
+| `openspec/specs/changes-commit/spec.md:62` | No: main spec, left for the archive |
+| `frontend/src/components/agents/useCredentialCheck.ts:75` | No: a credential check that is under way |
+| `intake-server/src/agents/worker.md:97` | No: a token being checked by the credential process |
+| `docs/InvenTree API.yaml:38695` | No: InvenTree's own API text |
+| `openspec/changes/bi-077-move-agent-profiles-to-stage-inputs/notes.md:209` | No: another change's notes, about journals checked in its own flow test |
+
+`git grep -niE "checking|check queued"` in `frontend/src`:
+- In `components/changes`, the matches are "Needs checking" and "needs checking" (`RoundOutcome.tsx:74`, `:87`, `:107`, `:114`–`115`, `:193`, `:203`; `Added.test.tsx:359`, `:545`, `:876`), which the rule allows, and the test's own patterns.
+- `RoundOutcome.tsx:97` says "The runner keeps checking and starts the request once the check passes". That is the writer check, which the runner does repeat, so it is not applied.
+- The other 49 files are credential, connection and agent-status checks that are under way, or agents' own status text. None concerns a result in Added, so none is applied.
+- No functional, feature or fixture file holds an Added expectation with this wording.
+
+**Impact check:**
+- `uncertain()` is read by the strip's count (`Added.tsx`), `needsAttention`, `heldByRefusal` and the warning for a cancelled request (`RoundOutcome.tsx`). Its counting is unchanged, so only the words differ.
+- The renamed strip pill is asserted only in `Added.test.tsx`.
+- The Part line text is also asserted in `ManualWorkflow.test.tsx`, and it was updated there.
+- Server code is unchanged.
+
+**6. The round's warning (fixed, after the coordinator read `4c5448ee`).** The warning said "Stock may have been created" on every round that needs checking. That says more than the run knows: an apply whose Part create is outstanding, and a resend whose stock is confirmed, need checking too. It now reads "InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again; …", which is true for a stock create, a Part create and a barcode link. The whole-page test now also checks that no active snapshot says "Stock may have been created"; it failed on `4c5448ee`.
+
+`git grep -ni "may have been created"`, archive excluded:
+
+| Match | Applied? |
+| --- | --- |
+| `frontend/src/components/changes/RoundOutcome.tsx:82` | Yes |
+| `frontend/src/components/changes/Added.test.tsx:430` (`UNKNOWN_WARNING`), `:706` | Yes |
+| `frontend/src/ManualWorkflow.test.tsx:480` | Yes |
+| `frontend/src/components/changes/EffectOutcome.tsx:132`, `EffectOutcome.test.tsx:31` | No: "The new location may have been created" names the one effect that is unknown, which is true |
+
+**7. An unsent Part (fixed).** `partStatus` fell back to "Its result isn’t known yet" for every Part output that isn't refused, deleted, usable or still waiting for an unstarted round. These outputs reach that fallback:
+- `unknown`, in any state. The fallback is true here.
+- `none` once the round has started. This covers a queued or running dispatch before the Part create is sent, `stopping`, and `settled_incomplete`. Nothing is unknown, so it now says "Not created yet", with a test of a running apply before its Part is sent.
+- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). Its effect row says "Historical effect confirmed" (`EffectOutcome.tsx`, which names a record only for a new location or supplier), while the Part line said its result wasn't known, so the page contradicted itself. It is fixed too. It now says "Part 77 was created, but its latest inspection found it missing or changed." or "… couldn’t read it.", each followed by "It is never created again."
+
+`partStatus` now branches on certainty, so "isn’t known yet" is reached only by `unknown`. The unstarted branch no longer also needs no PK and no verification, since an unsent Part has neither. A test table covers every Part output the server can report, with the exact line for each:
+- `none`, before and after the round starts;
+- `unknown`, never inspected, inspected missing or changed, and inspection unreadable;
+- `confirmed`, never inspected, matching, missing or changed, and unreadable;
+- deleted;
+- refused.
+
+Two rows failed first: the two `confirmed` rows whose inspection failed.
+
+### Review round 5 (#1152 fix, reviewed `8b0a6ac2..415bf3cd`), 2026-12-23T16:30+11:00
+
+Codex, on GPT-6.3 Astra, closed the count and the effect helper findings and left three blocking findings and one non-blocking.
+
+**1. Impossible fixtures, for the second time (fixed by changing how they are built).** The Part tests set fields the server would not set together:
+- a running apply reported `queued`;
+- unknown and refused Part creates reported `settled_incomplete`;
+- Part PKs and verifications were missing from their effects;
+- a stock operation had no stock create or link effect.
+
+`SNAPSHOTS`, `pending`, `waiting` and the Part table's hand-set fields are replaced by one builder, `fourthRound`, in `Added.test.tsx`. It takes the effects' journal states (a new Part's create or a reused Part, the stock create and the `/4` link), the dispatch state, the cancellation and any wait reason. It derives the rest as the server does, citing each source:
+- the journal state (`execution/authority.service.ts` `snapshot`) and the reported state (`review/run-state.ts` `reportedRunState`, `dispatchWaiting`);
+- `effect_certainty`, the stock operation and the stock ids;
+- the Part output, with its PK and verification taken from the same effect (`recordUsable`);
+- the link's item;
+- the recovery actions: none while the dispatch is active, a verification for one attributed record, a resend for a link whose read-back found no owner, and a resume only off a run that needs checking.
+
+The builder throws on a second unknown effect, on an effect sent after an unknown one or before its dependency was confirmed, on a refused create that is not unknown or has a record, and on an inspection or deletion with no record. At `6eb7f31a` a test checked three of these refusals (round 6 tests them all). No test overrides a derived field.
+
+Every `ManualRunDto` fixture this branch added to `Added.test.tsx` now uses the builder: the waiting rounds, the requests, the Part lines, the settled check and the round being added. Fixtures already on `main` are left alone, since none shares a helper this changes: `confirmed`, `uncertain`, `lostFourth` and the refusal, deletion and attention rounds.
+
+Run on derived states, the headings change in one place only. An apply under way before its Part is sent now reports `running` and says "Adding to InvenTree"; that test asserts it. No other line changed. On reading every active snapshot's page, no line was untrue, so no wording changed for this finding. One wording is left for the coordinator to decide. While a resend is queued, the unknown link's effect row says "Effect is unknown; no create retry is allowed". That is true, since a link is not a create, but it doesn't mention the queued resend.
+
+**2. The warning promised more than the page gives (fixed).** "Each line below says how its result is checked" didn't hold: a matched stock line and an unknown Part line say only that the result isn't known. Under earlier plans, "each record is checked by its import reference first" held only for stock creates (`IMPORT_REFERENCE_PLANS`): a Part, parameter or attachment create is not found by import reference. Both clauses are dropped, and the warning now ends at "Nothing is created again." The whole-page test asserts that no active snapshot promises how results are checked, and all six snapshots failed on `415bf3cd`. `Added.test.tsx` expects the new ending. No spec or design text quoted the old clause (`git grep "says how its result is checked\|checked by its import reference first"`: only `RoundOutcome.tsx:80`–`81` and `Added.test.tsx:234`, both changed).
+
+**3. A wrong quote in these notes (fixed).** Round 4 item 7 said the Part's effect row reads "Created new Part #77". It reads "Historical effect confirmed": `EffectOutcome.tsx` names a record only for a new location or supplier. The quote came from the coordinator's brief. Item 7 now quotes the real row and gives the contradiction in its terms.
+
+**4. An inspection of an unfinished round shows as adding (filed as #1211, Low; not fixed).** An apply that confirms its Part and stops before its stock create is `settled_incomplete`. When the operator inspects that Part, the running dispatch is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now". It predates this change. `TODO(#1211)` sits at `STATES.running` in `RoundOutcome.tsx`, the one entry both labels read from that state, and the issue is in the design's Risks and the open items.
+
+**Impact check:**
+- The builder replaces fixtures only. The warning is the only page text that changed, and only its last clause.
+- `checksByImportReference` is still read by the stock line, which does name the import reference.
+- The notes' round 4 timestamp is corrected to its commit time (15:42).
+
+### Review round 6 (#1152 fix, reviewed `415bf3cd..6eb7f31a`), 2026-12-23T16:50+11:00
+
+Codex, on GPT-6.3 Astra, found no product problem and three blocking findings, all in the test builder and these notes. All three are fixed in tests and notes only.
+
+**1. A Part deleted before its stock is created (fixed).** `withDeletedTargets` (`state-rules.ts`) marks a stock create that was never sent, and whose Part is proven deleted, as `target_deleted`. `supportedEffectResultState` then offers nothing. The builder offered a resume instead. It now sets `target_deleted` and no recovery on that stock create. A new test asserts that the round offers no resume and says "Not added: its Part was deleted in InvenTree." That test failed with the earlier builder.
+
+**2. Labels, dependencies and inputs (fixed).** The builder now projects each effect as `runs.service.ts` `supportedEffects` does. The Part and the link come from the plan's effects, with labels from `effects-preview.ts` ("Create one shared Part", "Link the stock item to its intake barcode"). Their inputs and dependencies come from `partEffects` (`effects-plan.ts`) and `fourthEffects` (`fourth-effects-scope.ts`):
+- Part: `name`, `category`, `tags`, and no dependencies.
+- Link: `barcode` in the `bi1:` form, depending on the stock line.
+
+The stock create is a plan operation, not a plan effect. It takes its lot's label ("Packet D"), with no dependencies or inputs. The builder's own ordering rule (`after`) is now kept apart from the DTO's `dependencies`.
+
+**3. Refusals (fixed).** A table now tests every refusal the builder has:
+- a second unknown effect;
+- an effect sent before what it depends on is confirmed;
+- a deletion of anything but the Part;
+- a refused create that is confirmed;
+- a refused create with a record;
+- an inspection with no record;
+- a deletion with no record.
+
+Round 5's claim is narrowed to the three refusals tested at `6eb7f31a`.
+
+**Field-by-field check of `fourthRound` against the server.** "Fixed" marks a field that differed and now matches.
+
+The run (`review/runs.service.ts` result):
+- `run_id`, `batch_id`, `approval_id`, `preparation_id`, `round_number`, `revision`, `cursor`: from the run's row and stream, so they are not derived from the journal. The `run` helper sets valid values.
+- `approved_at`: from the row. Fixed: it was absent.
+- `capability`: the preview's capability, `inventree-effects/1`.
+- `state`: the journal state (`authority.service.ts` `snapshot`) put through `reportedRunState`, with `revoked` as a cancellation while queued.
+- `effect_certainty`: over the stock operations and attachments. With no attachments it is the stock create's certainty.
+- `confirmed_stock_ids` and `attributed_stock_ids`: from the stock create's certainty and PKs (`snapshot`).
+- `cancellation_requested`: the journal's cancellation.
+- `dispatch_state`, and `dispatch_waiting`, which is set only while the dispatch is queued and not revoked (`dispatchWaiting`).
+- `operations`: one per stock create (`snapshot`), with the lot's label, quantity, Part label and location label from the preview. `recovery_allowed` is false for an effects plan.
+- `part_attachments`: the preview's, none here. Fixed: it was absent.
+- `attachments`: present for every plan but `bench-stock-plan/1`, and none here. Fixed: it was absent.
+- `part_outputs`: one per plan Part, as follows.
+  - `label`, `operation_key`, `part_subject_id` and `spec_sha256` come from the binding.
+  - `certainty` and `remote_pks` come from the Part create, or are confirmed with the prior PK when the Part is reused.
+  - `usable` comes from `recordUsable`, or is true for a reused Part.
+  - `deleted` comes from the record's deletion.
+  - `verification` comes from the Part create.
+
+Each supported effect (`supportedEffects`):
+- `operation_key`: the state's key. The builder uses fixed ids where the server uses `logicalEffectKey` and `linkEffectKey`. The page reads them only as keys, and the contract accepts any id.
+- `part_subject_id`, `label`, `dependencies` and `inputs`: as in finding 2. Fixed.
+- `kind`, `certainty`, `remote_pks`, `verification` and `rejected`: from the same state.
+- `stock_item`: on the link, once its line has created one item (`lineItem`).
+- `target_deleted`: as in finding 1. Fixed.
+- `recovery_action`, following `supportedEffectResultState`:
+  - nothing while the dispatch is active, or on a deleted target;
+  - an unknown link with one PK gets a verification, or a resend once its read-back found no owner (`linkRecovery`);
+  - any other effect sent with one PK gets a verification;
+  - an unsent effect gets a resume when the run doesn't need checking. Only a link waits on its line for that (`withUnconfirmedDependencies`); a stock create has no such gate. Fixed: the builder used to gate the stock create's resume on its Part.
+- Not modelled, since none arises in these rounds:
+  - `conflict` and `key_owner`, which need a recorded conflict;
+  - `manual_inspection`, which applies only to stage kinds and stock attachments;
+  - `attribution_unreadable`.
+
+Every round the builder returns now passes the `ManualRun` contract (`validate`), as `runs.service.ts` validates its own.
+
+**Seen on the corrected fixtures, product code unchanged:**
+- **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator. **Decided by the coordinator, 2026-12-23:** not a defect. The stock create reads the Part again before it sends and stops if it is gone or no longer has its approved name, category and tags (`catalogueReads` and `mappingAllowsCreate`, `effects-preconditions.service.ts`), so that fresh read decides, not an older inspection. Only the comment above `recordUsable` was wrong: it said every use of a created Part asks it. The comment, `effects.md` and the design's state table now leave the stock create out.
+- **Inspect offered on a deleted Part.** A deleted Part's own create still offers "Inspect known original effect", since `supportedEffectResultState` offers a verification for any create sent with one PK.
+
+No line on the page changed.
+
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
 The coordinator read the full diff.
@@ -976,3 +1399,103 @@ Codex raised no runtime finding. Three blocking findings and two low ones, all f
 **What the fixes could break.** The fake pool and the plan helpers are used only by these unit tests. The plans' evidence digests changed to match real bytes, and no test pins them. The fake journal refuses a link, which it doesn't model.
 
 The written-lines figure is now 102 of 121 (84.3%).
+
+### Link resend and settle never claimed (#1172 fix), 2026-12-23
+
+**Cause.** `retainDispatch` returned without claiming or settling a queued dispatch when the run needed checking and the selection wasn't verification only. `supportedVerificationOnly` accepts only `verify_effect`. A link's resend and settle are offered only while its result is unknown, so every one the operator chose was refused there, and nothing delivers a dispatch twice. The recovery tests called apply directly, so none went through the runner.
+
+**Fix.** Under the decision lock, before the row lock, `neverRuns` says why a queued dispatch will never run, or that it may (design D9). A link choice may run while `linkRecovery` still offers it. One that will never run is settled, `dispatch_cancelled` or the new `dispatch_not_offered`, by the one path that already settled a cancelled dispatch. Apply's own checks are unchanged, so a resend is still sent at most once.
+
+**Queued dispatches the gate refused:**
+
+| Queued dispatch | Before | Reachable | Now |
+| --- | --- | --- | --- |
+| Link resend or settle the run still offers | Stuck | Yes: #1172 | Claimed once the writer check passes; apply then decides from its own read or scan |
+| Link resend or settle no longer offered | Stuck, or claimed and did nothing on a `settled_incomplete` run | Only if a killed runner's apply child records a reply after the next runner settled its dispatch and the operator chose again | `dispatch_not_offered` |
+| Start, with a result unknown or the run complete | Stuck | No: a start needs an untouched run with no dispatch | `dispatch_not_offered` |
+| `resume_effect`, a stock resume or an attachment repair, with a result unknown or the run complete | Stuck | No in normal use: none is offered then, and the run offers nothing new while its dispatch is queued | `dispatch_not_offered` |
+| A link choice mixed with anything else | Stuck | No: a request takes one kind of key, and nothing else is offered beside an unknown link but checks | `dispatch_not_offered` while a result is unknown |
+
+A check is claimed in every state, as before. A verify-only runner's refusal, the target-switch rules and the permanent refusals, which fail the workflow, are unchanged.
+
+**Decisions:**
+- A settle waits for the writer check too. It sends no write, but it runs in the writer process, its scan uses the write token, and a lost or unreadable scan settles nothing, so the operator would have to choose again. A waiting one can be cancelled.
+- `finished`, not `interrupted`: an `interrupted` dispatch reports a settled run as needing checks, and this one sent nothing.
+- The reason is decided once, before the source is released. Deciding again under the row lock could settle a dispatch whose source was never released.
+
+**Searches:**
+- `git grep linkRecovery(` in `intake-server/src`: Review's offer (`supported-effect-result.ts`), the selection (`effects-recovery.service.ts`), the journal (`effects-journal.service.ts`), and apply's resend, settle and re-check (`stock-attribution.service.ts`). The claim now uses the same rule; none of the others changed.
+- `git grep selectSupportedRecoveryKinds`: `supportedVerificationOnly`, which reads only `kind`, and the new `selectedLinks`.
+- `git grep 'launch: false'` in `runner.service.ts`: three returns, each after a settle or for a dispatch no longer queued.
+- `git grep safe_code` and `safeCode`: `run-state.ts` shows only writer waits, so the new code reaches no page. `manual_dispatch.safe_code` has no list of allowed values.
+
+**Impact check and adversarial pass:**
+- Lock order: the source is still released in apply's own transaction between the decision lock and the row lock. The new reads take no lock.
+- The runner loop's sweep reads dispatches the same way, so a cancelled run's dispatch that is no longer offered is settled there too.
+- A dispatch already `running` when delivered again is settled for inspection, as before.
+- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (\#1159, now reachable from these two choices). After it, with the scan answered, the run settles and its source is free. The link was sent at most once each time.
+- Sent requests: a resend reads the item, links it and scans the key; a settle scans the key.
+
+**Tests.** The three integration tests of the claim decision failed before the fix; the cancelled case already passed. The functional tests, and the link choices added to the runner's seeded sequence, are left to CI.
+
+### Coordinator's pre-review pass (#1172 fix, `503e8454`), 2026-12-23T16:55+11:00
+
+The coordinator read the rule (`stillOffered`, `linkSelection`), both callers of `readDispatch` (an attempt and the runner loop's sweep), the lock order and every kind of recovery the app can send.
+
+It checked that no offered recovery can be settled as `dispatch_not_offered`. An attachment repair is offered only while its attachment is `none`, so the run isn't complete. A repair and a `resume_effect` are both refused while a result is unknown.
+
+No findings.
+
+### Review round 1 (#1172 fix, reviewed `415bf3cd..503e8454`), 2026-12-23T17:05+11:00
+
+Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. Its two blocking and two low findings are fixed.
+
+**1. Scenarios that promised too much (blocking).** The resend and settle scenarios promised a send, or an unlinked settle, on the writer check alone. A lost link can land first, and a scan can be lost or unreadable. Each now states its conditions. The same check of the other text found:
+- the third scenario said "a recovery its run no longer offers", but a check always runs. It now names the two link choices, and says when the source stays held;
+- design D9 and `ARCHITECTURE.md` said no dispatch stays queued with nothing to deliver it again. A permanent refusal still leaves one so, and both now say it;
+- the table above said a link choice is "applied once", and the text said the source is free after any cancel past the last request. Both now state the condition.
+
+**2. States the journal can't hold (blocking).** `effects-recovery.service.test.ts` chose a check for a Part create that was never sent. The check is now of a confirmed create, the resume is of a location never sent, and a test asserts the run offers both. The other new fixtures, read the same way:
+- `link-recovery.test.ts`: a link with a recorded conflict was still `unknown`, a confirmed one had a scan that found no owner, and sent effects had no create. Its selections mixed kinds, or named two links, which one request can't save. It is rewritten on one journal, in order.
+- `dispatch-offer.test.ts`: paired selections with states they can't meet. The split in finding 3 removed the pairs.
+- `runner.service.integration.test.ts`: the test of a queued start whose run already has a result is removed, since no sequence reaches it. `journalOffers` has the rule in a unit test, and no database test covers that refusal. In the late-scan test, the operator now chooses again while the child's scan is in flight, as it would happen.
+- `manual-dispatch.ts`: `linkDispatch` and `chooseLink` go through the app's API and apply, and assert the offer they choose. No change.
+
+**3. Repeated reads under the lock (low).** Each attempt at a start or recovery of an effects plan loaded the run's states twice. `selectedLinks` now tells a link choice from its kinds before it loads any state, and the journal's snapshot is read only when neither a check nor a link choice decides. The rule is two pure functions, `selectionOffered` and `journalOffers`.
+
+**4. Lost and unreadable settle scans (low).** The design said both offer `verify_effect`. A lost reply keeps its intent and a `transport_loss` result but adds no assessment, so the settle is offered again. The design's table and `effects.md` now separate them. No test covered a lost one: the fake gains `scan_lost`, `fourth-effects.integration.test.ts` a test beside the unreadable case, and the `/4` sequence test the fault.
+
+**Searches:**
+- `git grep -n "stillOffered\|linkSelection\|LinkSelection"`: the two modules, the runner, their tests, design D9 and its state table, `ARCHITECTURE.md` and the entries above, which keep the earlier names as history.
+- `git grep -n "scan_unreadable"`: the fake, its README, its own test, and the three integration tests that set it.
+- `git grep -n "unreadable or lost\|Unreadable, or lost"`: the design's table and `effects.md`.
+
+**Impact check:**
+- `neverRuns` gives the same answer as before for every selection and journal state: a check always runs, a link choice follows its offer, and anything else follows the journal.
+- A check no longer reads the journal before its claim, so a journal whose retained bytes are corrupt now fails in the check itself rather than before it.
+- The lock order, the release before the row lock and the settle are unchanged. Both callers of `readDispatch` use the same path.
+- `scan_lost` changes no existing fault. Adding it to the sequence test's list changes what its seeds generate.
+
+### Coordinator's pre-review pass (#1172 fix, `fe0ffec6`), 2026-12-23
+
+The coordinator compared the split rule (`selectionOffered`, `journalOffers`) with round 1's version for checks, link choices, starts, resumes and repairs, on every journal state. The outcomes are the same. No findings.
+
+### Review round 2 (#1172 fix, reviewed `230fb8fd..fe0ffec6`), 2026-12-23
+
+Codex found no fault in the code and two sentences to correct. Both are fixed.
+
+**1. A lost settle scan does leave records (blocking).** Round 1's text said nothing is recorded. The scan's intent and a `transport_loss` result are kept; only the assessment is missing. `effects.md`, the design's table, round 1's entry above and the test's title now say so.
+
+**2. The resend scenario still promised too much (blocking).** "Nothing else outstanding" allowed a line that settled unlinked, which leaves the run `settled_incomplete`. The scenario now needs every other operation and attachment to be confirmed.
+
+**Search:** `git grep -i "records nothing\|recorded nothing\|nothing is recorded\|nothing new is recorded"` in `intake-server`, `docs` and this change. Two more were wrong: `effects.md` and the design's state table said an item read that finds another barcode after a sent link "records nothing", but the read is kept, and it is what stops a resend. Both now say "records no conflict". The others, in the agent, capture and event code and design's note on a lost database, are about other records and are true.
+
+**Written lines.** Against `415bf3cd`, the unit tests run 12 of this fix's 14 written lines (85.7%). The two left are where `selectedLinks` loads a link's states. The fake journal holds no link, so only the database tests reach them.
+
+### Merge of the final #1152 fix (`fd7b8374`), 2026-12-23
+
+Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, which \#1205 also added on `main`. Its tests of `linkRecovery` are kept, and this branch's own tests of the same function are dropped. The tests of a dispatch's link choices are kept, on its helpers. \#1172 stays out of the open items and the design's Risks. \#1159's entries now say that a link's resend and settle can reach it.
+
+**Page wording from the #1152 fix, read again now that a resend and a settle run:**
+- Queued, waiting, running and cancelled: the heading, strip, banners and cancel text are true of both.
+- A settle's result is recorded just before the runner finishes its dispatch. In that moment the run is unfinished with a running dispatch, so the round says "Adding to InvenTree" and the strip "Adding now". The same can happen after a resend when another effect was never sent. This is \#1211's case, and those labels predate both fixes.
