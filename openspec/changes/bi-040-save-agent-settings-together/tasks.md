@@ -797,7 +797,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
 
-- [x] 20.5 Update `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` within their word budgets, run the checks above, record the demo and results in the PR description, and remove the #1013 markers if any; the PR says `Fixes #1013`.
+- [x] 20.5 Update `intake-server/src/agents/credentials.md` (the two `ARCHITECTURE.md` files needed no change; see the departure in `notes.md`), run the checks above, record the demo and results in the PR description, and remove the #1013 markers if any; the PR says `Fixes #1013`.
 
 - [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`. A Claude key's list before Save is confirmed; the rest is deferred at Mitch's request on 2026-12-23 to #1200.
 

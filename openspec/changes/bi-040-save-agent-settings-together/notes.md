@@ -3636,6 +3636,7 @@ Mitch made every check, save and turn through the app with real sign-ins. Result
 
 - **An expired hold was not tried on the VM.** No setting shortens the one-hour expiry, so automated tests alone cover it (Mitch agreed on 2026-12-18).
 - **Clean-up refusing to delete a token in use is unlikely to be seen on the VM.** Clean-up waits 10 minutes after a replacement, longer than the turns seen. Automated tests cover it.
+- **Task 20.5 named two architecture files; #1135 updated `credentials.md` instead.** `intake-server/src/agents/ARCHITECTURE.md` links there for credential lifetime, and `frontend/ARCHITECTURE.md` doesn't describe model lists, so neither was left out of date. Found by review round 1 of the record (Codex, `e8f530c26`), its only finding.
 
 **Also seen:** Codex attempt `99747ff0` failed with `agent_tool_refused` on the new sign-in, after its proposal was accepted. The record doesn't name the refused tool: #1199. The job's second attempt finished. Raw output is withheld on ChatGPT sign-ins by design.
 
