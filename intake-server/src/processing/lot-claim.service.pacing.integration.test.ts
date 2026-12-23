@@ -4,6 +4,7 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import {
+  claimPass,
   researchJobs,
   requeue,
   waitedFor,
@@ -13,12 +14,7 @@ import { singleProvider } from '#test/support/agent-settings.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionSlotsToSpare } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
-import {
-  claimLotGroups,
-  lotClaimRuns,
-  type LotClaimPacing,
-  WORKER_CLAIM_PACING,
-} from './lot-claim.service.ts'
+import { WORKER_CLAIM_PACING } from './lot-claim.service.ts'
 
 useSystemClock()
 
@@ -40,10 +36,6 @@ describe('lot claim pacing', () => {
   async function jobNow(fixture: Fixture, batchId: string, job: ResearchJob) {
     const jobs = await researchJobs(fixture, batchId)
     return jobs.find((item) => item.id === job.id)!
-  }
-
-  function claim(fixture: Fixture, pacing: LotClaimPacing) {
-    return claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), pacing)
   }
 
   async function saveConcurrency(
@@ -78,18 +70,18 @@ describe('lot claim pacing', () => {
     assert.strictEqual(WORKER_CLAIM_PACING.maxWaitMs, 60_000)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
 
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
 
     // The older lot alone has waited long enough; the newer one still holds the group back.
     await waitedFor(fixture, first, 50_000)
     await waitedFor(fixture, second, 15_000)
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
     assert.strictEqual((await jobNow(fixture, batchId, second)).state, 'unclaimed')
 
     await waitedFor(fixture, second, 25_000)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     const sealedFirst = await jobNow(fixture, batchId, first)
     const sealedSecond = await jobNow(fixture, batchId, second)
     assert.ok(sealedFirst.current_attempt_id)
@@ -109,11 +101,11 @@ describe('lot claim pacing', () => {
     await waitedFor(fixture, third, 30_000)
     // Queued again just now, the third restarts the quiet period while the others wait on.
     await requeue(fixture, batchId, third)
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
 
     await requeue(fixture, batchId, third)
     await waitedFor(fixture, first, 60_000)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     const sealed = await researchJobs(fixture, batchId)
     assert.ok(sealed[0].current_attempt_id)
     assert.deepEqual(
@@ -150,11 +142,11 @@ describe('lot claim pacing', () => {
     }
     await waitedFor(fixture, first, 50_000)
     await waitedFor(fixture, second, 30_000)
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
 
     await requeue(fixture, batchId, third)
     await waitedFor(fixture, first, 60_000)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     assert.deepEqual(
       (await researchJobs(fixture, batchId)).map((job) => job.state),
       ['queued', 'unclaimed', 'unclaimed'],
@@ -168,13 +160,13 @@ describe('lot claim pacing', () => {
 
     // One lot is short of the cap of two, so it waits.
     await requeue(fixture, batchId, third)
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, third)).state, 'unclaimed')
 
     // Three wait now: the oldest two fill a group at once, and the one left over waits on.
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     const oldest = await jobNow(fixture, batchId, third)
     assert.ok(oldest.current_attempt_id)
     assert.strictEqual(
@@ -192,13 +184,13 @@ describe('lot claim pacing', () => {
     // Two rows wait, as many as the cap, but the second's step text keeps it out of the first's group.
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second, 'Check the second source as well.')
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
     assert.strictEqual((await jobNow(fixture, batchId, second)).state, 'unclaimed')
 
     // A lot that can share the first's session fills the group, and the odd one waits on.
     await requeue(fixture, batchId, third)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     const sealedFirst = await jobNow(fixture, batchId, first)
     assert.ok(sealedFirst.current_attempt_id)
     assert.strictEqual(
@@ -222,13 +214,13 @@ describe('lot claim pacing', () => {
     await saveConcurrency(fixture, 3, lotsPerSession)
     await requeue(fixture, batchId, first)
     assert.strictEqual(await spareSlots(fixture), 0)
-    assert.strictEqual(await claim(fixture, pacing), 0)
+    assert.strictEqual(await claimPass(fixture, pacing), 0)
     assert.strictEqual((await jobNow(fixture, batchId, first)).state, 'unclaimed')
 
     // A fourth slot leaves room for one more session, and sealing it uses that room.
     await saveConcurrency(fixture, 4, lotsPerSession)
     assert.strictEqual(await spareSlots(fixture), 1)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     assert.ok((await jobNow(fixture, batchId, first)).current_attempt_id)
     assert.strictEqual(await spareSlots(fixture), 0)
 
@@ -238,7 +230,7 @@ describe('lot claim pacing', () => {
     await waitedFor(fixture, second, 5_000)
     await saveConcurrency(fixture, 3, lotsPerSession)
     assert.strictEqual(await spareSlots(fixture), 1)
-    assert.strictEqual(await claim(fixture, pacing), 1)
+    assert.strictEqual(await claimPass(fixture, pacing), 1)
     assert.ok((await jobNow(fixture, batchId, second)).current_attempt_id)
     assert.strictEqual((await jobNow(fixture, batchId, third)).state, 'unclaimed')
   })

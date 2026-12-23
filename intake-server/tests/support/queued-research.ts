@@ -1,7 +1,12 @@
-/** A batch's Research jobs in the claim's queue: reading them, queueing one again, ageing its wait. */
+/** A batch's Research jobs in the claim's queue: reading them, queueing one again, ageing its wait, claiming. */
 
 import { assert } from 'vitest'
 import { transaction } from '#/db/database.ts'
+import {
+  claimLotGroups,
+  lotClaimRuns,
+  type LotClaimPacing,
+} from '#/processing/lot-claim.service.ts'
 import { queueLotWork } from '#/processing/lot-work.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
 
@@ -47,4 +52,21 @@ export async function waitedFor(fixture: Fixture, job: ResearchJob, ms: number) 
     [job.id, ms],
   )
   assert.strictEqual(moved.rowCount, 1)
+}
+
+/**
+ * One claim pass, returning how many groups it sealed. The worker logs a pair that fails and goes
+ * on, which looks the same as one that waits, so here the failure is thrown.
+ */
+export function claimPass(fixture: Fixture, pacing: LotClaimPacing) {
+  const runs = lotClaimRuns()
+  const failed = (_key: string, fields: { error?: unknown }) => {
+    throw fields.error
+  }
+  return claimLotGroups(
+    fixture.writer.pool,
+    fixture.config,
+    { settle: { ...runs.settle, failed }, claim: { ...runs.claim, failed } },
+    pacing,
+  )
 }

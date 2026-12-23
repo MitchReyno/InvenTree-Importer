@@ -6,8 +6,8 @@ import type { CaptureSnapshotDto, MediaEditDto, ProcessingSnapshotDto } from '@i
 import { assert, describe, test, type TestContext } from 'vitest'
 import { formedBatch, settleClear, type Fixture } from '#test/support/lot-pipeline.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
-import { captureLogs } from '#test/support/logs.ts'
 import {
+  claimPass,
   researchJobs,
   requeue,
   waitedFor,
@@ -16,7 +16,7 @@ import {
 import { grantMedia } from '#/media/grants.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
-import { claimLotGroups, lotClaimRuns, type LotClaimPacing } from './lot-claim.service.ts'
+import type { LotClaimPacing } from './lot-claim.service.ts'
 
 useSystemClock()
 
@@ -91,10 +91,6 @@ async function readProcessing(fixture: Fixture, batchId: string) {
   return response.value as ProcessingSnapshotDto
 }
 
-function claimWith(fixture: Fixture, pacing: LotClaimPacing) {
-  return claimLotGroups(fixture.writer.pool, fixture.config, lotClaimRuns(), pacing)
-}
-
 /**
  * A `/7` batch whose lots were each claimed once for Research. The two operator lots, `linked`,
  * share a draft Part whose attachment the test chooses and clears as Review's picker does; `other`
@@ -145,14 +141,13 @@ async function sharedPartBatch(t: TestContext, research: number) {
     processing: () => readProcessing(fixture, batchId),
     research: () => researchJobs(fixture, batchId),
     requeue: (job: ResearchJob) => requeue(fixture, batchId, job),
-    claim: (pacing: LotClaimPacing) => claimWith(fixture, pacing),
+    claim: (pacing: LotClaimPacing) => claimPass(fixture, pacing),
   }
 }
 
 describe('lot claim inputs', () => {
   test('a lot whose Part has a selected attachment waits with its reason while the others are claimed', async (t) => {
     const batch = await sharedPartBatch(t, 5)
-    const logs = captureLogs(t)
     for (const job of [...batch.linked, batch.other]) {
       await batch.requeue(job)
     }
@@ -167,10 +162,6 @@ describe('lot claim inputs', () => {
       assert.strictEqual(shown.get(id)?.blocked_code, 'unsupported_processing_input')
     }
     assert.strictEqual(shown.get(batch.other.id)?.blocked_code, undefined)
-    assert.deepEqual(
-      logs.records.filter((record) => record.event === 'lot_claim_retrying'),
-      [],
-    )
 
     // Clearing the attachment is all it takes: the next pass claims both lots together.
     await batch.attach('unset')
@@ -255,22 +246,17 @@ describe('lot claim inputs', () => {
       addPhoto,
       states,
       blockers,
-      claim: () => claimWith(fixture, UNPACED),
+      claim: () => claimPass(fixture, UNPACED),
     }
   }
 
   test('a lot whose only photo is removed after it is queued waits with its reason until it has another', async (t) => {
     const batch = await photoOnlyBatch(t, 1)
-    const logs = captureLogs(t)
     await batch.media.applied({ kind: 'remove', evidence_ids: [batch.firstPhoto.evidence] })
 
     assert.strictEqual(await batch.claim(), 1)
     assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
     assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
-    assert.deepEqual(
-      logs.records.filter((record) => record.event === 'lot_claim_retrying'),
-      [],
-    )
 
     await batch.addPhoto(batch.first)
     assert.strictEqual(await batch.claim(), 1)
@@ -279,7 +265,6 @@ describe('lot claim inputs', () => {
 
   test('a lot the attachment itself puts over the media limit waits for it to be cleared', async (t) => {
     const batch = await photoOnlyBatch(t, 64)
-    const logs = captureLogs(t)
     const attach = (versionId: string | null) =>
       batch.media.applied({
         kind: 'select_attachment',
@@ -296,11 +281,6 @@ describe('lot claim inputs', () => {
       'unsupported_processing_input',
       'unsupported_processing_input',
     ])
-    // Passed over, not a pass that failed and took the other lots with it.
-    assert.deepEqual(
-      logs.records.filter((record) => record.event === 'lot_claim_retrying'),
-      [],
-    )
 
     // Their 65 photos are more than one input takes, so each lot gets its own session.
     await attach(null)
@@ -357,7 +337,6 @@ describe('lot claim inputs', () => {
     { timeout: runs('intake/lot-claim') * RUN_MS + 60_000 },
     async (t) => {
       const batch = await sharedPartBatch(t, CAP)
-      const logs = captureLogs(t)
       const jobs = [...batch.linked, batch.other]
       const linkedIds = batch.linked.map((job) => job.id)
 
@@ -491,11 +470,6 @@ describe('lot claim inputs', () => {
               assert.strictEqual(shown.get(jobId)?.state === 'unclaimed', waited.has(jobId))
             }
           }
-
-          assert.deepEqual(
-            logs.records.filter((record) => record.event === 'lot_claim_retrying'),
-            [],
-          )
         },
       )
     },

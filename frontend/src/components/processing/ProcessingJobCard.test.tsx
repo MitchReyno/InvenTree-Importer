@@ -281,40 +281,49 @@ it.each([
 )
 
 it.each([
-  ['unsupported_processing_input', /waits until that attachment is set to Not chosen in Review/],
+  // The attachment's upload, preparation and choice publish three more events.
+  [
+    'unsupported_processing_input',
+    '7',
+    /waits until that attachment is set to Not chosen in Review/,
+  ],
   [
     'retained_evidence_required',
+    '4',
     /add a photo in Capture and choose this lot under “This evidence supports”.* A note also works, but it counts for every lot/,
   ],
-] as const)('tells the operator what keeps a waiting lot from a session: %s', (code, advice) => {
-  const part = {
-    id: testId('3', 1),
-    label: 'Crystal',
-    revision: '1',
-    choice: { mode: 'unset' as const },
-  }
-  const lot = captureLot({ part_subject_id: part.id })
-  // The batch, its Part and its lot, with the empty notes Capture writes for the batch and the lot.
-  const capture = captureSnapshot({
-    revision: '3',
-    parts: [part],
-    lots: [lot],
-    notes: [captureNote(), captureNote({ id: testId('3', 2), subject_id: lot.id })],
-    cursor: { stream_id: TEST_IDS.stream, sequence: '3' },
-  })
-  const { jobs } = processingSnapshot(capture, {
-    jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],
-  })
-  render(
-    <ProcessingJobCard
-      job={jobs[0]}
-      batch={capture}
-      disabled={false}
-      cancel={vi.fn()}
-      chooseQuestion={vi.fn()}
-    />,
-  )
-  expect(screen.getByRole('heading', { name: 'Packet A · research' })).toBeVisible()
-  expect(screen.getByText('Waiting for a session.')).toBeVisible()
-  expect(screen.getByRole('status')).toHaveTextContent(advice)
-})
+] as const)(
+  'tells the operator what keeps a waiting lot from a session: %s',
+  (code, sequence, advice) => {
+    const part = {
+      id: testId('3', 1),
+      label: 'Crystal',
+      revision: '1',
+      choice: { mode: 'unset' as const },
+    }
+    const lot = captureLot({ part_subject_id: part.id })
+    // The batch, its Part, its lot and its queueing, with the empty notes Capture writes for the batch and the lot.
+    const capture = captureSnapshot({
+      revision: '3',
+      parts: [part],
+      lots: [lot],
+      notes: [captureNote(), captureNote({ id: testId('3', 2), subject_id: lot.id })],
+      cursor: { stream_id: TEST_IDS.stream, sequence },
+    })
+    const { jobs } = processingSnapshot(capture, {
+      jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],
+    })
+    render(
+      <ProcessingJobCard
+        job={jobs[0]}
+        batch={capture}
+        disabled={false}
+        cancel={vi.fn()}
+        chooseQuestion={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Packet A · research' })).toBeVisible()
+    expect(screen.getByText('Waiting for a session.')).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent(advice)
+  },
+)

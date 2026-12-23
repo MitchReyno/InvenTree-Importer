@@ -983,10 +983,10 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
   const partId = testId('3', 1)
-  // `add_part`, then one `lot` edit linking each lot.
+  // `add_part`, one `lot` edit linking each lot, then the attachment's upload, preparation and choice.
   const linked = nextCapture(
     lots,
-    { events: 3, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
+    { events: 6, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
     (read) => ({
       ...read,
       parts: [{ id: partId, label: 'Shared', revision: '1', choice: { mode: 'unset' as const } }],
