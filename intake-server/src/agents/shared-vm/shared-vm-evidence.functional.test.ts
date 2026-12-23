@@ -14,6 +14,9 @@ import { stageEvidence, evidenceDelivery } from './evidence/stage-evidence.ts'
 useSystemClock()
 
 describe('shared-vm-evidence', () => {
+  const evidenceId = '11111111-1111-4111-8111-111111111111'
+  const versionId = '22222222-2222-4222-8222-222222222222'
+
   test('only fetch_evidence and an ask preview negotiate a larger reply; a fetch stages an 8 MiB delivery', async (t) => {
     const call = { jsonrpc: '2.0', method: 'tools/call', params: { name: 'fetch_evidence' }, id: 1 }
     assert.deepEqual(evidenceRequest(JSON.stringify(call)), { id: 1, kind: 'fetch' })
@@ -29,8 +32,8 @@ describe('shared-vm-evidence', () => {
     const bytes = Buffer.alloc(8 * 1024 * 1024, 17)
     const source = {
       kind: 'media_version',
-      version_id: 'v1',
-      evidence_id: 'e1',
+      version_id: versionId,
+      evidence_id: evidenceId,
       sha256: createHash('sha256').update(bytes).digest('hex'),
     }
     const delivered = {
@@ -42,7 +45,7 @@ describe('shared-vm-evidence', () => {
       sha256: source.sha256,
     }
     const result = {
-      structuredContent: { ok: true, source, delivered },
+      structuredContent: { ok: true, pending_inbox: 0, source, delivered },
       content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
     }
     const body = JSON.stringify({ id: 1, result })
@@ -67,7 +70,12 @@ describe('shared-vm-evidence', () => {
   })
 
   test('refusals create no file, and a delivery must match its own stated digest', async (t) => {
-    const source = { kind: 'media_version', sha256: '0'.repeat(64) }
+    const source = {
+      kind: 'media_version',
+      evidence_id: evidenceId,
+      version_id: versionId,
+      sha256: '0'.repeat(64),
+    }
     const bytes = Buffer.from('a')
     const delivered = {
       page: 1,
@@ -81,7 +89,7 @@ describe('shared-vm-evidence', () => {
       JSON.stringify({
         id,
         result: {
-          structuredContent: { ok: true, source, ...metadata },
+          structuredContent: { ok: true, pending_inbox: 0, source, ...metadata },
           content: [{ type: 'image', mimeType: 'image/jpeg', data: bytes.toString('base64') }],
         },
       })
@@ -122,12 +130,12 @@ describe('shared-vm-evidence', () => {
     testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
     const bytes = Buffer.alloc(396095, 19)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    const source = { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256 }
+    const source = { kind: 'media_version', evidence_id: evidenceId, version_id: versionId, sha256 }
     const delivered = { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 }
     const body = JSON.stringify({
       id: 4,
       result: {
-        structuredContent: { ok: true, source, delivered },
+        structuredContent: { ok: true, pending_inbox: 0, source, delivered },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],
       },
     })
@@ -187,7 +195,8 @@ describe('shared-vm-evidence', () => {
       result: {
         structuredContent: {
           ok: true,
-          source: { kind: 'media_version', sha256 },
+          pending_inbox: 0,
+          source: { kind: 'media_version', evidence_id: evidenceId, version_id: versionId, sha256 },
           delivered: { page: 1, width: 1, height: 1, scale: 1, media_type: 'image/png', sha256 },
         },
         content: [{ type: 'image', mimeType: 'image/png', data: bytes.toString('base64') }],

@@ -13,7 +13,13 @@ describe('evidence-release', () => {
         content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }],
         structuredContent: {
           ok: true,
-          source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1' },
+          pending_inbox: 0,
+          source: {
+            kind: 'media_version',
+            evidence_id: '11111111-1111-4111-8111-111111111111',
+            version_id: '22222222-2222-4222-8222-222222222222',
+            sha256: '0'.repeat(64),
+          },
           ...structured,
         },
       },

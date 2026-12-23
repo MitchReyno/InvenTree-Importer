@@ -75,6 +75,9 @@ describe('shared-vm-preview', () => {
         batch: JSON.stringify([fetchCall]),
         // The tool server's parser would drop the mark and accept this.
         'byte order mark': '\uFEFF' + JSON.stringify(fetchCall),
+        'repeated key': JSON.stringify(fetchCall).replace('"id":1', '"id":2,"id":1'),
+        // JSON.parse reads this as Infinity, which would be written out again as null.
+        'number out of range': JSON.stringify(fetchCall).replace('"e1"', '1e400'),
         text: 'not json',
         empty: '',
         string: '"text"',
@@ -88,8 +91,7 @@ describe('shared-vm-preview', () => {
     test(`a message is forwarded as the guest read it, for ${delivery} delivery`, async (t) => {
       const text = JSON.stringify(fetchCall)
       const spaced = JSON.stringify(fetchCall, null, 2)
-      const repeated = text.replace('"id":1', '"id":2,"id":1')
-      for (const body of [text, spaced, repeated]) {
+      for (const body of [text, spaced]) {
         const { status, requests } = await forwarded(t, body, delivery)
         assert.deepEqual({ status, requests }, { status: 200, requests: [text] })
       }

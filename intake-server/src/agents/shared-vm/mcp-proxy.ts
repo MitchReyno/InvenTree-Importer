@@ -58,7 +58,7 @@ export async function startMcpProxy(
             res.writeHead(403).end()
             return
           }
-          const body = singleMessage(received)
+          const body = singleMessage(received, frameLimit / 2)
           if (body === undefined) {
             res.writeHead(400).end()
             return

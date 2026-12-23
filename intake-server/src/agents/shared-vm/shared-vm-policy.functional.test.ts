@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { createServer as httpServer } from 'node:http'
 import { evidenceFormatHeader } from './evidence/evidence-release.ts'
 import { assert, expect, test, describe } from 'vitest'
-import { deferred, testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
+import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -244,42 +244,48 @@ describe('shared-vm-policy', () => {
         }
       }
 
-      const agent = deferred<void>()
+      const fetchAll = async (request: Parameters<typeof startMcpProxy>[0]) => {
+        const proxy = await startMcpProxy(request, true, 'file')
+        try {
+          for (const _reply of replies) {
+            const response = await fetch(proxy.toolUrl, {
+              method: 'POST',
+              headers: { authorization: 'Bearer ' + proxy.capability },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: { name: 'fetch_evidence', arguments: { evidence_id: evidence } },
+              }),
+            })
+            const body = await response.text()
+            const staged =
+              response.status === 200
+                ? await readFile(JSON.parse(body).result.structuredContent.local_file.path)
+                : undefined
+            await proxy.flush()
+            responses.push({ status: response.status, released: [...released], staged })
+          }
+        } finally {
+          await proxy.close()
+        }
+      }
+
+      let agent: Promise<void> | undefined
       const paired = pairedToolTurn(
         t,
         (root) => ({
           policyPath: join(root, 'policy', 'policy.json'),
-          runNative: async (_context, _opening, request) => {
-            const proxy = await startMcpProxy(request, true, 'file')
-            try {
-              for (const _reply of replies) {
-                const response = await fetch(proxy.toolUrl, {
-                  method: 'POST',
-                  headers: { authorization: 'Bearer ' + proxy.capability },
-                  body: JSON.stringify({
-                    jsonrpc: '2.0',
-                    id: 1,
-                    method: 'tools/call',
-                    params: { name: 'fetch_evidence', arguments: { evidence_id: evidence } },
-                  }),
-                })
-                const body = await response.text()
-                const staged =
-                  response.status === 200
-                    ? await readFile(JSON.parse(body).result.structuredContent.local_file.path)
-                    : undefined
-                await proxy.flush()
-                responses.push({ status: response.status, released: [...released], staged })
-              }
-            } finally {
-              await proxy.close()
-              agent.resolve()
-            }
+          runNative: (_context, _opening, request) => {
+            agent = fetchAll(request)
+            return agent
           },
         }),
         toolServer,
       )
-      const [turn] = await Promise.allSettled([paired, agent.promise])
+      const [turn] = await Promise.allSettled([paired])
+      // A refused turn settles while its agent may still be reading the refusal.
+      await agent
       return { turn, responses }
     }
 
