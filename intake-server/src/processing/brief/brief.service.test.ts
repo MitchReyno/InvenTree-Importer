@@ -288,18 +288,19 @@ describe('brief.service', () => {
       sha256: 'a'.repeat(64),
     }
     const obsSource = { kind: 'evidence_observation' as const, evidence_observation_id: IDS.obsA }
+    const obsReliance = { ...obsSource, revision: '1' }
     const observationSet = { kind: 'observation_set' as const, lot_id: IDS.lotA, version: '1' }
     const identityProposal = examineIdentity({
       subject_id: IDS.lotA,
       sources: [photoSource],
-      relies_on: { fields: ['identity'], sources: [photoSource, observationSet] },
+      relies_on: { fields: ['identity'], sources: [photoSource, observationSet, obsReliance] },
       markings: [{ observation_id: IDS.obsA, text: ['103'] }],
       candidates: [{ mpn: 'RC0603FR-0710KL', confidence: 'high', sources: [obsSource] }],
     })
     const factsProposal = examineFacts({
       subject_id: IDS.lotA,
       sources: [photoSource],
-      relies_on: { fields: ['quantity'], sources: [photoSource, observationSet] },
+      relies_on: { fields: ['quantity'], sources: [photoSource, observationSet, obsReliance] },
       quantity: {
         value: '10',
         basis: 'Counted in the photo.',

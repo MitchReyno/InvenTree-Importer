@@ -257,3 +257,10 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Finding 2 (blocking) — Pagination test still used > 8,192-char instructions for the valid oversized-entry and page-overflow cases (`brief-pages.service.test.ts:38`):**
   - **Fix:** Replaced `bigEntry` with a contract-valid `evidence` entry with 200 regions (\~44 KB > 32 KiB) and `many` with `BRIEF_MAX_PAGES + 1` contract-valid `'€'.repeat(6_000)` (\~18 KB) entries; kept only the explicit `BRIEF_ENTRY_MAX_BYTES` rejection input deliberately oversized. Also dropped the now-unused `BRIEF_PAGE_MAX_BYTES` import if unneeded.
 - **Pre-round-4 impact check:** Verified both test fixtures conform to `SessionBrief` (`conforms('SessionBrief', ...)`), verified all unit tests, `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 4 — Codex (`gpt-6.2-sol`) on `5aa02485b` (2026-12-23T22:20+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 0`. Pagination fixtures verified clean.
+- **Finding 1 (blocking) — Examine proposals cited `obsSource` in value-level `sources` without declaring `{ ...obsSource, revision: '1' }` in `relies_on.sources` (`brief.service.test.ts:295,302`):**
+  - **Fix:** Added `{ ...obsSource, revision: '1' }` to both `relies_on.sources` arrays.
+- **Pre-round-5 impact check:** Verified `brief.service.test.ts` (4/4), `typecheck:intake`, and `remark`.
