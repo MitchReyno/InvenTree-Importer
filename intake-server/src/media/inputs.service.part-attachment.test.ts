@@ -39,7 +39,7 @@ function longNotes(): Media {
 }
 
 /** The refusal's reason and whether it names a selected Part attachment. */
-function refusal({ evidence = [], groups = [] }: Media, attached: boolean) {
+function refusal({ evidence = [], groups = [] }: Media, attached: 'part' | 'lot' | 'none') {
   const media = checked('MediaSnapshot', {
     batch_id: testId('1', 2),
     revision: '300',
@@ -48,10 +48,10 @@ function refusal({ evidence = [], groups = [] }: Media, attached: boolean) {
     attachments: [
       {
         id: testId('8', 1),
-        subject_id: PART,
-        mode: attached ? 'selected' : 'unset',
-        version_id: attached ? evidence[0].versions[0].id : null,
-        destination: 'part_attachment',
+        subject_id: attached === 'lot' ? LOT : PART,
+        mode: attached === 'none' ? 'unset' : 'selected',
+        version_id: attached === 'none' ? null : evidence[0].versions[0].id,
+        destination: attached === 'lot' ? 'lot_attachment' : 'part_attachment',
       },
     ],
     derivations: [],
@@ -67,8 +67,8 @@ function refusal({ evidence = [], groups = [] }: Media, attached: boolean) {
 
 describe('media inputs', () => {
   test('a scope within its limits is not refused, attachment or not', () => {
-    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, true), undefined)
-    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, false), undefined)
+    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, 'part'), undefined)
+    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, 'none'), undefined)
   })
 
   const refusals = [
@@ -95,8 +95,10 @@ describe('media inputs', () => {
   ] as const
   for (const [cause, reason, held] of refusals) {
     test(`a refusal for ${cause} says whether a Part attachment is selected`, () => {
-      assert.deepEqual(refusal(held(), true), [reason, true])
-      assert.deepEqual(refusal(held(), false), [reason, false])
+      assert.deepEqual(refusal(held(), 'part'), [reason, true])
+      assert.deepEqual(refusal(held(), 'none'), [reason, false])
+      // A session can take the lot's own attachment, so it never holds the lot.
+      assert.deepEqual(refusal(held(), 'lot'), [reason, false])
     })
   }
 })

@@ -93,6 +93,18 @@ describe('waiting input blocker', () => {
       waitingInputBlocker(held.snapshot, lotId, held.media),
       'unsupported_processing_input',
     )
+    // The lot's own attachment is one a session can take.
+    const own = mediaOf(held.snapshot, '3', {
+      evidence: [decodedPhoto(1)],
+      attachments: [
+        {
+          ...selected(decodedPhoto(1).versions[0].id),
+          subject_id: lotId,
+          destination: 'lot_attachment',
+        },
+      ],
+    })
+    assert.strictEqual(waitingInputBlocker(held.snapshot, lotId, own), undefined)
     const bare = linkedLot('')
     assert.strictEqual(
       waitingInputBlocker(bare.snapshot, bare.lotId, bare.media),

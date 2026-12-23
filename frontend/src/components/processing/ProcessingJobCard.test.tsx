@@ -313,13 +313,13 @@ it.each([
     })
     const { jobs } = processingSnapshot(capture, {
       jobs: [
-        processingJob({ state: 'unclaimed', blocked_code: code }),
         processingJob({
           id: testId('9', 1),
           stage: 'images',
           state: 'unclaimed',
           blocked_code: code,
         }),
+        processingJob({ state: 'unclaimed', blocked_code: code }),
       ],
       pipeline: 'match',
     })
