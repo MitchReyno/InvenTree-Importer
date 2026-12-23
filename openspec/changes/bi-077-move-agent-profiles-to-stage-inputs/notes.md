@@ -493,8 +493,180 @@ Round 12 (Codex, on `b5485d7d`) found nothing. #1242 then rewrote the `propose` 
 - **CI on `c8eef8dc`** passed after one rerun: #1138's random-sequence test drew no doubtful identity, which it counts as a failure (#1278).
 - **`main` merged at `acbff414`** (#1273, #1277). Only the generated contract files conflicted; they were regenerated. Every other line of PR-B's patch is the same as in the reviewed commit, compared by diff, so round 14 still covers it.
 
+## PR-C: derivation (task 4.0)
+
+### 2026-12-23T19:03:14+11:00: VM runs, registers and fixtures
+
+Read from `smoke.sh`, `check-journals.sh`, the keeper, `runner.Dockerfile`, `qualification.md` and `credentials.md`. No stop condition applies.
+
+| Run                | Target                 | Relays now                                                   | After PR-C                                            | Journals                                   |
+| ------------------ | ---------------------- | ------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------ |
+| O1, default mode   | `controlled-provider`  | One flagless general relay, one plain key relay per provider | The two key relays only                               | `sessions` 2 goes; one per key route stays |
+| O2, `controlled`   | `controlled-lifecycle` | Two Claude subscription relays with tools                    | Unchanged; the first now starts in this branch only   | None: it exits before the check            |
+| O3, scenario modes | Each mode's own        | Claude subscription with tools; `raw-output` also Codex      | Unchanged, plus `ask-resume` on `controlled-provider` | None                                       |
+| L1 to L3           | `personal`             | Subscription relays                                          | Unchanged                                             | None                                       |
+
+- **Launch check:** O1 loses its synthetic guests. Each key turn still starts `bench-turn-<run>` and its `-egress`, because the mode seeds key versions.
+- **#478:** the guard records a launch when it is a tool turn or its route ends in `-key`. Once the general relay goes, that is every default-mode guest, so `run_guests` covers them all and PR-C can say `Fixes #478`.
+- **Moved file `tests/agents/session-worker.functional.test.ts`** is named by `tests/placement.json`, `KEPT_ON_NODE_TEST`, `test:functional:mounted`, `smoke.sh` and `tooling/test-obligations/register.json` three times: the `session-worker-main.ts` entry point, and the second server test of flows 2 and 29 (counted from 0).
+- **Fixture owners:** `e2e-server.ts` belongs to `pnpm db:intake e2e` (`e2e/playwright.config.ts`), `media-browser.ts` to `run-media-pg.cjs '' browser`, `manual-browser.ts` to `preview:manual` and `part-attachment-browser.ts` to `preview:attachments`.
+
+### 2026-12-23T19:03:14+11:00: The refusal alone
+
+`processingConfig` refuses `bridge`, and `main.ts` calls it before opening a database. Nothing else changed.
+
+- `pnpm typecheck`, `pnpm test:tooling` and the policy tests pass, as do all 27 integration files the search finds.
+- One unit test fails because of it: `tests/agents/stage-profile-admission.test.ts` seals `/6` through the environment. It moves to a config object, as design D6 keeps for tests.
+- Four frontend component tests and one `blob-store` test failed under load. All pass alone.
+- **Departure:** the functional files the search finds were not run. Mitch's rule is that functional tests run in CI only, so CI's functional jobs give their result. By reading, those that set `bridge` in a child's environment are `session-worker`, `stage-briefs`, `stage-replacement` and the callers of `manual-process.ts`.
+
+### 2026-12-23T19:16:12+11:00: The ask-resume mode (tasks 4.1 and 4.2), written and not yet run
+
+The test, its registers, the `ask-resume` smoke mode and the fake's additions are written. Neither has run on a VM, so neither task is ticked and no removal has started.
+
+- **What the fake needed:** `ask-steps` read its subject from the opening's JSON, which a stage brief does not carry, so the test gives `settings.subjectId`. It acknowledged by `after_seq` alone, which a lot group ignores, so it now returns the `read_token` its last read gave. `crash` needed nothing.
+- **Steering:** the test gives the turn no message to deliver, so no steer is ever sent and the fake needs no steer refusal. Only `read_inbox` can bring the answer.
+- **A crash on the VM reads `failed`, not `interrupted`:** the guest reports `agent_turn_failed`, while a host turn reports `agent_process_failed`, which the runner treats as resumable. The test expects `failed`, as design D6 does.
+- **The refusal's code:** `main.ts` printed the general `web_startup_refused` for it. It now prints `unsupported_synthetic_route`; its entry-point test belongs to task 4.3.
+
+**Adversarial pass.** An answer delivered by a steer would pass without `read_inbox`: no delivery is offered. A second conversation would pass if only the final state were read: the test compares the provider session before and after, and the ID the CLI resumed. An unacknowledged answer would pass on the CLI's word: the group's pending count is read from the database, before and after. A CLI that never started would also end `failed`: the test requires its first tool call to have succeeded.
+
+### 2026-12-23T21:43:12+11:00: `ask-resume` passes on a real VM
+
+Both cases pass on a dedicated VM with the `controlled-provider` runner built from this branch. The guard's launch check passes too. Tasks 4.1 and 4.2 are done, so the removal may start.
+
+- **First run:** the turn asked and its question was stored, then the answer never waited for the session. The fake's question covers `identity`, and an answer about the identity makes Examine's record stale, so the lot waits for a new one (`fieldsSuperseded`, `memberBlock`). That is the documented behaviour. The test's question now covers `quantity` only, through `settings.fields`.
+- **Departure from D6:** the plan had the fake refuse a steer. The test offers no delivery during a turn instead, so none is sent.
+
+### 2026-12-23T22:31:09+11:00: The synthetic bridge removed (tasks 4.3 to 4.5)
+
+**RED.** Tooling: 6 failures, 181 passes (sign-in with the route set, a relay with no route flag, the keeper's selector and route refusals, the children's route, the local-only route, scripted VM agents). Intake unit: 6 failures, 18 passes (`catalogRoute`, a lane bound to `none`, two offer cases, a synthetic manifest reaching the guest (#506), a turn policy without a provider). The cases that refuse the route from an env file or the shell already passed.
+
+**GREEN.** Typecheck, lint and test obligations pass, with 2,689 intake unit tests, the catalogue integration file and the tooling tests. `lint:tests` still reports that `session-worker.functional.test.ts` is on no VM run, which its move in task 4.6 closes. The new functional files run in CI only; the commands they start were run by hand and refuse with the codes the tests expect.
+
+- **Fallback taken for `manual-process.ts`.** On `/7`, a lot whose stock is added to a Part cannot be prepared until its photos are confirmed (`stock_image_required`, `part_image_required`). Nearly every caller prepares such a lot, so design D6's fallback applies: `tests/fixtures/web-bridge.ts` starts the app from a config object that seals `/6`. `main.ts` exports `startWeb` for it and starts itself only when it is the process's entry. The environment still cannot choose the route, in that entry either. `stage-replacement.functional`'s local case runs `main.ts` itself (`stageInputs`). There is no settled-Match wait, since no caller prepares a `/7` lot.
+- **Checked by hand:** two rounds of prepare, approve and apply on the plain and the records deployments, and the attachment preview's setup, all on a free port. `preview:manual` and `preview:attachments` themselves were not run: another process held port 4330. CI runs the end-to-end journeys.
+- **An old synthetic command after an upgrade.** `confirmReaped` answers "not confirmed" for a manifest no guest runs. It does not throw, so the worker stops with `agent_reap_confirmation_required`, as design D6's upgrade note says.
+- **The keeper's old runs.** Recovery and removal go by run ID and never check the route against `ROUTES`, so a run journaled on route `none` by an older keeper is still removed.
+- **The worker's refusal code.** The worker reported the route as `session_agent_startup_refused`. It now prints `unsupported_synthetic_route`, as the web process does.
+- **#478 closes.** The smoke guard records every key and tool launch. The synthetic guest was the only one outside it.
+- **Seen, not caused here:** `dev-tailnet.test.cjs` hung once under a loaded `pnpm test:tooling` and was killed at 300 s. Alone it passes in 2 s.
+
+**Adversarial pass.** A web process started some other way than by its own path would not start at all, with `import.meta.main` false: the launcher, the image, the compose file and every test start it by path, and `git grep` finds no import of it but the new fixture. A relay with an empty key provider still fails, on the provider check. An offer for the retired route is closed with nothing written back. A worker given a pairing with scripted agents, or a VM profile without one, refuses before it opens a database.
+
+### 2026-12-23T22:55:22+11:00: `main` merged with PR-B, and tasks 4.6 to 4.8
+
+PR-B merged as `4f86918a`. The merge kept its host profile and this branch's single-argument `catalogRoute`.
+
+- **The session worker test** is now `src/agents/session/session-worker-main.functional.test.ts` on Vitest, without the pairing branch and the paired synthetic case. Its registers followed: `placement.json`, `KEPT_ON_NODE_TEST`, `test:functional:mounted` and three references in `register.json`. Three tooling tests counted the mounted files or named this one; `pnpm test:tooling` found them.
+- **VM runs**, on a dedicated VM with images built from `4cf5348e`. All pass: the default mode (O1), `controlled` (O2) and the scenario modes `ask-resume`, `gate-cancel`, `admission`, `raw-output`, `capacity` (which reported 3) and `greeting-cancel` (O3). The guard's launch check passes in each.
+- **#1275, #1276 and #1278**, found while reviewing PR-B, have their `TODO` markers.
+
+**Search (task 4.7).** The 4.0 search plus `git grep -n "'none'\|none:plain\|bridge" -- tooling/deployment intake-server/src/agents/shared-vm`:
+
+| Match                                                                                                                                                                        | Disposition                                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `config.ts`, `tooling/dev/settings.cjs`, `environment.cjs`, `stack.cjs`, `dev.cjs`                                                                                           | Kept: the setting is read so that `bridge` is refused, and children get `local`           |
+| `ProcessingConfig.syntheticRoute`, the claim's `bridge` wait, `stage-policy.service.ts`, `tests/fixtures/web-bridge.ts`, `tests/support/{manual,processing,lot-pipeline}.ts` | Test-only until BI-011, marked `TODO(BI-011)` at the type, the wait and the entry         |
+| `catalogRoute`, `vmBridgeConfiguration`                                                                                                                                      | Kept for provider profiles; the scripted profile has no list route and no pairing         |
+| `syntheticTurn`                                                                                                                                                              | Kept: the host's scripted driver, which tests also drive                                  |
+| `'none'` in `lane-binding.ts`, `container-specs.mjs`                                                                                                                         | Unrelated: a guest with no credential version                                             |
+| `'none'` in `lane-binding.test.ts`, `lane-offers.test.ts`, `coordinator.turn-capacity.functional.test.ts`                                                                    | Kept: the retired form is refused                                                         |
+| `'none'` in `shared-vm-lane-sequence.functional.test.ts`                                                                                                                     | Unrelated: "no event"                                                                     |
+| `bridge` in `shared-vm/` and `tooling/deployment/`                                                                                                                           | Unrelated: the session bridge between coordinator and guest, its directory and its relays |
+
+**Scope and bar for PR-C's review.** In scope: scripted sessions run on the host only, every way to ask for the retired route is refused, and provider routes behave as before in the relay, keeper, coordinator, guest and smoke script. Blocking: a defect an operator or a session can reach in normal use, or a change to how a provider route behaves. Not in scope: retiring the `/6` profiles or moving the launcher's defaults (PR-D), and removing `/6` (BI-011).
+
+**Adversarial pass.** Dropping the pairing branch could have lost the only paired start of the worker: the VM modes start the production worker paired, and `shared-vm-policy.functional` covers its refusals. `hostAgentProfile` could send a scripted profile to the host reader: the admission test checks every profile. The moved test could have kept a path relative to its old folder: each path was resolved, and the file typechecks. CI runs its cases.
+
+### 2026-12-23T23:06:26+11:00: Guest routes in their own module
+
+The written-lines rule found that unit tests ran 8 of the 39 lines this change writes. Most of the rest were in the coordinator, which only functional tests start.
+
+- `shared-vm/guest-route.ts` now holds which guest a manifest needs, a route's key and whether an earlier command can be asked about. It has unit tests. The coordinator keeps its earlier function signatures, so its diff is almost only removals.
+- `guestRoute` throws `runner_profile_refused` for a manifest no guest runs, so no caller can carry on without a route. `reapCommand` is the one place that expects it, and answers "not confirmed".
+- New unit cases run a provider turn through the guest and check which catalogue readers each profile gets.
+
+**Adversarial pass.** `reapCommand` returns the recorded command with its keys in the same order, since the guest compares the command's digest. `routeKey` of a connection that has greeted without a provider matches no route, and only greeted turn connections are looked up. `git grep -n "guestRoute\|routeKey" -- intake-server/src` shows the coordinator as the only caller; `lane-offers.ts` builds the same keys from an offer's route and kind.
+
+### 2026-12-23T23:16:17+11:00: PR-C review round 1 (Codex gpt-6.2-sol, on `b8e7f987`)
+
+0 blocking, 4 non-blocking, all fixed.
+
+- `docs/development-vm.md` now says to rerun `pnpm vm:setup` after an update and how to upgrade from scripted turns in the VM. The wipe comes before the update, since the updated command refuses the old settings.
+- `tasks.md` said the process fixture runs `/7` and that functional files and previews ran locally. It now matches this file.
+- Four descriptions still named retired behaviour: the provider proxy's comment, `.env.example`'s credential tunnel, the smoke cleanup's container names, and which refusal scripted agents in the VM get.
+- Two session worker cases left their temporary directories behind. They were like that before the move.
+
+**Impact and adversarial pass.** The directories are registered before the worker, so the worker is stopped before its files go. `git grep -n -i "synthetic guest\|credential tunnel\|general relay"` outside `openspec/` finds only a test name that says there is no tunnel.
+
+### 2026-12-23T23:38:00+11:00: PR-C review round 2 (Codex gpt-6.2-sol, on `d6bf1465`)
+
+0 blocking, 4 non-blocking, all fixed. It also confirmed the round 1 fixes.
+
+- The new upgrade text offered a wipe without saying that it deletes every development batch. It now says so, links to the full steps and puts the dry run first.
+- The relay kept a check for a tool worker without a provider, which its first check now makes unreachable. Removed.
+- `qualification.md` left `INTAKE_VM_API_KEY_PROVIDER` out of the variables to clear, and told the reader to restore a management tunnel that no longer exists.
+- The relay's refusal test read its error output on `exit`, which can come before the last of it, and left a timer running. It waits for `close` with a bound.
+
+**VM runs on `d6bf1465`.** The seven named modes pass. The default mode failed once: the Codex key turn's guest did not connect within 15 s, on a host with a load average near 20. It then passed five times out of five at similar load. The coordinator's wait and the guest's start are as on `main`. The cause is not confirmed; filed as #1293.
+
+**Impact and adversarial pass.** `git grep -n "tool_worker_requires_selected_provider"` finds no reader of the removed code. Each relay test still passes, so no provider flag depended on it.
+
+### 2026-12-23T23:45:13+11:00: PR-C review round 3 (Codex gpt-6.2-sol, on `54d6bcc8`)
+
+0 blocking, 4 non-blocking, all in tests and all fixed. Three predate this change.
+
+- **The VM smoke dropped the mounted credential.** Its wrapper passed `recordChild` the command only, so no scenario mode recorded which credential a turn ran on. It passes both now, and `ask-resume` checks that both turns recorded the same version.
+- **The replacement test could not tell which entry the fixture ran**, because a replacement follows its lead's version. It now also starts Research on a batch without a lead: `/6` accepts it and `/7` answers `match_waiting`.
+- **The concurrency test** could release a session before its directory existed. It waits for the directory.
+- The fake keeper's description still named the `none` route.
+
+**Impact and adversarial pass.** `git grep -n "recordChild" -- intake-server/tests intake-server/src`: the smoke world is the only wrapper around the real recorder; the others are stand-ins. The new replacement check was run by hand on both routes, and `ask-resume` on the VM.
+
+### 2026-12-23T23:59:05+11:00: PR-C review round 4 (Codex gpt-6.2-sol, on `e7425b92`)
+
+0 blocking, 1 non-blocking, fixed. The new credential check compared the two turns with each other, so two missing versions would have passed. It now compares both with the default that `seed-versions.sh` wrote.
+
+All six scenario modes pass on the VM with the credential recorded.
+
+### 2026-12-24T00:02:43+11:00: PR-C review round 5 (Claude Opus 5.6 subagent, on `1cd72bd4`)
+
+Mitch asked for Claude Opus 5.6 subagents in place of Codex from this round. 0 blocking, 2 non-blocking, both documentation and both fixed.
+
+- `diagnostics.md` still described what a synthetic guest turn sends.
+- The round 1 correction missed two places in `tasks.md` and one in `proposal.md` that still put the process fixture on `/7`. `git grep -n "manual-process"` over the change found two more in `design.md`.
+
+It also noted that qualification row O3 has never listed `raw-output`, which has its own smoke mode. Added.
+
+### 2026-12-24T00:05:09+11:00: PR-C review round 6 (Claude Opus 5.6 subagent, on `ddefa510`)
+
+0 blocking, 3 non-blocking, all documentation and all fixed. This round also checked the whole change against every guideline file and found nothing there.
+
+- Qualification row O3 did not say which tool worker `raw-output` runs. It is the production one.
+- `test-infrastructure.md` lists the VM smoke tests that skip without their mode. It lacked `ask-resume`, and `raw-output-vm` from before this change.
+- D6 described the fallback for the process fixture without saying it was taken.
+
+### 2026-12-24T00:06:23+11:00: PR-C review round 7 (Claude Opus 5.6 subagent, on `f9329e4a`)
+
+0 blocking, 1 non-blocking, fixed. The design's state table left `tests/fixtures/web-bridge.ts` out of what sets the `bridge` value.
+
+As three rounds found lines of this kind, every mention of the fixtures, the entry module and the test-only value was searched in this change and in BI-011's plan. Three more lists of what BI-011 removes lacked the entry module: one in this design and two in BI-011's. All name it now.
+
+### 2026-12-24T00:07:28+11:00: PR-C review round 8 (Claude Opus 5.6 subagent, on `c020a32a`)
+
+0 blocking, 2 non-blocking, both plan text. One of the three lists above had been missed and is fixed. The other was that the commit padded every table in BI-011's design. The commit hook does that whenever the file is edited, so it stays.
+
+### 2026-12-24T00:31:37+11:00: PR-C's first full CI run (on `db4e93e0`)
+
+Every test tier passes, the functional and PostgreSQL ones for the first time. The closing-reference check failed: it searches the whole tree for the marker of an issue the PR closes, and three plan texts still spelled out the one for #478. The marker in the code was already gone. The three now say "TODO" in words.
+
 ## Open items
 
+- **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
+- **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.
+- **#1276** (Medium): an undetermined identity can be published without the lot's observation set. In #1138's code.
+- **#1278** (Medium): `field-outcomes-sequence` fails when its random sequences publish no doubtful identity.
 - **#1259** (Medium): a malformed source from a host session is told `web_page` is an accepted kind.
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
 - **#1176** (Medium): `synthetic-lead.resume.test.ts` failed once with `ENOENT` in code this change does not touch; cause unknown.

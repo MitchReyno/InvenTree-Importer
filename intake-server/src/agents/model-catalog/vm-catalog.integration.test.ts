@@ -231,7 +231,7 @@ describe('vm-catalog', () => {
     assert.notStrictEqual(settled.state, 'reading')
   })
 
-  test('the synthetic guest profile keeps its lists by scope, whatever default was observed', async (t) => {
+  test('a scripted profile serves the built-in lists, even after a refresh is asked for', async (t) => {
     const fixture = await processingFixture({ profileId: 'synthetic-session/1', autoStart: false })
     testCleanup(t).after(() => fixture.dispose())
     const kind = { provider: 'claude', authentication: 'subscription' } as const
@@ -242,10 +242,9 @@ describe('vm-catalog', () => {
       (await fixture.db.pool.query(`SELECT 1 FROM ${table}`)).rowCount
     assert.strictEqual(await count('agent_vm_model_catalog'), 0)
     assert.strictEqual(await count('agent_model_catalog'), 1)
-    assert.strictEqual(
-      (await readModelCatalog(fixture.api.pool, fixture.config)).claude.state,
-      'reading',
-    )
+    const { claude } = await readModelCatalog(fixture.api.pool, fixture.config)
+    assert.strictEqual(claude.state, 'never_read')
+    assert.strictEqual(claude.builtin, true)
   })
 
   test('a stop during the write that starts a discovery asks the guest nothing', async (t) => {

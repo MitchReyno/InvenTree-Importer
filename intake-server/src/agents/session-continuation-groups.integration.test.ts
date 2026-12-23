@@ -86,7 +86,7 @@ describe('session-continuation-groups', () => {
     }
   }
 
-  /** Changes a lot's evidence count through a Capture edit, which breaks the identity it was pinned to. */
+  /** Corrects a reading of a lot through a Capture edit, which breaks the identity it was pinned to. */
   async function editLotEvidence(fixture: Fixture, batchId: string, lotId: string) {
     const snapshot = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
     const lot = snapshot.lots.find((item) => item.id === lotId)!
@@ -101,7 +101,7 @@ describe('session-continuation-groups', () => {
         evidence_version_id: observation.evidence_version_id,
         page: observation.page,
         region: observation.region,
-        visible_count: (observation.visible_count ?? 0) + 10,
+        readings: { markings: [`corrected ${snapshot.revision}`] },
       },
     })
     assert.strictEqual(edited.status, 200, JSON.stringify(edited.value))

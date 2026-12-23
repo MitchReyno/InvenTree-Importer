@@ -3,21 +3,26 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // preparation: Examine's identity and Research's amendments, not a research/1 whose match note
 // gave search keys.
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { BatchMatchDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { testCleanup } from '@invimport/test-kit'
+import type { BatchMatchDto, CaptureSnapshotDto, EvidenceReadingsDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { matchIdentityCurrent } from '#/processing/match/validation.service.ts'
 import { decodeIdentity, readMatch } from '#/processing/match/state.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
-import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
+import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import {
+  citations,
+  edit,
+  inputOf,
+  result,
+  revisions,
+  snapshotOf,
+  tools,
+} from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
@@ -43,6 +48,8 @@ const FOUND_BY_NOTE = {
 interface Reliance {
   fields?: string[]
   proposals?: string[]
+  /** The lot's observation, as Capture has it now. */
+  observation?: boolean
 }
 
 /** A lot Research is identifying, with an empty InvenTree unless `seed` fills it. */
@@ -50,21 +57,7 @@ async function identifying(t: TestContext) {
   const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
   const { fixture, batchId } = batch
   const pool = fixture.db.pool
-  const fake = await inventoryFake(pool)
-  testCleanup(t).after(() => fake.close())
-  const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-  const transport = inventoryTransport({
-    kind: 'protected-read-only',
-    origin: fake.origin,
-    ...binding,
-    protectedOrigins: [fake.origin],
-    credential: 'fake-only',
-  })
-  const reader = matchReader({
-    matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-    read: (operation) => transport.read(binding, operation),
-    targetContextId: fixture.config.targetContextId,
-  })
+  const { fake, reader } = await fakeMatchReader(t, fixture)
   const session = tools(batch)
   const lotId = (await snapshotOf(fixture, batchId)).lots.find(
     (item: CaptureSnapshotDto['lots'][number]) => item.origin === 'agent',
@@ -74,8 +67,22 @@ async function identifying(t: TestContext) {
   const { note } = citations(manifest)
   const researcher = await running(fixture, job.attempt_id)
 
-  const publish = (kind: string, rests: Reliance, values: object) =>
-    result(
+  const lotNow = async () => {
+    const snapshot = await snapshotOf(fixture, batchId)
+    const lot = snapshot.lots.find((item) => item.id === lotId)!
+    const observation = snapshot.evidence_observations!.find(
+      (item) => item.id === lot.evidence_observation_ids![0],
+    )!
+    const cited = {
+      kind: 'evidence_observation',
+      evidence_observation_id: observation.id,
+      revision: observation.revision,
+    }
+    return { lot, observation, cited }
+  }
+  const publish = async (kind: string, rests: Reliance, values: object) => {
+    const { cited } = await lotNow()
+    return result(
       session.propose(researcher, {
         proposal: {
           schema_version: kind,
@@ -88,12 +95,14 @@ async function identifying(t: TestContext) {
               note,
               ...manifest.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
               ...(rests.proposals ?? []).map((id) => ({ kind: 'proposal', proposal_id: id })),
+              ...(rests.observation ? [cited] : []),
             ],
           },
           ...values,
         },
       }),
     )
+  }
   const evidence = { confidence: 'high', sources: [note] }
   const amend = (rests: Reliance = {}) =>
     publish('research-identity/1', rests, {
@@ -156,6 +165,54 @@ async function identifying(t: TestContext) {
     },
     setQuantity: (value: string) =>
       edit(fixture, batchId, { kind: 'lot', id: lotId, quantity: { mode: 'set', value } }),
+    /** The operator's correction of the lot's observation. */
+    correct: async (values: { visible_count?: number; readings?: EvidenceReadingsDto }) => {
+      const { observation } = await lotNow()
+      await edit(fixture, batchId, {
+        kind: 'observation',
+        observation_id: observation.id,
+        evidence_version_id: observation.evidence_version_id,
+        page: observation.page,
+        region: observation.region,
+        ...values,
+      })
+    },
+    /** The lead counts the lot from its observation as it is now. */
+    publishFacts: async (value: string) => {
+      const { lot, cited } = await lotNow()
+      const { note: read } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
+      const set = { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version }
+      const lead = await running(fixture, batch.leadAttempt)
+      // A count is refused until the lead has read what changed.
+      await result(session.read_batch(lead, {}))
+      const published = await result(
+        session.propose(lead, {
+          proposal: {
+            schema_version: 'examine-facts/1',
+            subject_id: lotId,
+            summary: 'As examined.',
+            sources: [read],
+            relies_on: { fields: ['quantity'], sources: [read, set, cited] },
+            quantity: {
+              value,
+              basis: 'Counted.',
+              confidence: 'high',
+              sources: [
+                {
+                  kind: 'evidence_observation',
+                  evidence_observation_id: cited.evidence_observation_id,
+                },
+              ],
+            },
+          },
+        }),
+      )
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      return String(published.id)
+    },
+    /** The fields and reason of every revision a session was sent. */
+    told: async (jobId: string) =>
+      (await revisions(fixture, jobId)).map(({ fields, reason }) => ({ fields, reason })),
     /** Every change Research's session was sent about these proposals. */
     toldOf: async (id: string) =>
       (
@@ -195,6 +252,17 @@ async function goesOn(lot: Lot, noted: string) {
   const again = await lot.research()
   assert.strictEqual(again.ok, true, JSON.stringify(again))
   assert.strictEqual(await lot.staleReason(String(again.id)), null)
+}
+
+const COUNT_TO_LEAD = {
+  fields: ['quantity'],
+  reason:
+    'The operator corrected an observation’s count (or same-item mark), which doesn’t change what its lot is; publish the lot’s facts again.',
+}
+const COUNT_TO_RESEARCH = {
+  fields: ['quantity'],
+  reason:
+    'The operator corrected an observation’s count (or same-item mark) that this lot’s work relied on; revise what relied on it.',
 }
 
 /** Stales the amendment alone, as deleting evidence only it cites does. */
@@ -289,32 +357,62 @@ describe('match-identity-parts', () => {
     assert.strictEqual(await lot.gate('images'), 'allowed')
   })
 
+  // A noted output can cite the observation itself, or rest on one of Research's that does.
+  for (const through of ['its own source', 'an earlier output'] as const) {
+    test(`a count correction stales a noted research/1 citing the observation through ${through}, and the lot goes on`, async (t) => {
+      const lot = await researched(t)
+      let rests: Reliance = { observation: true }
+      if (through === 'an earlier output') {
+        const earlier = await lot.research(rests)
+        assert.strictEqual(earlier.ok, true, JSON.stringify(earlier))
+        rests = { proposals: [String(earlier.id)] }
+      }
+      const noted = await lot.merge(await lot.noted(rests), 'keep')
+      const before = (await lot.told(lot.job.job_id)).length
+      await lot.correct({ visible_count: 12 })
+      assert.strictEqual(await lot.staleReason(noted), 'operator_correction')
+      assert.deepEqual(await lot.toldOf(noted), ['stale'])
+      assert.deepEqual((await lot.told(lot.job.job_id)).slice(before), [COUNT_TO_RESEARCH])
+      assert.strictEqual(await lot.staleReason(lot.amendment), null)
+      await goesOn(lot, noted)
+    })
+  }
+
+  test('a count correction leaves a noted research/1 that only names the quantity, and so do new facts', async (t) => {
+    const lot = await researched(t)
+    const noted = await lot.merge(await lot.noted({ fields: QUANTITY }), 'keep')
+    await lot.correct({ visible_count: 12 })
+    await lot.publishFacts('12')
+    assert.strictEqual(await lot.staleReason(noted), null)
+    assert.deepEqual(await lot.toldOf(noted), [])
+    await goesOn(lot, noted)
+  })
+
+  test('a count correction leaves an amendment citing the observation, before and after its merge, and a reading doesn’t', async (t) => {
+    const lot = await identifying(t)
+    const stored = await lot.amend({ observation: true })
+    // Before the writer merges it: the count supersedes nothing.
+    await lot.correct({ visible_count: 11 })
+    const amendment = await lot.merge(stored, 'clear')
+    await lot.acknowledge()
+    const before = await lot.told(lot.job.job_id)
+    const toLead = (await lot.told(lot.batch.leadJob)).length
+    await lot.correct({ visible_count: 12 })
+    assert.strictEqual(await lot.staleReason(amendment), null)
+    assert.strictEqual(await lot.identityCurrent(), true)
+    assert.strictEqual(await lot.gate('images'), 'allowed')
+    // Only the lead is told: nothing of Research's went stale.
+    assert.deepEqual(await lot.told(lot.job.job_id), before)
+    assert.deepEqual((await lot.told(lot.batch.leadJob)).slice(toLead), [COUNT_TO_LEAD])
+
+    await lot.correct({ readings: { markings: ['TK-9999'] } })
+    assert.strictEqual(await lot.staleReason(amendment), 'operator_correction')
+    assert.strictEqual(await lot.gate('images'), 'held')
+  })
+
   test('nothing a lot’s quantity can stale is a source of its amendment', async (t) => {
     const lot = await researched(t)
-    const lead = lot.batch.leadAttempt
-    const { manifest } = await inputOf(lot.fixture, lead)
-    const { note } = citations(manifest)
-    const { lots } = await snapshotOf(lot.fixture, lot.batchId)
-    const version = lots.find((item) => item.id === lot.lotId)!.observation_set_version
-    const set = { kind: 'observation_set', lot_id: lot.lotId, version }
-    const published = await result(
-      lot.session.propose(await running(lot.fixture, lead), {
-        proposal: {
-          schema_version: 'examine-facts/1',
-          subject_id: lot.lotId,
-          summary: 'As examined.',
-          sources: [note],
-          relies_on: { fields: ['quantity'], sources: [note, set] },
-          quantity: {
-            value: '500',
-            basis: 'Counted.',
-            confidence: 'high',
-            sources: [{ kind: 'note', note_id: note.note_id }],
-          },
-        },
-      }),
-    )
-    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    await lot.publishFacts('500')
     const facts = await transaction(lot.fixture.db.pool, (client) =>
       currentLotFacts(client, lot.batchId, lot.lotId),
     )

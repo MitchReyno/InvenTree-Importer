@@ -14,7 +14,6 @@ import { startRawOutputWriter } from '../../src/agents/raw-output/storage.servic
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/turns/guest-turn.ts'
 import { nativeTurn } from '#/agents/shared-vm/turns/native-turn.ts'
-import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
 /**
  * One API-key turn from the real coordinator to the real guest turn handler. The guest runs the
@@ -25,14 +24,11 @@ export async function guestTurn(
   t: TestHooks,
   {
     runNative,
-    runSynthetic,
     stageInstructions,
     mode = 'normal',
     rawOutput = false,
   }: {
     runNative?: typeof nativeTurn
-    /** Given, the turn is a `synthetic-session/1` turn and this runs it in the guest. */
-    runSynthetic?: typeof syntheticTurn
     /** The step instructions the input seals, if any. */
     stageInstructions?: string
     /** The fake CLI's mode. */
@@ -69,26 +65,22 @@ export async function guestTurn(
     }
   })
   // The runner drains a VM turn only when its own profile matches the attempt's.
-  const fixture = await processingFixture({
-    profileId: runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1',
-  })
+  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
   own(() => fixture.dispose())
   const capture = await fixture.seedCapture()
   const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
-    profile: runSynthetic
-      ? { id: 'synthetic-session/1' }
-      : {
-          id: 'shared-vm-agent/1',
-          agent: {
-            provider: 'claude',
-            authentication: 'api_key',
-            model: 'claude-opus-5-5',
-            effort: 'max',
-          },
-          settingsRevision: '1',
-          stageInstructions,
-        },
+    profile: {
+      id: 'shared-vm-agent/1',
+      agent: {
+        provider: 'claude',
+        authentication: 'api_key',
+        model: 'claude-opus-5-5',
+        effort: 'max',
+      },
+      settingsRevision: '1',
+      stageInstructions,
+    },
   })
   const sessionsRoot = join(root, 'guest-sessions')
   const log = join(root, 'events')
@@ -119,7 +111,7 @@ export async function guestTurn(
         config: fixture.config,
         host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
         toolUrl: tools.url,
-        drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
+        drivers: { 'shared-vm-agent/1': bridge.driver },
         ...(writer ? { rawOutputWriter: writer } : {}),
       },
       attempt,
@@ -127,12 +119,7 @@ export async function guestTurn(
     ),
   )
   // The manifest's guest, started for this turn.
-  const { socket, binding } = await laneGuest(
-    t,
-    { port, root },
-    runSynthetic ? 'none' : 'claude-key',
-    'plain',
-  )
+  const { socket, binding } = await laneGuest(t, { port, root }, 'claude-key', 'plain')
   own(async () => {
     socket.destroy()
   })
@@ -140,7 +127,7 @@ export async function guestTurn(
   const [served, outcome] = await Promise.allSettled([
     serveGuestTurn(socket, {
       lane: binding,
-      provider: runSynthetic ? undefined : 'claude',
+      provider: 'claude',
       isolated: false,
       reapProof: false,
       sessionsRoot,
@@ -149,7 +136,6 @@ export async function guestTurn(
       runNative:
         runNative ??
         ((context, opening, request) => nativeTurn(context, opening, request, false, 'file', root)),
-      runSynthetic,
     }),
     session,
   ])

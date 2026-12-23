@@ -572,7 +572,8 @@ describe('lot-groups', () => {
       )
     assert.strictEqual(await claim(), false)
     await fixture.db.pool.query(
-      `UPDATE capture_evidence_observation SET revision=revision+1, visible_count=7 WHERE id IN
+      `UPDATE capture_evidence_observation SET revision=revision+1,
+         readings=jsonb_set(readings, '{markings}', '["corrected"]') WHERE id IN
        (SELECT evidence_observation_id FROM capture_lot_evidence_observation WHERE lot_id=$1)`,
       [stale.lot_id],
     )

@@ -8,8 +8,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { freePort } from '@invimport/test-kit/io'
-import { pairedCertificates } from '#test/support/vm-pairing.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
@@ -54,7 +52,6 @@ describe('stage-briefs', () => {
   async function startWorker(
     fixture: Fixture,
     root: string,
-    route: 'local' | 'bridge',
     extraEnv: Record<string, string> = {},
   ) {
     const stateRoot = join(root, 'state')
@@ -80,7 +77,6 @@ describe('stage-briefs', () => {
           INTAKE_TARGET_CONTEXT_ID: fixture.config.targetContextId,
           INTAKE_PROCESSING_CHANNEL_SECRET: fixture.config.channelSecret,
           INTAKE_PROCESSING_PROFILE: 'synthetic-session/1',
-          INTAKE_SYNTHETIC_ROUTE: route,
           ...extraEnv,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -195,7 +191,7 @@ describe('stage-briefs', () => {
       assert.strictEqual((start.value as { code: string }).code, 'match_waiting')
       const root = await workerRoot()
       own(() => rm(root, { recursive: true, force: true }))
-      const worker = await startWorker(fixture, root, 'local')
+      const worker = await startWorker(fixture, root)
       own(() => worker.stop())
 
       // The worker's sweep starts a `/7` lead, which forms the lot. Its identity names no strong
@@ -273,7 +269,7 @@ describe('stage-briefs', () => {
       await triggerExamine(fixture.writer.pool, fixture.config, {
         quietMs: 0,
       })
-      const before = await startWorker(fixture, root, 'local')
+      const before = await startWorker(fixture, root)
       own(() => before.stop())
       await before.until(
         () => successors(fixture, batchId, '16 mhz crystal'),
@@ -300,7 +296,7 @@ describe('stage-briefs', () => {
         '10k resistor',
         READY_SECONDS_AGO,
       )
-      const after = await startWorker(fixture, root, 'local')
+      const after = await startWorker(fixture, root)
       own(() => after.stop())
       const queued = await after.until(
         () => successors(fixture, batchId, '10k resistor'),
@@ -318,45 +314,8 @@ describe('stage-briefs', () => {
     },
   )
 
-  test('a paired synthetic worker creates /6 leads and leaves a sealed local /7 lead for its worker', async (t) => {
-    const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    own(() => fixture.dispose())
-    const root = await workerRoot()
-    own(() => rm(root, { recursive: true, force: true }))
-    await pairedCertificates(root)
-    const local = await fixture.seedCapture()
-    await notedPhoto(fixture, local.batch.id, 'Local tray', '16 MHz crystal')
-    await triggerExamine(
-      fixture.writer.pool,
-      { ...fixture.config, syntheticRoute: 'local' },
-      { quietMs: 0 },
-    )
-    assert.strictEqual(await leadVersion(fixture, local.batch.id), 'bench-intake-input/7')
-    const bridged = await fixture.seedCapture()
-    await notedPhoto(fixture, bridged.batch.id, 'Paired tray', '10k resistor')
-    const worker = await startWorker(fixture, root, 'bridge', {
-      INTAKE_VM_PAIR: join(root, 'bench-coordinator'),
-      INTAKE_VM_PORT: String(await freePort()),
-    })
-    own(() => worker.stop())
-    await worker.until(
-      () => leadVersion(fixture, bridged.batch.id),
-      (version) => version === 'bench-intake-input/6',
-      'paired worker sealed a bridge lead',
-    )
-    const localState = await fixture.db.pool.query(
-      `SELECT s.turn_count::text, s.session_state,
-       EXISTS (SELECT 1 FROM agent_slot WHERE attempt_id=s.attempt_id) AS held
-     FROM agent_session s JOIN processing_job j ON j.current_attempt_id=s.attempt_id
-     WHERE j.batch_id=$1 AND j.stage='examine'`,
-      [local.batch.id],
-    )
-    assert.deepEqual(localState.rows, [{ turn_count: '0', session_state: 'queued', held: false }])
-  })
-
   test(
-    'a worker paired to the VM bridge refuses the switch before it touches any session',
+    'a VM pairing refuses scripted agents before it touches any session',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
@@ -366,8 +325,8 @@ describe('stage-briefs', () => {
       await notedPhoto(fixture, capture.batch.id, 'Tray', '16 MHz crystal')
       const root = await workerRoot()
       own(() => rm(root, { recursive: true, force: true }))
-      // The pairing names a bridge the worker would start; the switch is refused first.
-      const worker = await startWorker(fixture, root, 'local', {
+      // The pairing names a bridge the worker would start; it is refused first.
+      const worker = await startWorker(fixture, root, {
         INTAKE_VM_PAIR: join(root, 'pair'),
         INTAKE_VM_PORT: '45999',
       })
@@ -381,20 +340,9 @@ describe('stage-briefs', () => {
       ])
       assert.strictEqual(jobs.rowCount, 0)
 
-      // The control: the same pairing without the switch gets past that check to the bridge,
-      // which this unpaired fixture can't start, so it stops for another reason.
-      const control = await startWorker(fixture, root, 'bridge', {
-        INTAKE_VM_PAIR: join(root, 'pair'),
-        INTAKE_VM_PORT: '45999',
-      })
-      own(() => control.stop())
-      const unpaired = await control.exit()
-      assert.strictEqual(unpaired.code, 1)
-      assert.notMatch(unpaired.output, /session_agent_configuration_required/)
-
-      // The stage profile runs `/7` in the VM, so its paired worker takes the switch and also
-      // stops only at the bridge this fixture can't start.
-      const stage = await startWorker(fixture, root, 'local', {
+      // The control: the stage profile runs in the VM, so its worker gets past that check to the
+      // bridge, which this unpaired fixture can't start.
+      const stage = await startWorker(fixture, root, {
         INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4',
         INTAKE_AGENT_PROTECTED_ORIGINS: 'https://inventory.example.com',
         INTAKE_VM_PAIR: join(root, 'pair'),

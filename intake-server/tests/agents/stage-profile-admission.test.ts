@@ -21,11 +21,12 @@ describe('stage-profile-admission', () => {
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
 
-  test('the default local session and the stage profiles seal /7, while the synthetic bridge seals /6', () => {
+  test('the default local session and the stage profiles seal /7, while a test-only synthetic bridge seals /6', () => {
     const local = processingConfig(development, {})
     assert.strictEqual(local.profileId, 'synthetic-session/1')
     assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
-    const bridge = processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'bridge' })
+    // Only a test's config object names the bridge; no process can be started on it.
+    const bridge = { ...local, syntheticRoute: 'bridge' as const }
     assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
     const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
     assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
@@ -33,10 +34,12 @@ describe('stage-profile-admission', () => {
     assert.strictEqual(configuredInputVersion(host), 'bench-intake-input/7')
     const earlier = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/2' })
     assert.strictEqual(configuredInputVersion(earlier), 'bench-intake-input/6')
-    assert.throws(
-      () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: 'unknown' }),
-      /unsupported_synthetic_route/,
-    )
+    for (const route of ['bridge', 'unknown']) {
+      assert.throws(
+        () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: route }),
+        /^unsupported_synthetic_route$/,
+      )
+    }
   })
 
   test('only shared-vm-agent/4 has web access: readiness, the egress policy and protected hosts', () => {
@@ -51,6 +54,7 @@ describe('stage-profile-admission', () => {
     const sealed = (publicPages: boolean) =>
       ({
         profile_id: 'shared-vm-agent/4',
+        agent: { provider: 'claude', authentication: 'subscription' },
         web: { public_pages: publicPages, prefer_datasheets: true },
       }) as SessionInputDto
     assert.strictEqual(turnPolicy(sealed(true), hosts).public_pages, true)
@@ -66,7 +70,7 @@ describe('stage-profile-admission', () => {
     for (const profile of Object.keys(sessionProfiles)) {
       const host = profile.startsWith('native-agent/')
       assert.strictEqual(hostAgentProfile(profile), host, profile)
-      assert.strictEqual(catalogRoute(profile, 'api_key') === 'host', host, profile)
+      assert.strictEqual(catalogRoute(profile) === 'host', host, profile)
       assert.strictEqual(
         stageOnlyProfile(profile),
         ['native-agent/3', 'shared-vm-agent/4'].includes(profile),
@@ -76,9 +80,12 @@ describe('stage-profile-admission', () => {
     assert.strictEqual(hostAgentProfile(undefined), false)
   })
 
-  test('shared-vm-agent/4 reads subscription model lists in the guest', () => {
-    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
-    assert.strictEqual(catalogRoute('shared-vm-agent/4', 'api_key'), 'guest')
+  test('shared-vm-agent/4 reads model lists in the guest', () => {
+    assert.strictEqual(catalogRoute('shared-vm-agent/4'), 'guest')
+  })
+
+  test('a scripted profile reads no model list, so both providers keep the built-in ones', () => {
+    assert.strictEqual(catalogRoute('synthetic-session/1'), undefined)
   })
 
   test('a session worker never launches decoders itself for its image tools', () => {

@@ -9,7 +9,7 @@
 ## Stage briefs (`bench-intake-input/7`)
 
 A `/7` session starts from a brief sealed into its input, so a successor sees what earlier stages and the operator established instead of redoing it.
-The local synthetic route, `shared-vm-agent/4` and `native-agent/3` seal `/7` inputs. The synthetic bridge route seals `/6`. The API and worker share `INTAKE_SYNTHETIC_ROUTE`; a worker checks its actual pairing against that setting and refuses a local `/7` input on the synthetic bridge.
+The scripted profile (`synthetic-session/1`), `shared-vm-agent/4` and `native-agent/3` seal `/7` inputs. Scripted sessions run only on the host: a worker given a VM pairing with that profile refuses to start.
 
 - **Version by lineage** (`processing/stage-policy.service.ts`): Start, a stable identity's successors, replacement and the Start-fresh check seal the version of the batch's Examine lead input, or the configuration's when the batch has no lead.
   A retained `/6` lead never gets `/7` successors. Under `/7`, Start queues Research and Images only, and only what Match allows, in the modes its outcome sets and pinned to the identity Match searched; there is no Inventory session (see the [Processing architecture](../processing/ARCHITECTURE.md#match-bench-intake-input7)).
@@ -58,7 +58,7 @@ A `/7` session publishes its stage's typed output, offered as `propose` with the
   An ask naming the open question it `replaces`, which must be open on the asking attempt, is stored without the check. A preview skips the check.
   What an ask named is kept in `processing_question_basis`, beside its sealed question, for the next ask to compare.
 - **Revisions** (`processing/currentness.service.ts`): every revision a `/7` session gets is `bench-intake-revision/2`: its fields and reason, each change with its value before and after (a field, a reading, an observation joining or leaving a lot, removed evidence, a proposal published or gone stale, a Match outcome; a revision too long for the inbox's bound names what changed without the values, `values_in_brief`, with the answer it came from, which later briefs still hold; one with more changes than an item holds arrives in ordered `part`s), who made it (the operator, a session or Match) and the brief revision it shows at.
-  Sessions of earlier inputs keep the earlier shape, and the history shows both by their fields and reason. An operator's reading correction stales the `/7` proposals relying on the observation and what was built on them, and tells the batch's `/7` lead, which it wakes, the lot's sessions, the sessions pinned to them and those proposals' sessions, each in one revision.
+  Sessions of earlier inputs keep the earlier shape, and the history shows both by their fields and reason. An operator's reading correction stales the `/7` proposals relying on the observation and what was built on them, and tells the batch's `/7` lead, which it wakes, the lot's sessions, the sessions pinned to them and those proposals' sessions, each in one revision. A corrected count or same-item mark leaves Examine's identity and Research's amendments current, stales the other proposals relying on the observation (a `research/1` with a match note included), and tells only the lead and the sessions whose work it staled.
 
 ## Image tools (`bench-intake-input/7`)
 

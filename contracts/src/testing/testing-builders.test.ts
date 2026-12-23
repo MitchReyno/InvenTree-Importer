@@ -981,6 +981,45 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   const { attempt_id, input_sha256, attempt_number, qualification, ...waiting } = unclaimed
   ;(void attempt_id, void input_sha256, void attempt_number, void qualification)
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
+  // Its own inputs can keep it waiting; a claimed row's blockers are others.
+  const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
+  const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
+  // A new-Part decision queues both stages, which the read lists by stage.
+  const bothStages = (job: typeof blocked | typeof bare) => [
+    { ...job, id: testId('9', 1), stage: 'images' as const },
+    job,
+  ]
+  const partId = testId('3', 1)
+  // What queues one lot: its Check again, that search's settlement, then its Match decision.
+  const matched = 3
+  // `add_part`, one `lot` edit linking each lot, then the attachment's upload, preparation and choice.
+  const linked = nextCapture(
+    lots,
+    { events: 6 + matched, batch: 3, lots: { [lotA]: 1, [lotB]: 1 } },
+    (read) => ({
+      ...read,
+      parts: [{ id: partId, label: 'Shared', revision: '1', choice: { mode: 'unset' as const } }],
+      lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
+    }),
+  )
+  assert.doesNotThrow(() =>
+    processingSnapshot(linked, { jobs: bothStages(blocked), pipeline: 'match' }),
+  )
+  assert.doesNotThrow(() =>
+    processingSnapshot(linked, { jobs: bothStages(bare), pipeline: 'match' }),
+  )
+  assert.throws(
+    () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
+    /is inventory but unclaimed/,
+  )
+  assert.throws(
+    () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
+    /is unclaimed but blocked by media_not_ready/,
+  )
+  assert.throws(
+    () => processingJob({ blocked_code: 'retained_evidence_required' }),
+    /is queued but blocked by retained_evidence_required/,
+  )
   // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
   const { can_cancel, ...silent } = waiting
   void can_cancel
