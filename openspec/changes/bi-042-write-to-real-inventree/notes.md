@@ -1198,7 +1198,7 @@ Each supported effect (`supportedEffects`):
 Every round the builder returns now passes the `ManualRun` contract (`validate`), as `runs.service.ts` validates its own.
 
 **Seen on the corrected fixtures, product code unchanged:**
-- **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator.
+- **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator. **Decided by the coordinator, 2026-12-23:** not a defect. The stock create reads the Part again before it sends and stops if it is gone or no longer has its approved name, category and tags (`catalogueReads` and `mappingAllowsCreate`, `effects-preconditions.service.ts`), so that fresh read decides, not an older inspection. Only the comment above `recordUsable` was wrong: it said every use of a created Part asks it. The comment, `effects.md` and the design's state table now leave the stock create out.
 - **Inspect offered on a deleted Part.** A deleted Part's own create still offers "Inspect known original effect", since `supportedEffectResultState` offers a verification for any create sent with one PK.
 
 No line on the page changed.
@@ -1491,3 +1491,11 @@ Codex found no fault in the code and two sentences to correct. Both are fixed.
 **Search:** `git grep -i "records nothing\|recorded nothing\|nothing is recorded\|nothing new is recorded"` in `intake-server`, `docs` and this change. Two more were wrong: `effects.md` and the design's state table said an item read that finds another barcode after a sent link "records nothing", but the read is kept, and it is what stops a resend. Both now say "records no conflict". The others, in the agent, capture and event code and design's note on a lost database, are about other records and are true.
 
 **Written lines.** Against `415bf3cd`, the unit tests run 12 of this fix's 14 written lines (85.7%). The two left are where `selectedLinks` loads a link's states. The fake journal holds no link, so only the database tests reach them.
+
+### Merge of the final #1152 fix (`fd7b8374`), 2026-12-23
+
+Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, which \#1205 also added on `main`. Its tests of `linkRecovery` are kept, and this branch's own tests of the same function are dropped. The tests of a dispatch's link choices are kept, on its helpers. \#1172 stays out of the open items and the design's Risks. \#1159's entries now say that a link's resend and settle can reach it.
+
+**Page wording from the #1152 fix, read again now that a resend and a settle run:**
+- Queued, waiting, running and cancelled: the heading, strip, banners and cancel text are true of both.
+- A settle's result is recorded just before the runner finishes its dispatch. In that moment the run is unfinished with a running dispatch, so the round says "Adding to InvenTree" and the strip "Adding now". The same can happen after a resend when another effect was never sent. This is \#1211's case, and those labels predate both fixes.
