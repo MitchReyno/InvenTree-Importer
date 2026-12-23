@@ -228,3 +228,14 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 - **Readers & siblings:** `tests/support/stage-preparation.ts` is a new shared test helper used by `stage-preparation.integration.test.ts` and `stage-preparation.functional.test.ts` (relative imports internally per `intake-server/TESTING.md`). No production files were modified. All 11 split functional files retain their paths, so `scripts/run-media-pg.cjs`, `tooling/tests/test-scripts.test.mjs`, and `register.json` entry-point references remain valid.
 - **Order & state:** `.github/workflows/deep.yml` points `intake-pg` at `src/agents/raw-output/storage.service.integration.test.ts` (`kind: integration`); `register.json` adds the new integration files to `approval-prepare`, `operations-maintenance`, and `target-protection`; `placement.json` registers `decoder-samples.test.ts`, `process-group.test.ts`, and `agent-effort.integration.test.ts` and narrows the `why` descriptions of the split files.
 - **Inputs and edge cases checked:** Verified all 6 new/moved unit files pass (23/23), all 9 new integration files pass under the placement guard (79/79, zero processes started), `pnpm test:obligations`, `pnpm lint:tests`, `node tooling/test-placement/node-collection.cjs`, `pnpm typecheck:intake`, and `pnpm lint:readability` all pass cleanly.
+
+### Round 1 — Codex (`gpt-6.2-sol`) on `959c262ea` (2026-12-23T22:01+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 0`. No findings in the 11 file splits, placement, obligations, or `deep.yml`.
+- **Finding 1 (blocking) — `openingBrief` tight-budget assertions were too loose (`brief-pages.service.test.ts:80`):**
+  - **Fix:** Asserted exact `tight.entries` (`[entries[0]]`), exact `tight.rest` (`{ page: 1, shown: 1, total: 6 }`), and verified adding `entries[1]` would exceed the 15,000-byte budget.
+- **Finding 2 (blocking) — Research brief projection lacked a positive unit test (`brief.service.test.ts:256`):**
+  - **Fix:** Added a Research projection unit test with populated `identities`, `facts`, and target-context vs other-context `observations`, asserting exact section order/counts, `identity`/`facts` entries, and filtered `vocabulary` entries.
+- **Finding 3 (blocking) — Task 2.5 checked off before CI/Deep/case-ledger evidence (`tasks.md:134`):**
+  - **Fix:** Unchecked `2.5` in `tasks.md` so CI/Deep/speed comparison outcomes are not pre-checked.
+- **Pre-round-2 impact check:** Only the two new unit test files, `tasks.md`, and `notes.md` changed; no production or split test files touched. Verified `brief-pages.service.test.ts`, `brief.service.test.ts`, `typecheck:intake`, `lint:readability`, and `remark`.

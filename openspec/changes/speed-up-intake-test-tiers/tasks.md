@@ -131,7 +131,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 2.4 Add the owed pure-function unit tests and remove their gap entries; trim redundant integration cases.
 
-- [x] 2.5 Run the shared verification and record the speed comparison.
+- [ ] 2.5 Run the shared verification and record the speed comparison.
 
 ## 3. Pair VM tests from a committed fixture
 

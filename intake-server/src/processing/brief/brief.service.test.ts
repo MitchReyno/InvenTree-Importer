@@ -253,6 +253,113 @@ describe('brief.service', () => {
     assert.strictEqual(questionEntry(qResearchOnly, facts.answers).answer_id, null)
   })
 
+  test('projects Research briefs with pinned identities, current facts, and target-context vocabulary', () => {
+    const obsCatId = '00000000-0000-4000-8000-000000000101'
+    const obsOtherId = '00000000-0000-4000-8000-000000000102'
+    const otherCtx = '00000000-0000-4000-8000-000000000103'
+    const identityProposalId = '00000000-0000-4000-8000-000000000104'
+    const factsProposalId = '00000000-0000-4000-8000-000000000105'
+    const snap = baseSnapshot()
+    snap.observations = [
+      {
+        id: obsCatId,
+        target_context_id: IDS.ctx,
+        model: 'category',
+        pk: '81',
+        label: 'Resistors',
+        observed_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: obsOtherId,
+        target_context_id: otherCtx,
+        model: 'category',
+        pk: '82',
+        label: 'Other Context',
+        observed_at: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    const mediaSource = {
+      kind: 'media_version' as const,
+      evidence_id: IDS.ev1,
+      version_id: IDS.ver1,
+      sha256: 'a'.repeat(64),
+    }
+    const obsSource = { kind: 'evidence_observation' as const, evidence_observation_id: IDS.obsA }
+    const facts = emptyFacts()
+    facts.identities = [
+      {
+        proposalId: identityProposalId,
+        stale: false,
+        proposal: {
+          schema_version: 'examine-identity/2',
+          subject_id: IDS.lotA,
+          summary: '10k 0603 resistor marked 103',
+          sources: [mediaSource],
+          relies_on: { fields: ['identity'], sources: [{ ...obsSource, revision: '1' }] },
+          markings: [{ observation_id: IDS.obsA, text: ['103'] }],
+          candidates: [
+            {
+              mpn: 'RC0603FR-0710KL',
+              type: 'resistor',
+              confidence: 'high',
+              reason: 'Marked 103 on 0603 body.',
+              sources: [obsSource],
+            },
+          ],
+        },
+      },
+    ]
+    facts.facts = {
+      proposalId: factsProposalId,
+      stale: true,
+      proposal: {
+        schema_version: 'examine-facts/1',
+        subject_id: IDS.lotA,
+        summary: 'The lot as counted.',
+        sources: [mediaSource],
+        relies_on: { fields: ['quantity'], sources: [{ ...obsSource, revision: '1' }] },
+        quantity: { value: '10', basis: 'Counted.', confidence: 'high', sources: [obsSource] },
+      },
+    }
+
+    const brief = projectBrief(
+      snap,
+      baseScope({ stage: 'research', lotId: IDS.lotA, pinnedProposalIds: [identityProposalId] }),
+      facts,
+    )
+    assert.deepEqual(
+      brief.sections.map((s) => s.name),
+      ['batch', 'human', 'asked', 'evidence', 'match', 'identity', 'observations', 'vocabulary'],
+    )
+    const identitySection = brief.sections.find((s) => s.name === 'identity')
+    assert.strictEqual(identitySection?.count, 2)
+    const vocabSection = brief.sections.find((s) => s.name === 'vocabulary')
+    assert.strictEqual(vocabSection?.count, 1)
+
+    const identityEntries = brief.entries.filter((e) => e.kind === 'identity' || e.kind === 'facts')
+    assert.deepEqual(
+      identityEntries.map((e) => ({
+        kind: e.kind,
+        proposal_id: e.proposal_id,
+        stale: e.stale,
+      })),
+      [
+        { kind: 'identity', proposal_id: identityProposalId, stale: false },
+        { kind: 'facts', proposal_id: factsProposalId, stale: true },
+      ],
+    )
+    const vocabEntries = brief.entries.filter((e) => e.kind === 'vocabulary')
+    assert.deepEqual(
+      vocabEntries.map((e) => ({
+        kind: e.kind,
+        model: e.reference.model,
+        pk: e.reference.pk,
+        label: e.label,
+      })),
+      [{ kind: 'vocabulary', model: 'category', pk: '81', label: 'Resistors' }],
+    )
+  })
+
   test('refuses a missing lot scope with subject_not_found', () => {
     expect(() =>
       projectBrief(

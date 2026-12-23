@@ -76,11 +76,23 @@ describe('brief-pages.service', () => {
     assert.strictEqual(allInline.entries.length, inlineCount)
     assert.deepEqual(allInline.rest, { page: 3, shown: inlineCount, total: entries.length })
 
-    // Tight budget truncates inside inline entries and points rest to the next unshown entry's page.
-    const tight = openingBrief(sealed, (page, shown, total) => ({ page, shown, total }), 15_000)
-    assert.ok(tight.entries.length < inlineCount)
-    assert.ok(tight.rest !== null)
-    assert.ok(Buffer.byteLength(JSON.stringify(tight), 'utf8') <= 15_000)
+    // Tight budget truncates inside inline entries, returns the exact leading prefix, and points
+    // rest to the next unshown entry's page; one more entry would exceed the budget.
+    const tightBudget = 15_000
+    const tight = openingBrief(
+      sealed,
+      (page, shown, total) => ({ page, shown, total }),
+      tightBudget,
+    )
+    assert.deepEqual(tight.entries, [entries[0]])
+    assert.deepEqual(tight.rest, { page: 1, shown: 1, total: entries.length })
+    assert.ok(Buffer.byteLength(JSON.stringify(tight), 'utf8') <= tightBudget)
+    const withOneMore = {
+      ...tight,
+      entries: [entries[0], entries[1]],
+      rest: { page: 2, shown: 2, total: entries.length },
+    }
+    assert.ok(Buffer.byteLength(JSON.stringify(withOneMore), 'utf8') > tightBudget)
 
     // When every page is inline and fits, rest is null.
     const full = sealBrief(brief, pages, pages.length)
