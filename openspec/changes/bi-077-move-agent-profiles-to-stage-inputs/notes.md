@@ -336,6 +336,10 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 - **Texts:** a `/4` pack change without host rows fails the parity test with the rule in its message; an edit whose text no longer occurs exactly once fails too.
 - **Found:** the design's `worker.md` limit (inline image budget) and the writer connection a `/7` host worker needs were not documented. Both are now.
 
+### 2026-12-23T14:17:18+11:00: PR-B review round 1 (Codex gpt-6.2-sol, on `e28d48f2`)
+
+0 blocking, 1 non-blocking: `agents/ARCHITECTURE.md`'s "Resumable sessions" didn't name `native-agent/3`. Fixed with a sentence, not in the heading, whose anchor BI-079's design links to. The reviewer ran only seven commands, so this round isn't counted as clean; round 2 names the files to open.
+
 ## Open items
 
 - **`processing-coordination` Purpose** names the four profiles; PR-Z edits it by hand at sync (design "Spec ordering").
