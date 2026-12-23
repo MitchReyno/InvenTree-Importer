@@ -14,7 +14,7 @@ Its summary lists each violation with the file and what to add. Run `pnpm test:o
 The **Coverage** job checks [the written-lines rule](#written-lines-are-covered) on a pull request and fails on a violation.
 It is not a required check.
 
-**Every source file with logic has a unit test beside it, except an intake-server repository.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code.
+**Every source file with logic has a unit test beside it, except an intake-server repository or a route module that only registers routes.** A source file is a `.ts` or `.tsx` file under a package's `src`, other than tests, declaration files, the frontend's `src/test/`, `src/test-setup.ts` and generated code.
 Coverage counts the same files: `tooling/test-obligations/inventory.cjs` is the one list. The four Node packages' coverage configs import it.
 The frontend's config repeats its globs, because the image that builds the UI holds no `tooling/`, and a tooling test fails when the two differ, so change both together.
 
@@ -23,9 +23,12 @@ The check reads each file's top-level statements with the TypeScript parser:
 | Class        | How it is recognised                                                                                                                                                                                                                 | Owes                  |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
 | Logic        | A function or class declaration; a `const` whose initializer is itself a function, arrow function or class; an `export default` of one; or a statement that is not an import, an export, a type declaration or a `const` declaration | A unit test beside it |
+| Forwarding   | Its functions each make one call to an import, passing only their own parameters and literals. Besides them it has only imports, types and literal constants                                                                         | No unit test          |
 | Declarations | Everything else: imports, exports, types, enums, and a `const` whose initializer is not a function                                                                                                                                   | No test file          |
 
 An intake-server `*.repository.ts` file owes no unit test: its logic is its SQL, which only a real database can prove, so its integration test covers it. A unit test for one is optional.
+
+Neither does an intake-server route module whose only exports, types aside, are `export function register…` declarations. A unit test may not import those, so its integration test covers it. With any other export, even of a constant, such a module owes the unit test unless it only forwards. Move logic worth a unit test into a file of its own.
 
 The rule is about syntax. A schema built by a call is declarations even when the call takes callbacks, and so is a `const` initialized by a call with a side effect.
 
@@ -77,7 +80,7 @@ Some code cannot be shown to work by a unit test, because what it depends on is 
 | Starts a process or a worker (intake server)   | A run-time import of `node:child_process` or `node:worker_threads`                                                                                                                                                                                  | A functional test                                                |
 | Hand-written HTTP transport (`contracts`)      | The files the register lists: `client-runtime.ts` and `client-policy.ts`                                                                                                                                                                            | An integration test of that package, against a loopback listener |
 
-A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests, except an intake-server `*.repository.ts` file, which owes no unit test.
+A type-only import is not a trigger, and neither is the word `query` that is not a call on something. The query builder is reached only through `queryDatabase`, so that import covers it. A file with a trigger and logic owes both tests. A file that only forwards, an intake-server `*.repository.ts` file and a route module that exports only `register…` functions owe no unit test, and still owe what their triggers ask for.
 
 What falls under the SQL trigger, so you recognise it: row mapping for JSON columns, dates and 64-bit integers; idempotency keys; outbox and retry records; persisted queues and schedules; caches invalidated from the store; and permission checks written into a query.
 Migrations are not a per-file trigger: every integration test runs them when its database is made.
@@ -173,8 +176,8 @@ The rule is applied twice: over the whole pull request, and over each file it ad
   Code that comes out of a test or a support file is written, and a source file made from one is new. So a rename with no edit writes nothing, a function moved to another file or into a deeper scope writes nothing, copied code is written code, and one removed `return null` exempts none of ten added ones.
 - Only lines the coverage report has a record for count, in both halves of the fraction. A line with no statement has none.
 - Where fewer than ten such lines are written, in the pull request or in one new file, up to two may be uncovered.
-- Left out: test files, entry points, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
-  A file whose only trigger is starting a process counts, and so do `contracts`' transport files.
+- Left out: test files, entry points, files that only forward, and every file with a SQL, route or workflow trigger, whatever else it does. Only a database or an assembled app runs most of their lines, and the rule reads the unit level alone.
+  Unless it only forwards, a file whose only trigger is starting a process counts, and so does a transport file of `contracts`.
 - A suite whose unit level was not measured is left out and named. The rule still applies to the others.
 
 The Coverage job runs it on a pull request, over the reports the test jobs published, and names the uncovered lines by file on its summary.
