@@ -116,6 +116,7 @@ const versionOf = (provider: AgentProviderId, method: Method, turn: number) =>
 
 type Out = { refuse: () => void; accept: () => void; done: boolean }
 
+// TODO(#1322): nothing lands inside a check, and two answers are ones the server never sends.
 async function harness() {
   const catalogOf = (kind: string, now: string): AgentModelCatalogDto => {
     const catalog = { claude: LISTS[kind]!('claude', now), codex: LISTS[kind]!('codex', now) }

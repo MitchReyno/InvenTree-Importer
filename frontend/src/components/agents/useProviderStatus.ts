@@ -483,6 +483,7 @@ export function useProviderStatus(client: StatusSource, settingsRevision?: strin
         await readAfresh(nextFresh())
         let refused: string | null = null
         try {
+          // TODO(#1320): a check that ran but answered `unavailable` is not said.
           await send(provider, check)
           // A read of the list sent before the check can't say the read it started.
           await queryClient.cancelQueries({ queryKey: catalogKey })

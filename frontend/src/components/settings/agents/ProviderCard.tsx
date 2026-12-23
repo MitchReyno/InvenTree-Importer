@@ -104,6 +104,7 @@ export function ProviderCard({
     card.current?.querySelector<HTMLElement>(`button[aria-label="${helpLabel}"]`)?.focus()
   }, [failed, helpLabel])
   const list = catalogs[provider]
+  // TODO(#1321): a refusal hides the list's own warning.
   const listWarning = list.refused ? READ_NOT_STARTED : LIST_WARNING[list.state]
   const read = listRead(list)
 
