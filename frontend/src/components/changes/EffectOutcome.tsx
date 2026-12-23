@@ -162,7 +162,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
     status =
       'InvenTree refused this value, so nothing was created. The round stays open, so a corrected value cannot be sent yet.'
   } else if (effect.certainty === 'unknown' && effect.kind === 'stock_tags') {
-    status = 'It isn’t known whether the tags were set. An inspection reads what the item has now.'
+    status =
+      'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
   } else if (effect.certainty === 'unknown') {
     status = record
       ? `The new ${record} may have been created; it is never created again for this draft`

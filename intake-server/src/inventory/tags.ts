@@ -7,7 +7,9 @@ function asciiTagKey(value: string) {
 }
 
 function validTagName(name: string) {
-  return Boolean(name.trim()) && name.length <= MAX_TAG_NAME_LENGTH && !/[\x00-\x1f\x7f]/.test(name)
+  // Counted by character, as Capture's limit and InvenTree's column are.
+  const fits = [...name].length <= MAX_TAG_NAME_LENGTH
+  return Boolean(name.trim()) && fits && !/[\x00-\x1f\x7f]/.test(name)
 }
 
 function sameTagName(requested: string, observed: string) {
@@ -35,10 +37,12 @@ export function approvedTagNamesValid(names: readonly string[]) {
 
 /**
  * Whether an item holds exactly these tags, in any order and case. InvenTree matches a tag name in
- * any case, letters beyond ASCII included, and answers with the spelling it already had.
+ * any case, comparing in upper case, so the micro sign matches Greek mu. It answers with the
+ * spelling it already had.
  */
 export function tagSetsMatch(planned: readonly string[], observed: readonly string[]) {
-  const keys = (tags: readonly string[]) => new Set(tags.map((tag) => tag.toLowerCase()))
+  const keys = (tags: readonly string[]) =>
+    new Set(tags.map((tag) => tag.toUpperCase().toLowerCase()))
 
   const expected = keys(planned)
   const held = keys(observed)

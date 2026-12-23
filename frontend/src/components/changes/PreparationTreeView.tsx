@@ -172,6 +172,7 @@ const Counts = styled.span`
   margin-right: auto;
 `
 const Details = styled.span`
+  white-space: pre-line;
   display: inline-flex;
   flex-wrap: wrap;
   gap: ${space[1]} ${space[4]};

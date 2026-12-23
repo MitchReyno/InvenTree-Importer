@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { checkStockLineDetails, storedStockText } from './stock-line-details.ts'
+import { checkStockLineDetails, readsAsHtml, storedStockText } from './stock-line-details.ts'
 
 const FULL = {
   batch: '9402',
@@ -36,6 +36,10 @@ describe('stock-line-details', () => {
       refused({ batch })
     }
     refused({ notes: 'one\ttwo' })
+    refused({ notes: 'one\u00a0two' })
+    refused({ notes: 'If<Imax' })
+    refused({ batch: '<b>9402</b>' })
+    refused({ packaging: 'Tube &amp; reel' })
     refused({ notes: 'one\r\ntwo' })
   })
 
@@ -74,5 +78,17 @@ describe('stock-line-details', () => {
     assert.strictEqual(storedStockText('  94\n0\u20022\u200e '), '940\u20022')
     assert.strictEqual(storedStockText('a\tb'), 'a b')
     assert.strictEqual(storedStockText(' one\r\n\ttwo\u0000 \n', true), 'one\n    two')
+    assert.strictEqual(storedStockText('10\u00a0V'), '10 V')
+    assert.strictEqual(storedStockText('one  \n two\u00a0\nthree', true), 'one\n two\nthree')
+  })
+
+  // Each was run through nh3, the filter `strip_html_tags` uses.
+  test('names the text InvenTree refuses as HTML, and no ordinary comparison', () => {
+    for (const text of ['a<b', 'a</b', 'a<!x', 'a<?x', '&copy;', '&amp;', '&#176;', '&#xB0;']) {
+      assert.isTrue(readsAsHtml(text), text)
+    }
+    for (const text of ['a< b', 'a<5', 'a<=b', 'a<-b', 'a>b', 'R&D', 'AT&T; x', '10 µF ±5%']) {
+      assert.isFalse(readsAsHtml(text), text)
+    }
   })
 })

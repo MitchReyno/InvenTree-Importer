@@ -64,7 +64,9 @@ function statusFields(value: unknown): FieldResult {
 function textField(name: string, value: unknown): FieldResult {
   // Only notes keep their line breaks (`CleanMixin.clean_string`, InvenTree/mixins.py).
   const oneLine = name !== 'notes'
-  if (!plainText(value) || (oneLine && value.includes('\n'))) {
+  // InvenTree refuses these as HTML (`strip_html_tags`, `clean_markdown`); its reply is unrecorded.
+  const html = typeof value === 'string' && /<[a-z/!?]|&#?[a-z0-9]{2,};|\u00a0| {2}\n/i.test(value)
+  if (html || !plainText(value) || (oneLine && value.includes('\n'))) {
     return { unmodelled: `stock_${name}` }
   }
   if (name === 'notes' && textLength(value) > MAX_NOTES_LENGTH) {

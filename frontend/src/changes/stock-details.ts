@@ -24,9 +24,14 @@ function conditionText(condition: NonNullable<StockDetails['condition']>) {
   return label === status ? label : `${label} (InvenTree status ${status})`
 }
 
+/** Quoted when it holds a comma, so one tag never reads as two. */
+function tagText(tag: string) {
+  return tag.includes(',') ? `“${tag}”` : tag
+}
+
 /**
  * What a stock item is added with, one line each and never shortened: approval covers all of it.
- * Undecided details, which write nothing, share the last line.
+ * Undecided details, which write nothing, share a line. Notes come last, as they can hold several.
  */
 export function stockDetailLines(details: StockDetails | undefined) {
   if (!details) {
@@ -42,10 +47,10 @@ export function stockDetailLines(details: StockDetails | undefined) {
     ...line('packaging', packaging),
     ...line('condition', condition && conditionText(condition)),
     ...line('price', price && `${price.amount} ${price.currency}`),
-    ...line('tags', tags?.join(', ')),
-    ...line('notes', notes),
+    ...line('tags', tags?.map(tagText).join(', ')),
     ...(undecided?.length
       ? [`Not set · ${undecided.map((field) => FIELD_LABELS[field]).join(', ')}`]
       : []),
+    ...line('notes', notes),
   ]
 }

@@ -181,5 +181,16 @@ describe('stock-details', () => {
     const tabbed = `x${'\t'.repeat(4000)}y`
     assert.deepEqual(codes(resolved({ notes: set(tabbed) })), ['stock_notes_too_long'])
     seals(resolved({ notes: set('😀'.repeat(8192)), approximate: set(true as const) }))
+    seals(resolved({ tags: set(['😀'.repeat(100)]) }))
+  })
+
+  test('text InvenTree would refuse as HTML blocks, naming each detail', () => {
+    const stock = resolved({ batch: set('&deg;9402'), notes: set('If<Imax') })
+    assert.deepEqual(codes(stock), ['stock_text_unsupported'])
+    assert.include(stockDetailIssues(LOT, stock, FIFTH)[0]!.message, 'stock batch and stock notes')
+    assert.deepEqual(codes(resolved({ packaging: set({ kind: '<b>Tube' }) })), [
+      'stock_text_unsupported',
+    ])
+    seals(resolved({ batch: set('94\u00a002'), notes: set('If < Imax, 10\u00a0V  \nR&D') }))
   })
 })

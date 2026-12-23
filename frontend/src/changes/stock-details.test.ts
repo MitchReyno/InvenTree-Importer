@@ -30,6 +30,12 @@ test('details left undecided are named as not set', () => {
   ])
 })
 
+test('a tag with a comma is quoted, and notes follow what is not set', () => {
+  expect(
+    stockDetailLines({ tags: ['NOS', 'reel, cut'], notes: 'Bent\nleads', not_set: ['batch'] }),
+  ).toEqual(['Tags · NOS, “reel, cut”', 'Not set · Stock batch', 'Stock notes · Bent\nleads'])
+})
+
 test('a stock item with no details has no lines', () => {
   expect(stockDetailLines(undefined)).toEqual([])
 })

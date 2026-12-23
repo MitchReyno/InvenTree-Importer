@@ -20,6 +20,7 @@ describe('tags', () => {
   test('an item holds the planned tags in any order and case, and none beside them', () => {
     const planned = ['NOS', 'Élan', 'nsn:5961-00-123-4567']
     assert.ok(tagSetsMatch(planned, ['nsn:5961-00-123-4567', 'élan', 'nos']))
+    assert.ok(tagSetsMatch(['10\u00b5F'], ['10\u03bcF']))
     assert.ok(tagSetsMatch([], []))
     for (const observed of [[], planned.slice(1), [...planned, 'Shelf 3'], ['NOS', 'Élan', 'x']]) {
       assert.ok(!tagSetsMatch(planned, observed), observed.join())

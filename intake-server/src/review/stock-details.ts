@@ -14,7 +14,11 @@ import {
   type ManualStockDetailsDto,
 } from '@invimport/contracts'
 import { stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
-import { storedStockText, type StockLineDetails } from '#/execution/effects/stock-line-details.ts'
+import {
+  readsAsHtml,
+  storedStockText,
+  type StockLineDetails,
+} from '#/execution/effects/stock-line-details.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { issue } from './issue.ts'
 
@@ -157,6 +161,20 @@ export function stockDetailIssues(
       issue(
         'stock_notes_too_long',
         'This lot’s stock notes are too long once their tabs become spaces. Shorten them on its stock record.',
+        lotId,
+      ),
+    )
+  }
+  const html = [
+    ...(readsAsHtml(details?.batch ?? '') ? ['stock batch'] : []),
+    ...(readsAsHtml(details?.packaging ?? '') ? ['packaging'] : []),
+    ...(readsAsHtml(details?.notes ?? '') ? ['stock notes'] : []),
+  ]
+  if (html.length) {
+    issues.push(
+      issue(
+        'stock_text_unsupported',
+        `InvenTree would refuse this lot’s ${html.join(' and ')} as HTML. Put a space after each “<”, and write characters instead of codes like “&deg;”.`,
         lotId,
       ),
     )
