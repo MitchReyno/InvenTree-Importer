@@ -983,6 +983,12 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   assert.doesNotThrow(() => processingSnapshot(lots, { jobs: [waiting] }))
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
+  const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
+  // A new-Part decision queues both stages.
+  const bothStages = (job: typeof blocked | typeof bare) => [
+    job,
+    { ...job, id: testId('9', 1), stage: 'images' as const },
+  ]
   const partId = testId('3', 1)
   // What queues one lot: its Check again, that search's settlement, then its Match decision.
   const matched = 3
@@ -996,9 +1002,12 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
       lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
     }),
   )
-  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked], pipeline: 'match' }))
-  const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
-  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [bare], pipeline: 'match' }))
+  assert.doesNotThrow(() =>
+    processingSnapshot(linked, { jobs: bothStages(blocked), pipeline: 'match' }),
+  )
+  assert.doesNotThrow(() =>
+    processingSnapshot(linked, { jobs: bothStages(bare), pipeline: 'match' }),
+  )
   assert.throws(
     () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
     /is inventory but unclaimed/,

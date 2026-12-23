@@ -312,20 +312,31 @@ it.each([
       cursor: { stream_id: TEST_IDS.stream, sequence },
     })
     const { jobs } = processingSnapshot(capture, {
-      jobs: [processingJob({ state: 'unclaimed', blocked_code: code })],
+      jobs: [
+        processingJob({ state: 'unclaimed', blocked_code: code }),
+        processingJob({
+          id: testId('9', 1),
+          stage: 'images',
+          state: 'unclaimed',
+          blocked_code: code,
+        }),
+      ],
       pipeline: 'match',
     })
-    render(
-      <ProcessingJobCard
-        job={jobs[0]}
-        batch={capture}
-        disabled={false}
-        cancel={vi.fn()}
-        chooseQuestion={vi.fn()}
-      />,
-    )
-    expect(screen.getByRole('heading', { name: 'Packet A · research' })).toBeVisible()
-    expect(screen.getByText('Waiting for a session.')).toBeVisible()
-    expect(screen.getByRole('status')).toHaveTextContent(advice)
+    for (const job of jobs) {
+      const { unmount } = render(
+        <ProcessingJobCard
+          job={job}
+          batch={capture}
+          disabled={false}
+          cancel={vi.fn()}
+          chooseQuestion={vi.fn()}
+        />,
+      )
+      expect(screen.getByRole('heading', { name: `Packet A · ${job.stage}` })).toBeVisible()
+      expect(screen.getByText('Waiting for a session.')).toBeVisible()
+      expect(screen.getByRole('status')).toHaveTextContent(advice)
+      unmount()
+    }
   },
 )
