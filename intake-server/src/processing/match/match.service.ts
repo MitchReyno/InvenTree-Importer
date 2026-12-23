@@ -42,6 +42,7 @@ import {
   decodeIdentity,
   decodeRequest,
   lockMatch,
+  operatorKeysOf,
   readMatch,
   requestSearch,
   sameBinding,
@@ -60,7 +61,7 @@ async function requestedKeys(client: PoolClient, row: MatchRow) {
 
 /**
  * The operator's identifiers for their lot now. A lot a decision bound to an existing Part keeps
- * the keys it was searched with: its target changed, not what it is.
+ * the ones it was searched with: its target changed, not what it is.
  */
 async function operatorKeysNow(
   client: PoolClient,
@@ -70,8 +71,13 @@ async function operatorKeysNow(
 ) {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (row && part?.choice.mode === 'set') {
-    return requestedKeys(client, row)
+    const identity = decodeIdentity(row)
+    return identity.kind === 'operator'
+      ? operatorKeysOf(client, row.lotId, identity)
+      : // TODO(#1325): these include its match notes' keys.
+        requestedKeys(client, row)
   }
+  // TODO(#1324): a new draft confirms nothing, so deciding again as New Part loses them.
   return operatorKeys(snapshot, lot)
 }
 
@@ -113,6 +119,7 @@ async function identityNow(
     return undefined
   }
   // An operator's correction of an Examine lot stands while its draft confirms the identifiers.
+  // TODO(#1316): the draft is gone once the lot is on an existing Part, so the correction is lost.
   if (row && correctionStands(snapshot, lot, row)) {
     return correctedIdentity(client, snapshot, lot, row)
   }
