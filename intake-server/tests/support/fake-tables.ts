@@ -426,7 +426,7 @@ class Statement {
     const limit = this.take('limit') ? Number(this.operand()({}, this.values)) : undefined
     const offset = this.take('offset') ? Number(this.operand()({}, this.values)) : 0
     scopes = scopes.slice(offset, limit === undefined ? undefined : offset + limit)
-    if (this.take('for', 'update') && this.take('of')) {
+    if ((this.take('for', 'update') || this.take('for', 'share')) && this.take('of')) {
       this.name()
     }
     if (items.some((item) => 'group' in item)) {
