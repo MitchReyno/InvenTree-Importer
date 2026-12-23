@@ -164,6 +164,8 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
       body?.get('client_id') !== TEST_CLIENT.id ||
       body.get('client_secret') !== TEST_CLIENT.secret
     ) {
+      // oauthlib's `OAuth2Error.headers` adds this challenge to every 401.
+      res.setHeader('www-authenticate', 'Bearer error="invalid_client"')
       return send(res, 401, { error: 'invalid_client' })
     }
     if (pathname === '/o/token/') {

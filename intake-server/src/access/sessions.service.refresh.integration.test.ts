@@ -50,11 +50,11 @@ describe('session token refresh', () => {
     const request = { publicOrigin: OWN_ORIGIN, browser: undefined, sessionId: undefined }
     const started = await startSignIn(context, { ...request, returnPath: '/' })
     const callback = world.issuer.approve(started.authorizationUrl, OWNER_ID)
-    const result = await completeSignIn(context, {
-      ...request,
-      browser: started.browser,
-      query: callback.search,
-    })
+    const result = await completeSignIn(
+      context,
+      { ...request, browser: started.browser, query: callback.search },
+      () => assert.fail('nothing to revoke'),
+    )
     assert(result.kind === 'signed_in')
     return stored(result.sessionId)
   }
@@ -130,7 +130,7 @@ describe('session token refresh', () => {
       ...context,
       provider: {
         ...context.provider,
-        prepareRefresh: async () => async () => ({ kind: 'not_sent' }),
+        prepareRefresh: async () => async () => ({ kind: 'unspent' }),
       },
     }
     assert.strictEqual(await sessionTokens(unsent).accessToken(id), before)
@@ -147,7 +147,7 @@ describe('session token refresh', () => {
     })
     const refresh = await provider.prepareRefresh()
     await stopping.close()
-    assert.deepStrictEqual(await refresh('unspent-refresh-token'), { kind: 'not_sent' })
+    assert.deepStrictEqual(await refresh('unspent-refresh-token'), { kind: 'unspent' })
   })
 
   test('InvenTree being down before a refresh leaves the token unspent', async (t) => {

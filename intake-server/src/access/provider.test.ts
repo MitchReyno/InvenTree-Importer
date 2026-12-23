@@ -1,4 +1,4 @@
-import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { TEST_CLIENT, testIssuer, type TestIssuer } from '#test/support/test-issuer.ts'
 import { identityProvider } from './provider.ts'
@@ -8,6 +8,7 @@ useSystemClock()
 describe('identity provider', () => {
   const redirectUri = 'http://127.0.0.1:4310/api/v1/session/callback'
   const login = { state: 's'.repeat(43), nonce: 'n'.repeat(43), verifier: 'v'.repeat(43) }
+  const limit = new AbortController().signal
   let issuer: TestIssuer
   beforeAll(async () => {
     issuer = await testIssuer({ redirectUris: [redirectUri] })
@@ -21,7 +22,7 @@ describe('identity provider', () => {
   const provider = (clientSecret = TEST_CLIENT.secret) =>
     identityProvider({ issuer: issuer.issuer, clientId: TEST_CLIENT.id, clientSecret })
   const signIn = async (from = provider()) =>
-    from.exchange(issuer.approve(await from.authorizationUrl(login, redirectUri), 7), login)
+    from.exchange(issuer.approve(await from.authorizationUrl(login, redirectUri), 7), login, limit)
 
   test('a code becomes tokens that InvenTree says belong to the same user', async () => {
     const from = provider()
@@ -36,8 +37,8 @@ describe('identity provider', () => {
     const from = provider()
     const address = await from.authorizationUrl(login, redirectUri)
     const attempts = await Promise.allSettled([
-      from.exchange(issuer.approve(address, 7), { ...login, verifier: 'w'.repeat(43) }),
-      from.exchange(issuer.approve(address, 7), { ...login, state: 'other' }),
+      from.exchange(issuer.approve(address, 7), { ...login, verifier: 'w'.repeat(43) }, limit),
+      from.exchange(issuer.approve(address, 7), { ...login, state: 'other' }, limit),
       signIn(provider('wrong-secret')),
     ])
     for (const attempt of attempts) {
@@ -55,7 +56,11 @@ describe('identity provider', () => {
     assert(first.kind === 'refreshed')
     assert.notStrictEqual(first.tokens.refreshToken, tokens.refreshToken)
     assert.deepStrictEqual(await refresh(tokens.refreshToken), { kind: 'refused' })
+    const wrongSecret = await provider('wrong-secret').prepareRefresh()
+    assert.deepStrictEqual(await wrongSecret(first.tokens.refreshToken), { kind: 'unspent' })
     for (const fail of [
+      (res: { writeHead(status: number): { end(body: string): unknown } }) =>
+        res.writeHead(429).end('{"error":"rate_limited"}'),
       (res: { destroy(): unknown }) => res.destroy(),
       (res: { writeHead(status: number): { end(body: string): unknown } }) =>
         res.writeHead(503).end('{"error":"temporarily_unavailable"}'),
@@ -65,6 +70,28 @@ describe('identity provider', () => {
         return true
       }
       assert.deepStrictEqual(await refresh(first.tokens.refreshToken), { kind: 'unknown' })
+    }
+  })
+
+  test('an unreachable network counts as unsent only while connecting', async () => {
+    const from = provider()
+    const refresh = await from.prepareRefresh()
+    const failure = (syscall: string) =>
+      Object.assign(new Error('unreachable'), { code: 'EHOSTUNREACH', syscall })
+    const joined = Object.assign(new AggregateError([failure('connect')]), { code: 'EHOSTUNREACH' })
+    for (const [cause, kind] of [
+      [failure('connect'), 'unspent'],
+      [joined, 'unspent'],
+      [failure('read'), 'unknown'],
+      [failure('write'), 'unknown'],
+    ] as const) {
+      const fetching = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValueOnce(new TypeError('fetch failed', { cause }))
+      const outcome = await refresh('unspent-refresh-token')
+      assert.strictEqual(fetching.mock.calls.length, 1)
+      fetching.mockRestore()
+      assert.deepStrictEqual(outcome, { kind })
     }
   })
 

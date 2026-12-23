@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import type { SignInFailure } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { log } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
-import { clock } from '#/time/clock.ts'
+import { clock, timeoutSignal } from '#/time/clock.ts'
 import { randomValue, stored, type AccessContext } from './context.ts'
 import { findIdentity, insertIdentity } from './identities.repository.ts'
 import {
@@ -18,13 +18,17 @@ import {
 } from './logins.repository.ts'
 import { ProviderError, type IssuedTokens } from './provider.ts'
 import type { LoginRow } from './schema.ts'
-import { authenticate, createSession, endSession, revokeTokens } from './sessions.service.ts'
+import { authenticate, createSession, endSession } from './sessions.service.ts'
 import { deleteAllSessions } from './sessions.repository.ts'
 
 /** The return address registered for the client, on each public origin. */
 export const CALLBACK_PATH = '/api/v1/session/callback'
 /** A sign-in must finish within this. */
 export const LOGIN_LIFETIME_MS = 10 * 60 * 1000
+/** All of InvenTree's answers to one callback must arrive before the server's 10-second connection limit. */
+export const CALLBACK_LIMIT_MS = 9000
+/** Shorter than any code InvenTree sends; redacting a tiny value would damage every log record. */
+const MIN_CODE_LENGTH = 16
 /** Attempts in progress; a new one replaces the oldest. */
 export const MAX_LOGINS = 20
 
@@ -81,7 +85,8 @@ async function knownBrowser(client: PoolClient, browser: string | undefined, now
 
 /**
  * Finishes a sign-in from InvenTree's answer. The attempt is used up first, whatever follows. No
- * connection is held while InvenTree is asked.
+ * connection is held while InvenTree is asked. `revokeLater` takes refresh tokens nobody will use,
+ * so the browser never waits for that.
  */
 export async function completeSignIn(
   context: AccessContext,
@@ -93,36 +98,43 @@ export async function completeSignIn(
     /** The session this browser already has, which the new one replaces. */
     sessionId: string | undefined
   },
+  revokeLater: (refreshToken: string) => void,
 ): Promise<SignInResult> {
   const parameters = new URLSearchParams(request.query)
-  for (const code of parameters.getAll('code')) {
-    registerSecret(code, 'authorization code')
-  }
   const state = parameters.get('state')
   const login = await usedLogin(context, state, request.browser)
   if (!state || !login || login.publicOrigin !== request.publicOrigin) {
     return refused('failed', 'no_attempt')
   }
+  // Only now: anyone can open this address, and what is registered is redacted from every record.
+  const codes = parameters.getAll('code')
+  if (codes.length > 1 || codes.some((code) => code.length < MIN_CODE_LENGTH)) {
+    return refused('failed', 'malformed_code')
+  }
+  codes.forEach((code) => registerSecret(code, 'authorization code'))
 
   const callback = new URL(`${login.publicOrigin}${CALLBACK_PATH}?${parameters}`)
-  let exchanged
+  let tokens: IssuedTokens | undefined
+  const deadline = timeoutSignal(CALLBACK_LIMIT_MS)
   try {
-    exchanged = await context.provider.exchange(callback, { ...login, state })
+    const exchanged = await context.provider.exchange(
+      callback,
+      { ...login, state },
+      deadline.signal,
+    )
+    tokens = exchanged.tokens
+    const userId = await context.provider.userId(tokens.accessToken, deadline.signal)
+    if (exchanged.subject !== context.owner.subject || userId !== context.owner.subject) {
+      revokeLater(tokens.refreshToken)
+      return refused('access_denied', 'not_the_owner')
+    }
   } catch (error) {
+    if (tokens) {
+      revokeLater(tokens.refreshToken)
+    }
     return unanswered(error)
-  }
-  const { tokens, subject } = exchanged
-
-  let userId: string
-  try {
-    userId = await context.provider.userId(tokens.accessToken)
-  } catch (error) {
-    await revokeTokens(context, tokens.refreshToken)
-    return unanswered(error)
-  }
-  if (subject !== context.owner.subject || userId !== context.owner.subject) {
-    await revokeTokens(context, tokens.refreshToken)
-    return refused('access_denied', 'not_the_owner')
+  } finally {
+    deadline.cancel()
   }
 
   const sessionId = await ownerSession(context, tokens)
@@ -130,7 +142,7 @@ export async function completeSignIn(
   const previous = await authenticate(context, request.sessionId)
   const replaced = previous && (await endSession(context, previous.idHash))
   if (replaced) {
-    await revokeTokens(context, replaced.refreshToken)
+    revokeLater(replaced.refreshToken)
   }
   log.info({ event: 'signed_in' })
   return { kind: 'signed_in', sessionId, returnPath: login.returnPath }
@@ -145,6 +157,9 @@ async function usedLogin(
     return undefined
   }
   const [login] = await takeLogin(pool, stored(state), stored(browser), clock.wallNow())
+  if (login) {
+    registerSecret(login.verifier, 'sign-in verifier')
+  }
   return login
 }
 
@@ -173,6 +188,14 @@ function unanswered(error: unknown): SignInResult {
   }
   const reason = error.code === 'provider_unreachable' ? 'unavailable' : 'failed'
   return refused(reason, String(error.context?.reason ?? error.code))
+}
+
+/**
+ * For startup: an attempt may have been made with another InvenTree, whose code and verifier must
+ * not go to this one.
+ */
+export async function forgetLogins(pool: Pool) {
+  await deleteAllLogins(pool)
 }
 
 /** For a restore: nobody stays signed in to, or can finish signing in to, a restored database. */

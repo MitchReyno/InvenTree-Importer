@@ -165,7 +165,7 @@ export function sessionTokens(context: AccessContext) {
         await deleteSession(pool, idHash)
         log.info({ event: 'sign_in_refresh_refused' })
         return
-      case 'not_sent':
+      case 'unspent':
         await clearRefreshStarted(pool, idHash, startedAt)
         return
       case 'unknown':

@@ -32,6 +32,14 @@ Task 1 is delivered in PR-A. Task 2 is in progress.
 
 - **2026-12-24T05:05+11:00, task 2, before review round 1:** Trying to break the change found two faults, both fixed with tests. A request that read the session during a refresh could be given the token about to end. A browser signing in with an old session cookie had that session's tokens revoked without checking they came from this InvenTree.
 
+- **2026-12-24T06:40+11:00, PR-B review round 1 (`16f779410`):** No blocking finding, and seven lesser ones, all fixed. The main one: any web page could open the callback and make the server redact ordinary text from its own logs, because the code was registered as a secret before the attempt was checked.
+  - The callback now has one 9-second limit and revokes tokens afterwards. Before, a slow InvenTree could outlast the 10-second connection limit and leave a session nobody held.
+  - Startup forgets sign-ins in progress. Tokens read back from the database are registered for redaction.
+  - Refresh outcomes are stricter: only `invalid_grant` ends a session, a refused client leaves the token unspent, and an unreachable network counts as unsent only while connecting.
+  - The test issuer lacked the challenge header the real server adds to `invalid_client`, which hid a wrong answer.
+
+- **2026-12-24T06:40+11:00, impact check of the round 1 fixes:** Every reader of `RefreshOutcome` (`settle` only), every caller of `completeSignIn`, `exchange` and `userId` (the callback only), and every awaited `revokeTokens` (only a refresh that finishes after sign-out, where no browser waits) was read. Startup clears sign-ins before the server listens, so none can start in between.
+
 ## Decisions made during implementation
 
 - **2026-12-24T01:40+11:00, task 1:** The sign-in client is saved to private state only after init has created it. Saving it earlier could leave a client the instance doesn't know behind a ready stamp that skips init.

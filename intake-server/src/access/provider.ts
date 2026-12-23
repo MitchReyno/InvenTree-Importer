@@ -26,8 +26,8 @@ export type RefreshOutcome =
   | { kind: 'refreshed'; tokens: IssuedTokens }
   /** InvenTree refused the refresh token. */
   | { kind: 'refused' }
-  /** The request certainly never reached InvenTree, so the token is unspent. */
-  | { kind: 'not_sent' }
+  /** The request never reached InvenTree, or was refused before it read the token. */
+  | { kind: 'unspent' }
   /** Sent, with no usable answer: the token may be spent. */
   | { kind: 'unknown' }
 
@@ -53,22 +53,35 @@ const NOT_SENT: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ENOTFOUND',
   'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
   'UND_ERR_CONNECT_TIMEOUT',
 ])
+/** These can also end an open connection, so they count only while connecting. */
+const UNREACHABLE: ReadonlySet<string> = new Set(['EHOSTUNREACH', 'ENETUNREACH'])
 
-function codesOf(error: unknown): string[] {
-  const codes: string[] = []
+function causesOf(error: unknown): Error[] {
+  const causes: Error[] = []
   let current = error
   // An error's chain of causes is short; the bound is for one that loops.
   for (let depth = 0; depth < 8 && current instanceof Error; depth += 1) {
-    if ('code' in current && typeof current.code === 'string') {
-      codes.push(current.code)
-    }
+    causes.push(current)
     current = current.cause
   }
-  return codes
+  return causes
+}
+
+const codeOf = (error: Error) =>
+  'code' in error && typeof error.code === 'string' ? error.code : undefined
+
+const codesOf = (error: unknown) => causesOf(error).flatMap((cause) => codeOf(cause) ?? [])
+
+function neverSent(error: unknown) {
+  return causesOf(error).some((cause) => {
+    const code = codeOf(cause) ?? ''
+    // Node joins the failures of several addresses in an AggregateError, only while connecting.
+    const connecting =
+      cause instanceof AggregateError || ('syscall' in cause && cause.syscall === 'connect')
+    return NOT_SENT.has(code) || (connecting && UNREACHABLE.has(code))
+  })
 }
 
 /** A fixed library or system code for the log, never a message. */
@@ -80,12 +93,18 @@ function reasonOf(error: unknown) {
 const isRefusal = (error: unknown) =>
   error instanceof oidc.ResponseBodyError && error.status >= 400 && error.status < 500
 
+/** InvenTree refused this app's own ID or secret, which it checks before it reads any token. */
+const isClientRefusal = (error: unknown) =>
+  error instanceof oidc.WWWAuthenticateChallengeError &&
+  error.cause.some(({ parameters }) => parameters.error === 'invalid_client')
+
 function wrapped(error: unknown) {
   if (error instanceof ProviderError) {
     return error
   }
   const answered =
     isRefusal(error) ||
+    isClientRefusal(error) ||
     error instanceof oidc.AuthorizationResponseError ||
     codesOf(error).some((code) => code.startsWith('OAUTH_JWT') || code === 'OAUTH_INVALID_RESPONSE')
   return new ProviderError(answered ? 'provider_refused' : 'provider_unreachable', reasonOf(error))
@@ -180,8 +199,13 @@ export function identityProvider(settings: {
      * Redeems the code in a callback address, checking its state and the ID token's nonce, issuer,
      * audience and signature. The address without its query must be the one InvenTree was given.
      */
-    async exchange(callback: URL, login: LoginSecrets) {
+    async exchange(callback: URL, login: LoginSecrets, limit: AbortSignal) {
       const config = await client()
+      config[oidc.customFetch] = (url, { signal, ...options }) =>
+        fetch(url, {
+          ...options,
+          signal: signal ? AbortSignal.any([signal, limit]) : limit,
+        } as RequestInit)
       let answer: Awaited<ReturnType<typeof oidc.authorizationCodeGrant>>
       try {
         answer = await oidc.authorizationCodeGrant(config, callback, {
@@ -198,8 +222,8 @@ export function identityProvider(settings: {
     },
 
     /** Who InvenTree says the token belongs to, which the ID token alone doesn't prove. */
-    async userId(accessToken: string) {
-      const { signal, cancel } = timeoutSignal(REQUEST_TIMEOUT_S * 1000)
+    async userId(accessToken: string, limit?: AbortSignal) {
+      const { signal, cancel } = timeoutSignal(REQUEST_TIMEOUT_S * 1000, { signal: limit })
 
       const currentUser = () =>
         fetch(new URL('/api/user/me/', issuer), {
@@ -230,11 +254,12 @@ export function identityProvider(settings: {
             tokens: issued(await oidc.refreshTokenGrant(config, refreshToken)),
           }
         } catch (error) {
-          if (isRefusal(error)) {
+          // Any other error may come from something in front of InvenTree, such as a rate limit.
+          if (isRefusal(error) && (error as oidc.ResponseBodyError).error === 'invalid_grant') {
             return { kind: 'refused' }
           }
-          const unsent = codesOf(error).some((code) => NOT_SENT.has(code))
-          return { kind: unsent ? 'not_sent' : 'unknown' }
+          const unspent = isClientRefusal(error) || neverSent(error)
+          return { kind: unspent ? 'unspent' : 'unknown' }
         }
       }
     },

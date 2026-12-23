@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, assert, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { systemClock } from '#/time/clock.ts'
-import { useSystemClock, withClock } from '#test/support/clocks.ts'
+import { useClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import {
   browser,
@@ -13,8 +13,14 @@ import {
   type SignInWorld,
 } from '#test/support/sign-in-world.ts'
 import { transaction } from '#/db/database.ts'
+import { processRedactor } from '#/redaction/secrets.ts'
 import { insertIdentity } from './identities.repository.ts'
-import { LOGIN_LIFETIME_MS, MAX_LOGINS } from './sign-in.service.ts'
+import {
+  CALLBACK_LIMIT_MS,
+  CALLBACK_PATH,
+  LOGIN_LIFETIME_MS,
+  MAX_LOGINS,
+} from './sign-in.service.ts'
 import { authenticate, createSession, IDLE_LIMIT_MS, SESSION_LIMIT_MS } from './sessions.service.ts'
 
 useSystemClock()
@@ -82,11 +88,13 @@ describe('sign-in routes', () => {
   })
 
   test('another InvenTree user is refused, and their new tokens are revoked', async () => {
-    const tab = browser(world.start())
+    const app = world.start()
+    const tab = browser(app)
     const reply = await tab.follow(world.issuer.approve(await tab.begin(), OTHER_USER_ID))
     assert.strictEqual(reply.headers.location, '/?sign_in=access_denied')
     assert.strictEqual((await tab.bootstrap()).status, 'sign_in_required')
     assert.deepStrictEqual(await sessions(), [])
+    await app.close()
     assert.isUndefined(world.issuer.pairs.find((pair) => pair.userId === OTHER_USER_ID))
   })
 
@@ -242,7 +250,62 @@ describe('sign-in routes', () => {
     await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
     assert.notStrictEqual(tab.cookies.get('intake_session'), before)
     assert.strictEqual((await sessions()).length, 1)
+    await app.close()
     assert.notInclude(world.issuer.pairs, old)
+  })
+
+  test('an answer too slow for the server’s connection limit makes no session', async (t) => {
+    useClock(t, {
+      ...systemClock,
+      after: (ms, fire, options) =>
+        systemClock.after(ms === CALLBACK_LIMIT_MS ? 200 : ms, fire, options),
+    })
+    const app = world.start()
+    for (const slow of ['/o/token/', '/api/user/me/']) {
+      const tab = browser(app)
+      const callback = world.issuer.approve(await tab.begin(), OWNER_ID)
+      // Never answered.
+      world.issuer.faults.intercept = (path) => path === slow
+      const reply = await tab.follow(callback)
+      delete world.issuer.faults.intercept
+      assert.strictEqual(reply.headers.location, '/?sign_in=unavailable', slow)
+      assert.deepStrictEqual(await sessions(), [], slow)
+    }
+  })
+
+  test('revoking the replaced session doesn’t keep the browser waiting', async () => {
+    const app = world.start()
+    const tab = await signedIn(world, app)
+    const callback = world.issuer.approve(await tab.begin(), OWNER_ID)
+    let release: (() => void) | undefined
+    world.issuer.faults.intercept = async (path) => {
+      if (path === '/o/revoke_token/') {
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      }
+    }
+    assert.strictEqual((await tab.follow(callback)).headers.location, '/')
+    await vi.waitFor(() => assert.isDefined(release))
+    release!()
+  })
+
+  test('a callback from any web page leaves the logs readable', async () => {
+    const outsider = browser(world.start())
+    await outsider.send('GET', `${CALLBACK_PATH}?code=e&code=1&code=somebody-elses-code`)
+    const tab = browser(world.start())
+    const callback = world.issuer.approve(await tab.begin(), OWNER_ID)
+    callback.searchParams.set('code', 'e')
+    assert.strictEqual((await tab.follow(callback)).headers.location, '/?sign_in=failed')
+    const text = 'event 1: somebody-elses-code'
+    assert.strictEqual(processRedactor().redact(text), text)
+  })
+
+  test('a restart forgets sign-ins in progress, which may be with another InvenTree', async () => {
+    const tab = browser(world.start())
+    const callback = world.issuer.approve(await tab.begin(), OWNER_ID)
+    await world.start(world.context({ clientId: 'another-client' })).ready()
+    assert.strictEqual((await tab.follow(callback)).headers.location, '/?sign_in=failed')
   })
 
   test('a session left by another InvenTree is dropped at sign-in, not revoked here', async () => {
@@ -263,6 +326,7 @@ describe('sign-in routes', () => {
     tab.cookies.set('intake_session', old)
     assert.strictEqual((await tab.follow(callback)).headers.location, '/')
     assert.strictEqual((await sessions()).length, 1)
+    await app.close()
     const sent = world.issuer.requests.map(({ form }) => String(form))
     assert.notInclude(sent.join(), 'other-refresh-token')
   })

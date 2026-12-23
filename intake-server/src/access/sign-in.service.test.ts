@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { assert, describe, expect, test } from 'vitest'
 import type { Pool } from 'pg'
+import { processRedactor } from '#/redaction/secrets.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import type { AccessContext } from './context.ts'
@@ -44,14 +45,15 @@ describe('sign-in', () => {
       { query: '?code=abcdefgh&state=s', browser: undefined },
     ]) {
       assert.deepStrictEqual(
-        await completeSignIn(context({}), {
-          publicOrigin: origin,
-          sessionId: undefined,
-          ...request,
-        }),
+        await completeSignIn(
+          context({}),
+          { publicOrigin: origin, sessionId: undefined, ...request },
+          () => assert.fail('nothing to revoke'),
+        ),
         { kind: 'refused', reason: 'failed' },
       )
     }
     assert.deepStrictEqual([...new Set(logs.records.map(({ reason }) => reason))], ['no_attempt'])
+    assert.strictEqual(processRedactor().redact('abcdefgh'), 'abcdefgh')
   })
 })

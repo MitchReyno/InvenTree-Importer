@@ -4,10 +4,15 @@ import { log } from '#/events/log.ts'
 import type { AccessContext } from './context.ts'
 import { clearCookie, readCookie, setCookie } from './cookies.ts'
 import { START_ROUTE, SESSION_ROUTES, type SignInGate } from './gate.ts'
-import type { SessionTokens } from './keys.ts'
 import { ProviderError } from './provider.ts'
 import { appPath } from './return-path.ts'
-import { CALLBACK_PATH, completeSignIn, LOGIN_LIFETIME_MS, startSignIn } from './sign-in.service.ts'
+import {
+  CALLBACK_PATH,
+  completeSignIn,
+  forgetLogins,
+  LOGIN_LIFETIME_MS,
+  startSignIn,
+} from './sign-in.service.ts'
 import {
   endSession,
   endUnusableSessions,
@@ -25,13 +30,16 @@ export function registerAccess(app: FastifyInstance, context: AccessContext, gat
   const revoking = new Set<Promise<void>>()
 
   /** Revokes without making the browser wait; the server waits for it before it closes. */
-  function revokeLater({ refreshToken }: SessionTokens) {
+  function revokeLater(refreshToken: string) {
     const run = revokeTokens(context, refreshToken).finally(() => revoking.delete(run))
     revoking.add(run)
   }
 
   // The gate refuses these too; this keeps tokens nobody can use from staying in the database.
-  app.addHook('onReady', () => endUnusableSessions(context))
+  app.addHook('onReady', async () => {
+    await forgetLogins(context.pool)
+    await endUnusableSessions(context)
+  })
   app.addHook('onClose', async () => {
     await Promise.all(revoking)
   })
@@ -82,12 +90,16 @@ export function registerAccess(app: FastifyInstance, context: AccessContext, gat
     const { cookie } = request.headers
     let result
     try {
-      result = await completeSignIn(context, {
-        publicOrigin,
-        query: new URL(request.url, publicOrigin).search,
-        browser: readCookie(cookie, 'intake_login', publicOrigin),
-        sessionId: readCookie(cookie, 'intake_session', publicOrigin),
-      })
+      result = await completeSignIn(
+        context,
+        {
+          publicOrigin,
+          query: new URL(request.url, publicOrigin).search,
+          browser: readCookie(cookie, 'intake_login', publicOrigin),
+          sessionId: readCookie(cookie, 'intake_session', publicOrigin),
+        },
+        revokeLater,
+      )
     } catch (error) {
       log.error({ event: 'sign_in_failed', error })
       return reply.redirect(failurePage('failed'), 303)
@@ -120,7 +132,7 @@ export function registerAccess(app: FastifyInstance, context: AccessContext, gat
     async (request, reply) => {
       const tokens = await endSession(context, gate.sessionOf(request)!.idHash)
       if (tokens) {
-        revokeLater(tokens)
+        revokeLater(tokens.refreshToken)
       }
       reply.header('set-cookie', clearCookie('intake_session', gate.publicOriginOf(request)!))
       return { status: 'signed_out' }

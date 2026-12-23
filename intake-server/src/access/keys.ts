@@ -1,3 +1,4 @@
+import { registerSecret } from '#/redaction/secrets.ts'
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto'
 
 const NONCE_BYTES = 12
@@ -56,7 +57,10 @@ export function sessionKeys(secret: Buffer): SessionKeys {
       }
       // Authenticated, so it is what `seal` wrote.
       const [accessToken, refreshToken] = JSON.parse(text) as [string, string]
-      return { accessToken, refreshToken }
+      return {
+        accessToken: registerSecret(accessToken, 'access token'),
+        refreshToken: registerSecret(refreshToken, 'refresh token'),
+      }
     },
 
     csrfToken: (sessionId) => createHmac('sha256', csrf).update(sessionId).digest('hex'),

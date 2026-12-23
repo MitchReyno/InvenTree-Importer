@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
+import { processRedactor } from '#/redaction/secrets.ts'
 import { sessionKeys } from './keys.ts'
 
 describe('session keys', () => {
@@ -11,6 +12,7 @@ describe('session keys', () => {
   test('tokens open only for the session they were sealed for, with the same key', () => {
     const sealed = keys.seal(tokens, session)
     assert.deepStrictEqual(sessionKeys(secret).open(sealed, session), tokens)
+    assert.notInclude(processRedactor().redact('got refresh-1'), 'refresh-1')
     assert.isUndefined(keys.open(sealed, randomBytes(32)))
     assert.isUndefined(sessionKeys(randomBytes(32)).open(sealed, session))
   })

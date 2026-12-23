@@ -55,6 +55,6 @@ export async function takeLogin(pool: Pool, stateHash: Buffer, browserHash: Buff
   )
 }
 
-export async function deleteAllLogins(client: PoolClient) {
+export async function deleteAllLogins(client: Pool | PoolClient) {
   await executeDatabaseQuery(queryDatabase(client).delete(accessLogins))
 }
