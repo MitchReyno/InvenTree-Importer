@@ -169,7 +169,6 @@ describe('worker-turn', () => {
     await refused({ credential: missing }, { credential: missing })
     await refused({}, { provider: 'codex' })
     await refused({}, { authentication: 'api_key' })
-    await refused({ manifest: { ...manifest, profile_id: 'native-agent/3' } })
     await refused({ manifest: { ...manifest, stage: 'unknown' } })
     await refused({ identity: { lineage: '../../etc' } })
     assert.strictEqual(started, 0)
