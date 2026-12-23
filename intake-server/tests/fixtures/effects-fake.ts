@@ -142,7 +142,7 @@ export async function effectsFakeRequest(
     // `part_read.json`: 1.5.0 answers PKs as numbers, which Match's reads insist on.
     const unsent = { description: '', category: null, image: null, active: true, variant_of: null }
     const whole =
-      behaviour === 'inventree-1.5.0' ? fullPart({ ...unsent, ...fields, pk: row.pk }) : {}
+      behaviour === 'inventree-1.5.0' ? fullPart({ ...unsent, ...fields, ipn: fields.IPN, pk: row.pk }) : {}
     response.end(
       JSON.stringify({
         pk: row.pk,

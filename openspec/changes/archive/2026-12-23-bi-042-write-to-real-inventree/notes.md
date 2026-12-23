@@ -236,8 +236,8 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
 - \#1252 (Low, `TODO(#1252)` in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
 - \#1253 (Medium, marked in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
 - \#1254 (Low, `TODO(#1254)` in `InvenTreeSection.tsx` and `ConnectionDetails.tsx`): a configured server reads as not configured until the connection is read.
-- \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
-- \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
+- \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Fixed since: the mock serves both from recordings.
+- \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Fixed since: Match's stock list holds created stock.
 
 ## Review rounds
 

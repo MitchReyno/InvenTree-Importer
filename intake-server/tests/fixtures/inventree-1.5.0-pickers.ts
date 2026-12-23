@@ -28,7 +28,7 @@ export const LOCATIONS = paged(SEARCHED, { search: text })
 export const SUPPLIERS = paged({ ...SEARCHED, is_supplier: is('true') }, { search: text })
 
 /** `location_list.json`'s row, without the counts of its stock and sub-locations. */
-const LOCATIONSED = without((recorded('location_list').results as Json[])[0]!, [
+const LOCATION_LISTED = without((recorded('location_list').results as Json[])[0]!, [
   'items',
   'sublocations',
 ])
@@ -124,7 +124,7 @@ function locationRow(held: Map<string, Location>, location: Location): Json {
   const path = locationPath(held, location)
   // The app's create never asks for a structural location.
   const placed = { level: path.length - 1, pathstring: path.join('/'), structural: false }
-  return { ...LOCATIONSED, ...location, ...placed }
+  return { ...LOCATION_LISTED, ...location, ...placed }
 }
 
 export async function locationList(turn: Turn): Promise<Answer> {

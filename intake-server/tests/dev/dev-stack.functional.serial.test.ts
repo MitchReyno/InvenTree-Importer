@@ -238,10 +238,19 @@ describe('dev-stack', () => {
         const { evidence } = (await request(`/batches/${batch.id}/media`)).value
         const photo = evidence[0].versions[0]
         async function changeMedia(change: unknown) {
-          const { revision } = (await request(`/batches/${batch.id}/media`)).value
-          const command = { expected_revision: revision, change }
-          const result = await request(`/batches/${batch.id}/media/commands`, command)
-          assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+          // A session may move the revision between the read and the command.
+          await processingCheckpoint(
+            async () => {
+              const { revision } = (await request(`/batches/${batch.id}/media`)).value
+              const command = { expected_revision: revision, change }
+              return request(`/batches/${batch.id}/media/commands`, command)
+            },
+            (result) => {
+              if (result.value.code === 'revision_conflict') return false
+              assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+              return true
+            },
+          )
         }
         /** One of the photo's two pixels. */
         const crop = (x: number) => ({
@@ -278,6 +287,7 @@ describe('dev-stack', () => {
             const { revision } = (await request(`/batches/${batch.id}`)).value
             const selection = { expected_batch_revision: revision, selected_lot_ids: [lot.id] }
             const reviewed = await request(`/batches/${batch.id}/reviews`, selection)
+            if (reviewed.value.code === 'revision_conflict') return reviewed.value
             assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
             const result = await request(`/batches/${batch.id}/preparations`, selection)
             blocked = result.value
