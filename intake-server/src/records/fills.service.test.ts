@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { MediaSnapshotDto } from '@invimport/contracts'
+import { validate, type MediaSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import {
@@ -9,25 +9,59 @@ import {
   proposalBacksFill,
 } from './fills.service.ts'
 
-const PDF = 'pdf-version'
-const PHOTO = 'photo-version'
+const LOT = '11111111-1111-4111-8111-111111111111'
+const OTHER_LOT = '22222222-2222-4222-8222-222222222222'
+const PART = '33333333-3333-4333-8333-333333333333'
+const PDF = '44444444-4444-4444-8444-444444444444'
+const PHOTO = '55555555-5555-4555-8555-555555555555'
+const REMOVED = '66666666-6666-4666-8666-666666666666'
+
+/** One evidence item holding one original. */
+function original(versionId: string, mediaType: 'image/png' | 'application/pdf') {
+  const evidenceId = versionId.replace(/^./, 'a')
+  return {
+    id: evidenceId,
+    label: 'File',
+    group_id: null,
+    linked_subject_ids: [],
+    versions: [
+      {
+        id: versionId,
+        evidence_id: evidenceId,
+        kind: 'original' as const,
+        digest: 'c'.repeat(64),
+        byte_size: '10',
+        media_type: mediaType,
+        state: 'ready',
+        decoder_build: 'decoder',
+        recipe: null,
+        pages: [],
+      },
+    ],
+  }
+}
 
 type Selection = Partial<MediaSnapshotDto['attachments'][number]>
 
-function media(...selections: Selection[]) {
-  return {
-    evidence: [
-      { versions: [{ id: PHOTO, media_type: 'image/png' }] },
-      { versions: [{ id: PDF, media_type: 'application/pdf' }] },
-    ],
-    attachments: selections.map((selection) => ({
-      subject_id: 'lot-1',
-      mode: 'selected',
+/** A photo and a PDF, with each selection the PDF as the lot's Part attachment unless changed. */
+function media(...selections: Selection[]): MediaSnapshotDto {
+  const snapshot = {
+    batch_id: '77777777-7777-4777-8777-777777777777',
+    revision: '1',
+    evidence: [original(PHOTO, 'image/png'), original(PDF, 'application/pdf')],
+    attachments: selections.map((selection, index) => ({
+      id: `88888888-8888-4888-8888-88888888888${index}`,
+      subject_id: LOT,
+      mode: 'selected' as const,
       version_id: PDF,
-      destination: 'part_attachment',
+      destination: 'part_attachment' as const,
       ...selection,
     })),
-  } as unknown as MediaSnapshotDto
+    groups: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', snapshot)
+  return snapshot as MediaSnapshotDto
 }
 
 const fill = { lotId: 'lot-1', proposalId: 'proposal-1', templatePk: '4', value: '10 k' }
@@ -92,14 +126,14 @@ function store({ proposal, stale, rows = [] }: Store) {
 describe('fills.service', () => {
   test('a confirmed datasheet is a PDF selected as a Part attachment, by subject', () => {
     const versions = datasheetVersions(
-      media({}, { subject_id: 'part-1' }, { subject_id: 'lot-2', version_id: PHOTO }),
+      media({}, { subject_id: PART }, { subject_id: OTHER_LOT, version_id: PHOTO }),
     )
 
     assert.deepEqual(
       [...versions],
       [
-        ['lot-1', PDF],
-        ['part-1', PDF],
+        [LOT, PDF],
+        [PART, PDF],
       ],
     )
   })
@@ -107,11 +141,10 @@ describe('fills.service', () => {
   test('declined, unset, lot-only and unknown selections are not datasheets', () => {
     const versions = datasheetVersions(
       media(
-        { mode: 'declined' },
+        { mode: 'declined', version_id: null },
         { mode: 'unset', version_id: null },
         { destination: 'lot_attachment' },
-        { version_id: null },
-        { version_id: 'removed-version' },
+        { version_id: REMOVED },
       ),
     )
 
@@ -187,6 +220,7 @@ describe('fills.service', () => {
     )
   })
 
+  // TODO(#1169): confirmedFills has no case with lots selected.
   test('no lots have no fills, without a read', async () => {
     const { client, queries } = store({})
     const binding = { actorId: 'a', targetId: 't', targetContextId: 'c' }

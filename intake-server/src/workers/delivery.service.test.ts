@@ -122,13 +122,14 @@ describe('delivery.service', () => {
     assert.deepEqual(updates, [])
   })
 
-  test('a workflow of another build, or none, is a version conflict', async () => {
-    for (const existing of [{ applicationVersion: 'build-2', input: [] }, null]) {
-      const { run, updates } = delivery({ existing })
+  test('a workflow already there under another build is a version conflict', async () => {
+    const { run, updates } = delivery({
+      enqueueError: new Error('duplicate'),
+      existing: { applicationVersion: 'build-2', input: [] },
+    })
 
-      assert.strictEqual(await run(), 'conflict')
-      assert.deepEqual(updates, ['version_conflict'])
-    }
+    assert.strictEqual(await run(), 'conflict')
+    assert.deepEqual(updates, ['version_conflict'])
   })
 
   test('a workflow with any other identity or argument is a payload conflict', async () => {

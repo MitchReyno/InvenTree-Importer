@@ -18,9 +18,9 @@ const config: DevConfig = {
 
 /** An InvenTree stand-in that answers every request and keeps what it was sent. */
 async function inventree(t: TestContext) {
-  const seen: { method: string | undefined; headers: IncomingHttpHeaders }[] = []
+  const seen: { method?: string; path?: string; headers: IncomingHttpHeaders }[] = []
   const server = createServer((request, response) => {
-    seen.push({ method: request.method, headers: request.headers })
+    seen.push({ method: request.method, path: request.url, headers: request.headers })
     response.setHeader('content-type', 'application/json')
     response.end('[]')
   })
@@ -50,13 +50,29 @@ describe('read-target', () => {
     assert.isUndefined(configureReadTarget(config, undefined, null))
   })
 
-  test('a saved token is used in place of the environment one', () => {
+  test('each read sends the token in use then: saved, replaced or back to the environment', async (t) => {
     const savedAt = '2026-01-01T00:00:00.000Z'
-    const target = configureReadTarget(config, 'http://127.0.0.1:9', { token: 'saved', savedAt })!
-
-    assert.strictEqual(target.holder.current(), 'saved')
+    const { origin, seen } = await inventree(t)
+    const target = configureReadTarget(config, origin, { token: 'saved', savedAt })!
+    const binding = { targetId: config.targetId, contextId: config.targetContextId }
+    const read = async () => {
+      const response = await target.transport.read(binding, { kind: 'get_part', pk: '7' })
+      await response.text()
+    }
+    await read()
+    target.holder.replace({ token: 'replaced', savedAt })
+    await read()
     target.holder.revert()
-    assert.strictEqual(target.holder.current(), 'environment-token')
+    await read()
+
+    assert.deepEqual(
+      seen.map((request) => [request.path, request.headers.authorization]),
+      [
+        ['/api/part/7/', 'Token saved'],
+        ['/api/part/7/', 'Token replaced'],
+        ['/api/part/7/', 'Token environment-token'],
+      ],
+    )
   })
 
   test('checking a candidate reads with that token and leaves the one in use alone', async (t) => {

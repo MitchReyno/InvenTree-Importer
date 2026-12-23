@@ -152,14 +152,22 @@ describe('request-recorder', () => {
     const { recorder, socket } = start('/things')
     recorder.markUpgradeCandidate()
     socket.emit('readable')
-    socket.readableLength = 5
-    socket.emit('readable')
     socket.emit('end')
 
-    // Only an empty buffer is probed, so bytes already there stay for the plugin.
     assert.deepEqual(socket.reads, [0])
     assert.isTrue(socket.destroyed)
     assert.strictEqual(records()[0]!.event, 'request_aborted')
+  })
+
+  test('bytes that arrive before the handoff are left for the plugin', (t) => {
+    const { start, records } = recorded(t)
+    const { recorder, socket } = start('/things')
+    recorder.markUpgradeCandidate()
+    socket.readableLength = 5
+    socket.emit('readable')
+
+    assert.deepEqual(socket.reads, [])
+    assert.deepEqual(records(), [])
   })
 
   test('the handoff stops the watch, so the plugin alone reads the socket', (t) => {
