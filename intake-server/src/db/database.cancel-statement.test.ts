@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, test, describe } from 'vitest'
-import { createServer, type Socket } from 'node:net'
+import { assert, expect, test, describe } from 'vitest'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import type { Pool, PoolClient } from 'pg'
 import { cancelRunningStatement } from '#/db/database.ts'
 
@@ -46,7 +46,9 @@ describe('database.cancel-statement', () => {
     try {
       const pool = { options: { host: '127.0.0.1', port: peer.port } } as unknown as Pool
       const sent = Date.now()
-      cancelRunningStatement(pool, runningClient(), 200)
+      const settled: boolean[] = []
+      cancelRunningStatement(pool, runningClient(), 200, (handled) => settled.push(handled))
+      assert.deepEqual(settled, [])
       for (let tries = 0; !peer.closed.length && tries < 100; tries += 1) {
         await new Promise((resolve) => setTimeout(resolve, 20))
       }
@@ -57,9 +59,33 @@ describe('database.cancel-statement', () => {
       assert.strictEqual(request.readInt32BE(8), 4242)
       assert.strictEqual(request.readInt32BE(12), 99)
       assert.strictEqual(peer.closed.length, 1, 'the socket was closed')
+      // Closed by the app, not the server: the request may still be waiting there.
+      await expect.poll(() => settled).toEqual([false])
       assert.ok(peer.closed[0] - sent < 1_000, `closed after ${peer.closed[0] - sent} ms`)
     } finally {
       await peer.close()
+    }
+  })
+
+  test('a request the server closes is handled, and one it resets is not', async () => {
+    let end: (socket: Socket) => void = (socket) => socket.end()
+    const server = createServer((socket) => {
+      socket.on('error', () => undefined)
+      socket.once('data', () => end(socket))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as AddressInfo
+      const pool = { options: { host: '127.0.0.1', port } } as unknown as Pool
+      const settledAs = () =>
+        new Promise<boolean>((resolve) => {
+          cancelRunningStatement(pool, runningClient(), 1_000, resolve)
+        })
+      assert.strictEqual(await settledAs(), true)
+      end = (socket) => socket.resetAndDestroy()
+      assert.strictEqual(await settledAs(), false)
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
     }
   })
 

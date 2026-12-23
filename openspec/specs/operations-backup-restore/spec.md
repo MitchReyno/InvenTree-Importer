@@ -56,7 +56,7 @@ Migrations SHALL run only through the explicit migrate command with a trusted mi
 
 ### Requirement: Operations explicit maintenance configuration
 
-Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, scheduler, gate-root and archive settings, refusing defaults or discovery. Both database URLs MUST name the same local `intake_*` database, and native tools MUST receive credentials only through a scrubbed private environment.
+Backup and restore SHALL run only through the explicit `operations backup` or `operations restore` command with injected database, scheduler, gate-root and archive settings, refusing defaults or discovery. Both database URLs MUST name the same local database, either the packaged deployment's `intake` or an `intake_*` one, and native tools MUST receive credentials only through a scrubbed private environment.
 
 #### Scenario: Separate scheduler database
 
@@ -76,9 +76,15 @@ Backup and restore SHALL run only through the explicit `operations backup` or `o
 - **WHEN** the command exits
 - **THEN** it prints only an `operations_refused` record with a fixed recovery hint, and native-tool stderr is bounded and redacted.
 
+#### Scenario: Packaged database name
+
+- **GIVEN** the packaged deployment's database, named `intake`, and apply externally disabled
+- **WHEN** backup runs against it
+- **THEN** the name is accepted and the archive is written.
+
 #### Scenario: Missing or non-local configuration
 
-- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database outside `intake_*`
+- **GIVEN** a missing `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT` or `INTAKE_OP_ARCHIVE`, or a URL that is not loopback, lacks credentials, has a query or names a database other than `intake` or `intake_*`
 - **WHEN** the command runs
 - **THEN** it refuses before touching any database or archive.
 

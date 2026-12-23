@@ -1,18 +1,22 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { executedTuples, seedsFrom, testCleanup } from '@invimport/test-kit'
 import { rawOutputEvents } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
+import { generator } from '#test/support/continuation.ts'
+import { lotSession } from '#test/support/sessions.ts'
 import {
   RAW_OUTPUT_APPLICATION,
   RawOutputConnection,
   RawOutputUnavailable,
   rawOutputConnectionAvailable,
   retainRawOutput,
+  startRawOutputSweep,
+  startRawOutputWriter,
   sweepRawOutput,
 } from './storage.service.ts'
 import { startLogCapture } from '#test/support/logs.ts'
@@ -31,7 +35,8 @@ describe('raw-output-connection', () => {
   /** Raw output's backends, as the server sees them. */
   async function rawOutputBackends(fixture: Fixture) {
     const result = await fixture.db.pool.query<{ pid: number }>(
-      'SELECT pid FROM pg_stat_activity WHERE application_name = $1',
+      `SELECT pid FROM pg_stat_activity
+        WHERE application_name = $1 AND datname = current_database()`,
       [RAW_OUTPUT_APPLICATION],
     )
     return result.rows.map((row) => row.pid)
@@ -178,44 +183,234 @@ describe('raw-output-connection', () => {
     assert.strictEqual(logged.filter((line) => line.includes('raw_output_disabled')).length, 1)
   })
 
-  test('a store cut at its deadline ends raw output, and a sweep queued before it never dials', async (t) => {
-    const fixture = await fixtureFor(t)
-    const connection = await open(fixture)
+  /** A session that has run `turns` turns, so each may store a record. */
+  async function sessionWithTurns(fixture: Fixture, turns: number) {
+    const batch = await fixture.seedCapture()
+    const { attempt } = await lotSession(fixture, batch, batch.packetA, { state: 'queued' })
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count = $2 WHERE attempt_id = $1', [
+      attempt,
+      turns,
+    ])
+    return attempt
+  }
+
+  function record(attemptId: string, turn: bigint) {
+    return { attemptId, turn, provider: 'claude' as const, state: 'finished' as const, capture }
+  }
+
+  async function storedTurns(fixture: Fixture, attempt: string) {
+    const stored = await fixture.db.pool.query<{ turn: string }>(
+      `SELECT turn_count::text AS turn FROM agent_session_raw_output
+        WHERE attempt_id = $1 ORDER BY turn_count`,
+      [attempt],
+    )
+    return stored.rows.map((row) => Number(row.turn))
+  }
+
+  async function seedExpired(fixture: Fixture, attempt: string, turn: number) {
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_raw_output
+         (attempt_id, turn_count, provider, settled_state, meta, capture, captured_at)
+       VALUES ($1, $2, 'claude', 'finished', '{}', '{}', now() - interval '15 days')`,
+      [attempt, turn],
+    )
+  }
+
+  /** Runs `work` while another transaction holds the table in `mode`. */
+  async function whileLocked(fixture: Fixture, mode: string, work: () => Promise<void>) {
     // Released here, not in a later hook: the fixture's cleanup runs first and waits for its clients.
     const blocker = await fixture.db.pool.connect()
     try {
       await blocker.query('BEGIN')
-      await blocker.query('LOCK TABLE agent_session_raw_output IN ACCESS EXCLUSIVE MODE')
-      const seen = new Set<number>()
-      let watching = true
-      const watch = (async () => {
-        while (watching) {
-          for (const pid of await rawOutputBackends(fixture)) {
-            seen.add(pid)
-          }
-          await sleep(20)
-        }
-      })()
-      const store = retainRawOutput(
-        connection,
-        { attemptId: randomUUID(), turn: 1n, provider: 'claude', state: 'finished', capture },
-        { deadlineMs: 300 },
-      )
-      // Queued behind the store, before the cut.
-      const sweep = sweepRawOutput(connection, new AbortController().signal)
-      assert.strictEqual(await store, 'unavailable')
-      await expect(sweep).rejects.toThrow(RawOutputUnavailable)
-      await sleep(300)
-      watching = false
-      await watch
-      assert.strictEqual(connection.available, false)
-      await expect(connection.connect()).rejects.toThrow(RawOutputUnavailable)
-      // Raw output never had more than its one backend.
-      assert.strictEqual(seen.size, 1)
+      await blocker.query(`LOCK TABLE agent_session_raw_output IN ${mode} MODE`)
+      await work()
     } finally {
       await blocker.query('ROLLBACK').catch(() => undefined)
       blocker.release()
+    }
+  }
+
+  /**
+   * A store behind a held lock that only the app's deadline can end: once the store has set the
+   * server's own timeouts, they are put out of reach.
+   */
+  async function cutStore(connection: RawOutputConnection, row: ReturnType<typeof record>) {
+    const started = performance.now()
+    let lease: pg.PoolClient | undefined
+    const source = {
+      options: connection.options,
+      connect: async () => (lease = await connection.connect()),
+    }
+    const result = await retainRawOutput(source, row, {
+      deadlineMs: 300,
+      between: async (step) => {
+        if (step === 'bound') {
+          await lease!.query(
+            "SELECT set_config('statement_timeout', '60s', true), set_config('lock_timeout', '60s', true)",
+          )
+        }
+      },
+    })
+    // The test server ends the blocker's idle transaction after 10 s, which would free the store too.
+    assert.isBelow(performance.now() - started, 5_000)
+    return result
+  }
+
+  // The lock `backupArchive` takes on every table (operations/archive.service.ts).
+  const BACKUP_LOCK = 'SHARE'
+
+  test("a store behind a backup's lock loses its record, and the next one is stored", async (t) => {
+    const fixture = await fixtureFor(t)
+    const attempt = await sessionWithTurns(fixture, 2)
+    const connection = await open(fixture)
+    const writer = startRawOutputWriter(connection, new AbortController().signal)
+    connection.onLost(() => void writer.close())
+    try {
+      const before = await rawOutputBackends(fixture)
+      const logged = await events(async () => {
+        await whileLocked(fixture, BACKUP_LOCK, async () => {
+          writer.enqueue({ row: record(attempt, 1n), capture: Promise.resolve(capture) })
+          await writer.idle()
+        })
+      })
+      assert.ok(logged.some((line) => line.includes('raw_output_store_failed')))
+      assert.ok(logged.some((line) => line.includes('"sqlstate":"55P03"')))
+      assert.ok(!logged.some((line) => line.includes('raw_output_disabled')))
+      assert.strictEqual(writer.running(), true)
+
+      writer.enqueue({ row: record(attempt, 2n), capture: Promise.resolve(capture) })
+      await writer.idle()
+      assert.deepEqual(await storedTurns(fixture, attempt), [2])
+      assert.deepEqual(await rawOutputBackends(fixture), before)
+    } finally {
+      await writer.close()
       await connection.close()
+    }
+  })
+
+  test("a sweep behind a backup's lock fails its run, and the next scheduled run deletes", async (t) => {
+    const fixture = await fixtureFor(t)
+    const attempt = await sessionWithTurns(fixture, 1)
+    await seedExpired(fixture, attempt, 1)
+    const connection = await open(fixture)
+    const shutdown = new AbortController()
+    let sweep: ReturnType<typeof startRawOutputSweep> | undefined
+    try {
+      const before = await rawOutputBackends(fixture)
+      const logged = await events(async () => {
+        await whileLocked(fixture, BACKUP_LOCK, async () => {
+          sweep = startRawOutputSweep(connection, shutdown.signal, { intervalMs: 500 })
+          // Longer than the sweep's 5 s lock wait, so its first run has failed.
+          await sleep(5_500)
+          assert.deepEqual(await storedTurns(fixture, attempt), [1])
+        })
+        await expect.poll(() => storedTurns(fixture, attempt), { timeout: 10_000 }).toEqual([])
+      })
+      assert.ok(logged.some((line) => line.includes('"sqlstate":"55P03"')))
+      assert.ok(!logged.some((line) => line.includes('raw_output_disabled')))
+      assert.strictEqual(connection.available, true)
+      assert.deepEqual(await rawOutputBackends(fixture), before)
+    } finally {
+      await sweep?.close()
+      await connection.close()
+    }
+  })
+
+  test('a store cut at its deadline gives the connection to the sweep queued behind it', async (t) => {
+    const fixture = await fixtureFor(t)
+    const attempt = await sessionWithTurns(fixture, 1)
+    await seedExpired(fixture, attempt, 1)
+    const connection = await open(fixture)
+    try {
+      const before = await rawOutputBackends(fixture)
+      let sweep: Promise<number> | undefined
+      await whileLocked(fixture, 'ACCESS EXCLUSIVE', async () => {
+        const store = cutStore(connection, record(attempt, 1n))
+        sweep = sweepRawOutput(connection, new AbortController().signal)
+        sweep.catch(() => undefined)
+        assert.strictEqual(await store, 'unavailable')
+      })
+      assert.strictEqual(await sweep, 1)
+      assert.strictEqual(connection.available, true)
+      assert.deepEqual(await rawOutputBackends(fixture), before)
+    } finally {
+      await connection.close()
+    }
+  })
+
+  test('any order of locks, stores and sweeps leaves one usable connection', async (t) => {
+    const fixture = await fixtureFor(t)
+    const seeds = seedsFrom('intake/raw-output-connection', [20261223, 7, 688])
+    const executed = executedTuples('intake/raw-output-connection', 'default')
+    const EVENTS = ['lock', 'unlock', 'store', 'cut store', 'sweep', 'refused store'] as const
+    const STEPS = 12
+    try {
+      for (const seed of seeds) {
+        const { pick } = generator(seed)
+        const attempt = await sessionWithTurns(fixture, STEPS)
+        const connection = await open(fixture)
+        const blocker = await fixture.db.pool.connect()
+        const [backend] = await rawOutputBackends(fixture)
+        const history: string[] = []
+        const expected: number[] = []
+        let locked = false
+        try {
+          for (let step = 1; step <= STEPS; step += 1) {
+            const event = pick(EVENTS)
+            history.push(event)
+            const context = `seed ${seed}: ${history.join(', ')}`
+            if (event === 'lock' && !locked) {
+              await blocker.query('BEGIN')
+              await blocker.query(`LOCK TABLE agent_session_raw_output IN ${BACKUP_LOCK} MODE`)
+              locked = true
+            } else if (event === 'unlock' && locked) {
+              await blocker.query('ROLLBACK')
+              locked = false
+            } else if (event === 'store' || event === 'cut store') {
+              const row = record(attempt, BigInt(step))
+              // Behind the lock, PostgreSQL's lock timeout ends a store and the app ends a cut one.
+              // Unlocked, both get the usual deadline.
+              const result = await (locked && event === 'cut store'
+                ? cutStore(connection, row)
+                : retainRawOutput(connection, row))
+              assert.strictEqual(result, locked ? 'unavailable' : 'stored', context)
+              if (!locked) {
+                expected.push(step)
+              }
+            } else if (event === 'refused store') {
+              // A statement error of another kind, before or after the lock is released.
+              const result = await retainRawOutput(connection, record('not-a-uuid', 1n))
+              assert.strictEqual(result, 'unavailable', context)
+            } else if (event === 'sweep') {
+              const swept = sweepRawOutput(connection, new AbortController().signal, {
+                batchDeadlineMs: locked ? 300 : undefined,
+              })
+              if (locked) {
+                await expect(swept, context).rejects.toThrow()
+              } else {
+                assert.strictEqual(await swept, 0, context)
+              }
+            }
+            const session = await fixture.db.pool.query<{ pid: number; state: string }>(
+              `SELECT pid, state FROM pg_stat_activity
+                WHERE application_name = $1 AND datname = current_database()`,
+              [RAW_OUTPUT_APPLICATION],
+            )
+            assert.strictEqual(connection.available, true, context)
+            // The same backend, holding no transaction or lock once its work has returned.
+            assert.deepEqual(session.rows, [{ pid: backend!, state: 'idle' }], context)
+            assert.deepEqual(await storedTurns(fixture, attempt), expected, context)
+          }
+          executed.add(seed, STEPS)
+        } finally {
+          await blocker.query('ROLLBACK').catch(() => undefined)
+          blocker.release()
+          await connection.close()
+        }
+        await expect.poll(() => rawOutputBackends(fixture)).toEqual([])
+      }
+    } finally {
+      executed.report()
     }
   })
 })

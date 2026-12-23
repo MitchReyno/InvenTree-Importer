@@ -91,7 +91,7 @@ Native PostgreSQL17-compatible `pg_dump` and `pg_restore` must be on PATH. Use o
 Tests use the existing owned PostgreSQL17 container's binaries under the service lease; they do not install another stack.
 
 Provide `INTAKE_OP_DATABASE_URL`, `INTAKE_OP_SCHEDULER_DATABASE_URL`, `INTAKE_OP_GATE_ROOT`, `INTAKE_OP_ARCHIVE` and, for media/restore, `INTAKE_OP_BLOB_ROOT` through trusted private environment injection.
-No defaults, environment-file discovery or credential export is supported. App and scheduler URLs must explicitly identify the same local `intake_*` database with injected credentials; separate scheduler topology is refused.
+No defaults, environment-file discovery or credential export is supported. App and scheduler URLs must explicitly identify the same local database, the packaged `intake` or an `intake_*` one, with injected credentials; separate scheduler topology is refused.
 Never put connection settings on command arguments or commit them. The archive contains a custom database dump, exact retained blobs and a versioned manifest bound to the non-secret external deployment identity; credentials, runtime config files, activation, witnesses and physical claims are excluded.
 
 Before maintenance, stop the owned runner/decoder/GC and web processes, reap every physical child and externally disable apply.

@@ -237,6 +237,12 @@ export function cancelRunningStatement(
   pool: ConnectionOptions,
   target: PoolClient,
   lifetimeMs = CANCEL_SOCKET_LIFETIME_MS,
+  /**
+   * Runs once a sent request's socket has closed. `handled` is false when the server didn't close
+   * it cleanly: the request can then still stop a later statement on the same client. Not called
+   * when this returns false.
+   */
+  onSettled?: (handled: boolean) => void,
 ): boolean {
   const running = (target as PoolClient & { activeQuery?: unknown }).activeQuery
   if (!running) {
@@ -245,12 +251,22 @@ export function cancelRunningStatement(
   const canceller = new Client(pool.options) as unknown as CancellingClient
   // The socket is opened outside the pool, so it gets its own bound. Neither it nor its timer
   // keeps the process up once connected; a connect still pending can delay exit until it settles.
-  const cancelLifetime = clock.after(lifetimeMs, () => canceller.connection.stream.destroy(), {
-    unref: true,
-  })
+  let handled = true
+
+  const abandon = () => {
+    handled = false
+    canceller.connection.stream.destroy()
+  }
+
+  const cancelLifetime = clock.after(lifetimeMs, abandon, { unref: true })
   canceller.connection.stream.unref()
-  canceller.connection.on('end', cancelLifetime)
-  canceller.connection.on('error', () => undefined)
+  canceller.connection.on('end', () => {
+    cancelLifetime()
+    onSettled?.(handled)
+  })
+  canceller.connection.on('error', () => {
+    handled = false
+  })
   canceller.cancel(target, running)
   return true
 }
