@@ -11,8 +11,8 @@ const id = (n: number) => `a0000000-0000-4000-8000-${n.toString().padStart(12, '
 const noteSource = { kind: 'note' as const, note_id: id(1), text_sha256: 'c'.repeat(64) }
 const datasheet = 'https://www.yageo.com/upload/media/product/RC0603.pdf'
 
-const proposalV6: ProcessingProposalDto = {
-  schema_version: 'bench-intake-proposal/6',
+const research: ProcessingProposalDto = {
+  schema_version: 'research/1',
   subject_id: id(2),
   summary: 'A 0603 1k resistor reel from Yageo.',
   sources: [
@@ -29,11 +29,11 @@ const proposalV6: ProcessingProposalDto = {
 
 afterEach(() => setDebugMode(false))
 
-test('a stored /6 proposal shows its web page as a Web page chip marked agent-reported', async () => {
+test('a Research proposal shows its web page as a Web page chip marked agent-reported', async () => {
   const user = userEvent.setup()
   // The fixture is a proposal the Processing read would deliver.
-  validate('ProcessingProposal', proposalV6)
-  render(<ProcessingSources proposal={proposalV6} />)
+  validate('ProcessingProposal', research)
+  render(<ProcessingSources proposal={research} />)
 
   const pages = screen.getByRole('list', { name: 'Web pages the agent reported' })
   const chip = within(pages).getByRole('button', {
@@ -52,19 +52,15 @@ test('a stored /6 proposal shows its web page as a Web page chip marked agent-re
   expect(within(retained).getByText(id(1))).toBeInTheDocument()
 })
 
-test('a page without a title shows its address, and a /5 proposal shows no web page chip', () => {
+test('a page without a title shows its address, and one with no web page shows no chip', () => {
   const untitled: ProcessingProposalDto = {
-    ...proposalV6,
+    ...research,
     sources: [noteSource, { kind: 'web_page', url: datasheet }],
   }
   const { unmount } = render(<ProcessingSources proposal={untitled} />)
   expect(screen.getByRole('button', { name: /Source: Web page/ })).toBeInTheDocument()
   unmount()
 
-  render(
-    <ProcessingSources
-      proposal={{ ...proposalV6, schema_version: 'bench-intake-proposal/5', sources: [noteSource] }}
-    />,
-  )
+  render(<ProcessingSources proposal={{ ...research, sources: [noteSource] }} />)
   expect(screen.queryByRole('list', { name: 'Web pages the agent reported' })).toBeNull()
 })
