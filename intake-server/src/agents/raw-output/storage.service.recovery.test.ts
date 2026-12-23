@@ -85,14 +85,22 @@ describe('raw-output-storage.raw-output-recovery', () => {
     assert.deepEqual(manual.pendingTimers(), [])
   })
 
-  test('nothing more is sent until a cancel request that raced its statement is spent', async (t) => {
+  /** A cut delete that ends by itself while its cancel request is still at the server. */
+  async function cutWithRequestPending(t: TestContext) {
     const manual = onManualClock(t)
     const peer = createServer()
+    const sockets: Socket[] = []
     const requested = new Promise<Socket>((resolve) => {
-      peer.on('connection', (socket) => socket.once('data', () => resolve(socket)))
+      peer.on('connection', (socket) => {
+        sockets.push(socket)
+        socket.once('data', () => resolve(socket))
+      })
     })
     await new Promise<void>((resolve) => peer.listen(0, '127.0.0.1', resolve))
-    testCleanup(t).after(() => new Promise((resolve) => peer.close(resolve)))
+    testCleanup(t).after(async () => {
+      sockets.forEach((socket) => socket.destroy())
+      await new Promise((resolve) => peer.close(resolve))
+    })
 
     let endStatement: (error: Error) => void = () => undefined
     const { client, pool, sent, released } = lent(
@@ -106,14 +114,28 @@ describe('raw-output-storage.raw-output-recovery', () => {
     await settle()
     manual.advance(300)
     const request = await requested
-    // The statement ends by itself, with the cancel request still at the server.
     endStatement(lockTimeout)
     await settle()
+    return { manual, request, sweep, sent, released }
+  }
+
+  test('nothing more is sent until a cancel request that raced its statement is spent', async (t) => {
+    const { request, sweep, sent, released } = await cutWithRequestPending(t)
     assert.ok(!sent.includes('ROLLBACK'))
     request.end()
     await expect(sweep).rejects.toThrow('raw_output_store_deadline')
     assert.strictEqual(sent.at(-1), 'ROLLBACK')
     assert.deepEqual(released, [undefined])
+  })
+
+  test('a connection whose cancel request the server never took is not reused', async (t) => {
+    const { manual, sweep, sent, released } = await cutWithRequestPending(t)
+    // The request's own limit closes its socket, but it may still reach the backend.
+    manual.advance(5_000)
+    await expect(sweep).rejects.toThrow('raw_output_store_deadline')
+    assert.ok(!sent.includes('ROLLBACK'))
+    assert.strictEqual(released.length, 1)
+    assert.ok(released[0] instanceof Error)
   })
 
   test('shutdown ends a recovery in progress', async (t) => {

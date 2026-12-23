@@ -260,7 +260,8 @@ async function boundedClient<T>(
     cancelTimer?.()
     signal?.removeEventListener('abort', cut!)
     // A statement still running on the server is cancelled, not left holding locks.
-    const stopped = broken ? Promise.all([sent, cancelSettled(pool, client)]) : sent
+    const cancelled = broken ? cancelSettled(pool, client) : Promise.resolve(true)
+    const stopped = sent.then(() => cancelled)
     const recoverySignal = confirmClose ? undefined : signal
     const usable =
       !broken || (!socketFailed && (await recoverConnection(client, stopped, recoverySignal)))
@@ -457,13 +458,13 @@ export class RawOutputConnection implements ConnectionSource {
 }
 
 /**
- * Cancels the client's running statement, if any, and resolves once the request is spent. A
- * statement can end by itself as it is cancelled, and the late request would stop the next one.
+ * Cancels the client's running statement, if any, and resolves to whether no request is left that
+ * could stop a later one: a statement can end by itself as it is cancelled.
  */
 function cancelSettled(pool: ConnectionSource, client: PoolClient) {
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     if (!cancelRunningStatement(pool, client, undefined, resolve)) {
-      resolve()
+      resolve(true)
     }
   })
 }
@@ -472,13 +473,13 @@ function cancelSettled(pool: ConnectionSource, client: PoolClient) {
 const RECOVER_WAIT_MS = 10_000
 
 /**
- * Whether a connection whose work failed is usable again: its last statement has `stopped` and
- * a `ROLLBACK` (a no-op outside a transaction) completes, both within the wait and before
- * `signal` aborts.
+ * Whether a connection whose work failed is usable again: `stopped` says its last statement and
+ * any cancel request are over, and a `ROLLBACK` (a no-op outside a transaction) then completes,
+ * all within the wait and before `signal` aborts.
  */
 async function recoverConnection(
   client: PoolClient,
-  stopped: Promise<unknown>,
+  stopped: Promise<boolean>,
   signal: AbortSignal | undefined,
 ) {
   if (signal?.aborted) {
@@ -492,8 +493,7 @@ async function recoverConnection(
     signal?.addEventListener('abort', stop, { once: true })
   })
   try {
-    const ended = await Promise.race([stopped.then(() => true), given])
-    if (!ended) {
+    if (!(await Promise.race([stopped, given]))) {
       return false
     }
     return await Promise.race([
