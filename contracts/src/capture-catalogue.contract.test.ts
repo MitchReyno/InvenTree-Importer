@@ -512,6 +512,7 @@ test('leaving a draft needs the base it was left from, as choosing one does', ()
         parameter_mappings: [],
         drop_parameters: [],
         drop_draft_parameters: [id(51)],
+        base_dropped: draftSpec().parameters,
         ...(base === undefined ? {} : { base: base as never }),
       },
     })
@@ -551,6 +552,7 @@ test('mapping a template across Parts refuses a Part whose parameter uses a draf
         template: mapped(903, 'parameter_template'),
         category_mappings: [mapped(905, 'category_parameter')],
         exclude_parts: exclude,
+        base_parts: [partId, other],
       },
     })
   refusal(() => map([]), 'record_base_missing')

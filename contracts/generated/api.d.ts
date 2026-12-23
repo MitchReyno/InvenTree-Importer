@@ -7710,6 +7710,7 @@ export interface components {
                     /** @constant */
                     kind: "operator";
                 };
+                base?: string | null;
             } | {
                 /** @constant */
                 kind: "confirm_location";
@@ -7896,6 +7897,7 @@ export interface components {
                 /** Format: int64 */
                 pk: string;
             };
+            base_parts?: string[];
         } | {
             /** @constant */
             op: "map_template";
@@ -7916,6 +7918,7 @@ export interface components {
                 pk: string;
             }[];
             exclude_parts: string[];
+            base_parts?: string[];
         } | {
             /** @constant */
             op: "set_category";
@@ -7975,18 +7978,48 @@ export interface components {
                 /** @constant */
                 kind: "category";
             };
+            base_dropped?: {
+                template: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "parameter_template";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "parameter_template";
+                };
+                category_mapping: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "category_parameter";
+                    /** Format: int64 */
+                    pk: string;
+                } | {
+                    draft_id: string;
+                    /** @constant */
+                    kind: "category_parameter";
+                };
+                value: string;
+            }[];
         } | {
             /** @constant */
             op: "set_name";
             value: string;
+            base?: string;
         } | {
             /** @constant */
             op: "set_tags";
             tags: string[];
+            base?: string[];
         } | {
             /** @constant */
             op: "set_description";
             value: string | null;
+            base?: string | null;
         } | {
             /** @constant */
             op: "set_parameter";
@@ -8115,6 +8148,17 @@ export interface components {
                 pk: string;
             };
             sku: string;
+            base?: null | {
+                company: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "company";
+                    /** Format: int64 */
+                    pk: string;
+                };
+                sku: string;
+            };
         };
         RecordChange: {
             /** @constant */

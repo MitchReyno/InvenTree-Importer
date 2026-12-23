@@ -1017,15 +1017,45 @@ describe('Research', () => {
       capture: mapped,
       fillConfirmations: confirmedFill,
     })
-    assert.isTrue(byKey(twice, 'parameter:index:0').operator)
-    assert.isFalse(byKey(twice, 'parameter:index:1').operator)
-    assert.strictEqual(byKey(twice, 'parameter:index:1').shownOnly, 'existing_part')
+    const filled = byKey(twice, 'parameter:template:201')
+    assert.strictEqual(filled.text, '-1.2 V')
+    assert.isTrue(filled.operator)
+    assert.deepEqual(
+      filled.alternatives.map((other) => other.text),
+      ['-1.25 V'],
+    )
+  })
+
+  test('a template given twice shows the reading its Part can take', () => {
+    const reading = (value: string, link: object) => ({
+      name: 'Output voltage',
+      value,
+      template: ref(903),
+      category_mapping: link,
+      sources: [datasheet],
+      confidence: 'high',
+    })
+    const twice = research({
+      category: {
+        choice: 'existing',
+        reference: ref(901),
+        sources: [datasheet],
+        confidence: 'high',
+      },
+      parameters: [reading('-1.2 V', { ...ref(905), pk: '999' }), reading('-1.25 V', ref(905))],
+    })
+    const all = fields({ processing: processing([researchJob(proposal(720, twice))]) })
+    const field = byKey(all, 'parameter:template:201')
+    assert.deepEqual(
+      [field.text, field.shownOnly, field.alternatives.map((other) => other.text)],
+      ['-1.25 V', undefined, ['-1.2 V']],
+    )
   })
 
   test.each([
     { order: 'the mapped reading first', mapped: 0 },
     { order: 'the unmapped reading first', mapped: 1 },
-  ])('a template given twice keys each reading by its index, with $order', ({ mapped }) => {
+  ])('a template given twice is one field in conflict, with $order', ({ mapped }) => {
     const reading = (value: string, mapping: object | null) => ({
       name: 'Output voltage',
       value,
@@ -1045,14 +1075,20 @@ describe('Research', () => {
       parameters: mapped === 0 ? readings : [...readings].reverse(),
     })
     const all = fields({ processing: processing([researchJob(proposal(720, twice))]) })
-    const mappedField = byKey(all, `parameter:index:${mapped}`)
-    const other = byKey(all, `parameter:index:${1 - mapped}`)
-    assert.strictEqual(mappedField.text, '-1.2 V')
-    assert.isUndefined(mappedField.shownOnly)
-    assert.strictEqual(other.text, '-1.25 V')
-    assert.strictEqual(other.shownOnly, 'no_import_target')
-    const keys = all.map((field) => field.key)
-    assert.strictEqual(new Set(keys).size, keys.length, 'keys are unique')
+    const field = byKey(all, 'parameter:template:201')
+    assert.strictEqual(field.text, '-1.2 V')
+    assert.isUndefined(field.shownOnly)
+    // Two different values for one field, so neither is accepted on its own level.
+    assert.isTrue(field.conflict)
+    assert.deepEqual(
+      field.alternatives.map((other) => [other.text, other.confidence, other.origin]),
+      [['-1.25 V', 'high', `${id(720)}#/parameters/${1 - mapped}`]],
+    )
+    // The other reading is the field's alternative, and is not placed a second time.
+    assert.deepEqual(
+      all.filter((item) => item.field === 'parameter' || item.field === 'other'),
+      [field],
+    )
   })
 
   test('aliases and cross-references are shown only', () => {

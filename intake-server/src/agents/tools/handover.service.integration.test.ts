@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, assert, describe, expect, test } from 'vitest'
 import { executedTuples, fullCorpus, runs, testCleanup } from '@invimport/test-kit'
-import type { SessionHistoryDto } from '@invimport/contracts'
+import { READ_LEVEL_HEADER, type SessionHistoryDto } from '@invimport/contracts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import {
@@ -11,7 +11,9 @@ import {
   recordingScheduler,
   scriptedRunner,
 } from '#test/support/continuation.ts'
+import { clientLevel } from '#test/support/client-level.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
+import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import type { SessionDriver } from '#/agents/session/session-runner.service.ts'
@@ -94,9 +96,12 @@ describe('handover.service', () => {
         )
         return runner.claim(attemptId, async (turn) => driver(turn))
       },
-      history: async (jobId: string, attemptId?: string) => {
+      history: async (jobId: string, attemptId?: string, level?: string) => {
         const read = await fixture.http(
           `/batches/${batchId}/processing/${jobId}/history${attemptId ? `?attempt_id=${attemptId}` : ''}`,
+          undefined,
+          undefined,
+          level ? { ...clientLevel, [READ_LEVEL_HEADER]: level } : undefined,
         )
         assert.strictEqual(read.status, 200, JSON.stringify(read.value))
         return read.value as SessionHistoryDto
@@ -134,6 +139,18 @@ describe('handover.service', () => {
       ...(moved_from ? { moved_from } : {}),
       ...(moved_to !== undefined ? { moved_to } : {}),
     }
+  }
+
+  /** A build at read level 8 is sent what its schema takes, which today's read isn't. */
+  async function levelEight(
+    group: Awaited<ReturnType<typeof chatGroup>>,
+    jobId: string,
+    attemptId: string,
+  ) {
+    const current = await group.history(jobId, attemptId)
+    const older = await group.history(jobId, attemptId, '8')
+    assert.isNotEmpty(olderBuildIssues('SessionHistory', current, 8))
+    assert.deepEqual(olderBuildIssues('SessionHistory', older, 8), [])
   }
 
   test('a message to a session its lot is released from stays with it, not delivered', async (t) => {
@@ -188,6 +205,7 @@ describe('handover.service', () => {
       undelivered: 'unconfirmed',
     })
     assert.deepEqual(standing(old, 'Through lot B'), { read: false })
+    await levelEight(group, a.job_id, first)
 
     await group.claim()
     const next = (await group.lot(a.job_id)).attempt_id!
@@ -211,6 +229,7 @@ describe('handover.service', () => {
     for (const read of [await group.history(a.job_id, next), await group.history(a.job_id)]) {
       assert.deepEqual(standing(read, 'Unread'), { read: true, moved_from: first })
     }
+    await levelEight(group, a.job_id, next)
   })
 
   test('a restarted lot’s messages follow a second Start fresh, and end undelivered if the entry is cancelled', async (t) => {

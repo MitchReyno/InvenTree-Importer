@@ -42,6 +42,7 @@ export const CI_COUNTS = {
   'frontend/agents-page': 300,
   'frontend/identity-answer': 10,
   'frontend/refused-actions': 40,
+  'frontend/record-edits': 60,
 } as const satisfies Record<string, number>
 
 export type Harness = keyof typeof CI_COUNTS

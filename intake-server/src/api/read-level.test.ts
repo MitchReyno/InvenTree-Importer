@@ -29,7 +29,7 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('8'), value), value)
+    assert.strictEqual(forReadLevel(at('9'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
@@ -39,10 +39,11 @@ describe('read-level', () => {
       moved_from: _from,
       moved_to: _to,
       lot_briefs: _briefs,
-      ...seven
+      ...eight
     } = read()
-    assert.deepEqual(forReadLevel(at('7'), read()) as unknown, seven)
-    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = seven
+    assert.deepEqual(forReadLevel(at('8'), read()) as unknown, eight)
+    assert.deepEqual(forReadLevel(at('7'), read()) as unknown, eight)
+    const { batch_archived: _archived, waiting_truncated: _truncated, ...six } = eight
     assert.deepEqual(forReadLevel(at('6'), read()) as unknown, six)
     const five = { ...six, removed: [{ id: 'file' }], origin: { confidence: 'high' } }
     assert.deepEqual(forReadLevel(at('5'), read()) as unknown, five)
@@ -100,6 +101,23 @@ describe('read-level', () => {
       ],
       values: [{}, {}, { source_kind: 'distributor_page' }, { kind: 'datasheet' }],
     })
+  })
+
+  test('a record edit’s base is taken out only where an older level doesn’t know it', () => {
+    const confirms = [
+      { kind: 'record', operation: { op: 'set_name', value: 'New', base: 'Old' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New', base: null } },
+      { kind: 'record', operation: { op: 'set_mpn', mpn: 'New', base: null } },
+      // A stock edit has always carried its base, and its schema requires it.
+      { kind: 'lot', stock: { set: { packaging: 'Reel' }, base: { packaging: null } } },
+    ]
+    assert.deepEqual(forReadLevel(at('8'), confirms), confirms)
+    assert.deepEqual(forReadLevel(at('7'), confirms) as unknown, [
+      { kind: 'record', operation: { op: 'set_name', value: 'New' } },
+      { kind: 'record', operation: { op: 'set_description', value: 'New' } },
+      confirms[2],
+      confirms[3],
+    ])
   })
 
   test('a missing or unreadable level is a build from before levels', () => {
