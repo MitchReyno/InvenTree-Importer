@@ -133,6 +133,26 @@ describe('session lead input manifest', () => {
     )
   })
 
+  test('the thousandth note fits and one more is refused for its size', () => {
+    const created = captureSnapshot({ notes: [captureNote({ text: 'a' })] })
+    // One `note` edit each, raising the batch and publishing an event.
+    const noted = (total: number) =>
+      nextCapture(created, { events: total - 1, batch: total - 1 }, (read) => ({
+        ...read,
+        notes: [
+          ...read.notes,
+          ...Array.from({ length: total - 1 }, (_, index) =>
+            captureNote({ id: testId('4', index + 1), text: 'a' }),
+          ),
+        ],
+      }))
+    const seal = (capture: ReturnType<typeof noted>) =>
+      sessionLeadInputManifest(capture, batchMedia(capture.id), SYNTHETIC)
+
+    assert.lengthOf(seal(noted(1000)).notes, 1000)
+    assert.throws(() => seal(noted(1001)), /^processing_input_capacity$/)
+  })
+
   test('media scoped to a lot is refused before anything is sealed', () => {
     const capture = manualInputFixture()
     const manifest = canonicalMedia({

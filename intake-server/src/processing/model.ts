@@ -197,7 +197,8 @@ export function unseal(bytes: Buffer, digest: Buffer, maxBytes?: number): unknow
 
 const MAX_PROCESSING_HUMAN_NOTES = 1000
 
-function requireNoteCapacity(notes: readonly unknown[]) {
+/** An input takes this many notes; more would fail its contract. */
+export function requireNoteCapacity(notes: readonly unknown[]) {
   if (notes.length > MAX_PROCESSING_HUMAN_NOTES) {
     fail('processing_input_capacity', 422)
   }

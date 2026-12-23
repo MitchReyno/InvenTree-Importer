@@ -15,6 +15,7 @@ import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import {
   fail,
   requireMediaRoom,
+  requireNoteCapacity,
   sessionCaptureFields,
   unseal,
   type RetainedMediaDescriptor,
@@ -232,6 +233,8 @@ export function sessionLeadInputManifest(
       created_at: note.created_at,
       text: note.text,
     }))
+  const notes = [...snapshot.notes, ...automationIntentNotes(snapshot), ...mediaNotes]
+  requireNoteCapacity(notes)
   const policy = sessionProfiles[profile.id as SessionProfileId]
   const manifest = {
     schema_version: 'bench-intake-input/6',
@@ -243,7 +246,7 @@ export function sessionLeadInputManifest(
     subject: null,
     linked_part: null,
     defaults: snapshot.defaults,
-    notes: [...snapshot.notes, ...automationIntentNotes(snapshot), ...mediaNotes],
+    notes,
     observations: snapshot.observations.flatMap((observation) => {
       if (observation.model !== 'part' && observation.model !== 'location') {
         return []
