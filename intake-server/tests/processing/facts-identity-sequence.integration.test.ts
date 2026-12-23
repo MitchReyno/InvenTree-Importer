@@ -87,6 +87,9 @@ const event = fc.oneof(
       kind: fc.constant('noted' as const),
       lot: fc.nat(1),
       corrected: fc.constantFrom('no', 'count', 'reading'),
+      /** Whether that correction lands before the note is merged. */
+      early: fc.boolean(),
+      names: fc.subarray(['1N914', '1N4448'], { minLength: 1 }),
     }),
     weight: 3,
   },
@@ -183,6 +186,24 @@ async function currentResearch(batch: Batch, observationId: string) {
     [batch.batchId, observationId],
   )
   return rows.rows
+}
+
+/** The names Research's notes could give that Match last searched the lot with, and where it was. */
+async function searchedNow(batch: Batch, lotId: string) {
+  const rows = await batch.fixture.db.pool.query<{
+    revision: string
+    generation: string
+    names: string[]
+  }>(
+    `SELECT m.identity_revision::text AS revision, m.search_generation::text AS generation,
+       ARRAY(SELECT k->>'mpn' FROM jsonb_array_elements(
+         convert_from(s.request_bytes,'UTF8')::jsonb->'keys') k WHERE k->>'kind'='mpn') AS names
+     FROM processing_match m
+     JOIN processing_match_search s ON s.lot_id=m.lot_id AND s.generation=m.search_generation
+     WHERE m.lot_id=$1`,
+    [lotId],
+  )
+  return rows.rows[0]
 }
 
 /** A correction stales each of these outputs and tells its session so. */
@@ -607,9 +628,11 @@ async function run(batch: Batch, reader: MatchReader, events: Event[], trace: st
         }
         const { manifest } = await inputOf(fixture, research.attempt_id)
         const output = researchOutput(lot.id, manifest, {
-          match_notes: [
-            { kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value: '1N914' } },
-          ],
+          match_notes: step.names.map((value) => ({
+            kind: 'alias',
+            text: 'Cross-reference',
+            key: { kind: 'mpn', value },
+          })),
         })
         const cited = {
           kind: 'evidence_observation',
@@ -617,6 +640,7 @@ async function run(batch: Batch, reader: MatchReader, events: Event[], trace: st
           revision: observation.revision,
         }
         const { fields, sources } = output.relies_on
+        const before = await searchedNow(batch, lot.id)
         const published = await result(
           session.propose(await running(fixture, research.attempt_id), {
             proposal: { ...output, relies_on: { fields, sources: [...sources, cited] } },
@@ -624,9 +648,27 @@ async function run(batch: Batch, reader: MatchReader, events: Event[], trace: st
         )
         trace.push(`  ${published.ok ? `published ${published.id}` : published.error}`)
         if (published.ok) {
+          if (step.early && step.corrected !== 'no') {
+            await correct(step.lot, step.corrected)
+          }
           const merged = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
           trace.push(`  ${merged.join()} ${(await settleMatch(fixture, reader)).join()}`)
-          if (step.corrected !== 'no') {
+          const after = await searchedNow(batch, lot.id)
+          const known = step.names.every((name) => before.names.includes(name))
+          saw(`noted ${known ? 'known' : 'new'} names: ${merged.join() || 'nothing recorded'}`)
+          if (known) {
+            assert.deepEqual([merged, after], [[], before], 'known names moved Match')
+          }
+          if (merged.includes('merged')) {
+            assert.includeMembers(after.names, step.names, 'a new name was not searched')
+          }
+          if (after.revision === before.revision) {
+            assert.includeMembers(after.names, before.names, 'a name left the lot')
+          }
+          if (step.corrected === 'count') {
+            assert.notInclude(merged, 'superseded', 'a count correction dropped a new name')
+          }
+          if (!step.early && step.corrected !== 'no') {
             await correct(step.lot, step.corrected)
           }
         }
@@ -673,7 +715,9 @@ describe('facts-identity-sequence', () => {
           const { reader } = await fakeMatchReader(t, batch.fixture)
           const trace: string[] = []
           try {
-            await run(batch, reader, events, trace)
+            // Every run publishes facts once: with few runs, the events alone may never manage it.
+            const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
+            await run(batch, reader, [opening, ...events], trace)
           } catch (error) {
             throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
           }

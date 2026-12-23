@@ -31,7 +31,8 @@ The `latest_on_job` field describes selected attempt identity, not evidence fres
 History is paginated by queue time and attempt ID. The browser displays lifecycle and metadata; accepted suggestions and questions remain in the owning batch view.
 Raw provider streams, stderr and credentials are not published, and only the bounded, redacted [raw output record](diagnostics.md#raw-output-records) keeps any of the streams.
 A failed turn's diagnostic keeps only the provider's structured error: its kind (Claude's assistant `error`, or Codex's `codexErrorInfo` kind) and Claude's result `subtype`, each checked against a fixed list in `failures/failure-model.ts`, and an HTTP status (Claude's result `api_error_status`, or the status inside Codex's `codexErrorInfo`), checked against the 100–599 range.
-A VM tool worker passes it to its supervisor and the guest sends it with its failure frame; each receiver checks it again (see [a VM turn's end](diagnostics.md#a-vm-turns-end)).
+A refused Codex tool is named only from fixed lists too.
+A VM tool worker passes either to its supervisor and the guest sends it with its failure frame; each receiver checks it again (see [a VM turn's end](diagnostics.md#a-vm-turns-end)).
 
 ## Provider boundary
 
@@ -58,9 +59,9 @@ A per-actor PostgreSQL advisory lock prevents duplicate native supervisors.
 Streams have bounded frames, total output, stderr, runtime and process-group reap deadlines. Cancellation, supersession and shutdown abort the active adapter.
 The child group is terminated, escalated when needed and confirmed absent before the session's slot is released. An unconfirmed reap keeps the slot held (see [held capacity](#held-capacity-at-startup)).
 
-## Resumable sessions (`native-agent/2`, `synthetic-session/1`)
+## Resumable sessions
 
-The host stage profile `native-agent/3` follows these rules too.
+Every profile follows these rules.
 Check [session admission](session/README.md) before changing adapters and [tool rules](tools/README.md) for inbox and output changes. Read [stage contracts](stages.md) before changing lot groups, briefs or typed proposals. Bind each turn to its sealed selection.
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 

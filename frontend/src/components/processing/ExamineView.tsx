@@ -1,7 +1,9 @@
 import { useRef, useState, useSyncExternalStore } from 'react'
 import styled from 'styled-components'
 import type {
+  BatchRecordDto,
   CaptureSnapshotDto,
+  FieldQuestionDto,
   MediaSnapshotDto,
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
@@ -27,6 +29,8 @@ import {
 import { RegionStage } from '#/components/review/RegionStage'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { ProcessingSources } from './ProcessingSources'
+import type { Save } from '#/components/review/records/draft'
+import { useSentLots } from '#/records/sent-answers'
 import { LotFields } from './LotFields'
 import { ReadingMark } from '#/components/operator/ReadingMark'
 import type { CaptureEdit } from '#/capture/types'
@@ -109,6 +113,8 @@ export function ExamineView({
   onDirtyChange,
   locked = false,
   requestStore,
+  records,
+  questions,
 }: {
   batch: CaptureSnapshotDto
   lead: Job | undefined
@@ -128,11 +134,16 @@ export function ExamineView({
   locked?: boolean
   /** Outlives Processing's reload on each capture revision, so a retry keeps its key. */
   requestStore?: SharperRequestStore
+  /** The batch's records, which say how each lot uses its values. */
+  records?: readonly BatchRecordDto[]
+  /** The lots' open field questions. */
+  questions?: readonly FieldQuestionDto[]
 }) {
   const [lens, setLens] = useState<'photo' | 'lot'>('photo')
   const [allLots, setAllLots] = useState(false)
+  const sentLots = useSentLots(batch.id)
   const known = knownSources(batch)
-  const mediaKinds = mediaKindsOf(media?.evidence ?? [])
+  const mediaKinds = mediaKindsOf(media ?? { evidence: [] })
   const [editing, setEditing] = useState<string | null>(null)
   const [adjusting, setAdjusting] = useState<string | null>(null)
   // One correction at a time: saving reloads Processing, which would drop any other draft.
@@ -141,6 +152,9 @@ export function ExamineView({
   const anyDirty = drafts.dirty
 
   const lockedFor = (editor: string) => locked || drafts.hasOtherSources(editor)
+
+  const saveAnswer: Save = async (change, fieldBasis, after, replan) =>
+    (await edit?.(change, after, fieldBasis, replan)) ?? true
 
   // Requests are kept per evidence version with their key and wording until confirmed, so a retry
   // resends exactly the same request, even after the photo's name arrives or Processing reloads.
@@ -173,7 +187,7 @@ export function ExamineView({
   const photos = [...new Set(observations.map((item) => item.evidence_version_id))]
   const names = photoNames(media)
   // A lot that has lost its observations keeps its records, now stale, until it is retired.
-  const examined = new Set(
+  const examinedLots = new Set(
     (lead?.proposals ?? []).flatMap((proposal) =>
       examineRecords([proposal], proposal.value.subject_id, new Map()).length
         ? [proposal.value.subject_id]
@@ -182,7 +196,11 @@ export function ExamineView({
   )
   const formed = batch.lots.filter(
     (lot) =>
-      !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examined.has(lot.id)),
+      !lot.retired && ((lot.evidence_observation_ids?.length ?? 0) > 0 || examinedLots.has(lot.id)),
+  )
+  // A sent answer may be refused and reopen, so its lot shows wherever it comes in the list.
+  const shownLots = formed.filter(
+    (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
   if (!observations.length && !formed.length) {
@@ -403,12 +421,12 @@ export function ExamineView({
             Open the map
           </Button>
         </FormedHead>
-        {formed.slice(0, allLots ? undefined : LOTS_SHOWN).map((lot) => {
-          const records = examineRecords(lead?.proposals ?? [], lot.id, mediaKinds)
+        {shownLots.map((lot) => {
+          const examined = examineRecords(lead?.proposals ?? [], lot.id, mediaKinds)
           // The field list stands for every record of its kind: older ones are superseded, and
           // the session history keeps them. A kind it doesn't show keeps its summary line.
           const shown = new Set<string>(
-            records.map((record) =>
+            examined.map((record) =>
               record.kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1',
             ),
           )
@@ -463,14 +481,27 @@ export function ExamineView({
                   </li>
                 ))}
               </List>
-              <LotFields known={known} records={records} />
+              <LotFields
+                known={known}
+                records={examined}
+                review={{
+                  batch,
+                  lotId: lot.id,
+                  records,
+                  questions,
+                  save: saveAnswer,
+                  // One draft at a time, as saving any of them reloads Processing.
+                  lockedFor: (source) => !edit || lockedFor(`answer:${lot.id}:${source}`),
+                  reportFor: (source) => dirtyEditor(`answer:${lot.id}:${source}`),
+                }}
+              />
               {candidates.map((proposal) => (
                 <Candidate key={proposal.id}>
                   <span>
                     <strong>Candidate:</strong> {proposal.value.summary}{' '}
                     {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
                     {proposal.currentness?.state === 'provisional' && (
-                      <Pill tone="neutral">Provisional</Pill>
+                      <Pill tone="neutral">Question open</Pill>
                     )}
                   </span>
                   <ProcessingSources proposal={proposal.value} />
@@ -479,9 +510,9 @@ export function ExamineView({
             </LotBlock>
           )
         })}
-        {formed.length > LOTS_SHOWN && !allLots && (
+        {shownLots.length < formed.length && (
           <Button size="sm" variant="ghost" onClick={() => setAllLots(true)}>
-            Show {plural(formed.length - LOTS_SHOWN, 'more lot')}
+            Show {plural(formed.length - shownLots.length, 'more lot')}
           </Button>
         )}
       </Card>

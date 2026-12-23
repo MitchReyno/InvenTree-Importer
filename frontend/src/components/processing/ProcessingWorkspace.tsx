@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { color, radius, ring, size, space } from '#/theme/generated/tokens'
 import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
+import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -169,6 +170,12 @@ type PinnedQuestion = {
   captureRevision: string
 }
 
+/** A refused or unconfirmed command, and the drawer session it was sent from, if any. */
+type CommandRefusal = {
+  message: string
+  drawer: { jobId: string; attemptId: string | null } | null
+}
+
 export function ProcessingWorkspace({
   batch,
   client,
@@ -192,7 +199,7 @@ export function ProcessingWorkspace({
   edit,
   displayOnly = false,
 }: Props) {
-  const { agents, media } = useApiClients()
+  const { agents, media, records } = useApiClients()
   // Match questions are the app's own, read and answered by the Match page, not by these forms.
   const questionId = view === 'match' ? undefined : routeQuestionId
   // Without Batch's store, as in a standalone mount, this mount keeps its own.
@@ -223,13 +230,16 @@ export function ProcessingWorkspace({
     jobId: sessionId ?? restored?.jobId ?? null,
     attemptId: restored?.attemptId ?? null,
   })
+  const [refusal, setRefusal] = useState<CommandRefusal | null>(null)
   if (drawer.route !== route) {
     setDrawer({ route, jobId: sessionId, attemptId: null })
+    setRefusal((held) => refusalAfterLeaving(held, drawer.jobId))
   }
   const sessionJobId = drawer.route === route ? drawer.jobId : sessionId
 
   function setSessionJobId(jobId: string | null, attemptId: string | null = null) {
     setDrawer({ route, jobId, attemptId })
+    setRefusal((held) => refusalAfterLeaving(held, sessionJobId))
   }
 
   // Every mount clears the store once its state has read it, matching route or not. Unmounting
@@ -269,6 +279,12 @@ export function ProcessingWorkspace({
     client,
     batch.id,
     view === 'examine' && snapshot?.pipeline === 'match',
+  )
+  // Examine's values show how their lots use them, as Review does, from the same records.
+  const lotRecords = useBatchRecords(
+    view === 'examine' && snapshot?.pipeline === 'match' ? records : undefined,
+    batch.id,
+    batch.revision,
   )
   // The batch's own session list: one row per session with its earlier attempts, a page at a time.
   const batchSessions = useSessionList(agents?.sessions ?? NO_SESSIONS, {
@@ -321,6 +337,10 @@ export function ProcessingWorkspace({
   // and Resume send no revision, so they wait for a read started after the last live hint.
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
+  // A message carries no revision either, on the session page and in the drawer alike.
+  const messageUnavailable = batch.archived
+    ? 'Resume the batch to send messages.'
+    : revisionlessReason
   const pause =
     agents?.pause && snapshot
       ? {
@@ -358,7 +378,6 @@ export function ProcessingWorkspace({
   const waitingForRead = displayOnly || !fresh.verified
   const [pinned, setPinned] = useState<PinnedQuestion | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   // A confirmed command whose read failed, until a newer read than the one shown lands.
   const [ownSavedStatus] = useState(createSavedStatus)
   const savedStatus = batchSavedStatus ?? ownSavedStatus
@@ -435,13 +454,24 @@ export function ProcessingWorkspace({
     })
   }
 
-  /** `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words. */
-  async function perform(work: () => Promise<unknown>, { startFresh = false } = {}) {
+  /**
+   * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
+   * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   */
+  async function perform(
+    work: () => Promise<unknown>,
+    { startFresh = false, fromDrawer = false } = {},
+  ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
     }
+    const sentFrom =
+      fromDrawer && sessionJobId ? { jobId: sessionJobId, attemptId: drawer.attemptId } : null
+
+    const refuse = (message: string) => setRefusal({ message, drawer: sentFrom })
+
     setBusy(true)
-    setError('')
+    setRefusal(null)
     let commandFailed = false
     let refusedAnswer: IntakeRequestError | null = null
     let refusedFresh: string | undefined
@@ -453,7 +483,7 @@ export function ProcessingWorkspace({
       refusedAnswer = confirmedAnswerRefusal(failure)
       refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
       if (!refusedAnswer) {
-        setError(commandFailureMessage(failure, refusedFresh))
+        refuse(commandFailureMessage(failure, refusedFresh))
       }
     }
 
@@ -465,7 +495,7 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        setError(unreadAfterFailureMessage(refusedAnswer !== null, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer !== null, refusedFresh))
       }
     } finally {
       setBusy(false)
@@ -492,8 +522,9 @@ export function ProcessingWorkspace({
       const question = allQuestions.find((candidate) => candidate.id === id)
       // The focus target is chosen now, from the questions this surface showed open.
       const next = fromDrawer ? null : nextFocusAfter(id)
+
       // Each answer form reports itself clean once its own save is confirmed.
-      await perform(async () => {
+      const save = async () => {
         const receipt = await client.answer(batch.id, id, input, key)
         // Confirmed: the line shows it saved through a failed read or a remount.
         answerOutcomes.record(
@@ -506,7 +537,9 @@ export function ProcessingWorkspace({
           next,
           sentFrom,
         )
-      })
+      }
+
+      await perform(save, { fromDrawer })
       // The reload remounts Processing; an open drawer comes back, focused as it would have been.
       if (sessionJobId === null) {
         drawerRestore?.disarm()
@@ -580,7 +613,7 @@ export function ProcessingWorkspace({
    * refusal says why; either way the reads carrying eligibility are read again, since settings
    * saved in another tab reach this one only then.
    */
-  function restart(job: ProcessingSnapshotDto['jobs'][number]) {
+  function restart(job: ProcessingSnapshotDto['jobs'][number], { fromDrawer = false } = {}) {
     if (!client.replaceSession) {
       return
     }
@@ -598,7 +631,7 @@ export function ProcessingWorkspace({
           },
           crypto.randomUUID(),
         ),
-      { startFresh: true },
+      { startFresh: true, fromDrawer },
     )
       .catch(() => {})
       .finally(() => {
@@ -1066,8 +1099,7 @@ export function ProcessingWorkspace({
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
-      // A message carries no revision, so it waits for a read started after the last live hint.
-      sendUnavailable={batch.archived ? 'Resume the batch to send messages.' : revisionlessReason}
+      sendUnavailable={messageUnavailable}
       startFresh={() => {
         if (pageJob) {
           restart(pageJob)
@@ -1104,6 +1136,20 @@ export function ProcessingWorkspace({
     namedQuestion !== undefined &&
     isAnswered(namedQuestion, confirmedAnswer) &&
     jobs.some((job) => job.id === namedQuestion.job_id)
+
+  // The page behind an open drawer is hidden, so a drawer command's refusal shows in the drawer;
+  // once its session leaves the drawer, the page says it.
+  const refusedInDrawer =
+    !sessionPage &&
+    sessionJob !== undefined &&
+    client.history !== undefined &&
+    client.chat !== undefined &&
+    refusedFrom(refusal, sessionJob.id, drawer.attemptId)
+  const refusalAlert = refusal && (
+    <div role="alert">
+      <Banner tone="bad">{refusal.message}</Banner>
+    </div>
+  )
 
   const activityRead = useBatchActivity(client.batchActivity, batch.id)
   // Without a session read the batch has no session activity to show.
@@ -1263,11 +1309,8 @@ export function ProcessingWorkspace({
           </Banner>
         </div>
       )}
-      {error && (
-        <div role="alert">
-          <Banner tone="bad">{error}</Banner>
-        </div>
-      )}
+      {/* TODO(#1297): these banners are hidden behind an open drawer. */}
+      {!refusedInDrawer && refusalAlert}
       {/* The session page reads its own history, so it shows even before Processing is read. */}
       {sessionPage}
       {!sessionPage && (
@@ -1484,6 +1527,8 @@ export function ProcessingWorkspace({
                               askSharper={askSharper}
                               askSharperReason={revisionlessReason}
                               requestStore={sharperRequests}
+                              records={lotRecords.data?.records}
+                              questions={fieldQuestions}
                               onDirtyChange={drafts.forSource('correction')}
                             />
                           )}
@@ -1495,6 +1540,7 @@ export function ProcessingWorkspace({
                 {sessionJob && client.history && client.chat && (
                   <Dialog
                     placement="side"
+                    notice={refusedInDrawer && refusalAlert}
                     // A drawer restored after a remount had no opener; its session row takes focus back.
                     returnFocus={() =>
                       document.querySelector<HTMLElement>(`[data-session-job="${sessionJob.id}"]`)
@@ -1589,11 +1635,12 @@ export function ProcessingWorkspace({
                         rawOutput: client.rawOutput,
                         rawOutputTurn: client.rawOutputTurn,
                       }}
-                      startFresh={() => restart(sessionJob)}
+                      startFresh={() => restart(sessionJob, { fromDrawer: true })}
                       freshDisabled={runnerDisabled || !client.replaceSession}
                       freshReason={freshUnavailable(sessionJob)}
                       attemptId={drawerAttempt}
                       live={liveSessionJob !== undefined}
+                      sendUnavailable={messageUnavailable}
                     />
                   </Dialog>
                 )}
@@ -1624,6 +1671,20 @@ function clearSessionLink(jobId?: string) {
   if (linked !== null && (jobId === undefined || linked === jobId)) {
     location.replace(hash)
   }
+}
+
+/** Whether the refused command was sent from the drawer showing this session. */
+function refusedFrom(refusal: CommandRefusal | null, jobId: string, attemptId: string | null) {
+  if (!refusal?.drawer || refusal.drawer.jobId !== jobId) {
+    return false
+  }
+  // A lot still waiting for its first session had no attempt to name.
+  return refusal.drawer.attemptId === null || refusal.drawer.attemptId === attemptId
+}
+
+/** What stays said once the drawer leaves a session: all but the refusal that drawer showed. */
+function refusalAfterLeaving(refusal: CommandRefusal | null, jobId: string | null) {
+  return refusal?.drawer && refusal.drawer.jobId === jobId ? null : refusal
 }
 
 const NO_RETIRED_LOTS: ReadonlySet<string> = new Set()

@@ -1,7 +1,6 @@
 import { requestCleanup } from './credentials/credential-cleanup.service.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { InvalidAgentPage } from './agent-page.service.ts'
-import { forReadLevel } from '#/api/read-level.ts'
 import { readSessionFailure } from './failures/failures.service.ts'
 import { readRawOutputList, readRawOutputTurn } from './raw-output/reads.service.ts'
 import type { FastifyInstance } from 'fastify'
@@ -127,7 +126,7 @@ export function registerAgents(
     scope.get(
       '/api/v1/agents/models',
       { schema: { response: { 200: schemas.AgentModelCatalog } } },
-      async (request) => forReadLevel(request.headers, await readModelCatalog(pool, config)),
+      () => readModelCatalog(pool, config),
     )
     scope.post<{ Body: AgentModelCatalogRefreshDto }>(
       '/api/v1/agents/models/refresh',
@@ -177,7 +176,7 @@ export function registerAgents(
           response: { 200: schemas.SessionFailure },
         },
       },
-      (request) => {
+      async (request) => {
         if (
           ![request.params.attemptId, request.params.failureId].every((value) =>
             new RegExp(Id.pattern!).test(value),
@@ -224,11 +223,7 @@ export function registerAgents(
     scope.get<{ Querystring: Record<string, unknown> }>(
       '/api/v1/agent-sessions',
       { schema: { response: { 200: schemas.AgentSessionList } } },
-      async (request) =>
-        forReadLevel(
-          request.headers,
-          await listAgentSessions(pool, config, sessionQuery(request.query)),
-        ),
+      (request) => listAgentSessions(pool, config, sessionQuery(request.query)),
     )
   })
 }

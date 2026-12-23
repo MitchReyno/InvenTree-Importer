@@ -13,6 +13,12 @@ import type { RawOutputCutoff } from '#/agents/raw-output/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import {
+  codexRequestRefused,
+  requireCodexItem,
+  requireOnlyAppServer,
+  type CodexToolPolicy,
+} from './codex-items.ts'
+import {
   deliveryFailureHandler,
   SessionResumeUnavailable,
   TurnEnding,
@@ -442,6 +448,11 @@ export async function runCodexSession(
     recorder && { tap: recorder, providerIsChild: true },
   )
   const failDelivery = deliveryFailureHandler(ending, child, () => local.abort())
+  const policy: CodexToolPolicy = {
+    server: SESSION_MCP_SERVER,
+    tools: turn.tools,
+    guestTools: host.guestTools,
+  }
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
   const notifications: Record<string, unknown>[] = []
@@ -474,10 +485,10 @@ export async function runCodexSession(
   const route = (value: unknown) => {
     const message = record(value)
     if ('method' in message && 'id' in message) {
-      throw new NativeSessionError('agent_tool_refused')
+      throw codexRequestRefused(message.method)
     }
     if (message.method === 'item/started' || message.method === 'item/completed') {
-      requireAppItem(record(record(message.params).item), turn.tools, host.guestTools)
+      requireCodexItem(record(record(message.params).item), policy)
     }
     if ('id' in message) {
       const resolve = pending.get(Number(message.id))
@@ -579,19 +590,8 @@ export async function runCodexSession(
     }
     const effective = record((await request('config/read', { includeLayers: false, cwd })).config)
     requireCodexSessionConfig(effective, host.guestTools)
-    const servers = Object.keys(record(effective.mcp_servers ?? {}))
-    const status = await request('mcpServerStatus/list', {})
-    const listed = Array.isArray(status.data) ? status.data.map(record) : []
-    const intake = listed.find((server) => server.name === SESSION_MCP_SERVER)
-    const tools = Object.keys(record(intake?.tools ?? {})).sort()
-    if (
-      servers.length !== 1 ||
-      servers[0] !== SESSION_MCP_SERVER ||
-      listed.length !== 1 ||
-      JSON.stringify(tools) !== JSON.stringify([...turn.tools].sort())
-    ) {
-      throw new NativeSessionError('agent_tool_refused')
-    }
+    const servers = record(effective.mcp_servers ?? {})
+    requireOnlyAppServer(servers, await request('mcpServerStatus/list', {}), policy)
     if (turn.resume && threadId !== turn.resume) {
       throw new SessionResumeUnavailable()
     }
@@ -694,40 +694,6 @@ export async function runCodexSession(
   })
   if (!ended.ok) {
     throw ended.error
-  }
-}
-
-/** Item types an app-tools session can produce; anything else, such as a command, is refused. */
-const SESSION_ITEM_TYPES = new Set([
-  'userMessage',
-  'agentMessage',
-  'reasoning',
-  'contextCompaction',
-])
-
-function requireAppItem(
-  item: Record<string, unknown>,
-  tools: readonly string[],
-  guestTools = false,
-) {
-  if (
-    guestTools &&
-    ['commandExecution', 'fileChange', 'imageView', 'webSearch'].includes(String(item.type))
-  ) {
-    return
-  }
-  if (SESSION_ITEM_TYPES.has(String(item.type))) {
-    return
-  }
-  const appCall =
-    item.type === 'mcpToolCall' &&
-    item.server === SESSION_MCP_SERVER &&
-    typeof item.tool === 'string' &&
-    tools.includes(item.tool)
-  if (!appCall) {
-    // TODO(#1199): the failure doesn't record which item type was refused.
-    // TODO(#1237): Codex's own empty resource listings (server `codex`) end the turn here too.
-    throw new NativeSessionError('agent_tool_refused')
   }
 }
 

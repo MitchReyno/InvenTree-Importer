@@ -89,9 +89,41 @@ describe('parameterMatrix', () => {
       recordKey: 'parameter:b:2',
       missing: false,
       added: false,
+      outcome: { used: 'accepted', reasons: undefined },
     })
     // A template only an accepted value uses still gets its column.
     expect(group.templates).toContainEqual({ pk: '3', label: 'Power rating' })
+  })
+
+  it('names an unconfirmed value’s template from its proposal, as the batch has no record of it', () => {
+    const unconfirmed = record({
+      key: 'parameter:b:4',
+      type: 'parameter',
+      target: { kind: 'parameter', part_subject_id: 'b', template_pk: '4' },
+      fields: [
+        {
+          name: 'value',
+          value: 'SOD-123',
+          origin: {
+            kind: 'step',
+            step: 'research',
+            proposal_id: 'p',
+            used: 'provisional',
+            reasons: ['medium'],
+          },
+        },
+      ],
+    } as never)
+    const part = record({
+      key: 'part:b',
+      type: 'part',
+      target: { kind: 'part', part_subject_id: 'b' },
+      proposed_values: [{ field: 'parameter', template_pk: '4', label: 'Package' }],
+    } as never)
+    const [group] = parameterMatrix(batch, [part, ...records, unconfirmed])
+    expect(group.templates).toContainEqual({ pk: '4', label: 'Package' })
+    const row = group.rows.find((item) => item.partId === 'b')!
+    expect(row.cells['4'].outcome).toEqual({ used: 'provisional', reasons: ['medium'] })
   })
 
   it('lays each category out as Parts by templates, marking missing and added values', () => {

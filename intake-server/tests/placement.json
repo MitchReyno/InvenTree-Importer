@@ -30,6 +30,12 @@
     "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor, install/restore and decode summary from tests/support/host-decoder.ts, plus the process-group helpers; the src media modules only carry decodes through it"
   },
   {
+    "file": "tests/operations/dead-state-migration.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/migrations/0088_drop_dead_state.sql",
+    "why": "every case applies migration 0088 and asserts what it drops, narrows, keeps or refuses"
+  },
+  {
     "file": "tests/operations/migrate.integration.test.ts",
     "reason": "outside-src",
     "subject": "intake-server/tests/support/stale-allocations.ts",
@@ -373,6 +379,12 @@
     "reason": "outside-src",
     "subject": "intake-server/tests/fixtures/inventree-1.5.0-fake.ts",
     "why": "cases send requests to the InvenTree 1.5.0 fake and assert its replies equal the recorded ones; the last two check the migration 0070 constraint and that manualFixture provisions the fake"
+  },
+  {
+    "file": "tests/inventory/inventree-1.5.0-fifth-fake.integration.test.ts",
+    "reason": "outside-src",
+    "subject": "intake-server/tests/fixtures/inventree-1.5.0-fifth-fake.ts",
+    "why": "cases replay the recorded /5 requests against the fake's /5 behaviour, check its 501 refusals and faults, and the last checks that manualFixture provisions it; src modules only build requests"
   },
   {
     "file": "tests/inventory/inventree-1.5.0-parity-recordings.test.ts",

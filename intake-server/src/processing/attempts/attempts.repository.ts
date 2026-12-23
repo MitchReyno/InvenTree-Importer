@@ -3,7 +3,6 @@ import { and, eq, inArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { jobColumns } from './attempt-state.repository.ts'
 import { RELIED_FIELDS } from './attempt-currentness.repository.ts'
 import type {
   ImagesProposalRow,
@@ -11,7 +10,7 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
-import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
 export function insertAttempt(client: PoolClient, row: typeof processingAttempts.$inferInsert) {
   return executeDatabaseQuery(queryDatabase(client).insert(processingAttempts).values(row))
@@ -176,31 +175,6 @@ export function updateAttemptLastSequence(client: PoolClient, lastSequence: bigi
   )
 }
 
-export function selectOwnedAttemptJob(
-  client: PoolClient,
-  id: string,
-  actorId: string,
-  targetId: string,
-  targetContextId: string,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select(jobColumns)
-      .from(processingJobs)
-      .innerJoin(processingAttempts, eq(processingAttempts.jobId, processingJobs.id))
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
-      .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-      .where(
-        and(
-          eq(processingAttempts.id, id),
-          eq(commands.actorId, actorId),
-          eq(commands.targetId, targetId),
-          eq(commands.targetContextId, targetContextId),
-        ),
-      ),
-  )
-}
-
 export function selectActiveBatchIds(
   client: PoolClient,
   activeStates: Set<
@@ -240,6 +214,7 @@ export function selectActiveBatchIds(
   )
 }
 
+// TODO(#1290): the order is by random ID, so nothing says which of two proposals is newer.
 export function selectCurrentProposalsByJob(
   client: PoolClient,
   chunk: string[],

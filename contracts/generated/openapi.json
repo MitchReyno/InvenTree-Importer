@@ -13504,7 +13504,7 @@
                         "maxLength": 2048
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -13520,6 +13520,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -15525,7 +15533,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -15542,11 +15550,24 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
               },
               "alternatives": {
                 "minItems": 1,
@@ -15582,7 +15603,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -15598,6 +15619,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -15658,6 +15687,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -15699,7 +15744,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -15716,11 +15761,24 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
               },
               "used": {
                 "anyOf": [
@@ -15770,6 +15828,22 @@
                     }
                   ]
                 }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16165,7 +16239,7 @@
             ]
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -16182,11 +16256,24 @@
               {
                 "const": "distributor_page",
                 "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
+                "type": "string"
               }
             ]
           },
           "sources": {
             "$ref": "#/components/schemas/RecordSources"
+          },
+          "stated_reason": {
+            "minLength": 1,
+            "maxLength": 2048,
+            "type": "string"
           },
           "manufacturer": {
             "additionalProperties": false,
@@ -16235,7 +16322,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -16252,11 +16339,93 @@
                   {
                     "const": "distributor_page",
                     "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
+                    "type": "string"
                   }
                 ]
               },
               "sources": {
                 "$ref": "#/components/schemas/RecordSources"
+              },
+              "stated_reason": {
+                "minLength": 1,
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "used": {
+                "anyOf": [
+                  {
+                    "const": "provisional",
+                    "type": "string"
+                  },
+                  {
+                    "const": "held",
+                    "type": "string"
+                  },
+                  {
+                    "const": "shown",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reasons": {
+                "minItems": 1,
+                "maxItems": 7,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "unsearched",
+                      "type": "string"
+                    },
+                    {
+                      "const": "shared_draft",
+                      "type": "string"
+                    },
+                    {
+                      "const": "edit_refuses",
+                      "type": "string"
+                    },
+                    {
+                      "const": "low",
+                      "type": "string"
+                    },
+                    {
+                      "const": "medium",
+                      "type": "string"
+                    },
+                    {
+                      "const": "conflict",
+                      "type": "string"
+                    },
+                    {
+                      "const": "no_sources",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "waits_on": {
+                "anyOf": [
+                  {
+                    "const": "mpn",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer",
+                    "type": "string"
+                  }
+                ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16343,6 +16512,22 @@
                 }
               ]
             }
+          },
+          "waits_on": {
+            "anyOf": [
+              {
+                "const": "mpn",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              }
+            ]
+          },
+          "blocks": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },
@@ -17209,6 +17394,332 @@
               }
             }
           },
+          "identity": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "mpn": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              },
+              "manufacturer": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "value",
+                  "step",
+                  "proposal_id",
+                  "used"
+                ],
+                "properties": {
+                  "value": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "type": "string"
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "const": "examine",
+                        "type": "string"
+                      },
+                      {
+                        "const": "research",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "proposal_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "description": "high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer.",
+                    "anyOf": [
+                      {
+                        "const": "high",
+                        "type": "string"
+                      },
+                      {
+                        "const": "medium",
+                        "type": "string"
+                      },
+                      {
+                        "const": "low",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "source_kind": {
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
+                    "anyOf": [
+                      {
+                        "const": "label",
+                        "type": "string"
+                      },
+                      {
+                        "const": "packing_slip",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handwriting",
+                        "type": "string"
+                      },
+                      {
+                        "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "sources": {
+                    "$ref": "#/components/schemas/RecordSources"
+                  },
+                  "stated_reason": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "used": {
+                    "anyOf": [
+                      {
+                        "const": "accepted",
+                        "type": "string"
+                      },
+                      {
+                        "const": "provisional",
+                        "type": "string"
+                      },
+                      {
+                        "const": "held",
+                        "type": "string"
+                      },
+                      {
+                        "const": "shown",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "reasons": {
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "const": "unsearched",
+                          "type": "string"
+                        },
+                        {
+                          "const": "shared_draft",
+                          "type": "string"
+                        },
+                        {
+                          "const": "edit_refuses",
+                          "type": "string"
+                        },
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "medium",
+                          "type": "string"
+                        },
+                        {
+                          "const": "conflict",
+                          "type": "string"
+                        },
+                        {
+                          "const": "no_sources",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "waits_on": {
+                    "anyOf": [
+                      {
+                        "const": "mpn",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "blocks": {
+                    "const": true,
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
           "proposed_values": {
             "minItems": 1,
             "maxItems": 64,
@@ -17370,7 +17881,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -17387,11 +17898,24 @@
                         {
                           "const": "distributor_page",
                           "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
+                          "type": "string"
                         }
                       ]
                     },
                     "sources": {
                       "$ref": "#/components/schemas/RecordSources"
+                    },
+                    "stated_reason": {
+                      "minLength": 1,
+                      "maxLength": 2048,
+                      "type": "string"
                     }
                   }
                 },
@@ -18410,8 +18934,7 @@
           "paused_batches",
           "paused_truncated",
           "work_truncated",
-          "sessions_truncated",
-          "lane_occupied"
+          "sessions_truncated"
         ],
         "properties": {
           "actor_id": {
@@ -18446,7 +18969,6 @@
                     "stage",
                     "state",
                     "input_current",
-                    "occupies_lane",
                     "blocked_code",
                     "steps",
                     "steps_complete"
@@ -18483,9 +19005,6 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "occupies_lane": {
-                      "type": "boolean"
                     },
                     "blocked_code": {
                       "anyOf": [
@@ -18794,6 +19313,10 @@
                 "paused": {
                   "type": "boolean"
                 },
+                "batch_archived": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "lots": {
                   "minimum": 0,
                   "maximum": 100000,
@@ -19075,13 +19598,14 @@
               "type": "string"
             }
           },
+          "waiting_truncated": {
+            "const": true,
+            "type": "boolean"
+          },
           "work_truncated": {
             "type": "boolean"
           },
           "sessions_truncated": {
-            "type": "boolean"
-          },
-          "lane_occupied": {
             "type": "boolean"
           }
         }
@@ -19320,6 +19844,10 @@
                 "type": "integer"
               },
               "paused": {
+                "type": "boolean"
+              },
+              "batch_archived": {
+                "const": true,
                 "type": "boolean"
               },
               "match": {
@@ -20135,6 +20663,10 @@
           {
             "const": "part_missing",
             "type": "string"
+          },
+          {
+            "const": "own_record_missing",
+            "type": "string"
           }
         ]
       },
@@ -20410,6 +20942,10 @@
             "type": "boolean"
           },
           "target_deleted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "parent_deleted": {
             "const": true,
             "type": "boolean"
           },
@@ -24401,7 +24937,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -24417,6 +24953,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -24499,7 +25043,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -24515,6 +25059,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -24652,7 +25204,7 @@
                   ]
                 },
                 "source_kind": {
-                  "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                  "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                   "anyOf": [
                     {
                       "const": "label",
@@ -24668,6 +25220,14 @@
                     },
                     {
                       "const": "distributor_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet",
                       "type": "string"
                     }
                   ]
@@ -24717,7 +25277,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -24733,6 +25293,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -24966,7 +25534,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -24982,6 +25550,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25064,7 +25640,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25080,6 +25656,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25120,7 +25704,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -25136,6 +25720,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -25232,7 +25824,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25248,6 +25840,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25330,7 +25930,7 @@
                             ]
                           },
                           "source_kind": {
-                            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                             "anyOf": [
                               {
                                 "const": "label",
@@ -25346,6 +25946,14 @@
                               },
                               {
                                 "const": "distributor_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "manufacturer_page",
+                                "type": "string"
+                              },
+                              {
+                                "const": "datasheet",
                                 "type": "string"
                               }
                             ]
@@ -25418,7 +26026,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -25434,6 +26042,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -25488,7 +26104,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -25504,6 +26120,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -32295,7 +32919,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -32311,6 +32935,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -32448,7 +33080,7 @@
                     ]
                   },
                   "source_kind": {
-                    "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                    "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                     "anyOf": [
                       {
                         "const": "label",
@@ -32464,6 +33096,14 @@
                       },
                       {
                         "const": "distributor_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manufacturer_page",
+                        "type": "string"
+                      },
+                      {
+                        "const": "datasheet",
                         "type": "string"
                       }
                     ]
@@ -32568,7 +33208,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -32584,6 +33224,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -32688,7 +33336,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -32704,6 +33352,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -32809,7 +33465,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -32825,6 +33481,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -32929,7 +33593,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -32945,6 +33609,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -33091,7 +33763,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -33107,6 +33779,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -33244,7 +33924,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -33260,6 +33940,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -33355,7 +34043,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -33371,6 +34059,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -33475,7 +34171,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -33491,6 +34187,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -33596,7 +34300,7 @@
                 ]
               },
               "source_kind": {
-                "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                 "anyOf": [
                   {
                     "const": "label",
@@ -33612,6 +34316,14 @@
                   },
                   {
                     "const": "distributor_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "manufacturer_page",
+                    "type": "string"
+                  },
+                  {
+                    "const": "datasheet",
                     "type": "string"
                   }
                 ]
@@ -33716,7 +34428,7 @@
                       ]
                     },
                     "source_kind": {
-                      "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                      "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                       "anyOf": [
                         {
                           "const": "label",
@@ -33732,6 +34444,14 @@
                         },
                         {
                           "const": "distributor_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manufacturer_page",
+                          "type": "string"
+                        },
+                        {
+                          "const": "datasheet",
                           "type": "string"
                         }
                       ]
@@ -33921,7 +34641,7 @@
                   ]
                 },
                 "source_kind": {
-                  "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                  "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                   "anyOf": [
                     {
                       "const": "label",
@@ -33937,6 +34657,14 @@
                     },
                     {
                       "const": "distributor_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manufacturer_page",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet",
                       "type": "string"
                     }
                   ]
@@ -34041,7 +34769,7 @@
                         ]
                       },
                       "source_kind": {
-                        "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+                        "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
                         "anyOf": [
                           {
                             "const": "label",
@@ -34057,6 +34785,14 @@
                           },
                           {
                             "const": "distributor_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "manufacturer_page",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet",
                             "type": "string"
                           }
                         ]
@@ -34882,7 +35618,6 @@
         "type": "object",
         "required": [
           "jobs",
-          "lane_occupied",
           "truncated"
         ],
         "properties": {
@@ -34897,8 +35632,7 @@
                 "job_id",
                 "attempt_id",
                 "state",
-                "input_current",
-                "occupies_lane"
+                "input_current"
               ],
               "properties": {
                 "batch_id": {
@@ -34919,9 +35653,6 @@
                 "input_current": {
                   "type": "boolean"
                 },
-                "occupies_lane": {
-                  "type": "boolean"
-                },
                 "blocked_code": {
                   "$ref": "#/components/schemas/ProcessingBlocker"
                 },
@@ -34931,9 +35662,6 @@
                 }
               }
             }
-          },
-          "lane_occupied": {
-            "type": "boolean"
           },
           "truncated": {
             "type": "boolean"
@@ -38835,6 +39563,57 @@
                   "minimum": 0,
                   "maximum": 199,
                   "type": "integer"
+                },
+                "removed_versions": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "kind",
+                      "media_type"
+                    ],
+                    "properties": {
+                      "id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "anyOf": [
+                          {
+                            "const": "original",
+                            "type": "string"
+                          },
+                          {
+                            "const": "derived",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "media_type": {
+                        "anyOf": [
+                          {
+                            "const": "image/jpeg",
+                            "type": "string"
+                          },
+                          {
+                            "const": "image/png",
+                            "type": "string"
+                          },
+                          {
+                            "const": "application/pdf",
+                            "type": "string"
+                          },
+                          {
+                            "const": "application/octet-stream",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -41707,7 +42486,7 @@
                   ]
                 },
                 "earlier_attempts": {
-                  "maxItems": 29,
+                  "maxItems": 28,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
@@ -55802,6 +56581,204 @@
                 ]
               }
             }
+          },
+          "refused_tool": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "event",
+              "type",
+              "server",
+              "tool"
+            ],
+            "properties": {
+              "event": {
+                "anyOf": [
+                  {
+                    "const": "item",
+                    "type": "string"
+                  },
+                  {
+                    "const": "request",
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "const": "unknown",
+                    "type": "string"
+                  },
+                  {
+                    "const": "userMessage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "hookPrompt",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agentMessage",
+                    "type": "string"
+                  },
+                  {
+                    "const": "functionCallOutput",
+                    "type": "string"
+                  },
+                  {
+                    "const": "plan",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reasoning",
+                    "type": "string"
+                  },
+                  {
+                    "const": "commandExecution",
+                    "type": "string"
+                  },
+                  {
+                    "const": "fileChange",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mcpToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "dynamicToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "collabAgentToolCall",
+                    "type": "string"
+                  },
+                  {
+                    "const": "subAgentActivity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "webSearch",
+                    "type": "string"
+                  },
+                  {
+                    "const": "imageView",
+                    "type": "string"
+                  },
+                  {
+                    "const": "sleep",
+                    "type": "string"
+                  },
+                  {
+                    "const": "imageGeneration",
+                    "type": "string"
+                  },
+                  {
+                    "const": "enteredReviewMode",
+                    "type": "string"
+                  },
+                  {
+                    "const": "exitedReviewMode",
+                    "type": "string"
+                  },
+                  {
+                    "const": "contextCompaction",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/commandExecution/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/fileChange/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/tool/requestUserInput",
+                    "type": "string"
+                  },
+                  {
+                    "const": "mcpServer/elicitation/request",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/permissions/requestApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "item/tool/call",
+                    "type": "string"
+                  },
+                  {
+                    "const": "account/chatgptAuthTokens/refresh",
+                    "type": "string"
+                  },
+                  {
+                    "const": "attestation/generate",
+                    "type": "string"
+                  },
+                  {
+                    "const": "applyPatchApproval",
+                    "type": "string"
+                  },
+                  {
+                    "const": "execCommandApproval",
+                    "type": "string"
+                  }
+                ]
+              },
+              "server": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "const": "unknown",
+                        "type": "string"
+                      },
+                      {
+                        "const": "intake",
+                        "type": "string"
+                      },
+                      {
+                        "const": "codex",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tool": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "const": "unknown",
+                        "type": "string"
+                      },
+                      {
+                        "const": "list_mcp_resources",
+                        "type": "string"
+                      },
+                      {
+                        "const": "list_mcp_resource_templates",
+                        "type": "string"
+                      },
+                      {
+                        "const": "read_mcp_resource",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -56634,7 +57611,7 @@
             "maxLength": 2048
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -56650,6 +57627,14 @@
               },
               {
                 "const": "distributor_page",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
                 "type": "string"
               }
             ]
@@ -56696,7 +57681,7 @@
             "maxLength": 2048
           },
           "source_kind": {
-            "description": "Where the value was read: a printed label, a packing slip, handwriting, or a distributor page.",
+            "description": "Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it.",
             "anyOf": [
               {
                 "const": "label",
@@ -56712,6 +57697,14 @@
               },
               {
                 "const": "distributor_page",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer_page",
+                "type": "string"
+              },
+              {
+                "const": "datasheet",
                 "type": "string"
               }
             ]

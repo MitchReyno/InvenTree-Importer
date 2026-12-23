@@ -21,7 +21,7 @@ The work is split into independent pull requests, each landable alone, because m
 - Canonical change name: `bi-011-remove-unused-legacy-code` (BI-011), used in every delivering branch and every commit and PR subject.
 - Related changes and pull requests:
   - Delivered and merged (`b6864d47`): PR-A, [#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144) (`refactor/bi-011-outdated-guest-rule`), one outdated-version rule per guest protocol family in `intake-server/src/agents/shared-vm/guest-services.ts`.
-  - [`bi-077-move-agent-profiles-to-stage-inputs`](../bi-077-move-agent-profiles-to-stage-inputs/) (BI-077, plan merged in [#1146](https://github.com/MitchReyno/InvenTree-Importer/pull/1146) as `a309cd6a`) moves every profile to `/7` and wipes the development batches in its PR-D. The `/6` removal (PR-E, PR-F, PR-G) follows it. BI-077 retires the synthetic bridge (its design D6); removing the remaining plain lanes and their VM test support is PR-F here.
+  - [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) (BI-077, plan merged in [#1146](https://github.com/MitchReyno/InvenTree-Importer/pull/1146) as `a309cd6a`) moves every profile to `/7` and wipes the development batches in its PR-D. The `/6` removal (PR-E, PR-F, PR-G) follows it. BI-077 retires the synthetic bridge (its design D6); removing the remaining plain lanes and their VM test support is PR-F here.
   - [`bi-042-write-to-real-inventree`](../archive/2026-12-23-bi-042-write-to-real-inventree/) (BI-042) PR-E ([#1145](https://github.com/MitchReyno/InvenTree-Importer/pull/1145)) has merged (`301678e3`): it provisions the `pnpm dev` mock on effects plan `/4` in a fresh namespace. BI-042's delta still keeps the `/2`→`/3` switch scenarios, so the effects removal (PR-K, PR-L) follows its PR-Z; its notes estimate the cutover and activation removal that PR-K does.
   - [`bi-043-import-parity-with-cli`](../bi-043-import-parity-with-cli/) holds deltas on "Apply supported capability scope" and "Target effect capability gating" that still list `/1`–`/3`; Mitch decided its rework drops them and PR-L does not wait for it to sync (design D8).
   - [`bi-071-decide-fields-from-confidence`](../bi-071-decide-fields-from-confidence/) draft [#1138](https://github.com/MitchReyno/InvenTree-Importer/pull/1138) edits `capture.service.ts`, `contracts/src/capture.ts` and the agent settings service. PR-D and PR-I follow it.
@@ -102,7 +102,7 @@ None.
 
 Deltas written now, for requirements no other active change holds:
 
-- `header-workflow-status`: "An idle summary needs proof" (PR-B), "Stage rows in workflow details" (PR-E).
+- `header-workflow-status`: "An idle summary needs proof" and "The summary names what needs attention" (PR-B), "Stage rows in workflow details" (PR-E).
 - `batch-navigation`: "Second tab row" (PR-E).
 - `capture-media`: "Media full-resolution crop source" (PR-M).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).

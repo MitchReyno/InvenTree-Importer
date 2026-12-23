@@ -1,5 +1,10 @@
 import { assert, describe, test } from 'vitest'
-import { validate, type SessionContinuationDto } from '@invimport/contracts'
+import {
+  CLAUDE_ERROR_KINDS,
+  CODEX_ERROR_KINDS,
+  validate,
+  type SessionContinuationDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { MANUAL_WALL_START, manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import {
@@ -8,8 +13,10 @@ import {
   NativeSessionError,
   providerError,
   recoveryFor,
+  refusedTool,
   retainedCause,
   retainedProviderError,
+  retainedRefusedTool,
   sessionFailure,
 } from './failure-model.ts'
 
@@ -77,12 +84,52 @@ describe('failure-model', () => {
       }),
       { provider: 'claude' },
     )
-    assert.strictEqual(reported.category, 'provider_network')
+    assert.strictEqual(reported.category, 'resources')
+    assert.match(reported.recovery, /Wait a while/)
     assert.deepEqual(reported.provider_error, {
       kind: 'rate_limit',
       result: null,
       http_status: 429,
     })
+  })
+
+  test('every listed provider error reads within the contract, and names no connection it did not prove', () => {
+    for (const [provider, kinds] of [
+      ['claude', CLAUDE_ERROR_KINDS],
+      ['codex', CODEX_ERROR_KINDS],
+    ] as const) {
+      for (const kind of kinds) {
+        const turn = failure(
+          new NativeSessionError('agent_turn_failed', {
+            providerError: providerError(provider, { kind }),
+          }),
+          { provider },
+        )
+        const connection = /^(http|responseStream|responseTooMany)/.test(kind)
+        assert.strictEqual(
+          turn.summary === 'The provider connection or protocol failed.',
+          connection,
+          kind,
+        )
+        assert.strictEqual(
+          turn.recovery ===
+            'Check provider availability and connection settings before explicitly retrying.',
+          connection,
+          kind,
+        )
+      }
+    }
+  })
+
+  test('a login failure keeps its own advice beside a provider error', () => {
+    const login = failure(
+      new NativeSessionError('agent_login_required', {
+        providerError: providerError('claude', { kind: 'rate_limit', httpStatus: 401 }),
+      }),
+      { provider: 'claude' },
+    )
+    assert.strictEqual(login.category, 'authentication')
+    assert.strictEqual(login.summary, 'The provider needs authentication.')
   })
 
   test('up to four causes are kept by code, a longer chain is marked, and a loop ends', () => {
@@ -157,6 +204,37 @@ describe('failure-model', () => {
       assert.isUndefined(retainedProviderError('claude', other))
     }
     assert.isUndefined(retainedProviderError(null, value))
+  })
+
+  test('a refused tool is retained for a Codex refusal only, and checked again', () => {
+    const codex = { provider: 'codex' } as const
+    const named = refusedTool({
+      event: 'item',
+      type: 'mcpToolCall',
+      server: 'codex',
+      tool: 'read_mcp_resource',
+    })
+    const refused = new NativeSessionError('agent_tool_refused', { refusedTool: named })
+    assert.deepEqual(failure(refused, codex).refused_tool, named)
+    // A Claude turn, another code and a refusal that names nothing keep no field.
+    const other = new NativeSessionError('agent_timeout', { refusedTool: named })
+    assert.notProperty(failure(refused, { provider: 'claude' }), 'refused_tool')
+    assert.notProperty(failure(other, codex), 'refused_tool')
+    assert.notProperty(failure(new NativeSessionError('agent_tool_refused'), codex), 'refused_tool')
+
+    const forged = { event: 'item', type: 'secret', server: 'intake', tool: 'secret', extra: 'x' }
+    assert.deepEqual(retainedRefusedTool('codex', forged), {
+      event: 'item',
+      type: 'unknown',
+      server: null,
+      tool: null,
+    })
+    // An item's type is not a request's method.
+    assert.strictEqual(refusedTool({ event: 'request', type: 'mcpToolCall' }).type, 'unknown')
+    for (const value of [null, 'text', [named], { ...named, event: 'secret' }]) {
+      assert.isUndefined(retainedRefusedTool('codex', value))
+    }
+    assert.isUndefined(retainedRefusedTool(null, named))
   })
 
   test('the most specific typed code is the cause, and an untyped error has none', () => {

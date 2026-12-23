@@ -29,16 +29,17 @@ The dialog checks the token's shape first, then the VM checks it with Anthropic 
 The card shows configuration status only. **Remove token**, in the same dialog, is also applied by Save, which refuses it while Claude is on with Subscription.
 Removing the credential blocks future launches. An already running provider process retains its environment until exit.
 
-Start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated subscription relay. The optional final argument is the coordinator container name when the coordinator runs in host Docker.
 
 ```sh
-INTAKE_VM_CLAUDE_SUBSCRIPTION=1 node tooling/deployment/bridge/relay.mjs \
+INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
+  node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
 
-Choose **Claude**, **Subscription**, and a model in the existing defaults form, then start a new Processing session. The guest egress service must be running during inference.
-It accepts CONNECT to `api.anthropic.com:443` over a guest Unix socket and pins each outgoing connection to a resolved public IPv4 address.
-Other session containers receive neither this socket nor the credential volume.
+Choose **Claude**, **Subscription**, and a model in the existing defaults form, then start a new Processing session. Each turn gets its own egress sidecar.
+The guest egress service that the script starts carries credential checks and model lists. It accepts CONNECT to `api.anthropic.com:443` over a guest Unix socket and pins each outgoing connection to a resolved public IPv4 address.
+Tool turns never mount this socket.
 
 ## Sign in with ChatGPT
 
@@ -54,11 +55,12 @@ If you enabled the setting after a code was shown, choose **Cancel sign-in** and
 Closing the dialog earlier makes one final check, releases a sign-in that check finds completed, and cancels a login still pending.
 **Sign out**, on the card, is applied by Save too. [Codex app-server authentication](https://developers.openai.com/codex/app-server#authentication)
 
-Start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-state` directory holds Codex credentials and session data.
-Keep it private and exclude it from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-versions` directory holds sign-ins, including one in progress, and saved keys. `codex-threads` holds session data. `codex-state` holds a sign-in left by an older release or rebuilt by a rollback.
+Keep all three private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
-INTAKE_VM_CODEX_SUBSCRIPTION=1 node tooling/deployment/bridge/relay.mjs \
+INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
+  node tooling/deployment/bridge/relay.mjs \
   "$vm" "$INTAKE_VM_PORT" "$guest_directory" "$personal_image"
 ```
 
@@ -71,7 +73,7 @@ Codex's sign-in is checked in the background, because one check takes longer tha
 A read starts a new check when there is no result or the last check ended over a minute ago; **Check again** starts one unless a check is already running or the last one started under 5 seconds ago.
 No check starts within 5 seconds of the previous one's start, except the first after a sign-in change. Update the intake server (API and session worker) and the frontend together, from one build, and then refresh the runner image: a credential service from an image built for an earlier status protocol reads as outdated, never signed out, until it is refreshed.
 Settings › Agents shows it on the provider cards, read when the page opens, after a sign-in change and on **Check again**.
-A provider whose status can't be read is unknown with the reason, never signed out: no agent sessions in this deployment, the session worker didn't answer, the VM isn't connected, the credential service is missing or older than the status read, it is busy with a sign-in change, it didn't answer in time, or Codex's first check hasn't finished.
+A provider whose status can't be read is unknown with the reason, never signed out: this profile has no agent VM, the session worker didn't answer, the VM isn't connected, the credential service is missing or older than the status read, it is busy with a sign-in change, it didn't answer in time, or Codex's first check hasn't finished.
 When a provider's latest session used the subscription and the provider refused its sign-in, the answer also names that session.
 
 The read never changes sign-in state: it opens the Claude store read-only, and reads the Codex account without a refresh or any sign-in action (the Codex app-server may still write its own caches and logs, as it does for every turn).
@@ -109,7 +111,8 @@ A worker that loses that connection while running, for example to an idle discon
 Reads still hide records past 14 days, but their rows stay in the database until a restarted worker's sweep deletes them, so restart the session worker after that event.
 Archives keep the table without its rows.
 
-Migration `0075` adds `agent_vm_drain_fence`, `agent_session_parked` and `agent_session_drain_turn`. No process reads or writes them, and no start needs a grant on them.
+Migration `0088` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
+Apply it, then refresh the API, coordinator and agent writer roles' grants the way they were provisioned, before starting the new build. Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)` on the API role; the other two lose their access to it.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.
 The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all.
@@ -136,8 +139,8 @@ A missing version reads as signed out. Checking a key only holds it. See [creden
 
 ## API-key relays
 
-For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex` and neither subscription flag.
-For [native tools](dispatch.md#shared-vm-sessions-with-native-tools), also set `INTAKE_VM_BUILTIN_TOOLS=1`. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
+For standalone key turns run a separate relay with `INTAKE_VM_BUILTIN_TOOLS=1`, `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`, and neither subscription flag.
+See [native tools](dispatch.md#shared-vm-sessions-with-native-tools) for the rest of the setup. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
 Each provider’s key route keeps separate session directories for its plain guest, tool worker and paired supervisor. These directories persist across key rotations.
 The supervisor keeps its journal and removal receipt together. No subscription lane mounts a key session directory.
 

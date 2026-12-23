@@ -102,8 +102,6 @@ describe('header-work', () => {
       assert.strictEqual(result.work_truncated, false)
       assert.strictEqual(result.active_sessions[0].state, 'cancelled')
       assert.strictEqual(result.active_sessions[0].occupies_lane, true)
-      // No attempt holds the actor's lane; a slot is what a session occupies.
-      assert.strictEqual(result.lane_occupied, false)
       assert.strictEqual(result.active_sessions[0].attempt_id, attemptId)
       assert(!JSON.stringify(result).includes('native_session_id'))
       assert.strictEqual(

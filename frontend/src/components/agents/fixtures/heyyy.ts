@@ -5,7 +5,7 @@ import type {
   AgentSessionQueryDto,
   SessionFailureSummaryDto,
 } from '@invimport/contracts'
-import { S, sessionList, sessionRow } from '#/test/agent-sessions'
+import { S, sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 
 /**
  * Owned browser fixture: batch Heyyy's eight attempts across three sessions, five of them failed
@@ -40,9 +40,9 @@ const configuration = (n: number, at: string): SessionFailureSummaryDto => ({
 const overloaded = (n: number, at: string): SessionFailureSummaryDto => ({
   id: S.failure(n),
   category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
+  summary: 'The provider had no capacity for the request.',
   recovery:
-    'Claude was busy or unreachable. Start a fresh session when it’s back; nothing it published is lost.',
+    "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
   details_available: false,
   failed_at: at,
   cause: {
@@ -184,7 +184,7 @@ export async function heyyySessions(
   const filter = query.filter ?? 'all'
   const scoped = rows.filter((row) => !query.batch_id || row.batch_id === query.batch_id)
   const batchIds = [...new Set(scoped.map((row) => row.batch_id))]
-  return sessionList({
+  const list = sessionList({
     filter,
     sessions: scoped.filter((row) => matches(row, filter)),
     counts: {
@@ -207,10 +207,9 @@ export async function heyyySessions(
       }
     }),
   })
-}
-
-export const HEYYY_NAMES: Record<string, string> = {
-  [HEYYY]: 'Heyyy',
-  [TEST123]: 'Test123',
-  [HEY]: 'Hey',
+  return withDisplay(list, {
+    titles: { [HEYYY]: 'Heyyy', [TEST123]: 'Test123', [HEY]: 'Hey' },
+    labels: { [HEYYY_LOT]: 'GE S2CN1 diodes' },
+    live: [HEYYY_LOT],
+  })
 }

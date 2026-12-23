@@ -90,6 +90,8 @@ Entry counts are distinct privileges on distinct objects or columns, from the ch
 
 ### Media and research sets
 
+Migration `0088` drops `research_receipt`, and only the API role keeps grants on `processing_lane`. Derive these sets from the code again before building.
+
 | Set                                                            | Objects                                                                                                                                        | Privileges                                                               | Source                                            |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
 | `media-all` (purposes `api`, `decoder`, `processing`, `apply`) | 23 `media_*` tables listed at `media/grants.ts:3-6`                                                                                            | SELECT                                                                   | `media/grants.ts:33`                              |

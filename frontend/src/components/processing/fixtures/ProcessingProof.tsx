@@ -19,8 +19,8 @@ import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { AgentSessions } from '#/components/agents/AgentSessions'
 import { fixtureActivity, fixtureBrief, fixtureHistory } from './session-history'
 import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './question-figures'
-import { sessionList, sessionRow } from '#/test/agent-sessions'
-import { heyyySessions, HEYYY_LOT, HEYYY_NAMES } from '#/components/agents/fixtures/heyyy'
+import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
+import { heyyySessions } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
 import { continuationFor } from '@invimport/contracts/testing'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
@@ -546,8 +546,8 @@ function unreadAnswer() {
 
 const providerFailure: SessionFailureDto = {
   id: id(90),
-  category: 'provider_network',
-  summary: 'The provider connection or protocol failed.',
+  category: 'validation',
+  summary: 'The provider refused the request as invalid.',
   details_available: true,
   attempt_id: id(24),
   lineage_id: id(4),
@@ -561,7 +561,8 @@ const providerFailure: SessionFailureDto = {
   cli_version: '2.1.319',
   provider_session_id: null,
   causes: [],
-  recovery: 'Check provider availability and connection settings before explicitly retrying.',
+  recovery:
+    "Start a fresh session, as the same conversation is likely to be refused again. If that is refused too, check the step's model and settings.",
   truncated: false,
   // The provider's own reason, as an oversized image would be refused.
   provider_error: { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 },
@@ -653,7 +654,7 @@ const attention = {
       group: 'failed_job',
       tab: 'processing',
       title: 'Images failed for 10 kΩ resistor 0603 — packet A',
-      detail: 'The provider connection failed.',
+      detail: null,
       route: `${batchId}/processing/images`,
     },
     {
@@ -768,7 +769,7 @@ const fixtureSessions = () => {
           }
         : {}),
     }))
-  return sessionList({
+  const list = sessionList({
     paused_batch_ids: [...paused],
     sessions: rows,
     counts: { needs_attention: 2, working: 1, waiting: 1, queued: 0, done_today: 0, all: 3 },
@@ -782,6 +783,11 @@ const fixtureSessions = () => {
         first_started_at: '2026-11-06T08:01:00.000Z',
       },
     ],
+  })
+  return withDisplay(list, {
+    titles: { [batchId]: batch.title },
+    labels: Object.fromEntries(batch.lots.map((item) => [item.id, item.label])),
+    live: batch.lots.map((item) => item.id),
   })
 }
 
@@ -995,11 +1001,6 @@ export function ProcessingProof() {
             {page.startsWith('agents-heyyy') ? (
               <AgentSessions
                 client={{ sessions: heyyySessions, settings: async () => savedSettings }}
-                batches={async (id) => ({
-                  title: HEYYY_NAMES[id] ?? 'Batch',
-                  subjects: new Map([[HEYYY_LOT, 'GE S2CN1 diodes']]),
-                  liveLots: new Set([HEYYY_LOT]),
-                })}
               />
             ) : page.startsWith('agents') ? (
               <AgentSessions
@@ -1010,11 +1011,6 @@ export function ProcessingProof() {
                   settings: async () => savedSettings,
                   ...pauseClient,
                 }}
-                batches={async () => ({
-                  title: batch.title,
-                  subjects: new Map(batch.lots.map((item) => [item.id, item.label])),
-                  liveLots: new Set(batch.lots.map((item) => item.id)),
-                })}
               />
             ) : (
               <ApiClientsProvider

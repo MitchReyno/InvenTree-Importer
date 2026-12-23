@@ -16,8 +16,6 @@ export interface NativeAgentHost {
   guestTools?: boolean
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
-  /** The guest's Claude credential store, read again when a turn's raw output is finalized. */
-  claudeTokenDirectory?: string
   /** A guest tool worker's container out-of-memory kill count; a host session has none. */
   containerOomKills?: () => number | undefined
 }

@@ -17,12 +17,11 @@ import {
   jobState,
   processingSegments,
   segmentSteps,
-  slotHeld,
   workState,
   type BatchCounts,
   type RetainedState,
 } from '#/header/workSegments'
-import { openBatchView, type OpenBatchView } from '#/header/openBatch'
+import { countedElsewhere, openBatchView, type OpenBatchView } from '#/header/openBatch'
 import {
   EventTime,
   media,
@@ -85,6 +84,8 @@ export function ActivityPopover({
   const processing = work.filter((item) => item.kind === 'processing')
   const imports = work.filter((item) => item.kind === 'import')
   const paused = data?.paused_batches ?? []
+  // Counted work no job or session stands for, such as a match choice.
+  const elsewhere = data ? countedElsewhere(data, batchId) : []
   // One Processing entry per batch, the open batch first; each import run is its own entry. A
   // paused batch gets one even with no work listed, so it can be resumed, and so does a batch whose
   // work was cut from the bounded list while its sessions were not.
@@ -93,6 +94,7 @@ export function ActivityPopover({
       ...processing.map((item) => item.batch_id),
       ...paused.map((entry) => entry.batch_id),
       ...sessions.map((session) => session.batch_id),
+      ...elsewhere,
       // The open batch's counted work, Match's or jobs queued for a claim, is listed with or
       // without an agent job.
       ...(batchId && view.listed ? [batchId] : []),
@@ -123,9 +125,9 @@ export function ActivityPopover({
     !!data &&
     !work.length &&
     !sessions.length &&
+    !elsewhere.length &&
     !data.work_truncated &&
-    !data.sessions_truncated &&
-    !data.lane_occupied
+    !data.sessions_truncated
 
   return (
     <>
@@ -153,14 +155,12 @@ export function ActivityPopover({
             moving={moving}
             view={batch === batchId && view.counts ? view : undefined}
             workKey={workKey}
-            // Resume sends only for a batch the header read lists as paused, which leaves out
-            // archived batches; the button says the same.
+            // Resume sends only for a batch the header read lists as paused; the button says so.
             resumeUnavailable={
               resumeUnavailable ??
               (paused.some((entry) => entry.batch_id === batch)
                 ? undefined
-                : // TODO(#579): only Match work says a batch is archived, so this can't tell one apart.
-                  'The workflow read doesn’t list this batch as paused. If it is archived, resume the archived batch from its page first.')
+                : 'The workflow read doesn’t list this batch as paused.')
             }
           />
         )
@@ -172,11 +172,6 @@ export function ActivityPopover({
         ))}
       {idle && <Note>No agents working</Note>}
       {nothingListed && <Note>No active work listed</Note>}
-      {data?.lane_occupied && !sessions.some((session) => session.occupies_lane) && (
-        <Note>
-          Processing lane occupied; session details are not available in this authorized projection.
-        </Note>
-      )}
       <Footer>
         <Small>
           Last work read: {data ? <EventTime at={data.observed_at} /> : 'Not yet observed'}
@@ -184,6 +179,12 @@ export function ActivityPopover({
         {data?.work_truncated && (
           <Small>
             Work coverage is partial. Open the owning views for additional retained work.
+          </Small>
+        )}
+        {data?.waiting_truncated && (
+          <Small>
+            More batches have work waiting than are listed here. Open them from{' '}
+            <Link href="#">Batches</Link>.
           </Small>
         )}
         {data?.paused_truncated && (
@@ -248,15 +249,9 @@ function ProcessingJob({
   }
   // The open batch's pill is its most pressing active row, with none when no row is active.
   const pill = view ? view.pill : state
-  // A slot held by a job that stopped working says so beside Working; a counted open batch's pill
-  // is its rows', which a slot from another read can't explain.
-  const held =
-    !view && !jobs.some((job) => workState(job.state) === 'working') && jobs.some(slotHeld)
   let detail: string | undefined
   if (pill === 'waiting_for_you' && questions > 0) {
     detail = String(questions)
-  } else if (pill === 'working' && held) {
-    detail = 'slot held'
   }
 
   return (
@@ -273,7 +268,7 @@ function ProcessingJob({
       {paused && (
         <PausedRow>
           <StatePill state="paused" />
-          {counts?.match?.archived_batch ? (
+          {counts?.archived ? (
             // Restoring an archived batch leaves its agents paused, so both steps are needed.
             <span>
               Resume archived batch from its page, then resume its agents here before any session
@@ -311,10 +306,6 @@ function ProcessingJob({
             job.kind === 'processing' && (
               <p key={job.id}>
                 {job.stage} · {WORK_STATE[jobState(job)].word} ·{' '}
-                {job.occupies_lane
-                  ? 'Physical lane occupied'
-                  : 'No physical occupancy reported for this attempt'}{' '}
-                ·{' '}
                 {job.input_current === null
                   ? 'Input currency unknown'
                   : job.input_current

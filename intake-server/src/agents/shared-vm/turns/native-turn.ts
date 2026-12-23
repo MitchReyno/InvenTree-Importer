@@ -7,7 +7,7 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.servi
 import { nativeDriver } from '#/agents/session/turn/turn-runtime.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { join } from 'node:path'
-import { TOKEN_FILENAME } from '#/agents/shared-vm/credentials/claude-token-reader.ts'
+import { SECRET_FILE } from '#/agents/shared-vm/credentials/credential-versions.ts'
 import { keepClaudeTranscripts } from '#/agents/shared-vm/claude-transcripts.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
 import type { EvidenceDelivery } from '#/agents/shared-vm/evidence/stage-evidence.ts'
@@ -28,15 +28,13 @@ export class AcceptedDeliveries {
   }
 }
 
-/** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
-/** Where the turn keeper mounts the Claude credential store in a tool worker, read-only. */
 /** Where the turn keeper mounts the turn's Claude token version, read-only (design decision 6). */
-const CLAUDE_TOKEN_MOUNT = '/run/claude-token'
+const CLAUDE_TOKEN_MOUNT = 'run/claude-token'
 
 /** The mounted version's token, or undefined when the turn mounts none. */
-async function mountedClaudeToken() {
+async function mountedClaudeToken(guestRoot: string) {
   try {
-    const token = await readFile(join(CLAUDE_TOKEN_MOUNT, TOKEN_FILENAME), 'utf8')
+    const token = await readFile(join(guestRoot, CLAUDE_TOKEN_MOUNT, SECRET_FILE), 'utf8')
     return token || undefined
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -46,6 +44,7 @@ async function mountedClaudeToken() {
   }
 }
 
+/** Only the current provider's loopback MCP endpoint is exposed inside the guest. */
 export async function nativeTurn(
   context: SessionDriverContext,
   opening: Pick<SessionTurn, 'resume' | 'text' | 'instructions' | 'tools'>,
@@ -68,7 +67,7 @@ export async function nativeTurn(
   let guestClaudeToken
   if (selection.authentication === 'subscription') {
     if (selection.provider === 'claude' && process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1') {
-      guestClaudeToken = await mountedClaudeToken()
+      guestClaudeToken = await mountedClaudeToken(guestRoot)
     }
     if (
       !guestClaudeToken &&
@@ -108,9 +107,6 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
-    // The raw output recorder reads the mounted version's token again at the end, under its own
-    // deadline; a token saved during the turn is in a later version it does not see.
-    host.claudeTokenDirectory = guestClaudeToken ? CLAUDE_TOKEN_MOUNT : undefined
     if (selection.provider === 'claude') {
       await keepClaudeTranscripts(host.stateRoot, host.env.HOME!)
     }

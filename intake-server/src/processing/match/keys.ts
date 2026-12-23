@@ -98,6 +98,16 @@ export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEY
   return [...unique.filter(strongKey), ...unique.filter((key) => !strongKey(key))].slice(0, bound)
 }
 
+/**
+ * Whether keys grown from `held` find more than it did: a new key, or one that was weak and is now
+ * strong, as when a searched house number turns out to be a supplier's SKU.
+ */
+export function addsKey(held: readonly MatchKeyDto[], grown: readonly MatchKeyDto[]) {
+  return (
+    grown.length > held.length || grown.filter(strongKey).length > held.filter(strongKey).length
+  )
+}
+
 /** Keys from one of an Examine identity's ranked candidates. */
 function candidateKeys(
   candidate: ExamineIdentityV2Dto['candidates'][number],

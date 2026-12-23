@@ -216,6 +216,105 @@ test('a value with no sources shows its level and counts no source', () => {
   assert.deepEqual(condition?.sources, { count: 0, kinds: [], entries: [], ...NO_CONFLICT })
 })
 
+test('each fact keeps the reason Examine gave it, proposed or confirmed on the lot', () => {
+  const why = (text: string) => ({ confidence: 'high', sources: [photoReference], why: text })
+  const facts = examineFacts({
+    date_code: { value: '8231', ...why('Printed under the part number.') },
+    packaging: { value: { kind: 'tube', seal: 'sealed' }, ...why('Both ends are plugged.') },
+    condition: { value: 'new, unused', ...why('The leads are bright.') },
+    nos_signals: { value: ['yellowed tube'], ...why('The tube has aged.') },
+  })
+  const processed = processing([job(700, 'examine', [proposal(740, facts)])])
+  const stock = byKey(records({ processing: processed }), `stock_item:${lot}`)
+  const reason = (field: string) => proposedOf(stock, field)?.stated_reason
+  assert.strictEqual(reason('batch'), 'Printed under the part number.')
+  assert.strictEqual(reason('packaging'), 'Both ends are plugged.')
+  assert.strictEqual(reason('condition'), 'The leads are bright.')
+  assert.strictEqual(reason('stock_tags'), 'The tube has aged.')
+
+  // Confirmed on the lot, the value is still Examine's, so its reason stays with it.
+  const own = byKey(
+    records({
+      processing: processed,
+      capture: {
+        ...capture(),
+        stock: {
+          defaults: {},
+          lots: [
+            {
+              lot_id: lot,
+              batch: { mode: 'set', value: '8231' },
+              tags: { mode: 'set', value: ['NOS'] },
+            },
+          ],
+        },
+      } as unknown as CaptureSnapshotDto,
+    }),
+    `stock_item:${lot}`,
+  )
+  const reasons = own.fields
+    .filter((field) => ['batch', 'tags'].includes(field.name))
+    .map((field) => (field.origin.kind === 'step' ? field.origin.stated_reason : field.origin.kind))
+  assert.deepEqual(reasons, ['Printed under the part number.', 'The tube has aged.'])
+})
+
+test('a quantity’s reason is Examine’s why, or its basis when it gave none', () => {
+  const given = (why: object) => {
+    const facts = examineFacts({
+      quantity: {
+        value: '40',
+        basis: 'two rows of 20',
+        confidence: 'high',
+        sources: [photoReference],
+        ...why,
+      },
+    })
+    const stock = byKey(
+      records({
+        capture: capture({ estimated_quantity: '40', quantity_basis: 'two rows of 20' }),
+        processing: processing([job(700, 'examine', [proposal(740, facts)])]),
+      }),
+      `stock_item:${lot}`,
+    )
+    const origin = stock.fields.find((field) => field.name === 'quantity')!.origin
+    return origin.kind === 'estimate' ? origin.stated_reason : origin.kind
+  }
+  assert.strictEqual(given({}), 'two rows of 20')
+  assert.strictEqual(given({ why: 'Every slot is full.' }), 'Every slot is full.')
+})
+
+test('an MPN from an Examine candidate keeps the candidate’s reason', () => {
+  const examine = examineIdentity({
+    candidates: [
+      {
+        mpn: 'MC7805CT',
+        manufacturer: 'Motorola',
+        confidence: 'high',
+        reason: 'The M logo sits beside the number.',
+        sources: [photoReference],
+      },
+    ],
+  })
+  const merged = (field: string, value: string) => ({
+    field,
+    value,
+    stage: 'examine',
+    proposal_id: id(600),
+  })
+  const value = proposedOf(
+    byKey(
+      records({
+        processing: processing([job(700, 'examine', [proposal(600, examine)])]),
+        match: match([merged('mpn', 'MC7805CT'), merged('manufacturer', 'Motorola')]),
+      }),
+      `part:${part}`,
+    ),
+    'mpn',
+  )
+  assert.strictEqual(value?.stated_reason, 'The M logo sits beside the number.')
+  assert.strictEqual(value?.manufacturer?.stated_reason, 'The M logo sits beside the number.')
+})
+
 test('a value whose own sources gave another value declares a conflict', () => {
   const facts = examineFacts({
     date_code: {
@@ -286,6 +385,8 @@ test('two stages that disagree on the manufacturer show both values with their s
     value: 'Motorola',
     step: 'research',
     confidence: 'high',
+    used: 'provisional',
+    reasons: ['unsearched', 'edit_refuses', 'conflict'],
     sources: {
       count: 1,
       kinds: [{ kind: 'web_page', count: 1 }],
@@ -766,6 +867,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
               reference: categories[r.category.at],
               sources: [datasheet],
               confidence: r.category.level,
+              reason: 'The closest match.',
             },
           }
         : {}),
@@ -793,6 +895,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
                 reference: companies[r.manufacturer.company],
                 sources: [datasheet],
                 confidence: r.manufacturer.level,
+                reason: 'The logo is theirs.',
               },
               mpn: MPNS[r.manufacturer.mpn],
               sources: [datasheet],
@@ -846,6 +949,7 @@ function projected(drawn: World, spec: Record<string, unknown>) {
 
 test('a confirmed field credits a stage only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()
+  const reasoned = new Set<string>()
   await check('contracts/confirmed-origins', 'part', [world], (drawn) => {
     const d = drawn.spec
     const spec: Record<string, unknown> = {
@@ -890,6 +994,10 @@ test('a confirmed field credits a stage only with the level and summary its prop
       credited.add(field)
       assert.strictEqual(origin.confidence, shown.confidence, `${field}: level`)
       assert.deepEqual(origin.sources, shown.sources, `${field}: sources`)
+      assert.strictEqual(origin.stated_reason, shown.stated_reason, `${field}: reason`)
+      if (origin.stated_reason) {
+        reasoned.add(field)
+      }
     }
   })
   // Every field was credited in some run, so the check above was reached for each.
@@ -902,5 +1010,6 @@ test('a confirmed field credits a stage only with the level and summary its prop
       'mpn',
       'name',
     ])
+    assert.deepEqual([...reasoned].sort(), ['category', 'manufacturer'])
   }
 })

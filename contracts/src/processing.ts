@@ -617,6 +617,7 @@ export const ExamineIdentityV2 = object({
     }),
     { maxItems: 8 },
   ),
+  // TODO(#1338): no reason, though the Examine pack asks for one when the maker is inferred.
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
   nsn: Type.Optional(object({ value: nsnText, confidence: Confidence, sources: valueSources })),
   /** The MPN or manufacturer Examine looked for and could not read, with why. */
@@ -1289,7 +1290,6 @@ export const ProcessingActivity = object({
       attempt_id: Id,
       state: ProcessingState,
       input_current: Type.Boolean(),
-      occupies_lane: Type.Boolean(),
       blocked_code: Type.Optional(ProcessingBlocker),
       /**
        * The job waits for the operator but its attempt doesn't: a lot group member left waiting when
@@ -1299,7 +1299,6 @@ export const ProcessingActivity = object({
     }),
     { maxItems: 100 },
   ),
-  lane_occupied: Type.Boolean(),
   truncated: Type.Boolean(),
 })
 export const processingSchemas = {

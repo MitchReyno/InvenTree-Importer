@@ -26,7 +26,6 @@
   ],
   "testEntryPoints": [
     "tests/fixtures/capture-browser.ts",
-    "tests/fixtures/claude-store-stall.ts",
     "tests/fixtures/e2e-server.ts",
     "tests/fixtures/host-decoder-parent.ts",
     "tests/fixtures/log-child.ts",

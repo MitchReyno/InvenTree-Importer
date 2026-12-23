@@ -28,7 +28,7 @@ describe('stage-effects-apply', () => {
   // where a recording is named.
 
   const PART_CALL = ['read', { kind: 'get_part', pk: EXISTING_PART }]
-  /** `fullPart` (inventory-fake.ts), of a Part with no image. */
+  /** `fullPart` (inventory-match-lists.ts), of a Part with no image. */
   const partFound: Exchange = {
     call: PART_CALL,
     reply: {
@@ -47,7 +47,7 @@ describe('stage-effects-apply', () => {
   }
   const partGone: Exchange = { call: PART_CALL, reply: caseNamed('part_read_deleted').response }
 
-  /** `matchList` (inventory-fake.ts): one complete page of the Part's rows. */
+  /** `matchList` (inventory-match-lists.ts): one complete page of the Part's rows. */
   function listed(
     kind: 'list_part_parameters' | 'list_part_attachments',
     rows: readonly unknown[],
@@ -157,11 +157,15 @@ describe('stage-effects-apply', () => {
       },
     } as unknown as ApplyDependencies
 
-    async function attempt(exchanges: readonly Exchange[], recovery?: SupportedRecovery) {
+    async function attempt(
+      exchanges: readonly Exchange[],
+      recovery?: SupportedRecovery,
+      checkpoint?: ApplyDependencies['checkpoint'],
+    ) {
       const states = await supportedStates(run.pool, RUN, plan)
       const { sent, transport } = fakeTransport(exchanges)
       const next = await applyStageEffect(
-        deps,
+        { ...deps, checkpoint },
         { pool: run.pool, runId: RUN, plan, health: async () => {} },
         transport,
         step as Parameters<typeof applyStageEffect>[3],
@@ -180,6 +184,13 @@ describe('stage-effects-apply', () => {
 
     return {
       apply: (exchanges: readonly Exchange[]) => attempt(exchanges),
+      /** Ends the attempt as a killed child does, once its write has reached `phase`. */
+      crash: (exchanges: readonly Exchange[], phase: string) =>
+        attempt(exchanges, undefined, async (reached, kind) => {
+          if (reached === phase && kind === 'create') {
+            throw new Error('apply_child_killed')
+          }
+        }),
       verify: (exchanges: readonly Exchange[]) =>
         attempt(exchanges, {
           id: '00000000-0000-4000-8000-000000000902',
@@ -221,6 +232,42 @@ describe('stage-effects-apply', () => {
     assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
     return run
   }
+
+  describe('an update interrupted before its result was kept', () => {
+    /** The apply child killed with the write's intent committed, the write sent or not. */
+    async function interrupted(phase: 'intent_committed' | 'response_received') {
+      const run = startRun(steps.emptyParameter)
+      const sent = phase === 'response_received' ? [parameterUpdated(null)] : []
+      const crashed = run.crash([partFound, emptyParameterListed, ...sent], phase)
+      await expect(crashed).rejects.toThrow('apply_child_killed')
+      const { certainty, remotePks } = await run.state()
+      assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
+      assert.deepEqual(run.written(), [])
+      return run
+    }
+
+    test('is checked by the row it was sent to, and never sent again', async () => {
+      for (const phase of ['intent_committed', 'response_received'] as const) {
+        const run = await interrupted(phase)
+        const row = emptyRow(fills.emptyParameter.value)
+
+        await run.verify([{ call: PARAMETER_CALL, reply: { status: 200, body: row } }])
+
+        assert.strictEqual((await run.state()).certainty, 'confirmed')
+        assert.deepEqual(run.written(), ['unknown'], 'its write is kept as lost, once')
+      }
+    })
+
+    test('stays unknown, and checkable again, while the row shows no value', async () => {
+      const run = await interrupted('intent_committed')
+
+      await run.verify([{ call: PARAMETER_CALL, reply: { status: 200, body: emptyRow('') } }])
+
+      const { certainty, remotePks, verification } = await run.state()
+      assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
+      assert.strictEqual(verification, 'missing_or_changed')
+    })
+  })
 
   test('checking a parameter gone with its Part settles it on the Part’s own reply', async () => {
     const run = await parameterReplyLost()
@@ -272,11 +319,12 @@ describe('stage-effects-apply', () => {
     await expect(run.verify([])).rejects.toThrow('unattributed_effect_not_verifiable')
   })
 
-  test('a deleted parameter on a Part that still exists stays open for another check', async () => {
+  test('a deleted parameter on a Part that still exists settles on its own reply', async () => {
     const run = await parameterReplyLost()
     await run.verify([parameterGone, partFound])
-    assert.deepEqual(run.conflicts(), [])
-    assert.strictEqual((await run.state()).certainty, 'unknown')
+    const ownCheck = { kind: 'parameter_fill', pk: EMPTY_PARAMETER }
+    assert.deepEqual(run.conflicts(), [['own_record_missing', ownCheck]])
+    assert.strictEqual((await run.state()).certainty, 'none')
   })
 
   test('a parameter that reads back as sent is confirmed without reading its Part', async () => {

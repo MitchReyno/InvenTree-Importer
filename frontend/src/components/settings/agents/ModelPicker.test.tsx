@@ -353,7 +353,11 @@ test.each([
   [
     'this browser has just asked for one',
     {},
-    { asked: { claude: true, codex: false }, overdue: { claude: false, codex: false } },
+    {
+      asked: { claude: true, codex: false },
+      overdue: { claude: false, codex: false },
+      refused: { claude: null, codex: null },
+    },
   ],
 ])('while %s the list’s action says Reading… and starts no other', async (_case, fields, reads) => {
   const user = userEvent.setup()
@@ -377,6 +381,7 @@ test('a failed read that runs again says Reading… in place of Try again', asyn
   const { input } = picker(claudeOnly, catalog, {
     asked: { claude: true, codex: false },
     overdue: { claude: false, codex: false },
+    refused: { claude: null, codex: null },
   })
   await user.click(input)
   expect(optionNames()[1]).toBe('Reading…')
@@ -409,6 +414,7 @@ function AskingPicker({ onChange, onRead, first = modelCatalog(), then }: Asking
   const reads = {
     asked: { claude: asked && !then, codex: false },
     overdue: { claude: false, codex: false },
+    refused: { claude: null, codex: null },
   }
   const catalog = asked && then ? then : first
 

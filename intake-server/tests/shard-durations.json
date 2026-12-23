@@ -151,7 +151,6 @@
     "src/agents/shared-vm/coordinator.deadlines.functional.test.ts": 1.058,
     "src/agents/shared-vm/coordinator.turn-capacity.functional.test.ts": 30.154,
     "src/agents/shared-vm/credential-process.functional.test.ts": 2.929,
-    "src/agents/shared-vm/credentials/claude-token-reader.functional.test.ts": 0.462,
     "src/agents/shared-vm/credentials/shared-vm-api-key.functional.test.ts": 2.675,
     "src/agents/shared-vm/guest-main.functional.test.ts": 0.642,
     "src/agents/shared-vm/model-catalog.functional.test.ts": 13.758,

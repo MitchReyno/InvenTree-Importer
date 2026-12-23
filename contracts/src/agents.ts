@@ -205,7 +205,7 @@ export const AgentSessionEarlierAttempt = object({
   /** Its latest transition into its current ended state; absent while live or unrecorded. */
   ended_at: Type.Optional(time),
   failure: Type.Optional(SessionFailureSummary),
-  /** It still holds a slot or a processing lane row, so it counts in `slots_in_use`. */
+  /** It still holds a slot, so it counts in `slots_in_use`. */
   occupies_slot: Type.Boolean(),
 })
 /**
@@ -213,8 +213,8 @@ export const AgentSessionEarlierAttempt = object({
  * carries; `earlier_attempt_count` counts them all.
  */
 export const MAX_EARLIER_ATTEMPTS = 20
-/** The most `slots_in_use` can count: eight slots and one processing lane row. */
-const MAX_HELD_PLACES = 9
+/** The most `slots_in_use` can count: every slot. */
+const MAX_HELD_PLACES = 8
 export const AgentSessionList = object({
   /** One row per session (job), its current attempt first; ordered by that attempt's queue time. */
   sessions: Type.Array(

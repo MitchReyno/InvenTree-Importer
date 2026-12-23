@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { focusManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { BUILT_IN_MODEL_CATALOG, type AgentModelCatalogDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
@@ -9,6 +10,7 @@ import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
 import {
+  CATALOG_IDLE_POLL_MS,
   CATALOG_OVERDUE_MS,
   CATALOG_SETTLING_POLL_MS,
   useModelCatalog,
@@ -225,6 +227,54 @@ test('a read the server refuses to start frees the action again', async () => {
   expect(client.modelCatalog).toHaveBeenCalledTimes(2)
 })
 
+test('a read that didn’t start says so on its own provider until the next attempt', async () => {
+  const client = source(modelCatalog())
+  client.refreshModelCatalog.mockRejectedValueOnce(new IntakeRequestError(403, 'access_denied'))
+  const { result } = mount(client)
+  await advance(0)
+  await act(() => result.current.refresh('codex'))
+  await advance(0)
+  expect(result.current.viewsFor().codex.refused).toBe(
+    'Couldn’t start the read. Intake refused the request. Reload the page, then try again.',
+  )
+  expect(result.current.viewsFor().claude.refused).toBeNull()
+  // The page's own schedule reads the same list again, which starts and lands nothing.
+  await advance(CATALOG_IDLE_POLL_MS + 50)
+  expect(client.modelCatalog).toHaveBeenCalledTimes(3)
+  expect(result.current.viewsFor().codex.refused).not.toBeNull()
+
+  const taken = deferred<Awaited<ReturnType<typeof client.refreshModelCatalog>>>()
+  client.refreshModelCatalog.mockReturnValueOnce(taken.promise)
+  let again!: Promise<void>
+  act(() => {
+    again = result.current.refresh('codex')
+  })
+  expect(result.current.viewsFor().codex.refused).toBeNull()
+  await act(async () => {
+    taken.resolve({ provider: 'claude', authentication: 'subscription', stale_sign_in: false })
+    await again
+  })
+  expect(result.current.viewsFor().codex.refused).toBeNull()
+})
+
+test('a refused read is said until its own provider’s sign-in changes or the page closes', async () => {
+  const client = source(modelCatalog())
+  client.refreshModelCatalog.mockRejectedValue(new Error('offline'))
+  const { cache, result, unmount } = mount(client)
+  await advance(0)
+  await act(() => result.current.refresh('claude'))
+  await act(() => result.current.refresh('codex'))
+  await act(() => result.current.signInsSaved(['claude']))
+  await advance(0)
+  expect(result.current.viewsFor().claude.refused).toBeNull()
+  expect(result.current.viewsFor().codex.refused).toBe('Couldn’t start the read. Try again.')
+
+  unmount()
+  const opened = mount(client, cache)
+  await advance(0)
+  expect(opened.result.current.viewsFor().codex.refused).toBeNull()
+})
+
 test('a first read is overdue once it has run 10 s, and no longer when its list lands', async () => {
   const first = modelCatalog({
     codex: builtinCatalog([...BUILT_IN_MODEL_CATALOG.codex], { state: 'reading' }),
@@ -317,6 +367,8 @@ test('a start-over the server refused leaves the first read overdue', async () =
   await act(() => result.current.refresh('codex'))
   await advance(0)
   expect(result.current.viewsFor().codex).toMatchObject({ asked: false, overdue: true })
+  // The read it would have replaced still runs, so only this says the start-over didn't happen.
+  expect(result.current.viewsFor().codex.refused).toBe('Couldn’t start the read. Try again.')
 })
 
 test('a list read sent before Try again was taken is read again', async () => {

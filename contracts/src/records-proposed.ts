@@ -113,7 +113,10 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
 
 const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
 
-type Evidence = Pick<RecordProposedValueDto, 'confidence' | 'source_kind' | 'sources'>
+export type Evidence = Pick<
+  RecordProposedValueDto,
+  'confidence' | 'source_kind' | 'sources' | 'stated_reason'
+>
 type Cited = ProcessingSourceDto | WebPageSourceDto
 
 /** A value that cites its own sources, as Research's values do. */
@@ -121,6 +124,9 @@ interface CitingValue {
   confidence?: ConfidenceDto
   source_kind?: SourceKindDto
   sources: readonly Cited[]
+  /** Why it was chosen: over its alternatives, or, for a category, at all. */
+  chosen_because?: string
+  reason?: string
   alternatives?: readonly { value: string; confidence?: ConfidenceDto; sources: readonly Cited[] }[]
 }
 
@@ -150,7 +156,7 @@ function citingEvidence(
   })
   return {
     ...(value.source_kind ? { source_kind: value.source_kind } : {}),
-    ...said(value.confidence, sources),
+    ...said(value.confidence, sources, value.chosen_because ?? value.reason),
   }
 }
 
@@ -295,6 +301,7 @@ function confirmedMaker(
     evidence: {
       ...(evidence.confidence ? { confidence: evidence.confidence } : {}),
       ...(evidence.sources ? { sources: evidence.sources } : {}),
+      ...(evidence.stated_reason ? { stated_reason: evidence.stated_reason } : {}),
     },
   }
 }
@@ -439,6 +446,8 @@ export interface IdentityValue {
   proposal_id: string
   confidence?: ConfidenceDto
   entries: OtherValue['from']['sources']
+  /** Why Examine named it, when its candidate says. */
+  reason?: string
 }
 
 /** The level and sources an identity proposal gives one of its values, if it gives that value. */
@@ -447,7 +456,7 @@ function identityEvidence(
   proposalId: string,
   field: 'mpn' | 'manufacturer',
   value: string,
-): Pick<IdentityValue, 'confidence' | 'entries'> | undefined {
+): Pick<IdentityValue, 'confidence' | 'entries' | 'reason'> | undefined {
   const proposal = proposalById(input, proposalId)?.value as
     ExamineIdentityV2Dto | ResearchIdentityV1Dto | undefined
   if (proposal?.schema_version === 'research-identity/1') {
@@ -463,13 +472,15 @@ function identityEvidence(
     return undefined
   }
   const maker = field === 'manufacturer' && asKey(proposal.maker?.name) === value
-  const given = maker
-    ? proposal.maker
-    : proposal.candidates.find((candidate) => asKey(candidate[field]) === value)
+  const candidate = maker
+    ? undefined
+    : proposal.candidates.find((item) => asKey(item[field]) === value)
+  const given = maker ? proposal.maker : candidate
   return given
     ? {
         confidence: given.confidence,
         entries: referencedEntries(given.sources, proposal.relies_on, input.media),
+        ...(candidate?.reason ? { reason: candidate.reason } : {}),
       }
     : undefined
 }
@@ -489,28 +500,29 @@ export function mergedValue(
     proposal_id: field.proposal_id,
     ...(evidence?.confidence ? { confidence: evidence.confidence } : {}),
     entries: evidence?.entries ?? [],
+    ...(evidence?.reason ? { reason: evidence.reason } : {}),
   }
 }
 
 /**
  * The MPN or manufacturer Examine's identity names, with the level of the entry that names it:
  * the first candidate with an MPN, and the maker when it has a name, otherwise the first candidate
- * with a manufacturer.
+ * with a manufacturer. `candidate` is that candidate's place.
  */
 export function examinePickEntry(
   identity: ExamineIdentityV2Dto,
   field: 'mpn' | 'manufacturer',
-): { value: string; confidence: ConfidenceDto } | undefined {
+): { value: string; confidence: ConfidenceDto; candidate?: number } | undefined {
   if (field === 'manufacturer') {
     const maker = asKey(identity.maker?.name)
     if (maker && identity.maker) {
       return { value: maker, confidence: identity.maker.confidence }
     }
   }
-  for (const candidate of identity.candidates) {
+  for (const [index, candidate] of identity.candidates.entries()) {
     const value = asKey(field === 'mpn' ? candidate.mpn : candidate.manufacturer)
     if (value) {
-      return { value, confidence: candidate.confidence }
+      return { value, confidence: candidate.confidence, candidate: index }
     }
   }
   return undefined
@@ -584,15 +596,16 @@ function earlierValues(
   return earlier.map(asOther)
 }
 
-function identitySaid(
+export function identitySaid(
   value: string,
   compare: ValueComparison,
-  shown: Pick<IdentityValue, 'confidence' | 'entries'>,
-  others: { alternatives?: OtherValue[]; earlier: OtherValue[] },
+  shown: Pick<IdentityValue, 'confidence' | 'entries' | 'reason'>,
+  others: { alternatives?: OtherValue[]; earlier: OtherValue[] } = { earlier: [] },
 ): Evidence {
   return said(
     shown.confidence,
     recordSources({ value, compare, entries: shown.entries, ...others }),
+    shown.reason,
   )
 }
 
@@ -639,6 +652,7 @@ function mpnCandidate(
             proposal_id: research.id,
             step: 'research' as const,
             ...(own.company.confidence ? { confidence: own.company.confidence } : {}),
+            ...(own.company.reason ? { reason: own.company.reason } : {}),
             entries: own.company.sources.map((source) => citedEntry(source, input.media)),
           },
           ...(own.source_kind ? { source_kind: own.source_kind } : {}),
@@ -895,7 +909,7 @@ export function lotEstimate(lot: Lot, proposals: ReadonlyMap<string, StepProposa
   return { kind: 'withdrawn' as const }
 }
 
-/** The quantity's level and sources, with the other counts its sources gave. */
+/** The quantity's level, sources and reason, with the other counts its sources gave. */
 function quantityEvidence(
   media: MediaKinds,
   proposalId: string,
@@ -921,6 +935,7 @@ function quantityEvidence(
       entries: referencedEntries(quantity.sources, reliance, media),
       alternatives,
     }),
+    quantity.why ?? quantity.basis,
   )
 }
 

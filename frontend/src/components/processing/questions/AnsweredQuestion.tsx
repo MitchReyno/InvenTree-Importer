@@ -6,6 +6,7 @@ import { batchHref } from '#/navigation/batch-route'
 import type { AnsweredIcon, AnsweredLine } from '#/processing/answered-line'
 import { answerEffectsSentence } from '#/processing/question-summary'
 import { color, icon, radius, space, typeVar } from '#/theme/generated/tokens'
+import { questionFigureImage } from '#/media/types'
 import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
 
 type Props = {
@@ -81,8 +82,9 @@ export function AnsweredQuestion({
           <QuestionFigures
             figures={figures}
             batchId={batchId}
-            jobId={question.job_id}
-            questionId={question.id}
+            src={(index, size) =>
+              questionFigureImage(batchId, question.job_id, question.id, index + 1, size)
+            }
             questionTitle={view.title}
             lot={lot?.label}
             captureHref={batchHref(batchId, { tab: 'capture' })}

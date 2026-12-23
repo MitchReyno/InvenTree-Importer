@@ -38,6 +38,10 @@ const settings = fs.existsSync(settingsFile)
 // A test that cannot reach the session directory first may bake a mode into the executable.
 // eslint-disable-next-line no-undef
 const mode = settings.mode ?? (typeof FORCED_MODE === 'string' ? FORCED_MODE : 'normal')
+// Whether a guest tool session is reported whatever the mode; the controlled runner bakes it in.
+const toolProfile =
+  // eslint-disable-next-line no-undef
+  settings.toolProfile ?? (typeof FORCED_TOOL_PROFILE === 'boolean' && FORCED_TOOL_PROFILE)
 if (args.includes('--version')) {
   process.stdout.write(
     mode === 'unknown-version' ? '2.1.320 (Claude Code)\n' : '2.1.319 (Claude Code)\n',
@@ -156,7 +160,7 @@ const canary =
  * started with laid over the file's, as the real app-server's `config/read` reports them.
  */
 const withOverrides = (config) => {
-  if (mode !== 'guest-tools' && !settings.toolProfile) {
+  if (mode !== 'guest-tools' && !toolProfile) {
     return config
   }
   args.forEach((arg, index) => {
@@ -272,7 +276,7 @@ async function callTool(name, toolArgs) {
     },
     // The tool profile sends the same synthetic key with a JSON escape.
     body:
-      settings.toolProfile && mode === 'resume-only'
+      toolProfile && mode === 'resume-only'
         ? payload.replace('fixture-', '\\u0066ixture-')
         : payload,
   })
@@ -530,6 +534,46 @@ function threadReply(id) {
             : 'readOnly',
     },
     modelProvider: apiKey ? 'bench_openai' : 'openai',
+  }
+}
+
+// Codex's own MCP resource tools. A call is reported with the server its arguments name, or `codex`
+// when they name none (codex-rs/core `tools/handlers/mcp_resource`, rust-v0.166.0).
+const RESOURCE_CALLS = {
+  'resource-listings': [
+    { tool: 'list_mcp_resources', arguments: {}, reply: { resources: [] } },
+    { tool: 'list_mcp_resource_templates', arguments: {}, reply: { resourceTemplates: [] } },
+  ],
+  'resource-read': [{ tool: 'read_mcp_resource', arguments: { server: 'intake', uri: 'x://y' } }],
+}
+
+/** Each call's started and completed frames; one without a reply fails, as the intake server does. */
+function reportResourceCalls(calls, turn) {
+  for (const [index, call] of calls.entries()) {
+    const item = {
+      type: 'mcpToolCall',
+      id: `exec-${index}`,
+      server: call.arguments.server ?? 'codex',
+      tool: call.tool,
+      status: 'inProgress',
+      arguments: call.arguments,
+      appContext: null,
+      mcpAppUi: null,
+      pluginId: null,
+      readOnlyHint: null,
+      result: null,
+      error: null,
+      durationMs: null,
+    }
+    const content = [{ type: 'text', text: JSON.stringify(call.reply) }]
+    const end = call.reply
+      ? { status: 'completed', result: { content, structuredContent: null, _meta: null } }
+      : { status: 'failed', error: { message: 'Mcp error: -32601: Method not found' } }
+    send({ method: 'item/started', params: { ...turn, item } })
+    send({
+      method: 'item/completed',
+      params: { ...turn, item: { ...item, ...end, durationMs: 7 } },
+    })
   }
 }
 
@@ -827,7 +871,12 @@ if (args[0] === 'app-server') {
       await admissionDelay('mcp_status')
       const intake = await intakeServer()
       const tools = Object.fromEntries(intake.tools.map((name) => [name, {}]))
-      reply({ data: [{ name: 'intake', tools }] })
+      // Codex 0.166.0 gives both lists for every server (app-server-protocol `McpServerStatus`).
+      const resources = mode === 'served-resource' ? [{ uri: 'x://y', name: 'y' }] : []
+      const serverCapabilities = { tools: { listChanged: true } }
+      reply({
+        data: [{ name: 'intake', serverCapabilities, tools, resources, resourceTemplates: [] }],
+      })
     }
     if (frame.method === 'turn/start') {
       if (mode === 'server-request')
@@ -886,6 +935,9 @@ if (args[0] === 'app-server') {
             },
           },
         })
+      }
+      if (RESOURCE_CALLS[mode]) {
+        reportResourceCalls(RESOURCE_CALLS[mode], { threadId, turnId })
       }
       // The provider's own error kind, and text that must never be retained.
       if (mode === 'codex-context-error' || mode === 'codex-key-refused') {
@@ -993,6 +1045,9 @@ if (args[0] === 'app-server') {
         }
       }
       await work(() => deliveries.next(), frame.params.input[0].text)
+      if (settings.proposal) {
+        await callTool('propose', { proposal: settings.proposal })
+      }
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
     }
     if (frame.method === 'turn/steer') {
@@ -1080,7 +1135,7 @@ if (args[0] === 'app-server') {
     // which silently drops names it doesn't have.
     const toolsFlag = args.indexOf('--tools')
     const builtins =
-      settings.toolProfile ||
+      toolProfile ||
       mode === 'guest-tools' ||
       mode === 'guest-extra-tool' ||
       mode === 'guest-image-echo'

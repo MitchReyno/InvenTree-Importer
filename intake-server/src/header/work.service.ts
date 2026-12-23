@@ -73,9 +73,9 @@ export async function headerWork(
         ...paused.batches.map((entry) => entry.batch_id),
         ...processing.batchSteps.map((entry) => entry.batch_id),
       ]),
+      ...(processing.waitingTruncated ? { waiting_truncated: true as const } : {}),
       work_truncated: activity.truncated || imports.truncated || work.length > 100,
       sessions_truncated: sessions.truncated,
-      lane_occupied: activity.lane_occupied,
     }
     validate('HeaderWork', result)
     return result

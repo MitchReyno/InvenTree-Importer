@@ -27,7 +27,7 @@ A personal deployment SHALL run its trusted services in host Compose and multipl
 
 ### Requirement: Scoped guest execution and tool access
 
-The guest SHALL provide a distinct working directory per session, shell, script execution, readable images and PDFs, and a clean browser profile. Only authenticated attempt-scoped bridge operations SHALL reach application data. The deployed network policy SHALL restrict private destinations and host mounts independently of provider configuration. A `shared-vm-agent/4` tool session's only network route SHALL be its turn's egress proxy, which allows the selected provider's hosts and, only when the attempt was sealed with public web access, public destinations. `shared-vm-agent/1` sessions keep their provider-only egress. Jobs running as the same guest user share a trust domain and may read files or credentials accessible to that user.
+The guest SHALL provide a distinct working directory per session, shell, script execution, readable images and PDFs, and a clean browser profile. Only authenticated attempt-scoped bridge operations SHALL reach application data. The deployed network policy SHALL restrict private destinations and host mounts independently of provider configuration. A `shared-vm-agent/4` tool session's only network route SHALL be its turn's egress proxy, which allows the selected provider's hosts and, only when the attempt was sealed with public web access, public destinations. Jobs running as the same guest user share a trust domain and may read files or credentials accessible to that user.
 
 #### Scenario: Research a component
 
@@ -192,7 +192,7 @@ Sessions run directly on the host (`native-agent/*`) SHALL keep no built-in tool
 
 #### Scenario: Host session
 
-- **GIVEN** a `native-agent/2` session
+- **GIVEN** a `native-agent/3` session
 - **WHEN** admission runs
 - **THEN** its effective config must have web search disabled and no built-in tools, or the session is refused
 
@@ -377,6 +377,22 @@ A guest turn that ends with a provider error SHALL send the provider's error kin
 - **GIVEN** a turn whose connection was lost and whose outcome is read back from the guest journal
 - **WHEN** the host settles it
 - **THEN** it settles with the journaled outcome and no provider error, as before.
+
+### Requirement: Guest-reported refused tool
+
+A guest Codex turn that ends because the session refused a tool or request SHALL send what was refused with its failure outcome, using the same fixed lists as the session failure, never the call's arguments or result. In a tool session the tool worker passes it to its supervisor; the supervisor and the host SHALL each check it against the lists again, and SHALL drop it from any other outcome or provider. A turn settled from the guest journal SHALL settle with its outcome alone.
+
+#### Scenario: Tool refused in the guest
+
+- **GIVEN** a VM Codex turn refused for a read_mcp_resource call on the intake server
+- **WHEN** the guest sends its failure outcome
+- **THEN** the host retains `agent_tool_refused` with that item type, server and tool.
+
+#### Scenario: Unlisted refused tool from the guest
+
+- **GIVEN** a guest frame whose refused tool names a server or tool that is not on the fixed lists
+- **WHEN** the host settles the turn
+- **THEN** the failure is retained with that name as `unknown`.
 
 ### Requirement: Tool workers negotiate evidence release confirmation
 

@@ -22,7 +22,7 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.service.ts'
-import { identityPartsCurrent, notesCurrent, questionAmendmentCurrent } from './modes.service.ts'
+import { identityPartsCurrent, questionAmendmentCurrent } from './modes.service.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import type { processingMatchQuestions } from './schema.ts'
@@ -142,10 +142,6 @@ export async function answerRefusal(
   const identity = decodeIdentity(row)
   if (!(await identityPartsCurrent(client, identity))) {
     return 'match_waiting'
-  }
-  // Its candidates may have come from a note published under another identity or binding.
-  if (!(await notesCurrent(client, row, identity.notes ?? []))) {
-    return 'stale_question'
   }
   // Asked for another identity or key set than the lot's now: answered from that one, it would
   // stamp a decision with the new identity's pin.

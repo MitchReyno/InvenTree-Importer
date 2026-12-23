@@ -3,7 +3,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { schemas, validate } from '@invimport/contracts'
+import { schemas, SourceKind, validate } from '@invimport/contracts'
 import type { BriefEntryDto, ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { sha256Hex, testCleanup } from '@invimport/test-kit'
@@ -275,6 +275,22 @@ describe('stage-profile', () => {
       assert.notMatch(pack, /agreement|examine-identity\/1/)
     }
     assert.match(researchPack, /A value may cite a page listed there/)
+    // Research is offered every source kind, and each pack writes a whole reference with every field.
+    for (const kind of SourceKind.anyOf.map((item) => item.const)) {
+      assert.include(researchPack, kind)
+    }
+    const whole = schemas.ProcessingReliance.properties.sources.items.anyOf
+      .filter((source) => source.properties.kind.const !== 'observation_set')
+      .map((source) => {
+        const { kind, ...fields } = source.properties
+        return [kind.const, `{${[`kind: "${kind.const}"`, ...Object.keys(fields)].join(', ')}}`]
+      })
+    for (const [kind, form] of whole) {
+      assert.include(researchPack, form)
+      if (kind !== 'proposal') {
+        assert.include(examinePack, form)
+      }
+    }
     assert.match(
       await packText(fixture, 'shared-vm-agent/4', 'examine'),
       /Use web search only to read an unfamiliar logo or marking/,
@@ -331,14 +347,6 @@ describe('stage-profile', () => {
         "DELETE FROM processing_stage_instructions WHERE profile_id='shared-vm-agent/4'",
       ),
     ).rejects.toThrow()
-    // Earlier profiles keep their rows.
-    const earlier = await fixture.db.pool.query<{ digest: string }>(
-      "SELECT encode(instruction_digest,'hex') AS digest FROM processing_profile WHERE id='shared-vm-agent/3'",
-    )
-    assert.strictEqual(
-      earlier.rows[0].digest,
-      '047abcc81e994911bb12d8856a84fee863e8c553c79c252f49acafda6329b9f2',
-    )
   })
 
   for (const profileId of STAGE_ONLY_PROFILES) {

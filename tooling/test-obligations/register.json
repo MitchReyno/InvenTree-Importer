@@ -11,6 +11,10 @@
       "test": "intake-server/src/agents/shared-vm/guest-main.functional.test.ts"
     },
     {
+      "file": "intake-server/src/dev/fake-main.ts",
+      "test": "intake-server/src/dev/setup.functional.test.ts"
+    },
+    {
       "file": "intake-server/src/dev/media-main.ts",
       "test": "intake-server/src/media/figure-renders.functional.test.ts"
     },

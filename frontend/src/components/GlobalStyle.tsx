@@ -1,5 +1,7 @@
 import '@fontsource-variable/public-sans'
+import '@fontsource-variable/public-sans/wght-italic.css'
 import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/400-italic.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '#/theme/generated/tokens.css'
 import { createGlobalStyle } from 'styled-components'

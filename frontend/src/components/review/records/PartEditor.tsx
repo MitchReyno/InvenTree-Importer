@@ -218,7 +218,7 @@ function TextField({
   report: (dirty: boolean) => void
   /** The form the server stores; it is sent, and kept as the draft once accepted. */
   normalize?: (value: string) => string
-  onSave: (value: string, send: ReturnType<typeof useRecordSave>['send']) => Promise<boolean>
+  onSave: (value: string, send: ReturnType<typeof useRecordSave>['send']) => ReturnType<Save>
   save: Save
 }) {
   const [value, setValue, dirty] = useDraft(saved, report)

@@ -122,6 +122,38 @@ describe('ProposedValues', () => {
     expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
   })
 
+  it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
+    const user = userEvent.setup()
+    const reasoned = structuredClone(proposedPart)
+    const page = {
+      count: 1,
+      kinds: [{ kind: 'web_page', count: 1 }],
+      entries: [{ kind: 'web_page', url: 'https://example.com/hc49', title: 'HC-49 crystals' }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    Object.assign(reasoned.proposed_values![1], {
+      confidence: 'high',
+      sources: page,
+      source_kind: 'manufacturer_page',
+      stated_reason: 'Printed under the logo.',
+    })
+    render(
+      <RecordDetail
+        batch={batch}
+        record={reasoned}
+        save={vi.fn(async () => true)}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const frequency = screen.getByRole('listitem', { name: 'Frequency: 16 MHz' })
+    expect(frequency).toHaveTextContent('From Research · Manufacturer page')
+    await user.click(within(frequency).getByRole('button', { name: /^Frequency: High confidence/ }))
+    expect(screen.getByText('Printed under the logo.')).toBeInTheDocument()
+  })
+
   it('shows a value’s level and its sources counted by kind, with each listed in its details', async () => {
     const user = userEvent.setup()
     const counted = structuredClone(proposedPart)
@@ -177,6 +209,7 @@ describe('ProposedValues', () => {
     Object.assign(withMaker.proposed_values![1], {
       manufacturer: {
         value: 'Motorola',
+        stated_reason: 'The page is under their name',
         step: 'research',
         confidence: 'medium',
         sources: {
@@ -216,7 +249,66 @@ describe('ProposedValues', () => {
       name: 'Manufacturer: confidence and sources',
     })
     expect(details).toHaveTextContent('Motorola · shown, from Research')
+    expect(details).toHaveTextContent('The page is under their name.')
     expect(details).toHaveTextContent('Texas Instruments · from Examine')
+  })
+
+  it('says in each source popover why the MPN and its manufacturer are unconfirmed', async () => {
+    const user = userEvent.setup()
+    const evidence = {
+      count: 1,
+      kinds: [{ kind: 'photo', count: 1 }],
+      entries: [],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    }
+    const record = {
+      ...proposedPart,
+      proposed_values: [
+        {
+          field: 'mpn',
+          label: 'MPN',
+          value: 'LTST-C191KRKT',
+          step: 'examine',
+          proposal_id: id(900),
+          confidence: 'low',
+          sources: evidence,
+          used: 'provisional',
+          reasons: ['low'],
+          state: 'proposed',
+          confirm: null,
+          manufacturer: {
+            value: 'Lite-On',
+            step: 'examine',
+            confidence: 'high',
+            sources: evidence,
+            used: 'provisional',
+            waits_on: 'mpn',
+          },
+        },
+      ],
+    } as unknown as BatchRecordDto
+    render(
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const list = within(screen.getByRole('region', { name: 'Proposed values' }))
+    expect(list.getByText('Lite-On')).toHaveAttribute('data-used', 'provisional')
+    await user.click(list.getByRole('button', { name: /^MPN: Low/ }))
+    expect(await screen.findByRole('dialog', { name: /^MPN/ })).toHaveTextContent(
+      'Unconfirmed because its confidence is Low.',
+    )
+    await user.keyboard('{Escape}')
+    await user.click(list.getByRole('button', { name: /^Manufacturer: High/ }))
+    expect(await screen.findByRole('dialog', { name: /^Manufacturer/ })).toHaveTextContent(
+      'Unconfirmed because the MPN it is saved with is.',
+    )
   })
 
   it('keeps the operator’s value and offers a differing proposal as a suggestion', async () => {

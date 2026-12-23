@@ -800,7 +800,9 @@ describe('Added', () => {
       WORKSHOP,
     )
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
+    expect(round).toHaveTextContent(
+      'Not added: its Part, or a location it needs, was deleted in InvenTree.',
+    )
     expect(within(round).queryByRole('button', { name: /resume/i })).toBeNull()
   })
 
@@ -1071,9 +1073,38 @@ describe('Added', () => {
     setup([settled])
     const round = screen.getByRole('region', { name: 'Round 6' })
     expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
-    expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
+    expect(round).toHaveTextContent(
+      'Not added: its Part, or a location it needs, was deleted in InvenTree.',
+    )
     expect(round).not.toHaveTextContent('is ready')
     expect(round).not.toHaveTextContent('isn’t known yet')
+    expect(round).not.toHaveTextContent('Not added yet')
+    expect(within(round).queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument()
+  })
+
+  it('a stock item deleted before it was confirmed is said to be gone, and not promised', () => {
+    const settled = run(6, {
+      state: 'settled_incomplete',
+      operations: [operation(lotA, 'none', '7101')],
+      supported_effects: [
+        {
+          operation_key: lotA,
+          part_subject_id: lotA,
+          kind: 'create_stock',
+          label: 'Create stock',
+          dependencies: [],
+          inputs: {},
+          certainty: 'none',
+          remote_pks: ['7101'],
+          verification: 'missing_or_changed',
+          recovery_action: null,
+          conflict: 'own_record_missing',
+        },
+      ] as ManualRunDto['supported_effects'],
+    })
+    setup([settled])
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).toHaveTextContent('Stock item 7101 was deleted in InvenTree.')
     expect(round).not.toHaveTextContent('Not added yet')
     expect(within(round).queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument()
   })

@@ -39,7 +39,6 @@ function job(stage: string, state: HeaderWorkDto['work'][number]['state'], n: nu
     stage,
     state,
     input_current: true,
-    occupies_lane: state === 'running',
     blocked_code: null,
     steps: [{ stage, state }],
     steps_complete: false,
@@ -105,7 +104,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
-    lane_occupied: true,
     ...overrides,
   }
 }
@@ -186,7 +184,6 @@ describe('ActivityPopover stage rows', () => {
       workingBatch({
         work: [],
         active_sessions: [],
-        lane_occupied: false,
         batch_steps: [],
         paused_batches: [{ batch_id: batch, title: 'Heyyy' }],
         match_batches: [batch],
@@ -208,7 +205,6 @@ describe('ActivityPopover stage rows', () => {
       workingBatch({
         work: [],
         active_sessions: [],
-        lane_occupied: false,
         batch_steps: [
           {
             batch_id: batch,
@@ -375,7 +371,6 @@ describe('ActivityPopover stage rows', () => {
           occupies_lane: false,
         }),
       ],
-      lane_occupied: false,
     })
     data.batch_steps![0].steps = {
       examine: { ...none, jobs: 1, waiting: 1, questions: 2 },
@@ -408,12 +403,11 @@ describe('ActivityPopover stage rows', () => {
 })
 
 describe('ActivityPopover with counts newer than the session list', () => {
-  it('says Working for a newer Match search, not an older read’s held slot', async () => {
-    // The header read still has a cancelled attempt holding its slot; attention since has Check
-    // again searching InvenTree.
-    const held = { ...job('research', 'queued', 1), occupies_lane: true }
+  it('says Working for a newer Match search over an older read’s queued job', async () => {
+    // The header read has one job queued; attention since has Check again searching InvenTree.
+    const queued = job('research', 'queued', 1)
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
-    await popover(workingBatch({ work: [held] }), {
+    await popover(workingBatch({ work: [queued], active_sessions: [] }), {
       attention: {
         batch_id: batch,
         revision: '5',
@@ -445,7 +439,6 @@ describe('ActivityPopover with counts newer than the session list', () => {
 
     const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
     expect(group.firstElementChild).toHaveTextContent('Working')
-    expect(group.firstElementChild).not.toHaveTextContent('slot held')
   })
 
   it('gives the heading no Working pill once the newer counts show every stage done', async () => {
@@ -573,18 +566,18 @@ describe('ActivityPopover stage rows for sessions alone', () => {
 })
 
 describe('ActivityPopover Resume', () => {
-  const pausedCounts = (archived: boolean) => {
+  const pausedCounts = (archived: boolean, pipeline: 'match' | 'earlier' = 'match') => {
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     return workingBatch({
       work: [],
       active_sessions: [],
-      lane_occupied: false,
       // The header leaves an archived batch out of its paused list.
       paused_batches: [],
       batch_steps: [
         {
           batch_id: batch,
           paused: true,
+          ...(archived ? { batch_archived: true as const } : {}),
           lots: 1,
           steps: {
             examine: { ...none, jobs: 1, ready: 1 },
@@ -592,27 +585,34 @@ describe('ActivityPopover Resume', () => {
             images: none,
             inventory: none,
           },
-          match_work: {
-            examine: { ...quiet, questions: 1, unsettled: 1 },
-            research: quiet,
-            open_questions: 1,
-            held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
-            ...(archived ? { archived_batch: true as const } : {}),
-          },
+          ...(pipeline === 'match'
+            ? {
+                match_work: {
+                  examine: { ...quiet, questions: 1, unsettled: 1 },
+                  research: quiet,
+                  open_questions: 1,
+                  held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+                  ...(archived ? { archived_batch: true as const } : {}),
+                },
+              }
+            : {}),
         },
       ],
     })
   }
 
-  it('asks a paused, archived batch to be resumed from its page, with no Resume that does nothing', async () => {
-    await popover(pausedCounts(true))
-    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+  it.each(['match', 'earlier'] as const)(
+    'asks a paused, archived batch (%s pipeline) to be resumed from its page, with no Resume that does nothing',
+    async (pipeline) => {
+      await popover(pausedCounts(true, pipeline))
+      const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
 
-    expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
-    expect(group).toHaveTextContent(
-      'Resume archived batch from its page, then resume its agents here',
-    )
-  })
+      expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
+      expect(group).toHaveTextContent(
+        'Resume archived batch from its page, then resume its agents here',
+      )
+    },
+  )
 
   it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
     await popover(pausedCounts(false))
@@ -620,9 +620,14 @@ describe('ActivityPopover Resume', () => {
 
     expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
     expect(group).toHaveTextContent('The workflow read doesn’t list this batch as paused.')
-    expect(group).toHaveTextContent(
-      'If it is archived, resume the archived batch from its page first.',
-    )
+    expect(group).not.toHaveTextContent('archived')
+  })
+
+  it('says when more batches wait than the read counts, with the way to them', async () => {
+    await popover(workingBatch({ waiting_truncated: true }))
+
+    expect(screen.getByText(/More batches have work waiting than are listed here/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Batches' })).toHaveAttribute('href', '#')
   })
 
   it('offers Resume on a paused batch, keeps a running turn working, and resumes through the pause route', async () => {
@@ -655,7 +660,6 @@ describe('ActivityPopover Resume', () => {
       work: [],
       active_sessions: [],
       batch_steps: [],
-      lane_occupied: false,
       paused_batches: [
         { batch_id: batch, title: 'Heyyy' },
         { batch_id: other, title: 'Resistor tray' },

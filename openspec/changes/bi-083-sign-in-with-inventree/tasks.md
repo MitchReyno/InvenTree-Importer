@@ -52,16 +52,16 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: PM-5. If a needed behavior is missing, stop here.
 
-- [ ] 1.1 Enable the flag and create the client and test users idempotently, keeping existing data and tokens.
+- [x] 1.1 Enable the flag and create the client and test users idempotently, keeping existing data and tokens.
 
-- [ ] 1.2 Write the check script and record results for:
-  - [ ] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
-  - [ ] 1.2.2 An ordinary request with and without an InvenTree session, MFA, earlier consent and `skip_authorization`. Record where the user ends in each case, and that a second request after signing in there completes.
-  - [ ] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
-  - [ ] 1.2.4 Role and scope enforcement: a role without the scope, a scope without the role, and each endpoint the app reads.
-  - [ ] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
-  - [ ] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
-  - [ ] 1.2.7 Signing out in InvenTree and continuing as another user.
+- [x] 1.2 Write the check script and record results for:
+  - [x] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
+  - [x] 1.2.2 An ordinary request with and without an InvenTree session, MFA, earlier consent and `skip_authorization`. Record where the user ends in each case, and that a second request after signing in there completes.
+  - [x] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
+  - [x] 1.2.4 What the token can read and do with different scopes and roles, for each endpoint the app reads.
+  - [x] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
+  - [x] 1.2.6 A deactivated user and a removed role, with tokens that were valid before.
+  - [x] 1.2.7 Signing out in InvenTree and continuing as another user.
 
 - [ ] 1.3 Update the design where results differ from it, and record Mitch's decision on PM-5.
 
@@ -110,7 +110,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: PR-B merged. If `bi-028` has a live-channel PR open, whichever merges second adapts.
 
-- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Access is rechecked while a session is open", "A denial takes effect at once", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
+- Acceptance: "Permissions checked before workspace data", the server scenarios of "Access refusals name their cause", "Refusals reveal nothing about the workspace", "Access is rechecked while a session is open", "Only a granted check widens access", "Approval checks the approver's access", "Repeated approvals need ordinary access only", "Run commands check access", "Live connections end with the session", "Access server-configured attribution" and "Access command authorization".
 
 - TDD approach: RED with a test over every registered route, signed out and denied, which fails because routes are open.
 
@@ -118,7 +118,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access rule, overlapping checks, approval, repeated approval, run command and live tests.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
@@ -172,11 +172,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
 
-- [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
+- [ ] 5.2 RED: every row and state of the design's open-page table, overlapping bootstrap answers in either order, an allowed answer that arrives after a sign-out, and what makes the page ask again. An unsaved edit also survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
-  - [ ] 5.2.3 Access is denied and then restored.
-  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message.
+  - [ ] 5.2.3 Access is denied, then refused for each other reason, then restored. The workspace stays covered until it is restored.
+  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message, then each refusal follows. The workspace stays covered.
   - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
 - [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.

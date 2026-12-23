@@ -24,28 +24,48 @@ const batch: CaptureSnapshotDto = {
   parts: [],
   notes: [],
   observations: [],
-  cursor: { stream_id: '30000000-0000-4000-8000-000000000003', sequence: '0' },
+  cursor: { stream_id: '30000000-0000-4000-8000-000000000003', sequence: '4' },
+}
+/** The Examine lead, cancelled while its session still runs in its slot. */
+const held = {
+  job_id: '40000000-0000-4000-8000-000000000004',
+  attempt_id: '50000000-0000-4000-8000-000000000005',
 }
 const snapshot: ProcessingSnapshotDto = {
   batch_id: batch.id,
   capture_revision: batch.revision,
   runner_status: 'fixture_only',
   cursor: batch.cursor,
-  jobs: [],
-}
-const activity = {
   jobs: [
     {
-      batch_id: batch.id,
-      job_id: '40000000-0000-4000-8000-000000000004',
-      attempt_id: '50000000-0000-4000-8000-000000000005',
-      state: 'running',
-      input_current: false,
-      occupies_lane: true,
+      id: held.job_id,
+      subject_id: null,
+      stage: 'examine',
+      revision: '3',
+      state: 'cancelled',
+      attempt_id: held.attempt_id,
+      input_sha256: 'a'.repeat(64),
+      attempt_number: '1',
+      qualification: 'fixture_only',
+      can_cancel: false,
+      session_state: 'running',
+      earlier_sessions: 0,
+      proposals: [],
+      questions: [],
     },
   ],
-  lane_occupied: true,
-  truncated: false,
+}
+// A cancelled job is not active work, whatever its session still holds.
+const activity = { jobs: [], truncated: false }
+const noJobs = {
+  jobs: 0,
+  ready: 0,
+  running: 0,
+  waiting: 0,
+  queued: 0,
+  questions: 0,
+  failed: 0,
+  ready_lots: 0,
 }
 validate('CaptureSnapshot', batch)
 validate('ProcessingSnapshot', snapshot)
@@ -98,25 +118,55 @@ function retainedApi(activityAvailable: boolean) {
         target_id: fixtureScope.targetId,
         target_context_id: fixtureScope.targetContextId,
         observed_at: new Date().toISOString(),
-        work: activity.jobs.map((job) => ({
-          kind: 'processing',
-          id: job.job_id,
-          batch_id: job.batch_id,
-          attempt_id: job.attempt_id,
-          stage: 'examine',
-          state: job.state,
-          input_current: job.input_current,
-          occupies_lane: job.occupies_lane,
-          blocked_code: null,
-          steps: [{ stage: 'examine', state: job.state }],
-          steps_complete: false,
-        })),
-        active_sessions: [],
+        // The open batch lists its current jobs whatever their state, and counts them
+        // (`processingHeaderWork` in `header/processing.service.ts`).
+        work: [
+          {
+            kind: 'processing',
+            id: held.job_id,
+            batch_id: batch.id,
+            attempt_id: held.attempt_id,
+            stage: 'examine',
+            state: 'cancelled',
+            input_current: null,
+            blocked_code: null,
+            steps: [{ stage: 'examine', state: 'cancelled' }],
+            steps_complete: false,
+          },
+        ],
+        batch_steps: [
+          {
+            batch_id: batch.id,
+            paused: false,
+            lots: 0,
+            steps: {
+              examine: { ...noJobs, jobs: 1 },
+              research: noJobs,
+              images: noJobs,
+              inventory: noJobs,
+            },
+          },
+        ],
+        active_sessions: [
+          {
+            attempt_id: held.attempt_id,
+            batch_id: batch.id,
+            job_id: held.job_id,
+            stage: 'examine',
+            state: 'cancelled',
+            selection: null,
+            actual_model: null,
+            progress: 'responding',
+            occupies_lane: true,
+            session_state: 'running',
+            latest_status: null,
+            current: true,
+          },
+        ],
         paused_batches: [],
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
-        lane_occupied: true,
       })
     }
     if (path.endsWith('/processing-activity')) {
@@ -142,7 +192,7 @@ beforeAll(async () => {
   const transport = retainedApi(true)
   try {
     render(<App />)
-    await screen.findByText('Examine working', undefined, { timeout: 15_000 })
+    await screen.findByText('Agent lane in use', undefined, { timeout: 15_000 })
   } finally {
     cleanup()
     transport.mockRestore()
@@ -159,7 +209,7 @@ afterEach(() => {
 // Renders the whole app through several navigations: about 3 s alone, so 5 s is too tight under load.
 // TODO(#774): this test sits at the feature per-test budget, so the file is exempt in allow.json.
 test(
-  'Processing deep link uses its own workspace and stale-input physical work remains globally occupied',
+  'Processing deep link uses its own workspace and a cancelled job’s held slot still shows',
   { timeout: 15000 },
   async () => {
     location.hash = `${batch.id}/processing/examine`
@@ -182,7 +232,7 @@ test(
       'aria-current',
       'page',
     )
-    expect(await screen.findByText('Examine working')).toBeVisible()
+    expect(await screen.findByText('Agent lane in use')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
     // Lanes are diagnostics: each job keeps them in its Details.
     await user.click(within(screen.getByRole('dialog')).getAllByText('Details')[0])

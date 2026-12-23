@@ -333,6 +333,12 @@ The card SHALL offer "Check again" only while the pill reports a check that fail
 - **WHEN** the operator chooses Check again
 - **THEN** the card asks the VM again and reads until the check lands, a read fails or about 15 seconds pass. Check again goes once the pill stops reporting a failed check, which includes "Checking…" before a known answer.
 
+#### Scenario: Check again is refused
+
+- **GIVEN** a card offering Check again
+- **WHEN** the check is refused or gets no answer
+- **THEN** the card says "Couldn’t check", and announces it with the reason its sign-in help gives, until the next Check again for that sign-in method, a save that changes the provider's credential, or the section closes. A status read never ends it, whatever it says.
+
 #### Scenario: The VM checks Codex while it is signed in
 
 - **GIVEN** Codex signed in, and the VM running its own check
@@ -677,6 +683,12 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 - **WHEN** the operator chooses Check again on the Claude card and the server accepts the check
 - **THEN** Claude's list is read again and the card's read time updates when it lands.
 
+#### Scenario: Read again is refused
+
+- **GIVEN** a list with Read again, on a card or in an open picker
+- **WHEN** the operator chooses it and the read doesn't start
+- **THEN** "Couldn’t start the read" is announced with its reason and shown on the card and beside the action, and the list shown stays, until the next try, a save that changes the provider's sign-in, or the section closes. A list read again never ends it, whatever it says.
+
 #### Scenario: Never read
 
 - **GIVEN** no list ever stored for Claude and the read failing
@@ -895,7 +907,7 @@ Each provider card SHALL offer the dialog for its selected sign-in method, on or
 
 #### Scenario: Host profile API key
 
-- **GIVEN** the host profile `native-agent/2`
+- **GIVEN** the host profile `native-agent/3`
 - **WHEN** the operator opens Claude's API key dialog
 - **THEN** it explains that this profile reads the key from the worker environment, offers no key field, and stores nothing
 

@@ -193,13 +193,13 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
   expect(read.rawOutput).toHaveBeenCalledWith(H.attempt, expect.any(AbortSignal))
 })
 
-test('a failed session in debug mode offers Raw output both beside its failure and in the debug block', () => {
+test('a failed session in debug mode offers Raw output once, outside the debug block', () => {
   act(() => debugModeController().setEnabled(true))
   render(header('failed', reader()))
 
-  expect(screen.getAllByRole('button', { name: 'Raw output' })).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: 'Raw output' })).toHaveLength(1)
   const block = screen.getByRole('group', { name: 'Debug: Session' })
-  expect(within(block).getByRole('button', { name: 'Raw output' })).toBeInTheDocument()
+  expect(within(block).queryByRole('button', { name: 'Raw output' })).not.toBeInTheDocument()
 })
 
 test('a running turn with a retained diagnostic, as a pending reap leaves, offers no Raw output with debug off', () => {

@@ -1,8 +1,8 @@
 import type { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { selectLatestLinkSend, selectOpenLinkSends } from './supported-journal.repository.ts'
+import { selectLatestLinkSend } from './supported-journal.repository.ts'
 import {
-  checkpointSupportedRequest,
+  closeInterruptedWrites,
   recordSupportedAssessment,
   recordSupportedConflict,
   type SupportedJournalContext,
@@ -228,7 +228,7 @@ async function readBack(
   barcode: string,
 ) {
   if (recovery) {
-    await closeInterruptedLinks(context, step, pk)
+    await closeInterruptedWrites(context, step, pk)
   }
   const spec: ScanSpecification & { pk: string } = {
     kind: 'scan_key',
@@ -283,22 +283,4 @@ async function readBack(
 async function latestLink(context: SupportedJournalContext, step: EffectOperation) {
   const rows = await selectLatestLinkSend(context.pool, context.runId, step)
   return rows[0]?.id ?? null
-}
-
-/**
- * A link intent left without a result by a crash may have been sent. A link can only key the item
- * it names, so under a later recovery it is recorded as lost and attributed to that item.
- */
-async function closeInterruptedLinks(
-  context: SupportedJournalContext,
-  step: EffectOperation,
-  pk: string,
-) {
-  const open = await selectOpenLinkSends(context.pool, context.runId, step)
-  for (const row of open) {
-    await checkpointSupportedRequest(context, step, 'create', row.id, 'transport_loss', null, {
-      pks: [pk],
-      confirmed: false,
-    })
-  }
 }

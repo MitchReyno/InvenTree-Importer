@@ -31,6 +31,13 @@ function providerErrorText(error: SessionFailureDto['provider_error']) {
   return parts.join(' · ')
 }
 
+/** What the session refused: the item or request type, then the server and tool of an MCP call. */
+function refusedToolText(refused: NonNullable<SessionFailureDto['refused_tool']>) {
+  return [`${refused.event} ${refused.type}`, refused.server, refused.tool]
+    .filter((part) => part !== null)
+    .join(' · ')
+}
+
 /** The codes behind a failure, for debug mode only: category, cause code and provider error. */
 function failureCodes(failure: SessionFailureSummaryDto) {
   const codes: string[] = [failure.category]
@@ -55,7 +62,7 @@ export const FAILED_SESSION_STATES = new Set([
 ])
 
 /**
- * A failure's cause in plain words, with the category's advice behind a help button. Codes show
+ * A failure's cause in plain words, with its advice behind a help button. Codes show
  * only in debug mode, where Show details reads the retained diagnostics on demand; expanding only
  * reads, and never sends chat or retries work.
  */
@@ -138,6 +145,9 @@ export function SessionFailureDetails({
                     'Provider session': details.provider_session_id,
                     ...(details.provider_error
                       ? { 'Provider error': providerErrorText(details.provider_error) }
+                      : {}),
+                    ...(details.refused_tool
+                      ? { Refused: refusedToolText(details.refused_tool) }
                       : {}),
                   }).map(([label, value]) => (
                     <div key={label}>

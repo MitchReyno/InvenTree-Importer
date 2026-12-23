@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged on `main` (#1087). Task 1 (PR-A) is in progress.
+The plan merged on `main` (#1087). Task 1 (PR-A) merged as #1099; Task 2 (PR-B, #1280) and Task 3 (PR-C, #1309) are in flight.
 
 ## Changes to the plan
 
@@ -263,4 +263,17 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Added `TODO(#1313)` above the `tests/support` check in `isSupportModule`.
 - **Finding 3 (non-blocking) — `TOOL_GUEST_GREETING` in `stale-slots.integration.test.ts` drifted from `stale-slots.functional.test.ts`:**
   - **Fix:** Restored the exact `TOOL_GUEST_GREETING` constant from `stale-slots.functional.test.ts`.
-- **Pre-round-4 impact check:** Verified `pnpm check:known-issues` (or live known-issues check), `stale-slots.integration.test.ts` (1/1), `pnpm lint:tests`, Prettier, and `remark`.
+- **Pre-round-4 impact check:** Ran `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `9f15aa14f` due to 28 unrelated pre-existing closed-issue TODOs resolved on newer `main`), `stale-slots.integration.test.ts` (1/1), `pnpm lint:tests`, Prettier, and `remark`.
+
+### Round 4 — Claude Opus 5.6 (`claude-opus-5-6`) on `0ac928896` (2026-12-24T07:52+11:00)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 3`. All Round 3 code/issue fixes confirmed.
+- **Finding 1 (blocking) — `notes.md:266` named non-existent `pnpm check:known-issues` and `notes.md:3` still said Task 1 was in progress:**
+  - **Fix:** Named `node tooling/known-issues/check.cjs` with its exact result and updated line 3.
+- **Finding 2 (non-blocking) — PR #1309 conflicted with `origin/main` in `tooling/test-budgets/allow.json`:**
+  - **Fix:** Merged `origin/main`, kept both sets in `tooling/test-budgets/allow.json`, verified `shared-vm-turn-end.test.ts` carries `main`'s new cases (13/13 passing) and `shared-vm-turn-end.functional.test.ts` stays deleted.
+- **Finding 3 (non-blocking) — #1314 title named the fix and missed the 4th pair (`shared-vm-lanes`):**
+  - **Fix:** Updated #1314 title to name the drift cost and added `shared-vm-lanes.{functional,}.test.ts` (`settledWith`, `V1`).
+- **Finding 4 (non-blocking) — PR #1309 title and description behind:**
+  - **Fix:** Updated PR #1309 title to `test(speed-up-intake-test-tiers): pair VM tests from a committed fixture` and updated the PR body with Rounds 3–4.
+- **Pre-round-5 impact check:** Verified `shared-vm-turn-end.test.ts` (13/13), `node tooling/known-issues/check.cjs` (0 findings for #1313 and #1314; exited 1 on `origin/main` due to 5 unrelated pre-existing TODOs for closed #630 and #1136), `pnpm lint:tests` (`test placement: ok`), `pnpm test:obligations`, `node --test tooling/tests/test-budgets.test.mjs` (39/39), `pnpm typecheck:intake`, and `remark`.

@@ -54,6 +54,7 @@ const SECTIONS: SettingsSection[] = [
         label: 'Descriptions and naming',
         href: '#settings/agents/descriptions',
       },
+      { id: 'confidence', label: 'Unsure values', href: '#settings/agents/confidence' },
       { id: 'tags', label: 'Tag suggestions', href: '#settings/agents/tags' },
       { id: 'research', label: 'Web research', href: '#settings/agents/research' },
     ],

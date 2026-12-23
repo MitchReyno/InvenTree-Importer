@@ -81,6 +81,7 @@ In scope:
 7. A told session's responses: `ask` with `blocks_approval`, and a new `flag` tool for suggestions and problems, with Review showing them and approval blocked by open blocking questions and problems (NS-6).
 8. New Examine, Research and Images pack wording, the cutover, two seeded sequence tests and a live VM check.
 9. A stale Research output that gave Match a search key no longer holds its lot, and an amendment can't rely on the quantity (NS-9; design D13, [#1238](https://github.com/MitchReyno/InvenTree-Importer/issues/1238)).
+10. Accepting an InvenTree Part no longer stops a lot with a match note ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281); design D14), and publishing again only adds search keys (NS-10; design D15).
 
 Non-goals:
 
