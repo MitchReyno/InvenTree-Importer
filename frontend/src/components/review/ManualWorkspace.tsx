@@ -465,8 +465,8 @@ export function ManualWorkspace({
       )}
       {workspace?.preparations_truncated && (
         <Banner tone="warn">
-          Only the most recent unapproved preparations are shown. To approve an older one, prepare
-          its lots again.
+          Changes lists only the most recent unapproved preparations. To approve an older one,
+          prepare its lots again.
         </Banner>
       )}
       {busy && (

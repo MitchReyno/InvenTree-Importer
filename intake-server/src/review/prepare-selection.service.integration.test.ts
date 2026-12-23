@@ -9,8 +9,10 @@ import {
   type ManualWorkspaceDto,
   type PreparationTreeDto,
 } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { manualFixture } from '#test/support/manual.ts'
+import { MAX_PREVIEW_BYTES } from './prepare-selection.service.ts'
 
 useSystemClock()
 
@@ -134,11 +136,8 @@ describe('stock details through review, preparation and apply', () => {
     assert.include(codes(await fourth.prepare()), 'stock_details_unavailable')
   })
 
-  test('repeated preparations with the longest notes leave the batch readable, newest first', async (t) => {
+  test('repeated large preparations leave the batch readable, listing the newest that fit', async (t) => {
     const { fixture, capture, save, review, prepare } = await seeded(t, 'fifth')
-    // 32 KiB of notes in each preview, so an eighth no longer fits beside seven.
-    await save({ notes: set('😀'.repeat(8192)) })
-    assert.isTrue(await review())
     const workspace = async () => {
       const read = await fixture.http(`/batches/${capture.batch.id}/manual`)
       assert.strictEqual(read.status, 200, JSON.stringify(read.value))
@@ -149,23 +148,30 @@ describe('stock details through review, preparation and apply', () => {
       const result = await prepare()
       assert(result.status === 'prepared', JSON.stringify(codes(result)))
       prepared.unshift(result.preparation.id)
+      return Buffer.byteLength(canonical(result.preparation))
     }
-    for (let count = 0; count < 7; count += 1) {
-      await prepareAgain()
+    const listed = (read: ManualWorkspaceDto) => read.preparations.map((value) => value.id)
+
+    // Notes that make eight previews fill the limit exactly, whatever else a preview holds.
+    await save({ notes: set('n') })
+    assert.isTrue(await review())
+    const withoutNotes = (await prepareAgain()) - 1
+    const wanted = MAX_PREVIEW_BYTES / 8
+    const filler = wanted - withoutNotes
+    await save({ notes: set('😀'.repeat(Math.floor(filler / 4)) + 'n'.repeat(filler % 4)) })
+    assert.isTrue(await review())
+    prepared.length = 0
+    for (let count = 0; count < 8; count += 1) {
+      assert.strictEqual(await prepareAgain(), wanted)
     }
     const full = await workspace()
-    assert.deepEqual(
-      full.preparations.map((value) => value.id),
-      prepared,
-    )
+    assert.deepEqual(listed(full), prepared)
     assert.isFalse(full.preparations_truncated)
+    assert.isAbove(Buffer.byteLength(canonical(full)), MAX_PREVIEW_BYTES, 'lots are never counted')
 
     await prepareAgain()
     const over = await workspace()
-    assert.deepEqual(
-      over.preparations.map((value) => value.id),
-      prepared.slice(0, 7),
-    )
+    assert.deepEqual(listed(over), prepared.slice(0, 8))
     assert.isTrue(over.preparations_truncated)
   })
 })

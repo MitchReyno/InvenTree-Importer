@@ -28,7 +28,7 @@ import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
 import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
-import { prepareSelection } from './prepare-selection.service.ts'
+import { MAX_PREVIEW_BYTES, prepareSelection } from './prepare-selection.service.ts'
 import { warningIssues } from './selection.service.ts'
 import { runCommand } from './run-commands.service.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
@@ -92,8 +92,8 @@ function untickedReason(lot: OperatorReviewDto['lots'][number]) {
 /** Runs and preparations listed at most; one more row is read to tell whether a list is truncated. */
 const ACTIVITY_RUNS = 100
 const LISTED_PREPARATIONS = 20
-/** Any one preview fits, since a retained preview is never larger (`preview_bytes`). */
-const LISTED_PREPARATION_BYTES = 245_760
+/** The size of the largest preview, so the newest preparation is always listed. */
+const LISTED_PREPARATION_BYTES = MAX_PREVIEW_BYTES
 
 export function manualService(
   pool: Pool,
