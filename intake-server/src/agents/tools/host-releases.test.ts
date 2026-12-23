@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { validate } from '@invimport/contracts'
 import { EventEmitter } from 'node:events'
 import type { ServerResponse } from 'node:http'
@@ -86,9 +87,29 @@ describe('host-releases', () => {
       scale: 1,
     }
 
+    const SOURCE = {
+      kind: 'media_version' as const,
+      evidence_id: randomUUID(),
+      version_id: randomUUID(),
+      sha256: 'b'.repeat(64),
+    }
+    // What `fetch_evidence` always describes, image or not (`image-delivery.service.ts`).
+    const FETCHED = {
+      ok: true as const,
+      pending_inbox: 0,
+      id: SOURCE.version_id,
+      evidence_label: 'Photo 1',
+      pages: [{ page: 1, width: 1, height: 1 }],
+    }
+
     /** A photo as `fetchEvidenceImage` answers a stage session (`image-delivery.service.ts`). */
     const photo = (view_seq: string): SessionToolOutput => ({
-      result: { ok: true, pending_inbox: 0, view_seq, delivered: { page: 1, ...DESCRIBED } },
+      result: {
+        ...FETCHED,
+        view_seq,
+        source: SOURCE,
+        delivered: { page: 1, ...DESCRIBED },
+      },
       images: SENT,
     })
 
@@ -127,7 +148,7 @@ describe('host-releases', () => {
     test('releases nothing for a reply that carries no photo view', () => {
       const { recorded, response, replies } = followed()
       // An exhausted image budget sends the metadata alone (`image-delivery.service.ts`).
-      replies.answered(1, 'fetch_evidence', { result: { ok: true, pending_inbox: 0 } })
+      replies.answered(1, 'fetch_evidence', { result: FETCHED })
       replies.answered(2, 'fetch_evidence', {
         result: {
           ok: false,
@@ -138,7 +159,21 @@ describe('host-releases', () => {
       })
       // A preview is not a photo view (`image-stage-tools.service.ts`).
       replies.answered(3, 'preview_images', {
-        result: { ok: true, pending_inbox: 0, images: [DESCRIBED] },
+        result: {
+          ok: true,
+          pending_inbox: 0,
+          crops: [
+            {
+              state: 'rendered',
+              label: 'marking',
+              width: 1,
+              height: 1,
+              flags: [],
+              white_balance_gains: null,
+            },
+          ],
+          images: [DESCRIBED],
+        },
         images: SENT,
       })
       replies.answered(4, 'fetch_evidence', photo('4'))

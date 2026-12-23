@@ -462,6 +462,10 @@ On `ab568535` every test tier passed, but unit tests ran 28 of the 79 lines the 
 
 0 blocking, 1 non-blocking, fixed: the new photo-release tests used replies the tools can't return. Each reply there now has the shape its tool sends and is checked against `SessionToolResult`. The review found no change in behaviour from the refactor.
 
+### 2026-12-23T18:58:33+11:00: PR-B review round 11 (Codex gpt-6.2-sol, on `bd6e5e5d`)
+
+0 blocking, 1 non-blocking, fixed: the same fixtures left out fields the tools always send, which the contract makes optional and so did not catch. They now carry `id`, `pages`, `source` and `crops`.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.
