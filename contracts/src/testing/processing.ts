@@ -169,6 +169,18 @@ export function processingProblem(
   if (partless) {
     return `job ${partless.id} is blocked by an attachment but its lot has no Part`
   }
+  // A note of the batch, the lot or its Part is evidence (`sessionCaptureFields`, `processing/model.ts`).
+  const noted = read.jobs.find((job) => {
+    const lot = capture.lots.find((item) => item.id === job.subject_id)
+    const scope = [null, job.subject_id, lot?.part_subject_id]
+    return (
+      job.blocked_code === 'retained_evidence_required' &&
+      capture.notes.some((note) => scope.includes(note.subject_id) && note.text.trim().length > 0)
+    )
+  })
+  if (noted) {
+    return `job ${noted.id} is blocked for want of evidence but has a note`
+  }
   // An unclaimed row can be cancelled exactly when the batch is not archived (`processing/read.service.ts`).
   const unclaimed = read.jobs.find(
     (job) => job.state === 'unclaimed' && job.can_cancel !== !capture.archived,

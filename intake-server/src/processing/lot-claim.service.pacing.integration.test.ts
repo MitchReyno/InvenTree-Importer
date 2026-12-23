@@ -140,7 +140,8 @@ describe('lot claim pacing', () => {
   }
 
   test('lots whose media fits no one session wait for the quiet period, but no longer than 60 seconds', async (t) => {
-    const { fixture, batchId } = await threeLots(t, { research: 5, images: 8 })
+    // A cap of three, so the count of lots alone never makes the claim wait.
+    const { fixture, batchId } = await threeLots(t, { research: 3, images: 8 })
     const [first, second, third] = await researchJobs(fixture, batchId)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
     for (const job of [first, second, third]) {

@@ -1462,7 +1462,7 @@ A lot whose own inputs no session can take SHALL stay queued with no session, an
 
 #### Scenario: A lot whose Part has a selected attachment
 
-- **GIVEN** two lots queued for Research, one of them linked to a Part with a selected attachment
+- **GIVEN** two lots of a batch with a note, queued for Research, one of them linked to a Part with a selected attachment
 - **WHEN** the claim runs
 - **THEN** a session serves the other lot, and the linked lot stays queued with a reason naming its Part's attachment.
 - **WHEN** the operator sets the attachment to Not chosen
