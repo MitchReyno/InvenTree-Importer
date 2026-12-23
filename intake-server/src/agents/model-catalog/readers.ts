@@ -79,7 +79,6 @@ const GUEST_SIGNED_OUT_GENERATION = 'signed-out'
  * A guest failure; `not_listed` comes only from the worker's own reading of a reply. A signed-out
  * guest is the provider's answer; any other failure is kept, as the host's only sign of it.
  */
-// TODO(#843): a busy guest's `unavailable` gains context here and opens the host's failure run.
 function guestFailure(failure: AgentCatalogFailure) {
   if (failure === 'signed_out') {
     return new CatalogReadError(failure)
