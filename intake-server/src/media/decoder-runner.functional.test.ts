@@ -73,17 +73,20 @@ describe('decoder-runner', () => {
         .toBuffer()
       const request = input(bytes)
       request.recipe = {
-        version: 'documentary-crop/1',
+        version: 'documentary-rotated-region/1',
         source_version_id: '00000000-0000-4000-8000-000000000021',
         source_digest: request.digest,
         page: 1,
         source_width: 3,
         source_height: 2,
-        x: 1,
-        y: 0,
-        width: 2,
-        height: 2,
-        quarter_turns: 1,
+        center_x_micro: '2000000',
+        center_y_micro: '1000000',
+        width_micro: '2000000',
+        height_micro: '2000000',
+        rotation_millidegrees: 270000,
+        output_width: 2,
+        output_height: 2,
+        aspect_ratio: null,
       }
       const decoded = await decodeIsolated(decoderImage(), request)
       assert.strictEqual(decoded.state, 'ready')

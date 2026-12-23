@@ -39807,19 +39807,6 @@ export interface components {
         };
         MediaRecipe: {
             /** @constant */
-            version: "documentary-crop/1";
-            source_version_id: string;
-            source_digest: string;
-            page: number;
-            source_width: number;
-            source_height: number;
-            x: number;
-            y: number;
-            width: number;
-            height: number;
-            quarter_turns: number;
-        } | {
-            /** @constant */
             version: "documentary-rotated-region/1";
             source_version_id: string;
             source_digest: string;
@@ -39867,19 +39854,6 @@ export interface components {
             state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
             decoder_build: string | null;
             recipe: ({
-                /** @constant */
-                version: "documentary-crop/1";
-                source_version_id: string;
-                source_digest: string;
-                page: number;
-                source_width: number;
-                source_height: number;
-                x: number;
-                y: number;
-                width: number;
-                height: number;
-                quarter_turns: number;
-            } | {
                 /** @constant */
                 version: "documentary-rotated-region/1";
                 source_version_id: string;
@@ -39957,19 +39931,6 @@ export interface components {
                     state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
                     decoder_build: string | null;
                     recipe: ({
-                        /** @constant */
-                        version: "documentary-crop/1";
-                        source_version_id: string;
-                        source_digest: string;
-                        page: number;
-                        source_width: number;
-                        source_height: number;
-                        x: number;
-                        y: number;
-                        width: number;
-                        height: number;
-                        quarter_turns: number;
-                    } | {
                         /** @constant */
                         version: "documentary-rotated-region/1";
                         source_version_id: string;
@@ -40064,19 +40025,6 @@ export interface components {
                 evidence_id: string;
                 recipe: {
                     /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
-                    /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;
                     source_digest: string;
@@ -40138,19 +40086,6 @@ export interface components {
                 state: "queued" | "ready" | "unsupported" | "encrypted" | "malformed" | "limit_exceeded" | "interrupted";
                 decoder_build: string | null;
                 recipe: ({
-                    /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
                     /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;
@@ -40253,19 +40188,6 @@ export interface components {
                 evidence_id: string;
                 derivation_id?: string;
                 recipe: {
-                    /** @constant */
-                    version: "documentary-crop/1";
-                    source_version_id: string;
-                    source_digest: string;
-                    page: number;
-                    source_width: number;
-                    source_height: number;
-                    x: number;
-                    y: number;
-                    width: number;
-                    height: number;
-                    quarter_turns: number;
-                } | {
                     /** @constant */
                     version: "documentary-rotated-region/1";
                     source_version_id: string;

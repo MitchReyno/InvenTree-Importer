@@ -4,7 +4,7 @@
  * A PR that changes what a write means moves it, so a tab left open across a deploy or a rollback
  * of the same live protocol can't send a write the server reads differently.
  */
-export const CLIENT_LEVEL = 3
+export const CLIENT_LEVEL = 4
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
