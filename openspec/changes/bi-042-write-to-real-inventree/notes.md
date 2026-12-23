@@ -1119,7 +1119,7 @@ Codex, on GPT-6.3 Astra, closed the count and the effect helper findings and lef
 - the link's item;
 - the recovery actions: none while the dispatch is active, a verification for one attributed record, a resend for a link whose read-back found no owner, and a resume only off a run that needs checking.
 
-The builder throws on a second unknown effect, on an effect sent after an unknown one or before its dependency was confirmed, on a refused create that is not unknown or has a record, and on an inspection or deletion with no record. A test checks that it refuses each of these. No test overrides a derived field.
+The builder throws on a second unknown effect, on an effect sent after an unknown one or before its dependency was confirmed, on a refused create that is not unknown or has a record, and on an inspection or deletion with no record. At `6eb7f31a` a test checked three of these refusals (round 6 tests them all). No test overrides a derived field.
 
 Every `ManualRunDto` fixture this branch added to `Added.test.tsx` now uses the builder: the waiting rounds, the requests, the Part lines, the settled check and the round being added. Fixtures already on `main` are left alone, since none shares a helper this changes: `confirmed`, `uncertain`, `lostFourth` and the refusal, deletion and attention rounds.
 
@@ -1135,6 +1135,74 @@ Run on derived states, the headings change in one place only. An apply under way
 - The builder replaces fixtures only. The warning is the only page text that changed, and only its last clause.
 - `checksByImportReference` is still read by the stock line, which does name the import reference.
 - The notes' round 4 timestamp is corrected to its commit time (15:42).
+
+### Review round 6 (#1152 fix, reviewed `415bf3cd..6eb7f31a`), 2026-12-23T16:50+11:00
+
+Codex, on GPT-6.3 Astra, found no product problem and three blocking findings, all in the test builder and these notes. All three are fixed in tests and notes only.
+
+**1. A Part deleted before its stock is created (fixed).** `withDeletedTargets` (`state-rules.ts`) marks a stock create that was never sent, and whose Part is proven deleted, as `target_deleted`. `supportedEffectResultState` then offers nothing. The builder offered a resume instead. It now sets `target_deleted` and no recovery on that stock create. A new test asserts that the round offers no resume and says "Not added: its Part was deleted in InvenTree." That test failed with the earlier builder.
+
+**2. Labels, dependencies and inputs (fixed).** The builder now projects each effect as `runs.service.ts` `supportedEffects` does. The Part and the link come from the plan's effects, with labels from `effects-preview.ts` ("Create one shared Part", "Link the stock item to its intake barcode"). Their inputs and dependencies come from `partEffects` (`effects-plan.ts`) and `fourthEffects` (`fourth-effects-scope.ts`):
+- Part: `name`, `category`, `tags`, and no dependencies.
+- Link: `barcode` in the `bi1:` form, depending on the stock line.
+
+The stock create is a plan operation, not a plan effect. It takes its lot's label ("Packet D"), with no dependencies or inputs. The builder's own ordering rule (`after`) is now kept apart from the DTO's `dependencies`.
+
+**3. Refusals (fixed).** A table now tests every refusal the builder has:
+- a second unknown effect;
+- an effect sent before what it depends on is confirmed;
+- a deletion of anything but the Part;
+- a refused create that is confirmed;
+- a refused create with a record;
+- an inspection with no record;
+- a deletion with no record.
+
+Round 5's claim is narrowed to the three refusals tested at `6eb7f31a`.
+
+**Field-by-field check of `fourthRound` against the server.** "Fixed" marks a field that differed and now matches.
+
+The run (`review/runs.service.ts` result):
+- `run_id`, `batch_id`, `approval_id`, `preparation_id`, `round_number`, `revision`, `cursor`: from the run's row and stream, so they are not derived from the journal. The `run` helper sets valid values.
+- `approved_at`: from the row. Fixed: it was absent.
+- `capability`: the preview's capability, `inventree-effects/1`.
+- `state`: the journal state (`authority.service.ts` `snapshot`) put through `reportedRunState`, with `revoked` as a cancellation while queued.
+- `effect_certainty`: over the stock operations and attachments. With no attachments it is the stock create's certainty.
+- `confirmed_stock_ids` and `attributed_stock_ids`: from the stock create's certainty and PKs (`snapshot`).
+- `cancellation_requested`: the journal's cancellation.
+- `dispatch_state`, and `dispatch_waiting`, which is set only while the dispatch is queued and not revoked (`dispatchWaiting`).
+- `operations`: one per stock create (`snapshot`), with the lot's label, quantity, Part label and location label from the preview. `recovery_allowed` is false for an effects plan.
+- `part_attachments`: the preview's, none here. Fixed: it was absent.
+- `attachments`: present for every plan but `bench-stock-plan/1`, and none here. Fixed: it was absent.
+- `part_outputs`: one per plan Part, as follows.
+  - `label`, `operation_key`, `part_subject_id` and `spec_sha256` come from the binding.
+  - `certainty` and `remote_pks` come from the Part create, or are confirmed with the prior PK when the Part is reused.
+  - `usable` comes from `recordUsable`, or is true for a reused Part.
+  - `deleted` comes from the record's deletion.
+  - `verification` comes from the Part create.
+
+Each supported effect (`supportedEffects`):
+- `operation_key`: the state's key. The builder uses fixed ids where the server uses `logicalEffectKey` and `linkEffectKey`. The page reads them only as keys, and the contract accepts any id.
+- `part_subject_id`, `label`, `dependencies` and `inputs`: as in finding 2. Fixed.
+- `kind`, `certainty`, `remote_pks`, `verification` and `rejected`: from the same state.
+- `stock_item`: on the link, once its line has created one item (`lineItem`).
+- `target_deleted`: as in finding 1. Fixed.
+- `recovery_action`, following `supportedEffectResultState`:
+  - nothing while the dispatch is active, or on a deleted target;
+  - an unknown link with one PK gets a verification, or a resend once its read-back found no owner (`linkRecovery`);
+  - any other effect sent with one PK gets a verification;
+  - an unsent effect gets a resume when the run doesn't need checking. Only a link waits on its line for that (`withUnconfirmedDependencies`); a stock create has no such gate. Fixed: the builder used to gate the stock create's resume on its Part.
+- Not modelled, since none arises in these rounds:
+  - `conflict` and `key_owner`, which need a recorded conflict;
+  - `manual_inspection`, which applies only to stage kinds and stock attachments;
+  - `attribution_unreadable`.
+
+Every round the builder returns now passes the `ManualRun` contract (`validate`), as `runs.service.ts` validates its own.
+
+**Seen on the corrected fixtures, product code unchanged:**
+- **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator.
+- **Inspect offered on a deleted Part.** A deleted Part's own create still offers "Inspect known original effect", since `supportedEffectResultState` offers a verification for any create sent with one PK.
+
+No line on the page changed.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 

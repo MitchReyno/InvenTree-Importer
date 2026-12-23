@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { validate } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
@@ -281,23 +282,45 @@ describe('Added', () => {
   interface Step extends EffectFacts {
     kind: 'create_part' | 'create_stock' | 'link_stock_barcode'
     key: string
+    /** What the journal must confirm before sending it; not the DTO's `dependencies`. */
     after: string | null
-  }
-  const STEP_LABEL: Record<Step['kind'], string> = {
-    create_part: 'Create Part',
-    create_stock: 'Create stock',
-    link_stock_barcode: 'Link barcode',
   }
   const partKey = id(810)
   const linkKey = id(811)
+  /**
+   * Each effect as the run projects it (`review/runs.service.ts` `supportedEffects`). The Part and
+   * the link come from the plan's effects, labelled by `review/effects-preview.ts`, with the
+   * inputs and dependencies `partEffects` (`effects-plan.ts`) and `fourthEffects`
+   * (`fourth-effects-scope.ts`) give them. The stock create is a plan operation, not a plan
+   * effect, so it takes its lot's label and has no dependencies or inputs.
+   */
+  const PROJECTED: Record<
+    Step['kind'],
+    Pick<SupportedEffectResultDto, 'part_subject_id' | 'label' | 'dependencies' | 'inputs'>
+  > = {
+    create_part: {
+      part_subject_id: partSubject,
+      label: 'Create one shared Part',
+      dependencies: [],
+      inputs: { name: 'RES-0144 10k resistor', category: '12', tags: '[]' },
+    },
+    create_stock: { part_subject_id: lotD, label: 'Packet D', dependencies: [], inputs: {} },
+    link_stock_barcode: {
+      part_subject_id: lotD,
+      label: 'Link the stock item to its intake barcode',
+      dependencies: [lotD],
+      inputs: { barcode: `bi1:${id(900)}:${id(901)}` },
+    },
+  }
   const NONE: EffectFacts = { certainty: 'none' }
 
   /**
    * A `/4` round on a designated server, derived from its effects' journal states as the server
    * derives it, so no test can set a field the server would not:
    * - the journal holds one unknown effect at most and sends nothing after it
-   *   (`execution/effects/link-recovery.ts`), and an effect waits for the one it depends on
-   *   (`execution/effects/state-rules.ts` `dependencyMet`);
+   *   (`execution/effects/link-recovery.ts`); a stock create is sent only on a confirmed Part
+   *   (`effects-body.service.ts` `stockCreateBody`) and a link only on a confirmed line
+   *   (`state-rules.ts` `dependencyMet`);
    * - the journal's state, stock operation and stock ids come from the effects
    *   (`execution/authority.service.ts` `snapshot`), and the reported state from the journal and
    *   the dispatch (`review/run-state.ts` `reportedRunState`, `dispatchWaiting`);
@@ -305,7 +328,10 @@ describe('Added', () => {
    *   come from the same journal (`review/runs.service.ts`, `recordUsable` in `state-rules.ts`);
    * - no effect offers a recovery while the dispatch is active, and an unknown link with no
    *   read-back is verified, one whose read-back found no owner resent
-   *   (`review/supported-effect-result.ts`, `linkRecovery`).
+   *   (`review/supported-effect-result.ts`, `linkRecovery`);
+   * - a stock create never sent on a Part proven deleted is marked `target_deleted` and offers
+   *   nothing (`state-rules.ts` `withDeletedTargets`);
+   * - the result passes the `ManualRun` contract, as `runs.service.ts` validates it.
    */
   function fourthRound(n: number, facts: RoundFacts): ManualRunDto {
     const effects: Step[] = [
@@ -324,6 +350,9 @@ describe('Added', () => {
       }
       if (value.certainty !== 'none' && dependency && dependency.certainty !== 'confirmed') {
         throw new Error(`${value.kind} was sent before what it depends on was confirmed`)
+      }
+      if (value.deleted && value.kind !== 'create_part') {
+        throw new Error('only a Part is proven deleted here')
       }
       if (value.rejected && (value.certainty !== 'unknown' || value.pk)) {
         throw new Error('a refused create is unknown with no record attributed')
@@ -358,11 +387,16 @@ describe('Added', () => {
                 ? 'queued'
                 : journal
     const active = facts.dispatch === 'queued' || facts.dispatch === 'running'
+
+    // A stock create never sent whose Part is proven deleted (`withDeletedTargets`); a link is left out.
+    const targetDeleted = (value: Step) =>
+      value.kind === 'create_stock' && value.certainty === 'none' && Boolean(facts.part?.deleted)
+
     const stockPk = facts.stock.pk ?? null
     const stockConfirmed = facts.stock.certainty === 'confirmed' && stockPk !== null
 
     const recovery = (value: Step): SupportedEffectResultDto['recovery_action'] => {
-      if (active) {
+      if (active || targetDeleted(value)) {
         return null
       }
       if (value.kind === 'link_stock_barcode' && value.certainty === 'unknown' && value.pk) {
@@ -371,16 +405,20 @@ describe('Added', () => {
       if (value.certainty !== 'none' && value.pk) {
         return 'verify_effect'
       }
-      const dependency = value.after ? byKey.get(value.after)! : null
-      const dependencyMet = !dependency || dependency.certainty === 'confirmed'
+      // Only a link waits on its line to be offered a resume (`withUnconfirmedDependencies`); a
+      // stock create, a plan operation, has no such gate (`resumable`).
+      const dependencyMet = value.kind !== 'link_stock_barcode' || stockConfirmed
       return value.certainty === 'none' && dependencyMet && journal !== 'recovery_required'
         ? 'resume_effect'
         : null
     }
 
     const part = facts.part
-    return run(n, {
+    const round = run(n, {
       capability: 'inventree-effects/1',
+      approved_at: '2026-12-21T09:00:00.000Z',
+      part_attachments: [],
+      attachments: [],
       state,
       effect_certainty: facts.stock.certainty,
       confirmed_stock_ids: stockConfirmed ? [stockPk] : [],
@@ -418,19 +456,19 @@ describe('Added', () => {
       ],
       supported_effects: effects.map((value): SupportedEffectResultDto => ({
         operation_key: value.key,
-        part_subject_id: value.kind === 'create_part' ? partSubject : lotD,
         kind: value.kind,
-        label: STEP_LABEL[value.kind],
-        dependencies: value.after ? [value.after] : [],
-        inputs: {},
+        ...PROJECTED[value.kind],
         certainty: value.certainty,
         remote_pks: value.pk ? [value.pk] : [],
         verification: value.verification ?? null,
         recovery_action: recovery(value),
         ...(value.rejected ? { rejected: true as const } : {}),
         ...(value.kind === 'link_stock_barcode' && stockConfirmed ? { stock_item: stockPk } : {}),
+        ...(targetDeleted(value) ? { target_deleted: true as const } : {}),
       })),
     })
+    validate('ManualRun', round)
+    return round
   }
 
   /** A stock create whose reply was lost after InvenTree named the item; its link is not sent. */
@@ -502,30 +540,62 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  it('the round builder refuses a journal the server cannot hold', () => {
-    expect(() =>
-      fourthRound(7, {
-        ...RESEND,
-        stock: { certainty: 'unknown', pk: '7104' },
-        dispatch: 'finished',
-      }),
-    ).toThrow('one unknown')
-    expect(() =>
-      fourthRound(7, {
+  // One row per refusal in `fourthRound`, so each rule is shown to hold.
+  it.each([
+    [
+      'a second unknown effect',
+      { ...RESEND, stock: { certainty: 'unknown', pk: '7104' }, dispatch: 'finished' },
+      'one unknown',
+    ],
+    [
+      'an effect sent before what it depends on is confirmed',
+      {
         part: NONE,
         stock: { certainty: 'confirmed', pk: '7104' },
         link: NONE,
         dispatch: 'finished',
-      }),
-    ).toThrow('depends on')
-    expect(() =>
-      fourthRound(7, {
-        part: { certainty: 'unknown', verification: 'matches' },
+      },
+      'depends on',
+    ],
+    [
+      'a deletion of anything but the Part',
+      {
+        stock: { certainty: 'confirmed', pk: '7104', deleted: true },
+        link: NONE,
+        dispatch: 'finished',
+      },
+      'only a Part',
+    ],
+    [
+      'a refused create that is confirmed',
+      {
+        part: { certainty: 'confirmed', pk: '77', rejected: true },
         ...UNSENT,
         dispatch: 'finished',
-      }),
-    ).toThrow('record attributed')
-  })
+      },
+      'refused create',
+    ],
+    [
+      'a refused create with a record',
+      { part: { certainty: 'unknown', pk: '77', rejected: true }, ...UNSENT, dispatch: 'finished' },
+      'refused create',
+    ],
+    [
+      'an inspection with no record',
+      { part: { certainty: 'unknown', verification: 'matches' }, ...UNSENT, dispatch: 'finished' },
+      'record attributed',
+    ],
+    [
+      'a deletion with no record',
+      { part: { certainty: 'confirmed', deleted: true }, ...UNSENT, dispatch: 'finished' },
+      'record attributed',
+    ],
+  ] satisfies [string, RoundFacts, string][])(
+    'the round builder refuses %s',
+    (_, facts, reason) => {
+      expect(() => fourthRound(7, facts)).toThrow(reason)
+    },
+  )
 
   const UNKNOWN_WARNING = 'InvenTree may have made a change this round hasn’t confirmed'
   /** Wording that would claim the request only reads. */
@@ -716,6 +786,23 @@ describe('Added', () => {
       expect(paragraphs).toHaveLength(1)
     },
   )
+
+  it('a Part deleted before its stock is created offers no resume for that stock', () => {
+    setup(
+      [
+        fourthRound(7, {
+          part: { certainty: 'confirmed', pk: '77', deleted: true },
+          ...UNSENT,
+          dispatch: 'finished',
+        }),
+      ],
+      [],
+      WORKSHOP,
+    )
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
+    expect(within(round).queryByRole('button', { name: /resume/i })).toBeNull()
+  })
 
   it('a cancelled request shows it stopping and keeps its warning', () => {
     // A queued request a newer cancellation revoked, which the server reports as stopping.
