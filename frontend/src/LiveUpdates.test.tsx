@@ -382,6 +382,18 @@ const entry = (index: number) => ({
 
 describe('protocol /3 frames are checked against the ready binding', () => {
   test.each([
+    [
+      'a ready naming one stream twice',
+      {
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [
+          { stream_id: stream, sequence: '12', batch_id: batch },
+          { stream_id: stream, sequence: '13', batch_id: batch },
+        ],
+        truncated: false,
+      },
+    ],
     ['a hint for another batch than its stream', changedFrame('13', { batch_id: otherBatch })],
     ['a hint repeating the current sequence', changedFrame('12')],
     ['a hint for an unknown stream', changedFrame('13', { stream_id: otherBatch })],

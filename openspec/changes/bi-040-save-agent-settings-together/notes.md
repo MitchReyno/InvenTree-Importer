@@ -3640,6 +3640,18 @@ Mitch made every check, save and turn through the app with real sign-ins. Result
 
 **Also seen:** Codex attempt `99747ff0` failed with `agent_tool_refused` on the new sign-in, after its proposal was accepted. The record doesn't name the refused tool: #1199. The job's second attempt finished. Raw output is withheld on ChatGPT sign-ins by design.
 
+## 2026-12-23 — Fix: a saved Codex API key's model list was never read (#1201)
+
+**Cause.** A list read points `CODEX_HOME` at a new directory it never made, and Codex 0.166.0 exits at start when that directory is missing. A turn makes its own first (`turn-runtime.ts`). Reproduced with the pinned CLI in the runner image, with no network and a made-up key: no list without the directory, the full list with it. The tests missed it because the fake CLI ignored `CODEX_HOME`. A host profile had the same gap until its first Codex API-key turn.
+
+**Fix.** `hostCodexPages`, which the VM guest and the host both use, makes the home for an API key. It does not make one for a ChatGPT sign-in: that home comes from signing in, and an empty one could list models for a signed-out CLI. The fake CLI now exits as the real one does.
+
+**Impact check.** Search: `CODEX_HOME`, `hostCodexPages` and `readCodexCliModels` under `intake-server/src`. Turns already make the home. The guest's ChatGPT sign-in and list read use a stored version's home. `builtins` deletes its whole root after each read, including the new directory. A home that is a link, or that others can read, is refused as `unavailable`; a turn refuses it too.
+
+**Adversarial pass.** Tried a signed-out host ChatGPT profile (still unavailable and no home made; new test), two reads at once (each guest read has its own root; making a host home twice is harmless), and an aborted read (the root is still deleted). Found nothing.
+
+The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm vm:setup`. It has not been seen there; #1200 has the check.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3664,4 +3676,3 @@ Mitch made every check, save and turn through the app with real sign-ins. Result
 - \#1131 — a provider usage limit is reported as a connection failure. High.
 - \#1199 — a Codex turn refused for a tool doesn't record which tool. Medium.
 - \#1200 — replacing a Claude token during a turn, and the rest of the model list check, are not yet done on the VM (tasks 11.4 and 20.6). Medium.
-- \#1201 — a saved Codex API key's model list is never read on the VM. Medium.

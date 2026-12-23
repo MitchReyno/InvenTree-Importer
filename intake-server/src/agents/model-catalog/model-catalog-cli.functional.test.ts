@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +12,11 @@ import {
   readCodexCliModels,
 } from '#/agents/model-catalog/cli-readers.ts'
 import { CatalogReadError, claudeCliModels, codexModels } from '#/agents/model-catalog/normalise.ts'
-import { hostClaudeApiReader, hostCodexApiReader } from '#/agents/model-catalog/readers.ts'
+import {
+  hostClaudeApiReader,
+  hostCodexApiReader,
+  hostCodexSubscriptionReader,
+} from '#/agents/model-catalog/readers.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { FIXTURES } from '#test/support/paths.ts'
@@ -97,6 +102,22 @@ describe('model-catalog-cli', () => {
     assert.ok(cancelled)
     // About 1 MiB was read: 17 chunks of 64 KiB, not the endless stream.
     assert.ok(pulled <= 20, `pulled ${pulled}`)
+  })
+
+  test('a signed-out host ChatGPT home is not made by a list read', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'catalog-codex-signed-out-'))
+    testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
+    const host = nativeAgentHost({
+      INTAKE_AGENT_STATE_ROOT: join(root, 'state'),
+      INTAKE_CODEX_EXECUTABLE: fakeCli,
+      PATH: process.env.PATH,
+      HOME: root,
+    })
+
+    await expect(
+      hostCodexSubscriptionReader(host).read(AbortSignal.timeout(10_000)),
+    ).rejects.toMatchObject({ code: 'unavailable' })
+    assert.ok(!existsSync(join(root, 'state', 'codex')))
   })
 
   test('a host OpenAI key gone from the environment reads as signed out', async (t) => {
