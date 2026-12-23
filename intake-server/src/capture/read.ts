@@ -108,6 +108,7 @@ export function decodeInventoryObservation(operation: CaptureReadOperation, byte
   let partIdentity: { category_id: string; tags?: string[] } | undefined
   if (operation.model === 'part' && Object.hasOwn(row, 'category')) {
     const category = exactPk(row.category)
+    // TODO(#1358): refuses a Part InvenTree has no category for, as if the read had failed.
     if (
       typeof category !== 'string' ||
       !new RegExp(PositivePk.pattern!).test(category) ||
