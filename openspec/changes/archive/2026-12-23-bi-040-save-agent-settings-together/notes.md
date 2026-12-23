@@ -3652,6 +3652,17 @@ Mitch made every check, save and turn through the app with real sign-ins. Result
 
 The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm vm:setup`. It has not been seen there; #1200 has the check.
 
+## 2026-12-23 — Sync and archive (PR-Z, task 12)
+
+**Order.** `pnpm openspec:overlap` gave one error and nine warnings. Mitch chose to sync this change first. The error was `bi-034-catch-version-skew-early`, which also changes "Relays start guests only on demand"; its plan is rebased onto the synced text in the same PR, and its notes say what changed. Among the warned changes, none edits a requirement this one touches, and `load-inventory-details-on-demand` adds a requirement that does not conflict.
+
+**Drift.** `main` had changed three of the requirements since this change was planned. Two deltas already carried the newer text. "Agent settings section" had lost the sentence that both Web research switches are available under `shared-vm-agent/4`; it is restored in the delta and kept in the main spec. After the sync, every requirement of this change matches its delta, and every other requirement is unchanged.
+
+**Departures.**
+
+- Tasks 11.4 and the rest of 20.6 left this change for #1200 at Mitch's request, so they are no longer checkboxes here.
+- Task 12.4 asked for a closing keyword for #404. The rewording is documentation only, and a docs-only PR may not close an issue, so #404 is closed by hand after the merge.
+
 ## Open items
 
 - \#1008 — a status stamped above the settings on screen is shown beside them (two tabs). Medium.
@@ -3672,7 +3683,7 @@ The VM's image holds the guest code, so the fix reaches the VM at the next `pnpm
 - \#1033 — after an agent settings save, a Start fresh or sessions read already out can answer with pre-save state. Low.
 - \#1065 — an organisation-scoped Claude API key cannot be used: no request sends `anthropic-workspace-id`. Medium.
 - \#1067 — an older guest image fails a credential shape it refuses as a generic error, not as an outdated guest. Low.
-- Deferred limit (decision 15): a checked Codex API key shows no model list before Save; follow-up only if Mitch wants it.
+- \#1230 — a checked Codex API key shows no model list before Save (decision 15). Low.
 - \#1131 — a provider usage limit is reported as a connection failure. High.
 - \#1199 — a Codex turn refused for a tool doesn't record which tool. Medium.
 - \#1200 — replacing a Claude token during a turn, and the rest of the model list check, are not yet done on the VM (tasks 11.4 and 20.6). Medium.
