@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
+import { notFound } from './inventree-1.5.0-fake.ts'
 
 export async function initializePartAttachmentFake(pool: Pool) {
   await pool.query(
@@ -139,9 +140,13 @@ export async function partAttachmentFakeRequest(
   if (request.method === 'GET' && known) {
     const row = (await pool.query('SELECT * FROM fake_part_attachment WHERE pk=$1', [known[1]]))
       .rows[0]
+    if (!row) {
+      notFound(response, 'Attachment')
+      return true
+    }
     response
-      .writeHead(row ? 200 : 404, { 'content-type': 'application/json' })
-      .end(JSON.stringify(row ? metadata(row, fault) : {}))
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify(metadata(row, fault)))
     return true
   }
   const file =

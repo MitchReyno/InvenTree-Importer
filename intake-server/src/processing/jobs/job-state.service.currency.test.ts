@@ -15,7 +15,8 @@ describe('input currency', () => {
   function sealedJob(capture: CaptureSnapshotDto, changes: Partial<SelectedJob> = {}) {
     const subjectId = capture.lots[0].id
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: capture.id,
       subjectIds: processingSubjectScope(capture, subjectId),
       evidence: [],

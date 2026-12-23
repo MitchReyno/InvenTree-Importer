@@ -30,7 +30,8 @@ describe('stage output refusal', () => {
 
   function media(subjectIds: readonly string[]) {
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: capture.id,
       subjectIds,
       evidence: [],

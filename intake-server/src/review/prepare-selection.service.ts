@@ -190,7 +190,7 @@ async function observePreparation(
     }
   }
   // A new location's parent must still exist on the bound target before approval.
-  for (const location of context.material.locations ?? []) {
+  for (const location of context.material.locations) {
     const parent = location.spec.parent
     if (parent) {
       const observation = context.capture.snapshot.observations.find(

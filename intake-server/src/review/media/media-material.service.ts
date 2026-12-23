@@ -120,7 +120,7 @@ export async function materializeWithMedia(
   if (!config.mediaEnabled) {
     const stage = await lotStageInputs(client, snapshot.id, selectedIds, false)
     const base = materialize(snapshot, selectedIds, new Map(), context, new Set(), null, stage)
-    if (base.companies?.some((company) => company.logo)) {
+    if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
     return unavailableMedia(client, config, snapshot, base)
@@ -174,7 +174,7 @@ export async function materializeWithMedia(
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
-  for (const company of material.companies ?? []) {
+  for (const company of material.companies) {
     if (company.logo) {
       const versions = logoVersions(media, company.logo)
       if (versions) {
@@ -185,7 +185,7 @@ export async function materializeWithMedia(
     }
   }
   // The approved closure includes a new supplier logo and its original.
-  const logos = (material.companies ?? []).flatMap((company) => company.logoVersions ?? [])
+  const logos = material.companies.flatMap((company) => company.logoVersions ?? [])
   if (logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
     material.issues.push(
       issue(

@@ -285,18 +285,70 @@ Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the sh
 - **WHEN** the operator verifies the line again and the lot is still changed
 - **THEN** the photo is never sent, no resume is offered for it, and the run settles `settled_incomplete`.
 
-### Requirement: An attachment on a deleted record settles
+### Requirement: An effect on a deleted record settles
 
-Under `bench-effects-plan/4`, when a verification of a stock or Part attachment left unknown doesn't find it, apply SHALL read the record it belongs to. A 404 SHALL settle the attachment as `attachment_parent_missing`, sending nothing. Any other answer SHALL leave it unknown with its verification still offered.
+When an unknown effect's Part or stock item was deleted, a verification SHALL confirm the effect if its own record reads back as sent. InvenTree's deleted-record 404 for both SHALL settle a Part attachment (`/1`–`/4`), datasheet (`/3`, `/4`) or stock attachment (`/4`) as `attachment_parent_missing`, and a parameter fill or Part image (`/3`, `/4`; an image needs only the Part's 404) as `part_missing`. Any other answer SHALL leave it unknown and verifiable. No outcome SHALL send anything.
 
 #### Scenario: Stock item deleted
 
 - **GIVEN** a stock attachment left unknown with its PK, whose stock item someone deletes
 - **WHEN** the operator verifies it
-- **THEN** the item read answers 404, the attachment settles as `attachment_parent_missing`, the run is no longer blocked, and nothing is uploaded again.
+- **THEN** the attachment's and the item's reads both answer their deleted-record 404, the attachment settles as `attachment_parent_missing`, the run is no longer blocked, and nothing is uploaded again.
+
+#### Scenario: Part deleted
+
+- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK in a `/3` or `/4` run, whose Part someone deletes
+- **WHEN** the operator verifies it
+- **THEN** it settles as `part_missing` or `attachment_parent_missing`, nothing is sent again, and a later round of the same source is accepted.
+
+#### Scenario: Own record unreadable
+
+- **GIVEN** an attachment, datasheet or parameter left unknown with its PK, whose Part or stock item someone deletes
+- **WHEN** the operator verifies it and the read of its own record answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name that deleted record
+- **THEN** it stays unknown with `verify_effect` offered, and settles on a later verification whose reads both answer their deleted-record 404.
+
+#### Scenario: Own record reads back as sent
+
+- **GIVEN** an attachment, datasheet or new parameter left unknown with its PK, which InvenTree stored after its Part was deleted, or a stock attachment that outlived its deleted item
+- **WHEN** the operator verifies it and its own record reads back as sent
+- **THEN** it is confirmed, no conflict is recorded, and nothing is sent again.
+
+#### Scenario: Own record changed after its Part was deleted
+
+- **GIVEN** an attachment, datasheet or parameter left unknown with its PK, which InvenTree stored after its Part was deleted and has since been changed
+- **WHEN** the operator verifies it
+- **THEN** it stays unknown with `verify_effect` offered, and settles only on a verification after that record is deleted too.
+
+#### Scenario: Created Part already inspected as missing
+
+- **GIVEN** a Part image left unknown on a Part this run created, whose create a verification has since found missing
+- **WHEN** the operator verifies the image
+- **THEN** apply reads the Part the image was sent to, and the image settles as `part_missing`.
 
 #### Scenario: Record unreadable
 
-- **GIVEN** a stock attachment left unknown whose item read answers 503
+- **GIVEN** a stock attachment left unknown whose item read answers 401, 403 or 503, loses its reply, or answers a 404 that doesn't name the deleted item
 - **WHEN** the operator verifies it
 - **THEN** it stays unknown, and `verify_effect` is still offered.
+
+### Requirement: A record proven deleted takes no more writes
+
+Once InvenTree answers any of a run's reads or checks with the deleted-record 404 for a Part or stock item, the run SHALL send no unsent effect to that record, offer no resume for it, and show the effect as never to be sent. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. Effects already sent SHALL still be verifiable.
+
+#### Scenario: Created Part deleted with effects unsent
+
+- **GIVEN** a run that created a Part and left its attachment unknown, with the Part's parameter, image and stock never sent, and someone deletes the Part
+- **WHEN** the operator verifies the attachment and it settles as `attachment_parent_missing`
+- **THEN** the parameter, image and stock are never sent and offer no resume, the Part reads as deleted rather than ready, the run settles `settled_incomplete`, and a later round of the source on another Part is accepted.
+
+#### Scenario: One of two Parts deleted
+
+- **GIVEN** a run that created two Parts, one of which is proven deleted
+- **WHEN** the operator resumes the other Part's unsent effects
+- **THEN** they are sent and confirmed.
+
+#### Scenario: Stock item deleted with a photo unsent
+
+- **GIVEN** a `/4` stock item proven deleted by the check of one of its photos
+- **WHEN** the operator opens the run
+- **THEN** its other, unsent photo offers no resume and is never uploaded.

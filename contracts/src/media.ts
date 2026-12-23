@@ -719,7 +719,12 @@ const MediaInputVersion = object({
   mediaType: MediaVersion.properties.media_type,
   recipe: Type.Union([MediaDerivedRecipe, Type.Null()]),
 })
-const mediaInputFields = {
+export const MediaInputContext = object({
+  groups: Type.Array(MediaSnapshot.properties.groups.items, { maxItems: 100 }),
+  evidenceNotes: Type.Array(object({ evidenceId: Id, note: MediaHumanNote }), { maxItems: 200 }),
+})
+export const MediaInputManifest = object({
+  version: Type.Literal('media-inputs/3'),
   batchId: Id,
   subjectIds: Type.Array(Id, { maxItems: MEDIA_INPUT_MAX_SUBJECTS, uniqueItems: true }),
   attachments: MediaSnapshot.properties.attachments,
@@ -732,36 +737,8 @@ const mediaInputFields = {
     { maxItems: 200 },
   ),
   versions: Type.Array(MediaInputVersion, { maxItems: MEDIA_INPUT_MAX_VERSIONS }),
-}
-const MediaInputManifestV1 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/1'),
-  attachments: Type.Array(
-    object({
-      ...MediaSnapshot.properties.attachments.items.properties,
-      destination: Type.Literal('lot_attachment'),
-    }),
-    { maxItems: 200 },
-  ),
-})
-const MediaInputManifestV2 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/2'),
-})
-export const MediaInputContext = object({
-  groups: Type.Array(MediaSnapshot.properties.groups.items, { maxItems: 100 }),
-  evidenceNotes: Type.Array(object({ evidenceId: Id, note: MediaHumanNote }), { maxItems: 200 }),
-})
-const MediaInputManifestV3 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/3'),
   context: MediaInputContext,
 })
-export const MediaInputManifest = Type.Union([
-  MediaInputManifestV1,
-  MediaInputManifestV2,
-  MediaInputManifestV3,
-])
 export type MediaInputContextDto = Static<typeof MediaInputContext>
 export type MediaInputManifestDto = Static<typeof MediaInputManifest>
 

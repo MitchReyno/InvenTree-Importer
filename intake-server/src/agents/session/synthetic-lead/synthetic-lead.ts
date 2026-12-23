@@ -1595,7 +1595,7 @@ export async function syntheticLeadTurn(
   // The batch as it is now: other writers may have moved it on since the last turn.
   const view = await readBatchLots(call, manifest)
   const noteOf = new Map(
-    (media.context?.evidenceNotes ?? [])
+    media.context.evidenceNotes
       .filter((entry) => entry.note.text.trim())
       .map((entry) => [entry.evidenceId, entry.note]),
   )
