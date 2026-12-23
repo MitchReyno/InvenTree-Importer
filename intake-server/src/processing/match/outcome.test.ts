@@ -1,0 +1,400 @@
+import { assert, describe, test } from 'vitest'
+import {
+  LOT,
+  lotCandidate,
+  matchResult,
+  partCandidate,
+  PROPOSAL,
+} from '#test/support/match-results.ts'
+import {
+  checksTarget,
+  coveredOf,
+  decidedTarget,
+  decisionModes,
+  IDENTIFY_MODES,
+  nextStep,
+  outcomeRecord,
+  outcomeTarget,
+  questionCoveredOf,
+  verdictOf,
+  type MatchStanding,
+} from './outcome.ts'
+
+describe('outcome', () => {
+  function decided(decision: 'add_stock' | 'new_part', covered: string): MatchStanding {
+    const outcome = outcomeRecord(
+      LOT,
+      2n,
+      { kind: 'decision', decision },
+      decisionModes(decision, partCandidate()),
+    )
+    return {
+      identity: { kind: 'examine', proposal_id: PROPOSAL },
+      outcome: { outcome, covered, targetPartPk: decision === 'add_stock' ? '144' : null },
+    }
+  }
+
+  function identifying(identity: MatchStanding['identity']): MatchStanding {
+    const outcome = outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+    return {
+      identity,
+      outcome: { outcome, covered: coveredOf(matchResult()), targetPartPk: null },
+    }
+  }
+
+  test('decisions set the modes: add stock, fill what is missing, new Part and already imported', () => {
+    assert.deepEqual(decisionModes('add_stock', partCandidate()), {
+      research: { stage: 'research', mode: 'skipped' },
+      images: { stage: 'images', mode: 'stock', part_image: false },
+    })
+    // Only the Part image missing: Research is skipped, Images takes the Part image too.
+    const imageOnly = partCandidate({
+      part: { pk: '144', name: 'R', has_image: false },
+      missing: [{ kind: 'part_image' }],
+    })
+    assert.deepEqual(decisionModes('fill_gaps', imageOnly), {
+      research: { stage: 'research', mode: 'skipped' },
+      images: { stage: 'images', mode: 'stock', part_image: true },
+    })
+    const gaps = partCandidate({
+      missing: [{ kind: 'datasheet' }, { kind: 'parameter', template: '202' }],
+    })
+    assert.deepEqual(decisionModes('fill_gaps', gaps).research, {
+      stage: 'research',
+      mode: 'gaps',
+      fields: ['datasheet', 'parameters'],
+    })
+    assert.deepEqual(decisionModes('new_part', undefined), {
+      research: { stage: 'research', mode: 'full' },
+      images: { stage: 'images', mode: 'full' },
+    })
+    assert.strictEqual(decisionModes('already_imported', undefined).images.mode, 'skipped')
+  })
+
+  test('settling follows the rules: equivalent results keep, a lost target asks, a clear one clears', () => {
+    const found = matchResult({ candidates: [partCandidate()], verdict: 'exact' })
+    const covered = coveredOf(found)
+    assert.deepEqual(nextStep(found, decided('add_stock', covered)), { kind: 'keep' })
+    // New stock with the lot's batch code is a change the decision didn't cover.
+    const withStock = matchResult({
+      candidates: [partCandidate({ stock: [{ pk: '9001', batch: '2407', quantity: '500' }] })],
+    })
+    assert.deepEqual(nextStep(withStock, decided('add_stock', covered)), {
+      kind: 'question',
+      questionKind: 'candidates',
+    })
+    assert.deepEqual(nextStep(matchResult(), decided('add_stock', covered)), {
+      kind: 'question',
+      questionKind: 'target_lost',
+    })
+    assert.deepEqual(nextStep(matchResult(), decided('new_part', covered)), { kind: 'keep' })
+    const none: MatchStanding = { identity: { kind: 'examine', proposal_id: PROPOSAL } }
+    assert.deepEqual(nextStep(matchResult(), none), { kind: 'clear' })
+    assert.deepEqual(nextStep(matchResult({ searched: 'unavailable' }), none), {
+      kind: 'unavailable',
+    })
+    assert.deepEqual(nextStep(matchResult({ contribution: { readable: false } }), none), {
+      kind: 'question',
+      questionKind: 'contribution',
+    })
+    // An operator's lot with nothing strong is asked about; an Examine lot without a key is
+    // identified by Research first.
+    const weak = matchResult({ searched: 'local_only', keys: [{ kind: 'mpn', mpn: '1N4148' }] })
+    assert.deepEqual(nextStep(weak, { identity: { kind: 'operator', revision: '1' } }), {
+      kind: 'question',
+      questionKind: 'unresolved',
+    })
+    assert.deepEqual(nextStep(weak, none), { kind: 'identify' })
+    // A question already open on the same candidates is kept.
+    assert.deepEqual(
+      nextStep(found, {
+        ...none,
+        openQuestion: { kind: 'candidates', covered: questionCoveredOf(found) },
+      }),
+      {
+        kind: 'keep_question',
+      },
+    )
+  })
+
+  test('a lost target stays asked about, weak operator keys ask, and a new identity re-clears', () => {
+    const found = matchResult({ candidates: [partCandidate()], verdict: 'exact' })
+    const added = decided('add_stock', coveredOf(found)).outcome!.outcome
+    // A question opened after add stock leaves the decision recorded but not in force.
+    const asking: MatchStanding = {
+      identity: { kind: 'examine', proposal_id: PROPOSAL },
+      recorded: { outcome: added },
+      openQuestion: { kind: 'target_lost', covered: questionCoveredOf(matchResult()) },
+    }
+    assert.deepEqual(nextStep(matchResult(), asking), { kind: 'keep_question' })
+    const operator = { kind: 'operator' as const, revision: '2' }
+    const clearOutcome = outcomeRecord(
+      LOT,
+      1n,
+      { kind: 'clear' },
+      decisionModes('new_part', undefined),
+    )
+    const cleared: MatchStanding = {
+      identity: operator,
+      outcome: { outcome: clearOutcome, covered: coveredOf(matchResult()), targetPartPk: null },
+    }
+    const weak = matchResult({ searched: 'local_only', keys: [{ kind: 'mpn', mpn: '1N4148' }] })
+    assert.deepEqual(nextStep(weak, cleared), { kind: 'question', questionKind: 'unresolved' })
+    // The outcome stands for the identity it was decided for.
+    assert.deepEqual(nextStep(matchResult(), cleared), { kind: 'keep' })
+    // Under a new identity no outcome carries over: it is decided afresh, a decision included.
+    const renewed: MatchStanding = { identity: operator, recorded: { outcome: clearOutcome } }
+    assert.deepEqual(nextStep(matchResult(), renewed), { kind: 'clear' })
+    assert.deepEqual(nextStep(found, { identity: operator, recorded: { outcome: added } }), {
+      kind: 'question',
+      questionKind: 'candidates',
+    })
+  })
+
+  test('what a Part lacks is part of what a decision covers', () => {
+    const imageless = matchResult({
+      candidates: [
+        partCandidate({
+          part: { pk: '144', name: 'R', has_image: false },
+          missing: [{ kind: 'part_image' }],
+        }),
+      ],
+    })
+    assert.notStrictEqual(
+      coveredOf(imageless),
+      coveredOf(matchResult({ candidates: [partCandidate()] })),
+    )
+    // A missing supplier Part alone sets no mode, so it doesn't change what is covered.
+    assert.strictEqual(
+      coveredOf(
+        matchResult({ candidates: [partCandidate({ missing: [{ kind: 'supplier_part' }] })] }),
+      ),
+      coveredOf(matchResult({ candidates: [partCandidate()] })),
+    )
+  })
+
+  test('identify mode: a weak-key lot is identified, then cleared, asked about or kept', () => {
+    const weak = matchResult({ searched: 'local_only', keys: [] })
+    const base = { kind: 'examine' as const, proposal_id: PROPOSAL }
+    const amended = { ...base, amendments: [LOT] }
+    // A replacing amendment's question isn't settled away by a search, even a clear one.
+    assert.deepEqual(
+      nextStep(matchResult(), {
+        identity: base,
+        openQuestion: {
+          kind: 'conflict',
+          covered: questionCoveredOf(matchResult()),
+          identity: base,
+          fromAmendment: true,
+        },
+      }),
+      { kind: 'keep_question' },
+    )
+    // Once Examine's identity is another one, the new identity is searched afresh.
+    assert.deepEqual(
+      nextStep(matchResult(), {
+        identity: { kind: 'examine', proposal_id: LOT },
+        openQuestion: {
+          kind: 'conflict',
+          covered: questionCoveredOf(matchResult()),
+          identity: base,
+          fromAmendment: true,
+        },
+      }),
+      { kind: 'clear' },
+    )
+    // A contribution hit is asked about before any identification.
+    assert.deepEqual(
+      nextStep(matchResult({ searched: 'local_only', contribution: { readable: false } }), {
+        identity: base,
+      }),
+      {
+        kind: 'question',
+        questionKind: 'contribution',
+      },
+    )
+    // The same identity searched again stays in identify mode.
+    assert.deepEqual(nextStep(weak, identifying(base)), { kind: 'keep' })
+    // An amendment that still leaves nothing to search with is the operator's to decide.
+    assert.deepEqual(nextStep(weak, identifying(amended)), {
+      kind: 'question',
+      questionKind: 'unresolved',
+    })
+    // Searched on the identified keys: nothing found is a clear verdict, a candidate asks.
+    assert.deepEqual(nextStep(matchResult(), identifying(amended)), { kind: 'clear' })
+    assert.deepEqual(
+      nextStep(matchResult({ candidates: [partCandidate()] }), identifying(amended)),
+      {
+        kind: 'question',
+        questionKind: 'candidates',
+      },
+    )
+  })
+
+  test('the verdict is a duplicate, then an exact Part, then anything found', () => {
+    const possible = partCandidate({ verdict: 'possible' })
+
+    assert.strictEqual(verdictOf([], undefined), 'none')
+    assert.strictEqual(verdictOf([lotCandidate], undefined), 'possible')
+    assert.strictEqual(verdictOf([possible, partCandidate()], undefined), 'exact')
+    assert.strictEqual(
+      verdictOf([partCandidate(), partCandidate({ verdict: 'duplicate' })], undefined),
+      'duplicate',
+    )
+    assert.strictEqual(verdictOf([], { readable: false }), 'duplicate')
+  })
+
+  test('a question is asked again when a figure it shows changes, though a decision would stand', () => {
+    const stock = (quantity: string) =>
+      matchResult({
+        candidates: [partCandidate({ stock: [{ pk: '9001', batch: '2407', quantity }] })],
+      })
+
+    assert.strictEqual(coveredOf(stock('500')), coveredOf(stock('400')))
+    assert.notStrictEqual(questionCoveredOf(stock('500')), questionCoveredOf(stock('400')))
+    // The order candidates came in says nothing.
+    const both = [partCandidate(), lotCandidate]
+    assert.strictEqual(
+      questionCoveredOf(matchResult({ candidates: both })),
+      questionCoveredOf(matchResult({ candidates: [...both].reverse() })),
+    )
+  })
+
+  test('only add stock and fill gaps bind a lot to an existing Part', () => {
+    const outcome = (basis: Parameters<typeof outcomeRecord>[2], targetPartPk: string | null) => {
+      const decision = basis.kind === 'decision' ? basis.decision : 'new_part'
+      return {
+        outcome: outcomeRecord(LOT, 1n, basis, decisionModes(decision, partCandidate())),
+        targetPartPk,
+      }
+    }
+    const added = outcome({ kind: 'decision', decision: 'add_stock' }, '144')
+    const fresh = outcome({ kind: 'decision', decision: 'new_part' }, null)
+    const left = outcome({ kind: 'decision', decision: 'already_imported' }, null)
+    const clear = outcome({ kind: 'clear' }, null)
+
+    assert.deepEqual([added, fresh, left, clear, undefined].map(outcomeTarget), [
+      '144',
+      null,
+      null,
+      null,
+      null,
+    ])
+    assert.deepEqual([added, fresh, clear].map(decidedTarget), [
+      { kind: 'existing', pk: '144' },
+      { kind: 'new_part' },
+      { kind: 'clear' },
+    ])
+    // A lot left out may be bound to anything.
+    assert.deepEqual(
+      [added, left, clear].map((item) => checksTarget(item.outcome)),
+      [true, false, true],
+    )
+  })
+
+  test('a target the operator changed in Capture is decided afresh', () => {
+    const found = matchResult({ candidates: [partCandidate()] })
+    const standing = decided('add_stock', coveredOf(found))
+
+    assert.deepEqual(nextStep(found, { ...standing, captureTarget: '144' }), { kind: 'keep' })
+    for (const captureTarget of ['145', null]) {
+      assert.deepEqual(nextStep(found, { ...standing, captureTarget }), {
+        kind: 'question',
+        questionKind: 'candidates',
+      })
+    }
+    // Bound to an existing Part before anything was decided, with nothing found.
+    assert.deepEqual(
+      nextStep(matchResult(), { identity: standing.identity, captureTarget: '145' }),
+      { kind: 'question', questionKind: 'target_lost' },
+    )
+  })
+
+  test("the operator's own chosen Part stands while Capture still selects it", () => {
+    const standing = decided('add_stock', coveredOf(matchResult()))
+    const outcome = { ...standing.outcome!, chosen: true }
+
+    assert.deepEqual(nextStep(matchResult(), { ...standing, outcome, captureTarget: '144' }), {
+      kind: 'keep',
+    })
+    // Even a lot with nothing to search by isn't asked what it is.
+    const unsearchable = matchResult({ searched: 'local_only', keys: [] })
+    assert.deepEqual(
+      nextStep(unsearchable, {
+        identity: { kind: 'operator', revision: '1' },
+        outcome: { ...outcome, covered: coveredOf(unsearchable) },
+        captureTarget: '144',
+      }),
+      { kind: 'keep' },
+    )
+    // Changed since, it was their change, so losing it isn't asked about.
+    assert.deepEqual(
+      nextStep(matchResult(), {
+        identity: standing.identity,
+        recorded: { outcome: outcome.outcome, chosen: true },
+        captureTarget: null,
+      }),
+      { kind: 'clear' },
+    )
+  })
+
+  test('a lot already left out as imported stays out while the hit is the same', () => {
+    const found = matchResult({ contribution: { readable: false } })
+    const outcome = {
+      outcome: outcomeRecord(
+        LOT,
+        1n,
+        { kind: 'decision', decision: 'already_imported' },
+        decisionModes('already_imported', undefined),
+      ),
+      covered: coveredOf(found),
+      targetPartPk: null,
+    }
+    const identity = { kind: 'examine' as const, proposal_id: PROPOSAL }
+
+    assert.deepEqual(nextStep(found, { identity, outcome }), { kind: 'keep' })
+    assert.deepEqual(nextStep(found, { identity, outcome: { ...outcome, covered: '[]' } }), {
+      kind: 'question',
+      questionKind: 'contribution',
+    })
+  })
+
+  test('an open question asked for another identity is asked again', () => {
+    const found = matchResult({ candidates: [partCandidate()] })
+    const openQuestion = {
+      kind: 'candidates' as const,
+      covered: questionCoveredOf(found),
+      pinned: false,
+    }
+
+    assert.deepEqual(
+      nextStep(found, { identity: { kind: 'examine', proposal_id: PROPOSAL }, openQuestion }),
+      { kind: 'question', questionKind: 'candidates' },
+    )
+  })
+
+  test("an amendment's question lapses when Capture binds the lot elsewhere", () => {
+    const identity = { kind: 'examine' as const, proposal_id: PROPOSAL }
+    const asked = (bindingCurrent: boolean) =>
+      nextStep(matchResult(), {
+        identity,
+        openQuestion: {
+          kind: 'conflict',
+          covered: questionCoveredOf(matchResult()),
+          identity,
+          fromAmendment: true,
+          bindingCurrent,
+        },
+      })
+
+    assert.deepEqual(asked(true), { kind: 'keep_question' })
+    assert.deepEqual(asked(false), { kind: 'clear' })
+  })
+
+  test('an outcome whose modes do not fit its basis is refused', () => {
+    assert.throws(() => outcomeRecord(LOT, 1n, { kind: 'clear' }, IDENTIFY_MODES))
+    assert.throws(() =>
+      outcomeRecord(LOT, 1n, { kind: 'identify' }, decisionModes('new_part', undefined)),
+    )
+  })
+})
