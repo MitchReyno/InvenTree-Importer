@@ -153,7 +153,11 @@ export function newRecordsPlan({
 
 /** The `/3` plan as the build before it wrote it, which a target may still hold runs of. */
 export function earlierEffectsPlan(): EffectsPlan {
-  const { partImages: _images, gapsFills: _fills, ...fields } = newRecordsPlan().plan
+  const {
+    partImages: _images,
+    gapsFills: _fills,
+    ...fields
+  } = newRecordsPlan({ makes: 'part' }).plan
   const version = 'bench-effects-plan/2'
   const bytes = Buffer.from(
     canonical({
