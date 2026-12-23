@@ -187,9 +187,6 @@ function manualRows(plan: ExecutablePlan): Tables {
 
 /** The batch's other tables, empty: this batch was filled in by hand and never restructured. */
 const EMPTY = [
-  'capture_subject',
-  'capture_part',
-  'capture_lot',
   'capture_selection',
   'capture_observation',
   'capture_note',
@@ -283,19 +280,36 @@ export function dispatchRow({
   }
 }
 
-/** The tables whose rows raise their run's revision (`manual_projection_event`, migration 0004). */
-const PROJECTED = [
-  'executor_intent',
-  'executor_result',
-  'executor_effect',
-  'executor_cancel',
-  'executor_recovery',
-  'manual_dispatch',
-]
+/**
+ * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
+ * 0053 and 0065; a result names its run through its intent, in the table given.
+ */
+const PROJECTED: Record<string, string | null> = {
+  executor_intent: null,
+  executor_result: 'executor_intent',
+  executor_effect: null,
+  executor_cancel: null,
+  executor_recovery: null,
+  manual_dispatch: null,
+  executor_attachment_intent: null,
+  executor_attachment_result: 'executor_attachment_intent',
+  executor_attachment_effect: null,
+  executor_attachment_recovery: null,
+  executor_attachment_verification: null,
+  executor_supported_intent: null,
+  executor_supported_result: 'executor_supported_intent',
+  executor_supported_effect: null,
+  executor_supported_assessment: null,
+  executor_supported_recovery: null,
+  executor_supported_conflict: null,
+  executor_run_retirement: null,
+}
 
 /**
  * One approved manual run of a stock plan: its batch, preparation, reviews, target reads and the
  * executor's own rows. What its lots chose is `fakeManualBatch`'s.
+ * Rows given here, or added to `tables` by a test, leave its revision as it is; what the code
+ * writes raises it.
  */
 export function fakeManualRun({
   plan = STOCK_PLAN,
@@ -305,12 +319,13 @@ export function fakeManualRun({
   ...state
 }: FakeExecutor & { dispatches?: Row[] } = {}) {
   const written = (table: string, row: Row) => {
-    if (!PROJECTED.includes(table)) {
+    const intents = PROJECTED[table]
+    if (intents === undefined) {
       return
     }
     const { tables: now } = db
-    const intent = now.executor_intent!.find((found) => found.id === row.intent_id)
-    const run = now.manual_run!.find((found) => found.id === (row.run_id ?? intent?.run_id))
+    const intent = intents && now[intents]!.find((found) => found.id === row.intent_id)
+    const run = now.manual_run!.find((found) => found.id === (intent ? intent.run_id : row.run_id))
     const stream = run && now.ui_stream!.find((found) => found.id === run.stream_id)
     if (run && stream) {
       run.revision = String(Number(run.revision) + 1)

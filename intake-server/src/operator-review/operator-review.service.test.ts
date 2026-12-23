@@ -102,7 +102,7 @@ describe('operator-review.service', () => {
       assert.strictEqual(revision(), '2')
     })
 
-    test('is refused on an older revision, an archived batch or a lot not in it', async () => {
+    test('is refused on another revision, an archived batch or a lot not in it', async () => {
       const world = operator()
       const edit = (change: object = {}) =>
         world.service.bulkEdit(BATCH, 'key', { ...twelve(false), ...change })
@@ -355,17 +355,23 @@ describe('operator-review.service', () => {
   })
 
   test('another place chosen for a lot is used only once it was read', async () => {
-    const { service } = operator()
-    const edit = (key: string, observation: string) =>
+    const { active, service, tables } = operator()
+    const read = testId('8', 99)
+    const edit = (key: string) =>
       service.bulkEdit(BATCH, key, {
         expected_revision: '1',
         preview: false,
         lot_ids: [FIRST],
-        change: { location: chosen(observation, 'location', '44') },
+        change: { location: chosen(read, 'location', '44') },
       })
 
-    await expect(edit('unread', testId('8', 99))).rejects.toMatchObject({
+    await expect(edit('unread')).rejects.toMatchObject({
       code: 'invalid_reference',
     })
+
+    const shelf = tables.capture_observation!.find((row) => row.model === 'location')!
+    tables.capture_observation!.push({ ...shelf, id: read, pk: '44', label: 'Drawer' })
+    assert.deepEqual((await edit('read')).impact.affected_lot_ids, [FIRST])
+    assert.deepEqual((await active())[0]!.issues, [])
   })
 })

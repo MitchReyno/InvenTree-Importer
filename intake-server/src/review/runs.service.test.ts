@@ -207,6 +207,7 @@ describe('runs.service', () => {
 
     test('says why its dispatch is waiting, from the latest one', async () => {
       const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'interrupted' })] })
+      journalCreate(run.tables, FIRST, { id: testId('9', 1) })
       const recoveryIds = [await selectRecovery(run.client, RUN.runId, SECOND, RUN.actorId)]
       run
         .dispatches()

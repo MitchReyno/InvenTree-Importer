@@ -37,7 +37,7 @@ describe('mark-reviewed.service', () => {
     })
   })
 
-  test('nothing is reviewed on an older revision or while something still needs a decision', async () => {
+  test('nothing is reviewed on another revision or while something still needs a decision', async () => {
     const { events, review, scope, tables } = fakeManualBatch()
 
     await expect(review('old', { ...scope, expected_batch_revision: '2' })).rejects.toMatchObject({

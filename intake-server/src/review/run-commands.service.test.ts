@@ -82,7 +82,7 @@ describe('run-commands.service', () => {
     })
   })
 
-  test('a command seen on an older revision, or a key reused for another, changes nothing', async () => {
+  test('a command seen on another revision, or a key reused for another, changes nothing', async () => {
     const { command, dispatches, events } = start()
 
     await expect(command('start', { expected_run_revision: '2' })).rejects.toMatchObject({
