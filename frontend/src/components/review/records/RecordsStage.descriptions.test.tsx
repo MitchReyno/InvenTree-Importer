@@ -598,7 +598,7 @@ describe('Descriptions on records', () => {
     expect(detail).not.toHaveTextContent('Workshop › Incoming inspection drawer › Bench bin B3')
   })
 
-  it('offers no message to an agent about a location', async () => {
+  it('offers no message to an agent about a location, and reads no sessions for one', async () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
@@ -628,9 +628,9 @@ describe('Descriptions on records', () => {
       </ApiClientsProvider>,
     )
     await open(user, /^Locations/, 'Bench bin B3')
-    await waitFor(() => expect(processing.read).toHaveBeenCalled())
-    const detail = screen.getByRole('region', { name: 'Bench bin B3' })
+    const detail = await screen.findByRole('region', { name: 'Bench bin B3' })
     expect(within(detail).queryByRole('button', { name: /^Ask / })).toBeNull()
+    expect(processing.read).not.toHaveBeenCalled()
   })
 
   it('counts a new Part’s description as it will be saved, so a trailing space can still save', async () => {

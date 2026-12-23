@@ -11,7 +11,6 @@ import { Banner } from '#/components/ui/Banner'
 import { BulkBar } from '#/components/ui/BulkBar'
 import { Button } from '#/components/ui/Button'
 import { ChangeSummary } from '#/components/ui/ChangeSummary'
-import { CompareTable } from '#/components/ui/CompareTable'
 import { DataTable } from '#/components/ui/DataTable'
 import { DESCRIPTION_LIMIT, DescriptionField } from '#/components/ui/DescriptionField'
 import { Dialog } from '#/components/ui/Dialog'
@@ -628,16 +627,6 @@ export function ComponentGallery() {
                   },
                 ],
               },
-            ]}
-          />
-          <CompareTable
-            caption="This lot against existing stock"
-            records={['This batch', 'Stock #1712']}
-            rows={[
-              { field: 'Part', values: ['OPA-0004 LM358DR', 'OPA-0004 LM358DR'] },
-              { field: 'Date code', values: ['2338', '2338'] },
-              { field: 'Location', values: ['Bench bin B3', 'Bench bin B3'] },
-              { field: 'Quantity', values: ['5', '7'], differs: true },
             ]}
           />
           <RecordChain

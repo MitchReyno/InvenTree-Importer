@@ -570,7 +570,7 @@ describe('LocationProposal', () => {
     },
   } as unknown as BatchRecordDto
 
-  it('shows no Inventory ask box on a /7 batch, and reads the location before setting it', async () => {
+  it('offers no message to an agent, and reads the location before setting it', async () => {
     const save = vi.fn(async () => true)
     const observed = {
       id: id(950),

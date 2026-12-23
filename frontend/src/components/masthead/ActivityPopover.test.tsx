@@ -552,7 +552,7 @@ describe('ActivityPopover stage rows for sessions alone', () => {
 })
 
 describe('ActivityPopover Resume', () => {
-  const pausedCounts = (archived: boolean, pipeline: 'match' | 'earlier' = 'match') => {
+  const pausedCounts = (archived: boolean) => {
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     return workingBatch({
       work: [],
@@ -571,34 +571,27 @@ describe('ActivityPopover Resume', () => {
             images: none,
             inventory: none,
           },
-          ...(pipeline === 'match'
-            ? {
-                match_work: {
-                  examine: { ...quiet, questions: 1, unsettled: 1 },
-                  research: quiet,
-                  open_questions: 1,
-                  held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
-                  ...(archived ? { archived_batch: true as const } : {}),
-                },
-              }
-            : {}),
+          match_work: {
+            examine: { ...quiet, questions: 1, unsettled: 1 },
+            research: quiet,
+            open_questions: 1,
+            held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+            ...(archived ? { archived_batch: true as const } : {}),
+          },
         },
       ],
     })
   }
 
-  it.each(['match', 'earlier'] as const)(
-    'asks a paused, archived batch (%s pipeline) to be resumed from its page, with no Resume that does nothing',
-    async (pipeline) => {
-      await popover(pausedCounts(true, pipeline))
-      const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
+  it('asks a paused, archived batch to be resumed from its page, with no Resume that does nothing', async () => {
+    await popover(pausedCounts(true))
+    const group = screen.getByRole('region', { name: 'Heyyy · Processing' })
 
-      expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
-      expect(group).toHaveTextContent(
-        'Resume archived batch from its page, then resume its agents here',
-      )
-    },
-  )
+    expect(within(group).queryByRole('button', { name: 'Resume' })).toBeNull()
+    expect(group).toHaveTextContent(
+      'Resume archived batch from its page, then resume its agents here',
+    )
+  })
 
   it('disables Resume for a paused batch the header read doesn’t list as paused', async () => {
     await popover(pausedCounts(false))

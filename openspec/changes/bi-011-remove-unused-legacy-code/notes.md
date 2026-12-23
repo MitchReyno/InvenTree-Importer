@@ -596,6 +596,8 @@ Searched `frontend`, `e2e` and the guides for `inventory` as a step or stage, `p
 - **Core flows: `processing-start`, `workflow-status`.** `ProcessingWorkspace.commands.test.tsx` and `ActivityPopover.test.tsx`.
 - **Archived BI-022 notes.** A formatter renumbered the findings of its rounds 6 and 10, so later references named the wrong ones. They are bullets now, with their original numbers.
 - **Before round 1.** Traced old Inventory step, question and session links through the route parser: each opens on Overview, where a missing question says so. Checked the header with no counts, no jobs and only a session. Checked the tabs before the attention read arrives: they show Match at once, where they used to show Inventory first. Read each caller of the removed gates for a client with no field-question or record read, and for a failed Processing read. Searched for frontend readers of `pipeline` and `match_batches`: none are left. Ran the browser journeys. Nothing further found.
+- **Round 1.** Removed three leftovers: `CompareTable`, which only the Inventory step used; the Processing read that opening a location made for its ask box; and a popover test of an earlier-pipeline batch.
+- **Before round 2.** `needsAskSessions` has one caller, Records; a location has no fields, so nothing on its page used the read. Conflicting parameters and proposed fields still ask for it. Searched the frontend for other uses, comments and test names of the earlier pipeline: the rest are the fixtures left for PR-G. Review’s field question gate had no test, so one now covers its questions filter; it and the location test fail with the old code back.
 
 ## Open items
 
