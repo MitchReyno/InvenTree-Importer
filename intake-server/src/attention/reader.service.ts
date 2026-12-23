@@ -19,12 +19,16 @@ export function attentionReader(
   const manual = manualService(pool, manualConfig, undefined, undefined)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
-    const [operatorReview, workspace, { records, processing, match, matchWork, stageWork }] =
-      await Promise.all([review.read(batchId), manual.workspace(batchId), readRecords(batchId)])
+    const [
+      operatorReview,
+      workspace,
+      { records, processing, fieldQuestions, match, matchWork, stageWork },
+    ] = await Promise.all([review.read(batchId), manual.workspace(batchId), readRecords(batchId)])
 
     return projectAttention({
       batchId,
       processing,
+      fieldQuestions,
       review: operatorReview,
       manual: workspace,
       records,

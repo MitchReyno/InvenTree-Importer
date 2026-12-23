@@ -17,6 +17,7 @@ import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
+import { fieldQuestionHooks } from '#/processing/field-questions.service.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
@@ -253,7 +254,10 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      registerCapture(app, api.pool, config, undefined, undefined, matchCaptureHooks(config))
+      registerCapture(app, api.pool, config, undefined, undefined, {
+        ...matchCaptureHooks(config),
+        ...fieldQuestionHooks(config),
+      })
       registerProcessing(app, api.pool, config, lockCaptureForEdit)
       if (web.matchSweep) {
         registerMatchSweep(app, api.url, config, web.matchSweep.reader, systemClock)

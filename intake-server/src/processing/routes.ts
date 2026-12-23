@@ -108,6 +108,11 @@ export function registerProcessing(
       { schema: { response: { 200: schemas.ProcessingSnapshot } } },
       async (request) => forReadLevel(request.headers, await repository.read(id(request))),
     )
+    scope.get(
+      '/api/v1/batches/:id/field-questions',
+      { schema: { response: { 200: schemas.FieldQuestions } } },
+      async (request) => repository.fieldQuestions(id(request)),
+    )
     scope.post<{ Body: ProcessingStartDto }>(
       '/api/v1/batches/:id/processing',
       {

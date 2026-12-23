@@ -25,7 +25,7 @@ import { manualSchemas } from './manual.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
-import { processingSchemas, QuestionStepId } from './processing.ts'
+import { FieldQuestionChanged, processingSchemas, QuestionStepId } from './processing.ts'
 import { operatorReviewSchemas } from './operator-review.ts'
 import { PAGE_PROBLEM_CODES } from './agent-settings-page.ts'
 export * from './agent-settings-page.ts'
@@ -65,6 +65,7 @@ export * from './scalars.ts'
 export * from './capture.ts'
 export * from './records.ts'
 export * from './records-projection.ts'
+export { stockFactConfirm, type StockFact } from './records-stock.ts'
 export {
   mediaKindsOf,
   recordSources,
@@ -81,9 +82,21 @@ export * from './questions.ts'
 export * from './value-evidence.ts'
 export * from './sources-summary.ts'
 export * from './sha256.ts'
+export * from './examine-material.ts'
+export * from './field-question.ts'
 export * from './field-questions.ts'
 export * from './lot-fields.ts'
 export * from './value-outcome.ts'
+export {
+  agentIssues,
+  lotAgentUse,
+  partAgentValues,
+  stockSources,
+  type AgentValueSource,
+  type AgentValueUse,
+  type LotAgentUse,
+} from './records-outcomes.ts'
+export type { FillConfirmation } from './records-proposed.ts'
 export * from './field-basis.ts'
 export * from './value-in-force.ts'
 export * from './identifiers.ts'
@@ -196,6 +209,8 @@ export const ErrorDto = object({
   ),
   /** `invalid_answer` only: the question step the refusal is about. */
   step_id: Type.Optional(QuestionStepId),
+  /** `field_question_changed` only: the lot's field questions as they are now. */
+  questions: Type.Optional(FieldQuestionChanged.properties.questions),
   /** `stock_field_changed` only: the stock fields saved since the edit's base was read. */
   fields: Type.Optional(
     Type.Array(Type.String({ pattern: '^[a-z_]{1,32}$' }), { minItems: 1, maxItems: 7 }),

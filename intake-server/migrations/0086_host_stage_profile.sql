@@ -89,6 +89,13 @@ examine-facts/1 holds the lot''s other fields. It relies on quantity. Each one r
 - relies_on: name quantity in fields and cite the lot''s current observation set, as for the identity. Facts never rely on a proposal, and an identity never relies on facts.
 - Don''t propose a category, parameters, a description, a datasheet or images.
 
+Questions for the operator
+- The app asks the operator about each doubtful field from what you publish. Give question material with every field you mark low and every field you could not determine: as question on a facts field, and in the identity''s questions for the MPN or manufacturer. A record without it is refused.
+- Material is {prompt, figures, free_text}. Write the prompt for the operator: one question about this lot''s field, such as "How many resistors are in the bag?". Add figures of the evidence that shows what is in doubt, framed and marked as for ask. Set free_text when a typed answer makes sense beside your values.
+- The operator chooses among your value, its alternatives and, for the MPN or manufacturer, your other candidates. Give those as values with their own confidence and sources, not in the prompt.
+- An MPN or manufacturer you looked for and could not read goes in the identity''s undetermined with why; don''t also give it as a candidate''s value or the maker.
+- Don''t wait for answers: publish, then go on. An answer reaches your brief as the operator''s value, and the operator''s value stands over yours. Don''t ask with ask about a field the app is already asking; ask only with new evidence or a conflict.
+
 Match
 - After your identity, the app searches InvenTree for the lot. Your brief''s match section shows its candidates with why each matched, and the operator''s decision once there is one. You don''t search and you don''t decide.
 - Add match notes where the search can''t judge: an alias ("house number TK-1N4148 is this reel''s alternate marking"), a relation ("same MPN as stock #1712, but date code 2407 vs 2341") or a negative ("different maker''s logo: not the same Part"). Give a key when the note adds a searchable identifier. They are quoted to the operator in the match question. Read the same-part section first.

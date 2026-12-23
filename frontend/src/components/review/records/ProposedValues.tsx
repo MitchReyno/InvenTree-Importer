@@ -21,6 +21,21 @@ type Props = {
 
 const stepLabel = (step: string) => STEP_LABELS[step] ?? step
 
+type Use = NonNullable<RecordProposedValueDto['used']>
+
+/** How a `/7` value is used until the operator decides it. */
+const USE_PILLS: Record<Use, { label: string; tone: 'warn' | 'neutral' }> = {
+  provisional: { label: 'Unconfirmed', tone: 'warn' },
+  held: { label: 'Held for an answer', tone: 'warn' },
+  shown: { label: 'Not imported', tone: 'neutral' },
+}
+
+const USE_NOTES: Record<Use, string> = {
+  provisional: 'Not imported until you confirm or replace it.',
+  held: 'Not used until its question is answered.',
+  shown: 'Shown for reference; it is never imported.',
+}
+
 /** Every source of a value, in words: one step, or the several its value combines. */
 function sources(value: RecordProposedValueDto) {
   return (value.steps ?? [value.step]).map(stepLabel).join(' + ')
@@ -62,6 +77,8 @@ function ProposedValue({
           <Pill tone="warn" glyph="≈">
             Suggestion
           </Pill>
+        ) : value.used ? (
+          <Pill tone={USE_PILLS[value.used].tone}>{USE_PILLS[value.used].label}</Pill>
         ) : (
           <Pill tone="info">Proposed</Pill>
         )}
@@ -107,6 +124,7 @@ function ProposedValue({
           )}
         </Said>
       )}
+      {value.used && <Small>{USE_NOTES[value.used]}</Small>}
       {value.original && <Small>Mapped from “{value.original}”.</Small>}
       {value.state === 'suggestion' && (
         <Small>Your value stays until you confirm this one instead.</Small>

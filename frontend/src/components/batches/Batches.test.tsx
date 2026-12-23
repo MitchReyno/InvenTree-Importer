@@ -36,6 +36,7 @@ const client = () => ({
   read: vi.fn(),
   create: vi.fn(),
   edit: vi.fn(),
+  answerField: vi.fn(),
   observe: vi.fn(),
 })
 

@@ -9,6 +9,7 @@ import {
   validate,
   type CaptureEditDto,
   type CaptureListQueryDto,
+  type FieldAnswerDto,
   type CaptureObserveDto,
   type InventoryMappingDto,
   type BatchDefaultsUpdateDto,
@@ -21,7 +22,7 @@ import {
 import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
-import { CaptureError, CaptureFailed, fail } from './model.ts'
+import { CaptureError, CaptureFailed, FieldQuestionChangedError, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 
@@ -97,6 +98,7 @@ export function registerCapture(
         recovery: code === 'revision_conflict' ? 'refresh' : 'none',
         correlation_id: req.id,
         ...(error instanceof CaptureError && error.fields ? { fields: error.fields } : {}),
+        ...(error instanceof FieldQuestionChangedError ? { questions: error.questions } : {}),
       })
     })
     scope.get<{ Querystring: CaptureListQueryDto }>(
@@ -162,6 +164,11 @@ export function registerCapture(
       '/api/v1/batches/:id/edits',
       { schema: { body: schemas.CaptureEdit, response: { 200: schemas.CaptureSnapshot } } },
       (req) => repo.edit(pathId(req), commandKey(req), req.body),
+    )
+    scope.post<{ Body: FieldAnswerDto }>(
+      '/api/v1/batches/:id/field-answers',
+      { schema: { body: schemas.FieldAnswer, response: { 200: schemas.CaptureSnapshot } } },
+      (req) => repo.answerField(pathId(req), commandKey(req), req.body),
     )
     scope.get<{ Querystring: { q: string } }>(
       '/api/v1/batches/:id/catalogue/:model',

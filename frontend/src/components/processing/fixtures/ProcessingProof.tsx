@@ -469,6 +469,8 @@ const savedSettings: AgentSettingsDto = {
   new_batch_instructions: '',
   part_description_style: '',
   auto_tags_default: false,
+  low_confidence: 'provisional',
+  important_fields: ['quantity'],
   web: { public_pages: true, prefer_datasheets: true },
 }
 

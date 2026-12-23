@@ -1,0 +1,105 @@
+import type { CaptureEditDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { isDraftReference } from '@invimport/contracts'
+import { categoryChoices, manufacturerNamed } from './catalogue-drafts'
+
+type Change = CaptureEditDto['change']
+type Category = CapturePartSpecDto['category']
+
+/** What the operator answered for a lot's MPN and manufacturer, with a new Part's name and category. */
+export type IdentityAnswer = {
+  mpn: string
+  manufacturer: string
+  /** For a lot with no Part, or a Part with no spec: the new Part's name and category choice. */
+  name?: string
+  categoryId?: string
+}
+
+/**
+ * Which identity edit the lot takes: a new Part, a spec for its Part with none, or its new Part's
+ * MPN. A lot mapped to an existing Part has its identity from InvenTree and takes none.
+ */
+export function identityAnswerKind(batch: CaptureSnapshotDto, lotId: string) {
+  const lot = batch.lots.find((item) => item.id === lotId)
+  const part = batch.parts.find((item) => item.id === lot?.part_subject_id)
+  if (!part) {
+    return 'start' as const
+  }
+  if (part.choice.mode === 'create') {
+    return 'set_mpn' as const
+  }
+  return part.choice.mode === 'unset' ? ('create' as const) : undefined
+}
+
+/**
+ * The edits an identity answer sends (design D6). A started Part's `set_mpn` is one edit, a draft
+ * create applying it when the manufacturer is new. A Part start or create can't follow a draft in
+ * one edit (a draft's `then` takes only a record change), so a new manufacturer is drafted first
+ * and the start is planned again once the batch holds the draft. Only the edit setting the identity
+ * answers the question, so only it carries the basis.
+ */
+export function identityAnswerEdits(
+  batch: CaptureSnapshotDto,
+  lotId: string,
+  answer: IdentityAnswer,
+  newId: () => string,
+): { edits: Change[] } | { problem: string } {
+  const mpn = answer.mpn.trim()
+  const name = answer.manufacturer.trim()
+  if (!mpn || !name) {
+    return { problem: 'Give both the MPN and the manufacturer.' }
+  }
+  const lot = batch.lots.find((item) => item.id === lotId)
+  if (!lot) {
+    return { problem: 'This lot is no longer in the batch.' }
+  }
+  const maker = manufacturerNamed(batch, name, newId)
+  const draft = maker.create ? [maker.create] : []
+  const kind = identityAnswerKind(batch, lotId)
+  if (!kind) {
+    return { problem: 'This lot’s Part is an existing InvenTree Part; change it in Review.' }
+  }
+  if (kind === 'set_mpn') {
+    const part = batch.parts.find((item) => item.id === lot.part_subject_id)!
+    const spec = part.choice.mode === 'create' ? part.choice.spec : undefined
+    const started = spec?.manufacturer?.company
+    const drafted = isDraftReference(maker.company) || (started && isDraftReference(started))
+    const setMpn = {
+      kind: 'record' as const,
+      target: { kind: 'manufacturer_part' as const, part_subject_id: part.id },
+      operation: {
+        op: 'set_mpn' as const,
+        company: maker.company,
+        mpn,
+        ...(drafted ? { base: spec?.manufacturer ?? null } : {}),
+      },
+    }
+    return {
+      edits: [
+        maker.create?.kind === 'catalogue_draft' && maker.create.op === 'create'
+          ? { ...maker.create, then: setMpn }
+          : setMpn,
+      ],
+    }
+  }
+  const category = categoryChoices(batch).find((item) => item.value === answer.categoryId)
+  const partName = answer.name?.trim()
+  if (!category || !partName) {
+    return { problem: 'Name the new Part and choose its category.' }
+  }
+  const spec: CapturePartSpecDto = {
+    name: partName,
+    category: category.reference as Category,
+    parameters: [],
+    manufacturer: { company: maker.company, mpn },
+    supplier: null,
+    tags: [],
+  }
+  return {
+    edits: [
+      ...draft,
+      kind === 'start'
+        ? { kind: 'start_part', label: partName, spec, lot_ids: [lotId] }
+        : { kind: 'part', id: lot.part_subject_id!, choice: { mode: 'create', spec } },
+    ],
+  }
+}

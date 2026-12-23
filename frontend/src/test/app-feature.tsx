@@ -1,3 +1,4 @@
+import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
 import { act, cleanup, screen } from '@testing-library/react'
 import { fixtureHistory, fixtureScope, render } from './render'
 import userEvent from '@testing-library/user-event'
@@ -307,6 +308,7 @@ const idleStep = {
  */
 export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
   const { records } = projectRecords({
+    settings: DEFAULT_DECISION_SETTINGS,
     capture: read,
     processing: processingSnapshot(read),
     lotGroups: null,

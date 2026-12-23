@@ -160,6 +160,7 @@ describe('header-stage-counts', () => {
     // Only the Processing counts are under test; Records reads its own target.
     const jobs = processingService(fixture.api.pool, config, lockCaptureForEdit)
     return attentionReader(fixture.api.pool, config, async (batchId) => ({
+      fieldQuestions: (await jobs.fieldQuestions(batchId)).questions,
       match: undefined,
       matchWork: undefined,
       stageWork: undefined,

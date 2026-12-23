@@ -1,0 +1,345 @@
+import type { Pool, PoolClient } from 'pg'
+import {
+  fieldQuestions,
+  acceptedPartSpec,
+  lotFields,
+  lotOutcomes,
+  partLeadLot,
+  operatorGiven,
+  valueOutcome,
+  type AgentDecisionSettingsDto,
+  type AskedField,
+  type AskingField,
+  type BatchMatchDto,
+  type CaptureSnapshotDto,
+  type FieldAnswerDto,
+  type FieldBasisDto,
+  type FieldOutcome,
+  type FillConfirmation,
+  type MediaKinds,
+  type FieldQuestionDto,
+  type FieldQuestionsDto,
+  type LotField,
+  type FieldQuestionFigureDto,
+  type ProcessingSnapshotDto,
+  type AcceptedPartSpec,
+  type AgentValueUse,
+  partAgentValues,
+} from '@invimport/contracts'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { FieldQuestionChangedError } from '#/capture/model.ts'
+import { fieldAnswerChange } from './field-answer.ts'
+import { MAX_FIELD_QUESTIONS_BYTES } from './limits.ts'
+import { fail } from './model.ts'
+import { processingSnapshot } from './read.service.ts'
+import { selectBatchProposalFigures, selectDoubtfulIdentityBatch } from './proposals.repository.ts'
+import { figureState, type FigureState } from './questions/question-figures.service.ts'
+import { readAgentSettings } from '#/agents/settings.service.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
+import type { ProcessingConfig } from './attempts/attempts.service.ts'
+import { batchMatchIn } from './match/read.service.ts'
+import { leadInputProfile } from './stage-policy.service.ts'
+
+/**
+ * Every asked field's question in a `/7` batch, worked out from the field model over this read's
+ * capture, Processing and Match, under the settings read once for the whole batch. Fill
+ * confirmations and media kinds are left out: they change only Research's parameter fields, which
+ * never ask.
+ */
+export function questionsOf(
+  capture: CaptureSnapshotDto,
+  processing: ProcessingSnapshotDto,
+  match: BatchMatchDto,
+  settings: AgentDecisionSettingsDto,
+  figures: ProposalFigureStates = new Map(),
+): FieldQuestionDto[] {
+  return capture.lots
+    .filter((lot) => !lot.retired && !lot.excluded)
+    .flatMap((lot) => {
+      const fields = lotFields({ capture, processing, match }, lot.id)
+      return fieldQuestions(lot.id, fields, settings, shownFigures(fields, figures)).map(
+        ({ question }) => question,
+      )
+    })
+}
+
+/** Each stored field-question figure's state, keyed `<proposal id>:<field>:<index>`. */
+export type ProposalFigureStates = ReadonlyMap<string, FigureState>
+
+/** A batch's stored field-question figures and the state of each. */
+export async function proposalFigureStates(
+  client: Pool | PoolClient,
+  batchId: string,
+): Promise<ProposalFigureStates> {
+  const rows = await selectBatchProposalFigures(client as PoolClient, batchId)
+  return new Map(
+    rows.rows.map((row) => [
+      `${row.proposal_id}:${row.field}:${row.figure_index}`,
+      {
+        state: figureState(row.removed, row.render_state),
+        ...(row.label ? { evidence_label: row.label } : {}),
+        document: row.document,
+        page_width: row.page_width,
+        page_height: row.page_height,
+      },
+    ]),
+  )
+}
+
+/**
+ * A field's question figures as its record gives them, each with its stored render's state. A
+ * figure whose photo was removed, or with no stored row, is left out.
+ */
+function shownFigures(fields: readonly LotField[], states: ProposalFigureStates) {
+  return (name: AskingField): FieldQuestionFigureDto[] | undefined => {
+    const field = fields.find((item) => item.field === name && item.question?.figures?.length)
+    return field?.question?.figures?.flatMap((figure, index) => {
+      const state = states.get(`${field.proposal_id}:${name}:${index + 1}`)
+      return state && state.state !== 'removed'
+        ? [{ ...figure, ...state, proposal_id: field.proposal_id, index: index + 1 }]
+        : []
+    })
+  }
+}
+
+/** Every asked field's question in the batch; none for a batch without `/7`'s pipeline. */
+export async function batchFieldQuestions(
+  client: Pool | PoolClient,
+  binding: CaptureBinding,
+  capture: CaptureSnapshotDto,
+  processing: ProcessingSnapshotDto,
+  match: BatchMatchDto | undefined,
+  /** Settings the caller already read in this transaction, so both reads use one row. */
+  read?: AgentDecisionSettingsDto,
+): Promise<FieldQuestionDto[]> {
+  if (processing.pipeline !== 'match' || !match) {
+    return []
+  }
+  const settings = read ?? (await readAgentSettings(client, binding))
+  const figures = await proposalFigureStates(client, capture.id)
+  return questionsOf(capture, processing, match, settings, figures)
+}
+
+/** The field-questions read, within its own size limit. */
+export async function fieldQuestionsRead(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+): Promise<FieldQuestionsDto> {
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  const read = {
+    batch_id: capture.id,
+    capture_revision: capture.revision,
+    questions: await batchFieldQuestions(client, config, capture, processing, match),
+  }
+  if (Buffer.byteLength(JSON.stringify(read)) > MAX_FIELD_QUESTIONS_BYTES) {
+    fail('processing_capacity')
+  }
+  return read
+}
+
+/**
+ * Capture's field-answer check, run under the capture lock: the lot's questions worked out again,
+ * and the answered one's change if it is still asked with the basis it was shown with.
+ */
+export function fieldQuestionHooks(config: ProcessingConfig) {
+  return {
+    async fieldAnswerChange(
+      client: PoolClient,
+      capture: CaptureSnapshotDto,
+      input: FieldAnswerDto,
+    ) {
+      const asked = await lotQuestions(client, config, capture, input.lot_id)
+      const current = asked.find(({ question }) => question.field === input.field)
+      if (!current || current.question.basis !== input.basis) {
+        throw new FieldQuestionChangedError(asked.map(({ question }) => question))
+      }
+      return fieldAnswerChange(capture, input, current)
+    },
+    /** An identity edit from a question stands only while its MPN or manufacturer is asked so. */
+    async checkFieldBasis(client: PoolClient, capture: CaptureSnapshotDto, given: FieldBasisDto) {
+      // TODO(#1142): an edit to a shared Part also sets its other lots' identity, unchecked here.
+      const asked = await lotQuestions(client, config, capture, given.lot_id)
+      const identity = asked.filter(({ question }) => IDENTITY_FIELDS.has(question.field))
+      if (!identity.length || identity.some(({ question }) => question.basis !== given.basis)) {
+        throw new FieldQuestionChangedError(asked.map(({ question }) => question))
+      }
+    },
+  }
+}
+
+const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
+
+/** One lot's asked fields, with the values their options stand for, from a fresh read. */
+async function lotQuestions(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  lotId: string,
+) {
+  return (await lotFieldState(client, config, capture, lotId)).asked
+}
+
+/**
+ * What the operator gave of one active `/7` lot and the fields it asks about, from a fresh read;
+ * nothing for another lot or batch.
+ */
+export async function lotFieldState(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  lotId: string,
+): Promise<{
+  given: ReturnType<typeof operatorGiven>
+  fields: LotField[]
+  asked: AskedField[]
+  settings?: AgentDecisionSettingsDto
+}> {
+  const none = { given: { identity: false, quantity: false }, fields: [], asked: [] }
+  const lot = capture.lots.find((item) => item.id === lotId)
+  if (!lot || lot.retired || lot.excluded) {
+    return none
+  }
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  if (!match) {
+    return none
+  }
+  const settings = await readAgentSettings(client, config)
+  const input = { capture, processing, match }
+  const fields = lotFields(input, lotId)
+  return {
+    given: operatorGiven(input, lotId),
+    fields,
+    asked: fieldQuestions(lotId, fields, settings),
+    settings,
+  }
+}
+
+/**
+ * Whether the lot's MPN or manufacturer holds its Research and Images (design D8): its outcome
+ * is held. Only an undetermined value, or a Low one while Low values hold, can be, so the field
+ * model is read only for a lot an Examine identity gave one.
+ */
+export async function identityHoldsStages(client: PoolClient, lotId: string): Promise<boolean> {
+  const doubtful = (await selectDoubtfulIdentityBatch(client, lotId)).rows[0]
+  if (!doubtful || !(doubtful.undetermined || doubtful.low)) {
+    return false
+  }
+  const binding = {
+    actorId: doubtful.actor_id,
+    targetId: doubtful.target_id,
+    targetContextId: doubtful.target_context_id,
+  }
+  if (
+    !doubtful.undetermined &&
+    (await readAgentSettings(client, binding)).low_confidence !== 'holding'
+  ) {
+    return false
+  }
+  const config = await batchReadConfig(client, binding, doubtful.batch_id)
+  if (!config) {
+    return false
+  }
+  const { snapshot } = await captureInTransaction(client, config, doubtful.batch_id)
+  const { fields, settings } = await lotFieldState(client, config, snapshot, lotId)
+  return (
+    settings !== undefined &&
+    fields.some((field) => valueOutcome(field, settings).holds?.stages === true)
+  )
+}
+
+/** The batch's Match read, for a Processing read that does not already have one. */
+export function matchFor(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+  processing: ProcessingSnapshotDto,
+) {
+  return processing.pipeline === 'match' ? batchMatchIn(client, config, capture) : undefined
+}
+
+/**
+ * A batch's Processing read config: its binding and its lead's profile. The read uses the runner
+ * channel's secret only to report the runner's status, which these reads don't look at.
+ */
+export async function batchReadConfig(
+  client: PoolClient,
+  binding: CaptureBinding,
+  batchId: string,
+): Promise<ProcessingConfig | undefined> {
+  const profileId = await leadInputProfile(client, batchId)
+  return profileId ? { ...binding, profileId, channelSecret: '' } : undefined
+}
+
+/** What a Part's review and plan take from its first active lot's agent values (design D9). */
+export interface PartAgentUse {
+  values: AgentValueUse[]
+  /** For a created Part, its spec with the accepted values it lacks; absent when it lacks none. */
+  filled?: AcceptedPartSpec
+}
+
+/**
+ * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
+ * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
+ * first, so a save waits for the transaction that plans with it. Empty for an earlier batch.
+ */
+export async function lotAgentOutcomes(
+  client: PoolClient,
+  binding: CaptureBinding,
+  capture: CaptureSnapshotDto,
+  lotIds: readonly string[],
+  options: {
+    lock: boolean
+    fillConfirmations: readonly FillConfirmation[]
+    mediaKinds?: MediaKinds
+  },
+): Promise<{
+  outcomes: Map<string, FieldOutcome[]>
+  /** What each selected lot's Part takes from its agent values, by Part. */
+  parts: Map<string, PartAgentUse>
+}> {
+  const outcomes = new Map<string, FieldOutcome[]>()
+  const parts = new Map<string, PartAgentUse>()
+  const config = await batchReadConfig(client, binding, capture.id)
+  if (!config) {
+    return { outcomes, parts }
+  }
+  const processing = await processingSnapshot(client, config, capture, { sessions: false })
+  const match = await matchFor(client, config, capture, processing)
+  if (!match) {
+    return { outcomes, parts }
+  }
+  const settings = await readAgentSettings(client, binding, options.lock)
+  const input = {
+    capture,
+    processing,
+    match,
+    fillConfirmations: options.fillConfirmations,
+    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+  }
+  for (const lotId of lotIds) {
+    outcomes.set(lotId, lotOutcomes(input, lotId, settings))
+  }
+  // A Part takes its values from its first active lot, as its record does, selected or not.
+  const partIds = new Set(
+    lotIds.flatMap((lotId) => {
+      const partId = capture.lots.find((lot) => lot.id === lotId)?.part_subject_id
+      return partId ? [partId] : []
+    }),
+  )
+  for (const partId of [...partIds].sort()) {
+    const lead = partLeadLot(capture, partId)
+    if (!lead) {
+      continue
+    }
+    const leadOutcomes = outcomes.get(lead) ?? lotOutcomes(input, lead, settings)
+    const filled = acceptedPartSpec(input, lead, leadOutcomes)
+    const values = partAgentValues(leadOutcomes)
+    if (filled || values.length) {
+      parts.set(partId, { values, ...(filled ? { filled } : {}) })
+    }
+  }
+  return { outcomes, parts }
+}

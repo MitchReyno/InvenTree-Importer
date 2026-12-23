@@ -8,6 +8,7 @@ import {
 } from '@invimport/contracts'
 import { batchHref, parseBatchRoute, processingStepFor } from '#/navigation/batch-route'
 import { serverQueryKey } from '#/queries/scope'
+import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { ENDED_SESSIONS } from '#/processing/source'
 import { clearPending } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -91,7 +92,8 @@ export function RecordsStage({
   const { edit, observe } = useBatchCommands()
 
   // Record editors need a definite outcome; only false means the change was not saved.
-  const save: Save = async (change) => (await edit(change)) !== false
+  const save: Save = async (change, fieldBasis) =>
+    (await (fieldBasis ? edit(change, undefined, fieldBasis) : edit(change))) !== false
 
   const { processing } = useApiClients()
   const routeType = RECORD_TYPES.find((value) => value === initialType) ?? null
@@ -168,6 +170,11 @@ export function RecordsStage({
     enabled: askDemanded,
     refetchInterval: askDemanded ? pollInterval : false,
   })
+  const fieldQuestions = useFieldQuestions(
+    processing,
+    batch.id,
+    !displayOnly && !fromSnapshot && Boolean(selected?.asked),
+  )
   // An ask names its session from the records shown, so restored records can't send one either.
   // It names its session from the records shown, so they must be this mount's own read as well.
   const askWaits =
@@ -474,6 +481,7 @@ export function RecordsStage({
                   reportFor={drafts.forSource}
                   dirty={drafts.dirty}
                   ask={askFor(selected)}
+                  questions={fieldQuestions}
                   // A new location's path comes from its parent's existing values.
                   existing={
                     (selected.mapped || selected.type === 'location') && client?.existingLookup

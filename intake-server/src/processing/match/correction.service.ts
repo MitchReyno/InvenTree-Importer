@@ -31,12 +31,14 @@ type Lot = CaptureSnapshotDto['lots'][number]
 
 /**
  * The identifiers the operator confirmed on an Examine lot's draft Part: an MPN with the company
- * they chose, and a SKU with its supplier. A draft's bare name confirms nothing.
+ * they chose or the manufacturer they drafted, and a SKU with its supplier. A draft's bare name
+ * confirms nothing.
  */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
   return operatorKeys(snapshot, lot).filter(
     (key) =>
-      (key.kind === 'mpn' && key.manufacturer_pk !== undefined) ||
+      (key.kind === 'mpn' &&
+        (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
       (key.kind === 'sku' && key.supplier_pk !== undefined),
   )
 }

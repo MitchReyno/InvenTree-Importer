@@ -187,7 +187,8 @@ describe('brief-read', () => {
 
     // Facts that give no count change no estimate, so they need no new read.
     const why = 'The reel label is torn across the count.'
-    const undetermined = await formed.publish({ determined: false, why })
+    const question = { prompt: 'How many are on the reel?', free_text: true }
+    const undetermined = await formed.publish({ determined: false, why, question })
     assert.strictEqual(undetermined.ok, true, JSON.stringify(undetermined))
     await refusedUntilRead(formed)
   })

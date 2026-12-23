@@ -7,15 +7,21 @@ import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
-  partId: string
+  /** The Part with no spec, or for an agent-made lot with no Part, the lots the new one is for. */
+  subject: { partId: string } | { lotIds: readonly string[] }
+  /** The proposed start, which prefills the form. */
+  proposed?: { name: string; categoryId?: string }
   save: Save
   disabled: boolean
   report: (dirty: boolean) => void
 }
 
 /** A Part with no spec: choose an existing Part, or start a new one from a name and category. */
-export function PartDecision({ batch, partId, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset] = useDraft({ name: '', category: '' }, report)
+export function PartDecision({ batch, subject, proposed, save, disabled, report }: Props) {
+  const [draft, setDraft, , reset] = useDraft(
+    { name: proposed?.name ?? '', category: proposed?.categoryId ?? '' },
+    report,
+  )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   const categories = observed(batch, 'category')
   const category = categories.find((item) => item.id === draft.category)
@@ -23,8 +29,14 @@ export function PartDecision({ batch, partId, save, disabled, report }: Props) {
     <>
       <Small>
         Choose an existing Part in the{' '}
-        <Link href={batchHref(batch.id, { tab: 'review', view: 'lots' }, `?edit=${partId}`)}>
-          shared Part editor
+        <Link
+          href={batchHref(
+            batch.id,
+            { tab: 'review', view: 'lots' },
+            `?edit=${'partId' in subject ? subject.partId : subject.lotIds[0]}`,
+          )}
+        >
+          {'partId' in subject ? 'shared Part editor' : 'lot editor'}
         </Link>
         , or start a new one here.
       </Small>
@@ -53,26 +65,24 @@ export function PartDecision({ batch, partId, save, disabled, report }: Props) {
         busy={busy}
         problem={problem}
         retry={retry}
-        onSave={() =>
-          void (
-            category &&
-            send({
-              kind: 'part',
-              id: partId,
-              choice: {
-                mode: 'create',
-                spec: {
-                  name: draft.name.trim(),
-                  category: referenceTo(category),
-                  parameters: [],
-                  manufacturer: null,
-                  supplier: null,
-                  tags: [],
-                },
-              },
-            })
+        onSave={() => {
+          if (!category) {
+            return
+          }
+          const spec = {
+            name: draft.name.trim(),
+            category: referenceTo(category),
+            parameters: [],
+            manufacturer: null,
+            supplier: null,
+            tags: [],
+          }
+          void send(
+            'partId' in subject
+              ? { kind: 'part', id: subject.partId, choice: { mode: 'create', spec } }
+              : { kind: 'start_part', label: spec.name, spec, lot_ids: [...subject.lotIds] },
           )
-        }
+        }}
       />
     </>
   )

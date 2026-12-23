@@ -11,7 +11,7 @@ export { STAGE_TOOL_PROFILE }
 export type SessionInputVersion = 'bench-intake-input/6' | 'bench-intake-input/7'
 
 /**
- * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0079` and `0083` store them. A `/7` input
+ * Each stage pack's digest by profile, as migrations `0039`, `0044`, `0079`, `0084` and `0086` store them. A `/7` input
  * seals its stage's, and the claim checks the stored pack against it. Earlier profiles have none.
  */
 export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, string>>> = {
@@ -21,12 +21,12 @@ export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, 
     images: 'e4cfa08e54a09b24d895529b36493784e55bff9865fe9b4ec3cfc5caad2b4580',
   },
   'shared-vm-agent/4': {
-    examine: 'b2c0e803ef6a11fa3399aafeb64a4658ca8bab326c6fb64e972ab972e6f057a7',
+    examine: '69d9bf2b3405a63cb7e6a77d90bfc70c9acb408fe07b7e7cce68e31a35290720',
     research: 'f05d5da535cc98c5634c0bdd7fcd97d71e0c628a9d47171fe4102ccec30355a9',
     images: '1266b1d819acb73ceddb251f18acd7886d94b61773f5ed54d6206e67e94b397b',
   },
   'native-agent/3': {
-    examine: '5c7b40541a24007bb0aefe04d70c9382c1ffc23b7fd7cb08063495d6fcb03086',
+    examine: '5c07a7ed295378031027dc82b666dc892ff49f068a3c437d55f6b6bb95bb00a4',
     research: '02b04080668024285d7245a82c4e99c600483adc30587e0117bfbb9e41cf7ad4',
     images: '1266b1d819acb73ceddb251f18acd7886d94b61773f5ed54d6206e67e94b397b',
   },
@@ -34,7 +34,7 @@ export const stagePacks: Partial<Record<SessionProfileId, Record<BriefStageDto, 
 
 /**
  * Each stage guide's digest by profile: the SHA-256 of the canonical ordered list of its sections'
- * names, titles and text digests. The guide table (migrations `0044`, `0079` and `0083`) holds only each
+ * names, titles and text digests. The guide table (migrations `0044`, `0079` and `0086`) holds only each
  * section's own digest; this is what pins the whole guide. `read_guide` serves a
  * guide only while its stored sections still give this digest, so a section added, removed or
  * reordered after the profile was sealed is refused, not served.
@@ -102,6 +102,22 @@ export async function leadInputVersion(
  * The version every queueing entry point seals for this batch: its lead's, so a retained `/6`
  * lead never gets `/7` successors, or the configuration's when the batch has no lead yet.
  */
+/** The profile the batch's lead input was sealed for, or null with no lead or an unknown one. */
+export async function leadInputProfile(
+  client: PoolClient,
+  batchId: string,
+): Promise<SessionProfileId | null> {
+  const lead = (await selectLeadInput(client, batchId)).rows[0]
+  if (!lead) {
+    return null
+  }
+  const sealed = unseal(lead.manifest_bytes, lead.manifest_digest) as { profile_id?: unknown }
+  const profile = sealed.profile_id
+  return typeof profile === 'string' && Object.hasOwn(sessionProfiles, profile)
+    ? (profile as SessionProfileId)
+    : null
+}
+
 export async function batchInputVersion(
   client: PoolClient,
   config: Pick<ProcessingConfig, 'profileId' | 'syntheticRoute'>,

@@ -393,7 +393,8 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
-        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts"
+        "intake-server/tests/processing/facts-identity-sequence.integration.test.ts",
+        "intake-server/tests/processing/field-outcomes-sequence.integration.test.ts"
       ],
       "ui": []
     },
