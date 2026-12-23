@@ -25,6 +25,7 @@ describe('database-urls', () => {
 
   test('agent database URLs must name a loopback server without overrides or NULs', () => {
     assert.throws(() => localDatabaseUrl(undefined), /agent_database_required/)
+    assert.throws(() => schedulerDatabaseUrl(''), /agent_database_required/)
     for (const url of [
       'postgres://bench@192.0.2.1/db',
       'postgres://bench@127.0.0.1/db?host=192.0.2.10',
@@ -37,4 +38,27 @@ describe('database-urls', () => {
       assert.throws(() => localDatabaseUrl(url), /local_agent_database_required/, url)
     }
   })
+
+  for (const [label, url] of [
+    ['whose scheduler database the driver cannot parse', 'postgres://127.0.0.1:5432/%C3'],
+    ['whose scheduler database has no user', 'postgres://127.0.0.1:5432/dbos'],
+    ['whose scheduler database port is out of range', 'postgres://dbos@127.0.0.1/dbos?port=65536'],
+    ['whose scheduler database name decodes to a NUL', 'postgres://dbos@127.0.0.1:5432/%00'],
+    [
+      'whose scheduler database options decode to a NUL',
+      'postgres://dbos@127.0.0.1:5432/dbos?application_name=bench%00intake',
+    ],
+    [
+      'whose scheduler database authority is a socket path',
+      'postgres://dbos@%2Ffixture/scheduler_db?host=127.0.0.1',
+    ],
+    [
+      'whose scheduler database name is longer than DBOS allows',
+      `postgres://bench@127.0.0.1/${'s'.repeat(64)}`,
+    ],
+  ] as const) {
+    test(`refuses a scheduler URL ${label}`, () => {
+      assert.throws(() => schedulerDatabaseUrl(url), /local_agent_database_required/)
+    })
+  }
 })
