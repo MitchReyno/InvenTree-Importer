@@ -104,6 +104,7 @@ Deltas written now, for requirements no other active change holds:
 
 - `header-workflow-status`: "An idle summary needs proof" (PR-B), "Stage rows in workflow details" (PR-E).
 - `batch-navigation`: "Second tab row" (PR-E).
+- `capture-media`: "Media full-resolution crop source" (PR-M).
 - `processing-lot-forming`: "One Examine lead session per batch" (PR-B).
 - `review-records`: "Steering routed to the proposing step" (PR-B), "Locations view" (PR-E).
 - `review-workspace`: "Review map" (PR-B).

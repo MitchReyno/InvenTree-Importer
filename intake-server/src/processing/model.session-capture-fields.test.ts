@@ -17,7 +17,8 @@ describe('session capture fields', () => {
     changes: Record<string, unknown> = {},
   ) {
     const manifest = canonicalMedia({
-      version: 'media-inputs/1',
+      version: 'media-inputs/3',
+      context: { groups: [], evidenceNotes: [] },
       batchId: snapshot.id,
       subjectIds: processingSubjectScope(snapshot, subjectId),
       evidence: [],
@@ -57,7 +58,7 @@ describe('session capture fields', () => {
     )
   })
 
-  test('media of another version, with a Part attachment or bound elsewhere is refused', () => {
+  test('media of an earlier version, with a Part attachment or bound elsewhere is refused', () => {
     const capture = manualInputFixture()
     const subjectId = capture.lots[0].id
 
@@ -68,7 +69,7 @@ describe('session capture fields', () => {
           subjectId,
           descriptor(capture, subjectId, { version: 'media-inputs/2' }),
         ),
-      /unsupported_processing_input/,
+      /^invalid_media_input_manifest$/,
     )
     const withPartAttachment = scopeMediaInputs(
       {
@@ -104,7 +105,6 @@ describe('session capture fields', () => {
       },
       processingSubjectScope(capture, subjectId),
     )
-    assert.include(withPartAttachment.bytes.toString(), '"version":"media-inputs/3"')
     assert.throws(
       () =>
         sessionCaptureFields(capture, subjectId, {

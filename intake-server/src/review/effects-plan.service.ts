@@ -121,7 +121,7 @@ export async function knownRecordBindings(
   }
 
   const locations: LocationBinding[] = []
-  for (const location of material.locations ?? []) {
+  for (const location of material.locations) {
     const specDigest = recordSpecDigest(location.spec)
     locations.push({
       draftId: location.draftId,
@@ -131,7 +131,7 @@ export async function knownRecordBindings(
     })
   }
   const companies: CompanyBinding[] = []
-  for (const company of material.companies ?? []) {
+  for (const company of material.companies) {
     const versions = company.logoVersions ?? []
     const spec = {
       ...company.spec,
@@ -165,9 +165,7 @@ export function supportedPlan(
   const recordPlan = capabilityAdmits(binding.capability, 'create_location')
   const version = effectsVersionFor(binding.capability)
   const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
-    ...(recordPlan ? (material.companies ?? []) : []).flatMap(
-      (company) => company.logoVersions ?? [],
-    ),
+    ...(recordPlan ? material.companies : []).flatMap((company) => company.logoVersions ?? []),
     ...(stagePlan ? stage.versions : []),
   ])
   const operations = material.effects.map((effect) => {

@@ -76,9 +76,9 @@ export async function checkedSelection(
   }
   const capability = binding?.capability
   const locationRefused =
-    Boolean(material.locations?.length) && !capabilityAdmits(capability, 'create_location')
+    Boolean(material.locations.length) && !capabilityAdmits(capability, 'create_location')
   const companyRefused =
-    Boolean(material.companies?.length) && !capabilityAdmits(capability, 'create_company')
+    Boolean(material.companies.length) && !capabilityAdmits(capability, 'create_company')
   if (locationRefused || companyRefused) {
     issues.push(
       issue(

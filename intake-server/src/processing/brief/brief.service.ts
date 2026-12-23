@@ -72,7 +72,7 @@ export interface BriefScope {
   lotId: string | null
   versions: readonly BriefVersion[]
   /** The group and evidence notes of the session's media manifest. */
-  mediaContext: MediaInputContextDto | undefined
+  mediaContext: MediaInputContextDto
   /** The identity proposals a Research session was pinned to. */
   pinnedProposalIds: readonly string[]
   web: { public_pages: boolean; prefer_datasheets: boolean }
@@ -366,10 +366,10 @@ function noteEntries(
     (note) => ({ ...note, ...unscoped }),
   )
   // Group and evidence notes keep what they are about.
-  const groupNotes = (scope.mediaContext?.groups ?? []).flatMap((group) =>
+  const groupNotes = scope.mediaContext.groups.flatMap((group) =>
     group.note ? [{ ...group.note, subject_id: null, evidence_id: null, group_id: group.id }] : [],
   )
-  const evidenceNotes = (scope.mediaContext?.evidenceNotes ?? []).map((item) => ({
+  const evidenceNotes = scope.mediaContext.evidenceNotes.map((item) => ({
     ...item.note,
     subject_id: null,
     evidence_id: item.evidenceId,

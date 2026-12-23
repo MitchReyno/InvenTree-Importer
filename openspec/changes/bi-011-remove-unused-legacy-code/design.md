@@ -40,7 +40,7 @@ For the byte-keeping forks, each document keeps its newest version identifier an
 
 Absence that means something stays. Known cases, each a trap a derivation by literal search would miss:
 
-- `locationDraft` in lot facts: `usesLocationDraft` (`review/runs.service.ts`) tests whether the key is present to choose the lots that get a draft location at apply.
+- `locationDraft` in lot facts: `usesLocationDraft` (`review/model.ts`, called from `review/runs.service.ts`) tests whether the key is present. A lot that takes the draft needs no preparation read receipt when an earlier run already created that location; the approved operation decides the location itself.
 - Part `location` in the snapshot: absent means no assignment set or cleared, and Processing reuses the Part schema for its input subject and strips the location on purpose (`withoutAssignedLocation`).
 - A lot's `excluded`: the brief treats `lot.excluded !== undefined` as a human edit (`processing/brief/brief.service.ts`), so writing `null` on an untouched agent-created lot would give it human precedence. The records projections also tell an undefined estimate from a cleared one.
 
@@ -214,6 +214,7 @@ Searches ran on 2026-12-22 and 2026-12-23 over `openspec/specs` and every active
 | `review-records` "Locations view" | MODIFIED | PR-E | No Inventory ask box |
 | `processing-workspace` "Inventory step page", "Inventory session drawer" | REMOVED | PR-E | Only `/6` batches had the step |
 | `batch-navigation` "Second tab row" | MODIFIED | PR-E | Processing's tabs end with Match |
+| `capture-media` "Media full-resolution crop source" | MODIFIED | PR-M | A documentary crop has the output size its recipe states; the quarter-turn swap was `documentary-crop/1`'s |
 | `processing-workspace` "Processing overview", "The brief on the session page" | MODIFIED | PR-E | No Inventory state; every session has a brief |
 | `processing-stage-pipeline` "Structured catalogue proposals" | REMOVED | PR-G | `native-agent/2` proposal shape |
 | `processing-stage-pipeline` "Successors start on a stable identity", "Superseded values invalidate relying proposals immediately", "Evidence removal and restore notices" | MODIFIED | PR-G | Earlier input and Inventory wording go; PR-G checks the `/7` consumer wording first |

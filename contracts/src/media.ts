@@ -94,21 +94,8 @@ const pixel = Type.Integer({ minimum: 0, maximum: 24000000 })
 const dimension = Type.Integer({ minimum: 1, maximum: 24000000 })
 const label = unicodeText(1, 256)
 
-/** Coordinates address the orientation-normalized source, before output rotation. */
-export const LegacyMediaRecipe = object({
-  version: Type.Literal('documentary-crop/1'),
-  source_version_id: Id,
-  source_digest: Digest,
-  page: Type.Integer({ minimum: 1, maximum: 30 }),
-  source_width: dimension,
-  source_height: dimension,
-  x: pixel,
-  y: pixel,
-  width: dimension,
-  height: dimension,
-  quarter_turns: Type.Integer({ minimum: 0, maximum: 3 }),
-})
 const microPixel = Type.String({ pattern: '^(0|[1-9][0-9]{0,13})(?![\\s\\S])' })
+/** Coordinates address the orientation-normalized source, which stays fixed as the region turns. */
 export const RotatedMediaRecipe = object({
   version: Type.Literal('documentary-rotated-region/1'),
   source_version_id: Id,
@@ -131,7 +118,8 @@ export const RotatedMediaRecipe = object({
     Type.Null(),
   ]),
 })
-export const MediaRecipe = Type.Union([LegacyMediaRecipe, RotatedMediaRecipe])
+/** The recipe of a crop an operator draws in Capture. */
+export const MediaRecipe = RotatedMediaRecipe
 export type RotatedMediaRecipeDto = Static<typeof RotatedMediaRecipe>
 
 /** Straightening turns a view at most this far either way, in millidegrees. */
@@ -265,11 +253,7 @@ export const MediaLitViewRecipe = object({
 export type MediaViewLightDto = Static<typeof MediaViewLight>
 export type MediaLitViewRecipeDto = Static<typeof MediaLitViewRecipe>
 /** Every recipe a derived version may have: Capture's crops, and the lit crops Images proposes. */
-export const MediaDerivedRecipe = Type.Union([
-  LegacyMediaRecipe,
-  RotatedMediaRecipe,
-  MediaLitViewRecipe,
-])
+export const MediaDerivedRecipe = Type.Union([MediaRecipe, MediaLitViewRecipe])
 export type MediaDerivedRecipeDto = Static<typeof MediaDerivedRecipe>
 /** A lot keeps at most this many confirmed stock images, beside its one Part image. */
 export const MEDIA_STOCK_IMAGES_MAX = 8
@@ -735,7 +719,12 @@ const MediaInputVersion = object({
   mediaType: MediaVersion.properties.media_type,
   recipe: Type.Union([MediaDerivedRecipe, Type.Null()]),
 })
-const mediaInputFields = {
+export const MediaInputContext = object({
+  groups: Type.Array(MediaSnapshot.properties.groups.items, { maxItems: 100 }),
+  evidenceNotes: Type.Array(object({ evidenceId: Id, note: MediaHumanNote }), { maxItems: 200 }),
+})
+export const MediaInputManifest = object({
+  version: Type.Literal('media-inputs/3'),
   batchId: Id,
   subjectIds: Type.Array(Id, { maxItems: MEDIA_INPUT_MAX_SUBJECTS, uniqueItems: true }),
   attachments: MediaSnapshot.properties.attachments,
@@ -748,36 +737,8 @@ const mediaInputFields = {
     { maxItems: 200 },
   ),
   versions: Type.Array(MediaInputVersion, { maxItems: MEDIA_INPUT_MAX_VERSIONS }),
-}
-const MediaInputManifestV1 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/1'),
-  attachments: Type.Array(
-    object({
-      ...MediaSnapshot.properties.attachments.items.properties,
-      destination: Type.Literal('lot_attachment'),
-    }),
-    { maxItems: 200 },
-  ),
-})
-const MediaInputManifestV2 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/2'),
-})
-export const MediaInputContext = object({
-  groups: Type.Array(MediaSnapshot.properties.groups.items, { maxItems: 100 }),
-  evidenceNotes: Type.Array(object({ evidenceId: Id, note: MediaHumanNote }), { maxItems: 200 }),
-})
-const MediaInputManifestV3 = object({
-  ...mediaInputFields,
-  version: Type.Literal('media-inputs/3'),
   context: MediaInputContext,
 })
-export const MediaInputManifest = Type.Union([
-  MediaInputManifestV1,
-  MediaInputManifestV2,
-  MediaInputManifestV3,
-])
 export type MediaInputContextDto = Static<typeof MediaInputContext>
 export type MediaInputManifestDto = Static<typeof MediaInputManifest>
 

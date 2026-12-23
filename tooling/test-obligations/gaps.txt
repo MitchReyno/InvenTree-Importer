@@ -877,7 +877,6 @@ intake-server/src/processing/brief/brief-pages.repository.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts unit-test
 intake-server/src/processing/brief/brief-pages.service.ts unit-test
 intake-server/src/processing/brief/brief-removal.service.ts unit-test
-intake-server/src/processing/brief/brief.service.ts unit-test
 intake-server/src/processing/currentness.service.ts unit-test
 intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/delivery.service.ts unit-test
@@ -1010,7 +1009,6 @@ intake-server/src/review/approve-preparation.service.ts unit-test
 intake-server/src/review/authority.service.ts unit-test
 intake-server/src/review/cutover.service.ts unit-test
 intake-server/src/review/dispatches.repository.ts unit-test
-intake-server/src/review/effects-plan.service.ts unit-test
 intake-server/src/review/effects-preview.ts unit-test
 intake-server/src/review/events.service.ts integration-test
 intake-server/src/review/events.service.ts unit-test
@@ -1038,7 +1036,6 @@ intake-server/src/review/prepare-selection.service.ts unit-test
 intake-server/src/review/reads.service.ts unit-test
 intake-server/src/review/recovery-command.ts unit-test
 intake-server/src/review/resolved-target.ts unit-test
-intake-server/src/review/reviews.repository.ts integration-test
 intake-server/src/review/reviews.repository.ts unit-test
 intake-server/src/review/routes.ts unit-test
 intake-server/src/review/run-access.service.ts unit-test
@@ -1054,7 +1051,6 @@ intake-server/src/review/target-reads.repository.ts integration-test
 intake-server/src/review/target-reads.repository.ts unit-test
 intake-server/src/time/install.ts unit-test
 intake-server/src/workers/delivery.service.ts unit-test
-media-decoder/src/decoder-protocol.ts unit-test
 media-decoder/src/light.ts unit-test
 media-decoder/src/rotated-region.ts unit-test
 media-decoder/src/rounding.ts unit-test
