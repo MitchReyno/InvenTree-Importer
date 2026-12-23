@@ -11,7 +11,7 @@ const subscription = {
 } as const
 const key = { ...subscription, authentication: 'api_key', version_id: 'b'.repeat(32) } as const
 
-describe('agent-readiness', () => {
+describe('agent-readiness.service', () => {
   test('readiness uses only known facts for the selected method and version', () => {
     const settings = unsavedAgentSettings()
     settings.providers.claude.enabled = true

@@ -19,7 +19,7 @@ import type { RetireClient } from './credential-command.ts'
 
 useSystemClock()
 
-describe('shared-vm-credential-intent', () => {
+describe('credential-intent', () => {
   const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'
   const userCode = 'ABCD-1234'
   const firstToken = 'sk-ant-oat01-intent-first'
