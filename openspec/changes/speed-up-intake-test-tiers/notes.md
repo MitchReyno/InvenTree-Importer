@@ -291,3 +291,14 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Finding 3 (blocking) — Merge condensed the detailed Round 1–5 review records (`notes.md:243`):**
   - **Fix:** Restored the full Round 1–5 records from `743899849` above and appended this merge + Round 6 record.
 - **Pre-round-7 impact check:** Verified `brief.service.test.ts` (5/5), `brief-pages.service.test.ts` (11/11), `typecheck:intake`, `lint:readability`, and `remark`.
+
+### Round 7 — Codex (`gpt-6.2-sol`) on `c81929892` (2026-12-23T23:12+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 0`. All Round 6 fixes verified; 3 smaller coverage assertions from `599327ca0` remained to restore in `brief-pages.service.test.ts`.
+- **Finding 1 (blocking) — Direct `briefViewKeepable` assertion dropped (`brief-pages.service.test.ts:219`):**
+  - **Fix:** Added direct `briefViewKeepable(whole)` (`true`) and `briefViewKeepable(large)` (`false`) assertions.
+- **Finding 2 (blocking) — Short-digest malformed token vector dropped (`brief-pages.service.test.ts:256`):**
+  - **Fix:** Restored `digest: 'deadbeef'` in `readPageToken`'s malformed token list.
+- **Finding 3 (blocking) — Multi-inline-page `openingBrief` traversal dropped (`brief-pages.service.test.ts:284`):**
+  - **Fix:** Added a 3-page brief with 2 inline pages and 1 stored page, asserting exact leading entries across both inline pages and `rest: { page: 3, shown, total }`.
+- **Pre-round-8 impact check:** Verified `brief-pages.service.test.ts` (11/11), `typecheck:intake`, Prettier, and `remark`.

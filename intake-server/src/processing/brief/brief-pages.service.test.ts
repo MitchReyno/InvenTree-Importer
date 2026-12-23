@@ -15,6 +15,7 @@ import {
   BRIEF_VIEWS_PER_ATTEMPT,
   briefDigest,
   briefPages,
+  briefViewKeepable,
   keepCurrentView,
   keptCurrentView,
   openingBrief,
@@ -221,10 +222,12 @@ describe('brief-pages.service', () => {
     const whole = brief(note(0, 10))
     const digest = briefDigest(whole)
 
+    assert.isTrue(briefViewKeepable(whole))
     assert.isTrue(await keepCurrentView(client, ATTEMPT, whole))
     assert.deepEqual(await keptCurrentView(client, ATTEMPT, digest), whole)
     assert.isNull(await keptCurrentView(client, INPUT, digest))
     const large = brief(...Array.from({ length: 300 }, (_, index) => note(index, 8192)))
+    assert.isFalse(briefViewKeepable(large))
     assert.isFalse(await keepCurrentView(client, ATTEMPT, large))
     assert.isNull(await keptCurrentView(client, ATTEMPT, briefDigest(large)))
   })
@@ -255,6 +258,7 @@ describe('brief-pages.service', () => {
       encoded([]),
       encoded({ ...cursor, view: 'other' }),
       encoded({ ...cursor, digest: 'A'.repeat(64) }),
+      encoded({ ...cursor, digest: 'deadbeef' }),
       encoded({ ...cursor, page: 0 }),
       encoded({ ...cursor, page: BRIEF_MAX_PAGES + 1 }),
       encoded({ ...cursor, page: '2' }),
@@ -291,5 +295,22 @@ describe('brief-pages.service', () => {
     ])
 
     assert.deepEqual(opening.rest, [2, pages[0]!.page.entries.length, 5])
+
+    // Spanning multiple inline pages returns every inline entry in order and names the first stored page.
+    const multi = brief(...Array.from({ length: 8 }, (_, index) => note(index, 8192)))
+    const multiPages = briefPages(multi)
+    assert.isAtLeast(multiPages.length, 3)
+    const inlineEntries = [...multiPages[0]!.page.entries, ...multiPages[1]!.page.entries]
+    const acrossTwo = openingBrief(
+      sealBrief(multi, multiPages, 2),
+      (page, shown, total) => ({ page, shown, total }),
+      1024 * 1024,
+    )
+    assert.deepEqual(acrossTwo.entries, inlineEntries)
+    assert.deepEqual(acrossTwo.rest, {
+      page: 3,
+      shown: inlineEntries.length,
+      total: multi.entries.length,
+    })
   })
 })
