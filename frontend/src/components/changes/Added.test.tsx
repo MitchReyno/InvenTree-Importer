@@ -510,6 +510,47 @@ describe('Added', () => {
     ).toHaveAttribute('href', `#${batch.id}/review/records/part/${partSubject}`)
   })
 
+  it('a new Part deleted in InvenTree is not ready, and its unsent stock is not promised', () => {
+    const settled = run(6, {
+      state: 'settled_incomplete',
+      operations: [operation(lotA, 'none', null)],
+      part_outputs: [
+        {
+          operation_key: id(820),
+          label: 'Carbon film resistor',
+          usable: false,
+          deleted: true,
+          certainty: 'confirmed',
+          remote_pks: ['8101'],
+          verification: null,
+        },
+      ] as ManualRunDto['part_outputs'],
+      supported_effects: [
+        {
+          operation_key: lotA,
+          part_subject_id: lotA,
+          kind: 'create_stock',
+          label: 'Create stock',
+          dependencies: [],
+          inputs: {},
+          certainty: 'none',
+          remote_pks: [],
+          verification: null,
+          recovery_action: null,
+          target_deleted: true,
+        },
+      ] as ManualRunDto['supported_effects'],
+    })
+    setup([settled])
+    const round = screen.getByRole('region', { name: 'Round 6' })
+    expect(round).toHaveTextContent('Part 8101 was deleted in InvenTree. It is never created again')
+    expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
+    expect(round).not.toHaveTextContent('is ready')
+    expect(round).not.toHaveTextContent('Being checked')
+    expect(round).not.toHaveTextContent('Not added yet')
+    expect(within(round).queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument()
+  })
+
   it('puts rounds needing attention first, filters to them, and keeps batch context aside', async () => {
     const user = userEvent.setup()
     setup([confirmed, uncertain])

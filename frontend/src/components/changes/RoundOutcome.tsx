@@ -133,6 +133,12 @@ const refusedStock = (run: ManualRunDto, operationKey: string) =>
     (effect) => effect.kind === 'create_stock' && effect.operation_key === operationKey,
   )
 
+/** A stock line never sent, whose Part was deleted in InvenTree. */
+const stockPartDeleted = (run: ManualRunDto, operationKey: string) =>
+  (run.supported_effects ?? []).some(
+    (effect) => effect.operation_key === operationKey && effect.target_deleted === true,
+  )
+
 /** Uncertain results still being checked, leaving out refusals and stock creates counted twice. */
 export function checking(run: ManualRunDto) {
   return (
@@ -206,6 +212,9 @@ function partStatus(
 ) {
   if (refusedPart) {
     return 'InvenTree refused this Part, so it was not created.'
+  }
+  if (output.deleted) {
+    return `Part ${output.remote_pks[0]} was deleted in InvenTree. It is never created again.`
   }
   if (output.usable) {
     return (
@@ -291,7 +300,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               refused(run).some((effect) => effect.operation_key === output.operation_key),
             )}
           </Paragraph>
-          {!output.usable && output.remote_pks.length > 0 && (
+          {!output.usable && !output.deleted && output.remote_pks.length > 0 && (
             <Small>Matched records: {output.remote_pks.join(', ')}</Small>
           )}
         </Row>
@@ -329,6 +338,8 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
               'InvenTree refused this stock item, so it was not created.'
             ) : operation.certainty === 'unknown' ? (
               uncertainStock(run, operation, writesTo)
+            ) : stockPartDeleted(run, operation.operation_key) ? (
+              'Not added: its Part was deleted in InvenTree.'
             ) : (
               'Not added yet'
             )}

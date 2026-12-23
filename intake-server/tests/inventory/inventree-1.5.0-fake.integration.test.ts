@@ -443,6 +443,44 @@ describe('inventree-1.5.0-fake', () => {
     }
   })
 
+  test('a deleted Part takes what belongs to it, and refuses updates and new stock', async () => {
+    await fake.seedMatch({
+      parts: [{ pk: 171, name: 'DOOMED-171', image: null }],
+      parameters: [{ pk: 5171, model_type: 'part', model_id: 171, template: 202, data: '' }],
+    })
+    const created = await send('POST', '/api/stock/', { ...ITEM_BODY, part: '171' })
+    const item = (created.body as unknown as Json[])[0]!.pk
+    await fake.deletePart('171')
+    const gone = recordedCase('part_read_deleted').response
+    assert.deepEqual(await send('GET', '/api/part/171/'), gone)
+    assert.deepEqual(await send('PATCH', '/api/part/171/', { image: 'x' }), gone)
+    // Not recorded: the detail 1.5.0's source gives, as an attachment's recorded 404 does.
+    assert.deepEqual(await send('GET', '/api/parameter/5171/'), {
+      status: 404,
+      body: { detail: 'No Parameter matches the given query.' },
+    })
+    assert.strictEqual((await send('GET', `/api/stock/${String(item)}/`)).status, 404)
+    const refused = await send('POST', '/api/stock/', { ...ITEM_BODY, part: '171' })
+    assert.strictEqual(refused.status, 400)
+  })
+
+  test('records on no Part outlive it, until they are deleted themselves', async () => {
+    const file = Buffer.from('synthetic photo')
+    await fake.seedMatch({ parts: [{ pk: 172, name: 'DOOMED-172', image: null }] })
+    const created = await send('POST', '/api/stock/', { ...ITEM_BODY, part: '172' })
+    const item = String((created.body as unknown as Json[])[0]!.pk)
+    const photo = await upload({ model_type: 'stockitem', model_id: item, comment: 'photo' }, file)
+    await fake.deletePart('172')
+    const late = await upload({ model_type: 'part', model_id: '172', comment: 'late' }, file)
+    await fake.deletePart('172')
+    for (const { body } of [photo, late]) {
+      const path = `/api/attachment/${String(body.pk)}/`
+      assert.strictEqual((await send('GET', path)).status, 200)
+      await fake.deleteOwnRecord('attachment', String(body.pk))
+      assert.deepEqual(await send('GET', path), recordedCase('attachment_read_deleted').response)
+    }
+  })
+
   /** A download as the media proxy answers it: status, the headers recorded, and the bytes. */
   async function download(path: string, token?: string) {
     const response = await fetch(`${fake.origin}${path}`, {

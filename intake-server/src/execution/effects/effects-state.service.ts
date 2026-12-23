@@ -1,17 +1,25 @@
 import type { Pool, PoolClient } from 'pg'
-import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import type { EffectsPlan } from './effects-plan.ts'
+import { deletedRecords } from './deleted-records.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
   selectSupportedAssessments,
   selectSupportedConflicts,
 } from './supported-assessments.repository.ts'
-import { selectScanReplies, selectSupportedCreateAttempts } from './supported-journal.repository.ts'
+import {
+  selectMissingReplies,
+  selectScanReplies,
+  selectSupportedCreateAttempts,
+} from './supported-journal.repository.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import type { LinkFacts } from './link-recovery.ts'
-import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
-import { stockAttachmentKey } from './fourth-effects-scope.ts'
+import {
+  createdRecord,
+  fileExpectation,
+  withDeletedTargets,
+  withUnconfirmedDependencies,
+} from './state-rules.ts'
 import { classifyScan, conflictOwner, scanSpecification, type ScanOutcome } from './stock-scan.ts'
 
 export interface SupportedState {
@@ -25,8 +33,10 @@ export interface SupportedState {
   rejected: boolean
   /**
    * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
-   * Under `/4`, a stock line whose key another item owned before its create, a link whose item
-   * or key another barcode holds, or an unknown attachment whose stock item or Part is deleted.
+   * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
+   * or key another barcode holds. Also an unknown Part attachment (`/1`–`/4`), Part image or gaps
+   * fill (`/3`, `/4`) or stock attachment (`/4`) that InvenTree said is deleted, with its Part or
+   * stock item.
    */
   conflict: SupportedConflictReason | null
   /** The item a `/4` conflict names, read from the conflict's own retained reply. */
@@ -40,52 +50,13 @@ export interface SupportedState {
    * missing, changed or unreadable, so resuming it sends nothing.
    */
   dependencyUnconfirmed: boolean
-}
-
-/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
-function fileExpectation(plan: EffectsPlan, operation: { operationKey: string; kind: string }) {
-  if (operation.kind === 'part_attachment') {
-    const transfer = plan.partAttachments.find(
-      (item) => partTransferKey(item) === operation.operationKey,
-    )
-    return transfer
-      ? {
-          part: transfer.part,
-          partOperationKey: transfer.partOperationKey,
-          blobDigest: transfer.version.blobDigest,
-        }
-      : undefined
-  }
-  if (operation.kind === 'part_image') {
-    const binding = plan.partImages?.find((item) => partImageKey(item) === operation.operationKey)
-    return binding
-      ? {
-          part: binding.part,
-          partOperationKey: binding.partOperationKey,
-          blobDigest: binding.version.blobDigest,
-        }
-      : undefined
-  }
-  if (operation.kind === 'stock_attachment') {
-    const attachment = plan.attachments.find(
-      (item) => stockAttachmentKey(item.artifactKey) === operation.operationKey,
-    )
-    // The expected item is the one the stock line's own create was confirmed as.
-    return attachment
-      ? {
-          part: null,
-          partOperationKey: attachment.stockOperationKey,
-          blobDigest: attachment.blobDigest,
-        }
-      : undefined
-  }
-  if (operation.kind === 'datasheet_fill') {
-    const fill = plan.gapsFills?.find((item) => gapsFillKey(item) === operation.operationKey)
-    return fill?.kind === 'datasheet'
-      ? { part: fill.part, partOperationKey: null, blobDigest: fill.version.blobDigest }
-      : undefined
-  }
-  return undefined
+  /**
+   * The one Part or stock item this create made is proven deleted (`deletedRecords`). The create
+   * stays confirmed, since it happened, but nothing more may use its record.
+   */
+  recordDeleted: boolean
+  /** Never sent, and the Part or stock item it would be written to is proven deleted. */
+  targetDeleted: boolean
 }
 
 /** Verification never deletes attribution or makes a historical create repeatable. */
@@ -110,6 +81,7 @@ export async function supportedStates(
       ? await latestScans(client, runId)
       : new Map<string, ScanOutcome>()
   const assessments = await selectSupportedAssessments(client, runId)
+  const deleted = await provenDeleted(client, runId)
   const states: SupportedState[] = [
     ...plan.effects.map((effect) => ({ operationKey: effect.operationKey, kind: effect.kind })),
     ...plan.operations.map((operation) => ({
@@ -168,8 +140,9 @@ export async function supportedStates(
     const settledLink =
       recorded?.reason === 'link_not_attributed' || recorded?.intentKind === 'verify' || !sentLink
     const conflict = link && !settledLink ? undefined : recorded
-    // An attachment can't exist on a deleted record, so its upload settles as never attached.
-    const parentMissing = conflict?.reason === 'attachment_parent_missing'
+    // Recorded only once InvenTree said the effect and its record are both gone (`settleDeletedParent`).
+    const parentMissing =
+      conflict?.reason === 'attachment_parent_missing' || conflict?.reason === 'part_missing'
     const settled = (link && conflict !== undefined) || parentMissing
     const unresolved =
       !settled &&
@@ -182,6 +155,7 @@ export async function supportedStates(
     const confirmed = rows.find(
       (row) => (row.certainty === 'confirmed' && !transfer) || positiveReceipt(row),
     )
+    // TODO(#1157): an update interrupted before its result is kept has no PK here, so no check.
     const remotePks = [...new Set<string>(rows.flatMap((row) => row.remotePks ?? []))]
     const certainty = unresolved ? 'unknown' : confirmed ? 'confirmed' : 'none'
     const latest = rows.at(-1)
@@ -210,65 +184,28 @@ export async function supportedStates(
       verification: receipts.at(-1)?.outcome ?? null,
       linkFacts: link ? (linkFacts.get(operation.operationKey) ?? null) : null,
       dependencyUnconfirmed: false,
+      recordDeleted: deleted.has(createdRecord({ kind: operation.kind, remotePks })),
+      targetDeleted: false,
     }
   })
-  return withUnconfirmedDependencies(plan, withLinkedItems(plan, states))
+  const linked = withDeletedTargets(plan, withLinkedItems(plan, states), deleted)
+  return withUnconfirmedDependencies(plan, linked)
 }
 
-/**
- * A `/4` link needs its line's create, and a stock attachment its line's create and link. Until
- * `dependencyMet` holds for each, the step is never sent, so resuming it would do nothing.
- */
-function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
-  if (plan.version !== 'bench-effects-plan/4') {
-    return states
-  }
-  return states.map((state) => {
-    if (state.kind !== 'link_stock_barcode' && state.kind !== 'stock_attachment') {
-      return state
+/** The Parts and stock items this run's journal proves deleted, from its own retained replies. */
+export async function provenDeleted(client: Pool | PoolClient, runId: string) {
+  const replies = await selectMissingReplies(client, runId)
+  for (const reply of replies) {
+    if (!reply.responseDigest) {
+      throw new Error('supported_result_authority_missing')
     }
-    const effect = plan.effects.find((item) => item.operationKey === state.operationKey)
-    const unconfirmed = (effect?.dependencies ?? []).some(
-      (key) =>
-        !dependencyMet(
-          state.kind,
-          states.find((item) => item.operationKey === key),
-        ),
-    )
-    return unconfirmed ? { ...state, dependencyUnconfirmed: true } : state
-  })
-}
-
-/**
- * Whether a `/4` step of this kind may be sent on this dependency. Apply's gates, `linkRecovery`
- * and `dependencyUnconfirmed` all ask it, so an offered resume or resend always sends. A link's
- * own item read sees what the item holds now, so it needs only an attributed line; a stock
- * attachment also waits for a matching inspection.
- */
-export function dependencyMet(
-  kind: string,
-  dependency: Pick<SupportedState, 'certainty' | 'remotePks' | 'verification'> | undefined,
-) {
-  if (kind === 'link_stock_barcode') {
-    return dependencyAttributed(dependency)
+    verifyBytes(reply.requestBytes, reply.requestDigest)
+    // A download's 404 can be too large for the journal to keep its body (`journalResponse`).
+    if (reply.responseBytes) {
+      verifyBytes(reply.responseBytes, reply.responseDigest)
+    }
   }
-  return dependencyReady(dependency)
-}
-
-/** Confirmed with one PK and not inspected as missing, changed or unreadable. */
-function dependencyReady(
-  dependency: Pick<SupportedState, 'certainty' | 'remotePks' | 'verification'> | undefined,
-) {
-  const inspectedBad =
-    dependency?.verification === 'missing_or_changed' || dependency?.verification === 'unavailable'
-  return dependencyAttributed(dependency) && !inspectedBad
-}
-
-/** Confirmed as one record, whatever an inspection found since. */
-function dependencyAttributed(
-  dependency: Pick<SupportedState, 'certainty' | 'remotePks'> | undefined,
-) {
-  return dependency?.certainty === 'confirmed' && dependency.remotePks.length === 1
+  return deletedRecords(replies)
 }
 
 /**

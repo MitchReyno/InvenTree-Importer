@@ -164,7 +164,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a new Part's datasheet (`part_attachment`); recorded: a Part attachment upload;
 - new companies (`create_company`); recorded: a manufacturer company create. Company logos and new locations (`create_location`) are not recorded;
 - a key already taken; recorded: the link refused for a key another item holds;
-- `link_item_missing` and `attachment_parent_missing`; recorded: the 404 for a deleted stock item, Part or attachment;
+- `link_item_missing`, `attachment_parent_missing` and `part_missing`; recorded: the 404 for a deleted stock item, Part or attachment, but not a deleted parameter's;
 - an upload over the 10 MiB limit; recorded: the refusal;
 - the writer identity check refusing a token that echoes itself, a run cancelled while it waits for the writer (behind another waiting run, too), and a lost or timed-out intake database before the claim; `tests/execution/designation.functional.test.ts` and `review/runner/runner.service.integration.test.ts` cover them with an identity stub and scripted checks;
 - `resend_link`, `settle_without_link`, a lost create or upload, an attribution conflict and cancellation, which rest on the fake alone;
