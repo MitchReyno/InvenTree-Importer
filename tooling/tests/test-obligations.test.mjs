@@ -941,6 +941,15 @@ test('a repository with logic owes an integration test alone, in the intake serv
   ])
 })
 
+test('a repository that also starts a process owes that functional test too', (t) => {
+  const file = 'intake-server/src/things.repository.ts'
+  const directory = repository(t, { [file]: `import 'node:child_process'\n${QUERY}` })
+  assert.deepEqual(
+    packageObligations(directory, 'intake-server', NO_REGISTER).owed.map(({ kind }) => kind),
+    ['integration-test', 'functional-test'],
+  )
+})
+
 test('a repository may still have a unit test, and a tested-by entry for one is refused', (t) => {
   const file = 'intake-server/src/things.repository.ts'
   const beside = 'intake-server/src/things.repository.test.ts'

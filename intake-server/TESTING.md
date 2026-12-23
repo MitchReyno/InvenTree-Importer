@@ -10,7 +10,7 @@ Use pinned tools from the root. Before running a database test read [isolation a
 
 ## Layout and scripts
 
-Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively. A source file with logic has a unit test beside it; [What a change ships](../TESTING.md#what-a-change-ships) says what counts: here, only a file the `unit` project runs.
+Choose the kind by what the file actually needs to run. Both `src/` and `tests/` are searched recursively. A source file with logic has a unit test beside it, unless it is a `*.repository.ts` file; [What a change ships](../TESTING.md#what-a-change-ships) says what counts: here, only a file the `unit` project runs.
 
 | File ending                  | Script                       | What runs                                                                                                                                                                       |
 | ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
