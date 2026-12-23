@@ -260,7 +260,7 @@ test('unstarted effects offer initial dispatch instead of recovery, preserving l
     ],
   }
   rerender(<Results runs={[uncertain]} busy={false} command={command} />)
-  expect(screen.getByText('Being checked; it is never created again')).toBeVisible()
+  expect(screen.getByText('Its result isn’t known yet; it is never created again.')).toBeVisible()
   expect(screen.getByText('Effect is unknown; no create retry is allowed')).toBeVisible()
   expect(
     screen.queryByRole('button', { name: /Resume selected original effect/ }),
@@ -477,7 +477,9 @@ test('unknown results retain uncertainty without create retry', async () => {
     </>,
   )
   expect(
-    screen.getByText(/Stock may have been created, or the original physical owner/),
+    screen.getByText(
+      /InvenTree may have made a change this round hasn’t confirmed, or the original physical owner/,
+    ),
   ).toBeVisible()
   expect(screen.getByText(/Matched stock item 7101/)).toBeVisible()
   expect(

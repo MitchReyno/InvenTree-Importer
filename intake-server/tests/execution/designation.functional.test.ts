@@ -846,6 +846,15 @@ describe('designation', () => {
           identityServer({ unreadableUser: true }).send,
         ),
       ).rejects.toThrow(/writer_identity_unreadable/)
+      // A revoked or expired token gets 401, which also can't say whose token it is.
+      await expect(
+        requireDesignatedWriter(
+          runner.pool,
+          deploymentId,
+          bound,
+          identityServer({ users: {} }).send,
+        ),
+      ).rejects.toThrow(/writer_identity_unreadable/)
       const echoed = await requireDesignatedWriter(
         runner.pool,
         deploymentId,
@@ -865,8 +874,8 @@ describe('designation', () => {
         server.calls.every((call) => call.startsWith('GET https://inventory.example/api/user/me/')),
       )
 
-      // The check runs before any dispatch is claimed: a changed writer stops there, and the right
-      // writer goes on to the dispatch lookup.
+      // The check runs before any dispatch is claimed. A changed writer only makes a dispatch wait,
+      // so a permanent refusal, such as a dispatch that does not exist, still fails it.
       const config: ManualRunnerConfig = {
         runnerDatabaseUrl: url.toString(),
         schedulerDatabaseUrl: url.toString(),
@@ -875,15 +884,18 @@ describe('designation', () => {
         deploymentId,
         profile: { ...bound, credential: ADMIN_TOKEN },
       }
+      const reads = server.calls.length
+      const payload = { runId: randomUUID() }
       await expect(
-        executeManualDispatch(runner.pool, config, 'manual-no-dispatch', {}, server.send),
-      ).rejects.toThrow(/writer_identity_changed/)
+        executeManualDispatch(runner.pool, config, 'manual-no-dispatch', payload, server.send),
+      ).rejects.toThrow(/manual_dispatch_authority_missing/)
+      assert.strictEqual(server.calls.length, reads + 1, 'the writer was read first')
       await expect(
         executeManualDispatch(
           runner.pool,
           { ...config, profile: bound },
           'manual-no-dispatch',
-          {},
+          payload,
           server.send,
         ),
       ).rejects.toThrow(/manual_dispatch_authority_missing/)
