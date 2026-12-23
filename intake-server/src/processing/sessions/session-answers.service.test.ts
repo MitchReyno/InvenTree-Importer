@@ -83,6 +83,28 @@ describe('session-answers.service', () => {
     })
   })
 
+  test('what rests on the answered fields is stale, the asker’s own work too, untold', async () => {
+    const setup = byLot()
+    Object.assign(setup.state, { relied: LOT, owner: ASKER })
+
+    await setup.answer([COUNTED, PLACED])
+
+    assert.deepEqual(setup.superseded, [{ subject: LOT, fields: ['quantity'], countsFacts: false }])
+    assert.lengthOf(setup.told(ASKER), 1, 'only its answer')
+  })
+
+  test('a facts record’s count is stale only while the lot has no quantity set', async () => {
+    const setup = byLot()
+    const { tables } = setup
+    tables.capture_selection = tables.capture_selection!.filter(
+      ({ field, subject_id }) => field !== 'quantity' || subject_id !== LOT,
+    )
+
+    await setup.answer([inWords, PLACED])
+
+    assert.isTrue(setup.superseded[0]!.countsFacts)
+  })
+
   test('an answer about a Part is about every lot of it', async () => {
     const setup = fakeQuestion({ about: PART, asker: null })
     setup.state.relied = OTHER_LOT

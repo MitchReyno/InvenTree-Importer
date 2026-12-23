@@ -10,6 +10,7 @@ import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
+import { IDENTIFY_MODES, outcomeRecord } from '#/processing/match/outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
@@ -24,6 +25,8 @@ useSystemClock()
 const [{ lot: LOT, job: JOB }] = LOTS as [(typeof LOTS)[0]]
 const [BASE, PUBLISHED, SECOND] = [testId('7', 1), testId('7', 2), testId('7', 3)]
 const LEAD = testId('2', 9)
+/** Capture bound the lot to an existing Part. */
+const ON_PART = { ...UNBOUND, part_subject_id: testId('9', 1), part_pk: '144' }
 const [photo] = examineIdentity().sources
 const sources = [photo!]
 const evidence = { confidence: 'high' as const, sources }
@@ -93,6 +96,9 @@ function world({ lead = false, batch = {} as object } = {}) {
     /** Proposals that are this lot's own Research or Images output. */
     outputs: [] as unknown[],
     corrupt: false,
+    /** Who made the lot, and the label written to it. */
+    origin: 'operator',
+    label: null as unknown,
   }
   const work = (lot: unknown) =>
     fake
@@ -178,11 +184,20 @@ function world({ lead = false, batch = {} as object } = {}) {
         match: 'SELECT j.stage FROM public.processing_attempt a',
         reply: () => [{ stage: 'research' }],
       },
-      // `lockLots`: the operator made the lot
+      // `lockLots`, then `selectSubjectLabel`, `relabelSubject`, `updateFormedLot` and the revision
       {
         match: /^select "id", "origin", "operator_edited".* from "capture_lot"/,
-        reply: () => [[LOT, 'operator', false, null, null]],
+        reply: () => [[LOT, state.origin, false, null, null]],
       },
+      { match: /^select "label" from "capture_subject"/, reply: () => [['Lot 1']] },
+      {
+        match: /^update "capture_subject" set "label"/,
+        reply: ([label]) => {
+          state.label = label
+          return []
+        },
+      },
+      { match: /^(update "capture_(lot|batch)"|insert into "capture_revision")/, reply: () => [] },
       // `updateQuestionBinding` and `updateMatchAsked`
       { match: 'UPDATE public.processing_match_question SET binding=$2', reply: () => [] },
       {
@@ -331,7 +346,7 @@ describe('identity-work.service', () => {
           row().identity_revision = '2'
         },
         ({ state }) => {
-          state.binding = { ...UNBOUND, part_pk: '144' }
+          state.binding = ON_PART
         },
       ] satisfies ((setup: ReturnType<typeof world>) => void)[]) {
         assert.deepEqual(await attempt(change), ['stale', 0])
@@ -408,18 +423,28 @@ describe('identity-work.service', () => {
     })
 
     test('the label it gives a lot the operator made is only suggested', async () => {
-      const { apply, publish, settled } = world()
+      const { apply, publish, settled, state } = world()
       await publish(REFINED)
       await apply()
 
       assert.include(String(settled().label_suggestion), '1N4148W-7-F')
+      assert.isNull(state.label)
+    })
+
+    test('the label of a lot Examine made, and nobody has edited, is written', async () => {
+      const { apply, publish, settled, state } = world()
+      state.origin = 'agent'
+      await publish(REFINED)
+      await apply()
+
+      assert.include(String(state.label), '1N4148W-7-F')
+      assert.isNull(settled().label_suggestion)
     })
 
     test('a session may build on the identity its own amendment made', async () => {
-      const { apply, publish, refusal, row } = world()
+      const { apply, publish, refusal } = world()
       await publish(REFINED)
       await apply()
-      row().settled_generation = row().search_generation
 
       assert.strictEqual(
         await refusal(amendment({ manufacturer: 'Diodes Incorporated' }), SECOND),
@@ -478,9 +503,9 @@ describe('identity-work.service', () => {
     })
 
     test('a note on a lot still to be identified is let go', async () => {
-      const { apply, identity, publish, row } = world()
+      const { apply, conclude, identity, publish } = world()
+      conclude(outcomeRecord(LOT, 2n, { kind: 'identify' }, IDENTIFY_MODES))
       await publish(noted('296-1395-5-ND'))
-      row().state = 'identifying'
 
       assert.deepEqual(await apply(), ['ignored'])
       assert.notProperty(identity(), 'notes')
@@ -492,7 +517,7 @@ describe('identity-work.service', () => {
           row().identity_revision = '3'
         },
         binding: ({ state }) => {
-          state.binding = { ...UNBOUND, part_pk: '144' }
+          state.binding = ON_PART
         },
         amendment: ({ state }) => {
           state.stale = [PUBLISHED]

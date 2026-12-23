@@ -151,8 +151,8 @@ describe('jobs.service', () => {
     })
 
     test('work that finished, or moved on since the operator saw it, is refused', async (t) => {
-      const { cancel, claimed, job, states } = world(t)
-      await claimed()
+      const { cancel, claimed, find, job, states } = world(t)
+      const attempt_id = await claimed()
 
       for (const seen of [{ expected_revision: '99' }, { attempt_id: testId('a', 9) }]) {
         await expect(cancel(FIRST.job, seen, JSON.stringify(seen))).rejects.toMatchObject({
@@ -160,7 +160,12 @@ describe('jobs.service', () => {
           statusCode: 412,
         })
       }
+      // The lot finished while the rest of its group goes on
       job(FIRST.job)!.state = 'ready'
+      Object.assign(find('processing_attempt_lot', { attempt_id, job_id: FIRST.job })[0]!, {
+        state: 'finished',
+        ended_at: 'now',
+      })
       await expect(cancel(FIRST.job)).rejects.toMatchObject({ code: 'attempt_terminal' })
       assert.deepEqual(states(), ['ready', 'queued', 'queued'])
     })

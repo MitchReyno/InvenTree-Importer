@@ -26,6 +26,8 @@ import type { Tables } from './fake-tables.ts'
 /** An identity the operator gave, which pins no proposal. */
 const IDENTITY = { kind: 'operator', revision: '4' }
 
+const decodeIdentityBytes = (bytes: unknown) => JSON.parse(String(bytes)) as { kind: string }
+
 /** The columns a search's result is kept in. */
 function found(result: MatchResult) {
   const result_bytes = Buffer.from(canonicalRecord(result))
@@ -80,6 +82,8 @@ export function fakeLotClaim({
     /** Another pass holds the batch stage's claim. */
     taken: false,
     provider: true,
+    /** The step instructions saved now, by step. */
+    instructions: {} as Record<string, string>,
     /** A lot joined the queue within the quiet period. */
     recent: false,
     /** How long each lot has waited, by its job. */
@@ -241,7 +245,7 @@ export function fakeLotClaim({
             cap,
             state.provider ? 'claude' : null,
             {},
-            {},
+            state.instructions,
             '',
             '',
             false,
@@ -398,25 +402,29 @@ export function fakeLotClaim({
       identity_revision: change.identity_revision ?? row!.identity_revision,
     })
   }
-  /** The lot's latest search was read after all, and led to this outcome, its next one. */
+  /** The lot was searched once more, for the same thing, and that led to this outcome, its next. */
   const conclude = (outcome: MatchOutcomeDto, part?: MatchPartCandidateDto) => {
     const { lot_id } = outcome
     const [row] = work.find('processing_match', { lot_id })
-    const generation = String(row!.settled_generation)
-    const [search] = work.find('processing_match_search', { lot_id, generation })
+    const last = work.find('processing_match_search', { lot_id }).at(-1)!
+    const generation = String(Number(last.generation) + 1)
     const candidates = part ? [part] : []
-    Object.assign(search!, {
+    const search = {
+      ...searchRow(lot_id, decodeIdentityBytes(row!.identity_bytes), generation),
       ...found(matchResult({ lot_id, generation, candidates, verdict: part ? 'exact' : 'none' })),
-      settlement: 'settled',
-    })
+      keys_digest: last.keys_digest,
+    }
+    work.tables.processing_match_search!.push(search)
     work.tables.processing_match_outcome!.push({
       ...outcomeRow(outcome),
       generation,
       identity_revision: row!.identity_revision,
-      keys_digest: search!.keys_digest,
+      keys_digest: search.keys_digest,
       target_part_pk: part?.part.pk ?? null,
     })
     Object.assign(row!, {
+      search_generation: generation,
+      settled_generation: generation,
       outcome_revision: outcome.revision,
       state: outcomeState(outcome),
       waits: outcomeWaits(outcome),

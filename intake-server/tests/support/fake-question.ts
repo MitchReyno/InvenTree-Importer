@@ -1,7 +1,6 @@
 import type { ProcessingAnswerDto, SessionAskArgsV2Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { sha256 } from '#/digest.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { answerQuestion } from '#/processing/questions/answers.service.ts'
@@ -10,6 +9,7 @@ import { inboxRoutes, noticeRow } from './fake-inbox.ts'
 import { fakeManualBatch } from './fake-manual-batch.ts'
 import { BATCH, STREAM } from './fake-manual-run.ts'
 import type { Row } from './fake-tables.ts'
+import { stageLeadInputFixture } from './processing-input.ts'
 
 export const QUESTION = testId('5', 1)
 /** The session that asked, and another whose published work relies on the answered fields. */
@@ -17,8 +17,12 @@ export const [ASKER, RELYING] = [testId('2', 1), testId('2', 2)]
 export const ATTEMPT = testId('a', 1)
 const [COMMAND, INPUT, MESSAGE] = [testId('4', 1), testId('3', 1), testId('6', 1)]
 const RELIED_ON = testId('7', 9)
-const MANIFEST = sha256('manifest')
 const AT = '2026-01-01 00:00:00+00'
+const AGENT = {
+  provider: 'claude',
+  authentication: 'subscription',
+  model: 'claude-opus-5',
+} as const
 
 const STEPS: SessionAskArgsV2Dto['steps'] = [
   {
@@ -51,7 +55,11 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     bytes: 200,
     /** The subject whose fields the other session's work relies on. */
     relied: null as string | null,
+    /** The session whose work that is. */
+    owner: RELYING,
   }
+  const manifest = sealed(stageLeadInputFixture(AGENT))
+  const input_sha256 = manifest.digest.toString('hex')
   const ask: SessionAskArgsV2Dto = {
     schema_version: 'bench-intake-question/2',
     subject_id: about,
@@ -66,7 +74,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     job_id: ASKER,
     attempt_id: ATTEMPT,
     command_id: COMMAND,
-    input_sha256: MANIFEST.toString('hex'),
+    input_sha256,
     sequence: '1',
     kind: 'question',
     payload: ask,
@@ -77,7 +85,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     target_context_id: STOCK_PLAN.contextId,
   }
   /** Each subject whose fields the answer was said to change, in order. */
-  const superseded: { subject: unknown; fields: unknown; message?: string }[] = []
+  const superseded: { subject: unknown; fields: unknown; countsFacts: boolean }[] = []
   const fake = fakeManualBatch({
     tables: {
       processing_job: [
@@ -110,8 +118,8 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
         {
           id: INPUT,
           batch_id: BATCH,
-          manifest_bytes: Buffer.from('manifest'),
-          manifest_digest: MANIFEST,
+          manifest_bytes: manifest.bytes,
+          manifest_digest: manifest.digest,
           capture_revision: '1',
         },
       ],
@@ -156,15 +164,19 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
       }),
       // `selectJsonTextBytes`
       { match: 'octet_length($1::jsonb::text)', reply: () => [{ bytes: state.bytes }] },
-      // `selectLeadInput`: no lead is recorded, so the batch follows the configuration
-      { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
+      // `selectLeadInput`: the lead's own, where it is the lead that asked
+      {
+        match: "WHERE j.batch_id=$1 AND j.stage='examine'",
+        reply: () =>
+          asker ? [] : [{ manifest_bytes: manifest.bytes, manifest_digest: manifest.digest }],
+      },
       // What `fieldsSuperseded` asks: the other session's proposal rests on one subject's fields
       { match: 'has_table_privilege', reply: () => [{ visible: true, match: false }] },
       {
         match: 'WITH direct AS',
-        reply: ([, subject, fields]) => {
-          superseded.push({ subject, fields })
-          return subject === state.relied ? [{ id: RELIED_ON, lineage: RELYING }] : []
+        reply: ([, subject, fields], text) => {
+          superseded.push({ subject, fields, countsFacts: !text.includes("- 'quantity'") })
+          return subject === state.relied ? [{ id: RELIED_ON, lineage: state.owner }] : []
         },
       },
       { match: 'INSERT INTO public.processing_proposal_stale', reply: () => [] },
@@ -192,7 +204,7 @@ export function fakeQuestion({ about, asker }: { about: string | null; asker: st
     expected_question_revision: '1',
     expected_capture_revision: revision(),
     attempt_id: ATTEMPT,
-    input_sha256: MANIFEST.toString('hex'),
+    input_sha256,
     steps,
   })
   const answer = (

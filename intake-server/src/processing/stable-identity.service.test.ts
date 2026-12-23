@@ -4,7 +4,7 @@ import {
   type RetainedSessionProposalDto,
   type RevisionChangeDto,
 } from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -27,7 +27,7 @@ useSystemClock()
 
 const [{ lot: LOT, job: RESEARCH }] = LOTS as [(typeof LOTS)[0]]
 const LEAD = testId('2', 9)
-/** Examine's identities of the lot, what Research published for it, and Images from that. */
+/** Examine's identities of the lot, and what Research published from the first, then from that. */
 const [EARLIER, PUBLISHED, FOUND, CROPS] = [1, 2, 3, 4].map((n) => testId('7', n)) as [
   string,
   string,
@@ -58,6 +58,8 @@ async function world({ started = true } = {}) {
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
     owners: { [FOUND]: RESEARCH, [CROPS]: RESEARCH, [EARLIER]: LEAD } as Record<string, string>,
     facts: [] as string[],
+    /** The stages with a current result. */
+    stages: [] as string[],
     /** Identities whose basis Capture no longer matches, and whose lot was retired. */
     broken: [] as unknown[],
     retired: false,
@@ -67,6 +69,11 @@ async function world({ started = true } = {}) {
   const fake = fakeLotClaim({
     tables: { agent_slot: [] },
     routes: [
+      // `selectProposalValueBytes`: what Examine published now
+      {
+        match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+        reply: () => [{ value_bytes: Buffer.from(canonicalRecord(identityOn(VERSION))) }],
+      },
       // `lockObservationSetVersion`
       {
         match: /^select "observation_set_version" from "capture_lot" .* for update$/,
@@ -173,12 +180,11 @@ async function world({ started = true } = {}) {
       // `selectFreshSuccessorStages`
       {
         match: 'SELECT DISTINCT j.stage FROM public.processing_job j',
-        reply: () => state.facts.map((stage) => ({ stage })),
+        reply: () => state.stages.map((stage) => ({ stage })),
       },
     ],
   })
   fake.examine(LOT, EARLIER)
-  fake.examine(LOTS[1]!.lot, PUBLISHED)
   fake.tables.agent_session!.push({
     attempt_id: testId('a', 9),
     session_lineage_id: LEAD,
@@ -318,6 +324,7 @@ describe('stable-identity.service', () => {
 
     test('does not ask Examine again for a lot since retired', async () => {
       const { client, facts, toldOf } = await world()
+      assert.isFalse(await lotRetired(client, LOT))
       Object.assign(facts, { broken: [EARLIER], retired: true })
 
       assert.isTrue((await claimPinnedIdentity(client, [EARLIER])).repaired)
@@ -346,7 +353,7 @@ describe('stable-identity.service', () => {
       [['research'], false],
       [['images', 'research'], true],
     ] as const) {
-      facts.facts = [...stages]
+      facts.stages = [...stages]
       assert.strictEqual(await successorsCurrent(client, BATCH, LOT), ready, stages.join())
     }
   })

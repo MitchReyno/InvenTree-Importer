@@ -78,15 +78,19 @@ describe('session-attempts.service', () => {
     })
 
     test('a claimed lot has the step instructions it was queued with, or none', async () => {
-      const { prepare } = await world()
-      const sealedWith = async (text: string | null) => {
-        const queued = { inputVersion: STAGE_INPUT, queuedStep: { text } }
-        const { manifest } = await prepare(RESEARCH, queued)
-        return JSON.stringify(manifest).includes('Prefer the maker’s datasheet')
+      const { prepare, state } = await world()
+      state.instructions = { research: 'Saved since.' }
+      const sealedWith = async (options: object) => {
+        const { manifest } = await prepare(RESEARCH, { inputVersion: STAGE_INPUT, ...options })
+        return manifest.stage_instructions
       }
 
-      assert.isTrue(await sealedWith('Prefer the maker’s datasheet'))
-      assert.isFalse(await sealedWith(null))
+      assert.strictEqual(
+        await sealedWith({ queuedStep: { text: 'As it was queued.' } }),
+        'As it was queued.',
+      )
+      assert.isUndefined(await sealedWith({ queuedStep: { text: null } }))
+      assert.strictEqual(await sealedWith({}), 'Saved since.')
     })
 
     test('is refused for a stage, profile or provider that cannot run it', async () => {

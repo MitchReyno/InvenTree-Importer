@@ -9,16 +9,13 @@ useSystemClock()
 
 const [FIRST, SECOND] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0]]
 const PROPOSAL = testId('7', 1)
+const OWN = testId('a', 7)
 
 /** Three lots, waiting for a group until `claimed`. */
 function world(setup?: Parameters<typeof fakeLotClaim>[0]) {
-  const state = {
-    /** Jobs whose own session still holds a slot. */
-    holding: [] as string[],
-  }
   const fake = fakeLotClaim({
     ...setup,
-    tables: { processing_lot_restart: [], ...setup?.tables },
+    tables: { processing_lot_restart: [], agent_slot: [], ...setup?.tables },
     routes: [
       // `selectJobSubjectStage` and `lockJobQueueState`
       {
@@ -48,13 +45,16 @@ function world(setup?: Parameters<typeof fakeLotClaim>[0]) {
             }))
         },
       },
-      // `selectJobsHoldingSlots`
+      // `selectJobsHoldingSlots`: a group's slot is not its first lot's
       {
         match: 'SELECT DISTINCT a.job_id',
         reply: ([ids]) =>
-          (ids as string[])
-            .filter((id) => state.holding.includes(id))
-            .map((job_id) => ({ job_id })),
+          fake.tables
+            .agent_slot!.filter(
+              ({ attempt_id }) => !fake.find('processing_lot_group', { attempt_id }).length,
+            )
+            .flatMap(({ attempt_id }) => fake.find('processing_attempt', { id: attempt_id }))
+            .filter(({ job_id }) => (ids as unknown[]).includes(job_id)),
       },
       // `selectInputManifest`
       {
@@ -91,17 +91,22 @@ function world(setup?: Parameters<typeof fakeLotClaim>[0]) {
     assert.strictEqual(await fake.claim(), 1)
     return String(fake.job(FIRST.job)!.current_attempt_id)
   }
+  /** A session of the first lot's own, from before any group, has yet to be reaped. */
+  const holdSlot = () => {
+    fake.tables.processing_attempt!.push({ id: OWN, job_id: FIRST.job, state: 'failed' })
+    fake.tables.agent_slot!.push({ attempt_id: OWN })
+  }
   /** The first lot's work failed before any session took it. */
   const failUnclaimed = () =>
     Object.assign(fake.job(FIRST.job)!, { state: 'failed', unclaimed_since: null })
   const restarts = () => fake.tables.processing_lot_restart!.map(({ job_id }) => job_id)
-  return { ...fake, claimed, failUnclaimed, hold: state, refusal, replace, restarts }
+  return { ...fake, claimed, failUnclaimed, holdSlot, refusal, replace, restarts }
 }
 
 describe('session-replacement.service', () => {
   describe('a lot of a session', () => {
     test('leaves it to wait for a new one, once, and the others go on', async () => {
-      const { claim, claimed, groups, replace, restarts, stateOf, states } = world()
+      const { claim, claimed, groups, job, replace, restarts, stateOf, states } = world()
       const attempt = await claimed()
 
       const receipt = await replace(SECOND.job)
@@ -115,6 +120,10 @@ describe('session-replacement.service', () => {
       assert.deepEqual(states(), ['queued', 'unclaimed', 'queued'])
       assert.strictEqual(stateOf('processing_attempt', attempt), 'queued')
       assert.deepEqual(restarts(), [SECOND.job])
+      assert.deepInclude(job(SECOND.job)!.retry_match as object, {
+        outcome: { revision: '1', basis: { kind: 'clear' } },
+        mode: { stage: 'research', mode: 'full' },
+      })
 
       await claim()
       const [, again] = groups()
@@ -137,16 +146,24 @@ describe('session-replacement.service', () => {
 
     test('can be replaced after it failed or was cancelled, but not once finished', async () => {
       const outcomes = []
-      for (const ended of ['cancelled', 'failed', 'completed']) {
-        const { claimed, find, refusal } = world()
+      // Each membership with the job state `updateLeavingJobState` gives it
+      for (const [ended, state] of [
+        ['cancelled', 'cancelled'],
+        ['failed', 'failed'],
+        ['finished', 'ready'],
+        ['released', 'superseded'],
+      ]) {
+        const { claimed, find, job, refusal } = world()
         const attempt_id = await claimed()
         Object.assign(find('processing_attempt_lot', { attempt_id, job_id: SECOND.job })[0]!, {
           state: ended,
           ended_at: 'now',
         })
+        job(SECOND.job)!.state = state
         outcomes.push(await refusal(SECOND.job))
       }
-      assert.deepEqual(outcomes, ['replaced', 'replaced', 'session_not_replaceable'])
+      const refused = 'session_not_replaceable'
+      assert.deepEqual(outcomes, ['replaced', 'replaced', refused, refused])
     })
   })
 
@@ -161,8 +178,9 @@ describe('session-replacement.service', () => {
   })
 
   test('nothing is replaced, or stopped, when it is refused', async () => {
-    const { claimed, config, hold, refusal, restarts, searchAgain, states } = world()
-    await claimed()
+    const { claimed, config, holdSlot, refusal, restarts, searchAgain, states, tables } = world()
+    const attempt_id = await claimed()
+    tables.agent_slot!.push({ attempt_id })
 
     assert.strictEqual(
       await refusal(FIRST.job, { expected_capture_revision: '1' }),
@@ -175,9 +193,9 @@ describe('session-replacement.service', () => {
     ]) {
       assert.strictEqual(await refusal(FIRST.job, seen), 'stale_attempt', JSON.stringify(seen))
     }
-    hold.holding = [FIRST.job]
+    holdSlot()
     assert.strictEqual(await refusal(FIRST.job), 'session_reap_pending')
-    hold.holding = []
+    tables.agent_slot!.pop()
     const { channelSecret } = config
     config.channelSecret = ''
     assert.strictEqual(await refusal(FIRST.job), 'processing_channel_unconfigured')
@@ -230,16 +248,11 @@ describe('session-replacement.service', () => {
     assert.strictEqual(await attempt(() => {}), 'replaced')
     assert.strictEqual(
       await attempt(({ job }) => {
-        job(FIRST.job)!.state = 'unclaimed'
+        Object.assign(job(FIRST.job)!, { state: 'unclaimed', unclaimed_since: 'now' })
       }),
       'session_not_replaceable',
     )
-    assert.strictEqual(
-      await attempt(({ hold }) => {
-        hold.holding = [FIRST.job]
-      }),
-      'session_reap_pending',
-    )
+    assert.strictEqual(await attempt(({ holdSlot }) => holdSlot()), 'session_reap_pending')
     assert.strictEqual(
       await attempt(({ searchAgain }) => searchAgain(FIRST.lot, {})),
       'match_waiting',

@@ -18,6 +18,8 @@ export interface FakeProposal {
   on: readonly string[]
   fields?: readonly ProcessingFieldDto[]
   kind?: string
+  /** The lot the lead's own proposal is about, which its job doesn't say. */
+  about?: string
 }
 
 const JOBS = [
@@ -54,6 +56,11 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       .filter(({ on }) => on.some((id) => (ids as unknown[]).includes(id)))
       .map(({ by, fields = [], id }) => ({ id, lineage: by, fields: [...fields] }))
   const lotOf = (job: string) => JOBS.find(({ id }) => id === job)!.subject_id
+  /** `RELIED_FIELDS`: a facts record rests on its quantity only where the caller counts that. */
+  const reliedFields = ({ fields = [], kind }: FakeProposal, factsQuantity: boolean) =>
+    kind === 'examine-facts/1' && !factsQuantity
+      ? fields.filter((field) => field !== 'quantity')
+      : fields
   const routes: Route[] = [
     // `selectProposalsVisible`
     { match: 'has_table_privilege', reply: () => [{ visible: state.visible }] },
@@ -74,19 +81,31 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
     // `selectProposalsOnFields`: those on the subject's fields, and those directly on them
     {
       match: 'WITH direct AS',
-      reply: ([, subject, fields]) => {
+      reply: ([, subject, fields], text) => {
+        const factsQuantity = !text.includes("- 'quantity'")
         const direct = current().filter(
-          ({ by, fields: relied = [] }) =>
-            lotOf(by) === subject && relied.some((field) => (fields as unknown[]).includes(field)),
+          (proposal) =>
+            (lotOf(proposal.by) ?? proposal.about) === subject &&
+            reliedFields(proposal, factsQuantity).some((field) =>
+              (fields as unknown[]).includes(field),
+            ),
         )
         const found = direct.map(({ by, id }) => ({ id, lineage: by }))
         const known = direct.map(({ id }) => id)
         return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
       },
     },
-    // `selectProposalsOnObservations`, `selectProposalsCitingObservation` and
-    // `selectProposalsCitingEvidence`
-    { match: 'unnest($2::text[]) AS altered(id)', reply: ([, ids]) => resting(ids) },
+    // `selectProposalsOnObservations`: the current input's, and no identity where it stands
+    {
+      match: 'unnest($2::text[]) AS altered(id)',
+      reply: ([, ids, identityStands]) =>
+        resting(ids).filter(({ id, lineage }) => {
+          const { kind = '' } = proposals.find((proposal) => proposal.id === id)!
+          const identity = ['examine-identity/2', 'research-identity/1'].includes(kind)
+          return !state.earlier.includes(lineage) && !(identityStands && identity)
+        }),
+    },
+    // `selectProposalsCitingObservation` and `selectProposalsCitingEvidence`
     { match: "'evidence_observation_id',$1::text", reply: ([id]) => resting([id]) },
     { match: 'cited.source->>', reply: ([, , observations]) => resting(observations) },
     // `selectEvidenceSourceIds`: every observation is on the one photo

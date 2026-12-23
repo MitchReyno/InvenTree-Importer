@@ -55,10 +55,24 @@ const ANSWERED = {
  */
 async function world() {
   const fake = fakeDependents([
-    { id: IDENTITY, by: LEAD, on: [PHOTO], fields: ['identity'], kind: 'examine-identity/2' },
+    {
+      id: IDENTITY,
+      by: LEAD,
+      about: LOT,
+      on: [PHOTO],
+      fields: ['identity'],
+      kind: 'examine-identity/2',
+    },
     { id: FOUND, by: RESEARCH, on: [IDENTITY], fields: ['identity'] },
     { id: CROPS, by: IMAGES, on: [FOUND], fields: ['research'], kind: 'images/1' },
-    { id: FACTS, by: LEAD, on: [OTHER_PHOTO], fields: ['quantity'], kind: 'examine-facts/1' },
+    {
+      id: FACTS,
+      by: LEAD,
+      about: OTHER_LOT,
+      on: [OTHER_PHOTO],
+      fields: ['quantity'],
+      kind: 'examine-facts/1',
+    },
     { id: OTHER_FOUND, by: OTHER_RESEARCH, on: [OTHER_PHOTO], fields: ['identity'] },
   ])
   fake.state.lots = { [PHOTO]: LOT, [OTHER_PHOTO]: OTHER_LOT }
@@ -87,9 +101,17 @@ describe('currentness.service', () => {
 
       const result = await fieldsSuperseded(client, ANSWERED)
 
-      assert.deepEqual(staled(), { [FOUND]: 'answer_received', [CROPS]: 'answer_received' })
-      assert.deepEqual(result.notified, [RESEARCH, IMAGES])
-      assert.deepEqual(told(), { [RESEARCH]: [[FOUND]], [IMAGES]: [[CROPS]] })
+      assert.deepEqual(staled(), {
+        [IDENTITY]: 'answer_received',
+        [FOUND]: 'answer_received',
+        [CROPS]: 'answer_received',
+      })
+      assert.deepEqual(result.notified, [LEAD, RESEARCH, IMAGES])
+      assert.deepEqual(told(), {
+        [LEAD]: [[IDENTITY]],
+        [RESEARCH]: [[FOUND]],
+        [IMAGES]: [[CROPS]],
+      })
     })
 
     test('is not told to the session that asked, though its work is stale', async () => {
@@ -98,7 +120,7 @@ describe('currentness.service', () => {
       await fieldsSuperseded(client, { ...ANSWERED, except: RESEARCH })
 
       assert.property(staled(), FOUND)
-      assert.deepEqual(Object.keys(told()), [IMAGES])
+      assert.deepEqual(Object.keys(told()), [LEAD, IMAGES])
     })
 
     test('is told to a session started from what went stale, before it publishes', async () => {
@@ -107,7 +129,18 @@ describe('currentness.service', () => {
 
       await fieldsSuperseded(client, ANSWERED)
 
-      assert.deepEqual(told()[OTHER_RESEARCH], [[FOUND]])
+      assert.sameMembers(told()[OTHER_RESEARCH]![0]!, [IDENTITY, FOUND])
+    })
+
+    test('makes a facts record stale by its quantity only where the answer set none', async () => {
+      const counted = { ...ANSWERED, subjectId: OTHER_LOT, fields: ['quantity' as const] }
+      const { client, staled } = await world()
+
+      await fieldsSuperseded(client, counted)
+      assert.deepEqual(staled(), {})
+
+      await fieldsSuperseded(client, { ...counted, quantityUnset: true })
+      assert.deepEqual(staled(), { [FACTS]: 'answer_received' })
     })
 
     test('nothing relies on changes nothing', async () => {
@@ -197,16 +230,11 @@ describe('currentness.service', () => {
     })
 
     test('of a count is not told to a lot whose work it left standing', async () => {
-      const { client, state, told } = await world()
-      const unused = testId('9', 3)
-      state.lots[unused] = LOT
+      const { client, staled, told } = await world()
 
-      const { notified } = await observationCorrected(client, {
-        ...corrected,
-        ...before,
-        observationId: unused,
-      })
+      const { notified } = await observationCorrected(client, { ...corrected, ...before })
 
+      assert.deepEqual(staled(), {}, 'an identity cannot rest on a count')
       assert.deepEqual(notified, [LEAD])
       assert.deepEqual(told(), { [LEAD]: [[]] })
     })
@@ -235,11 +263,14 @@ describe('currentness.service', () => {
 
     test('is not told to sessions of the earlier input', async () => {
       const { client, state, told } = await world()
-      state.earlier = [RESEARCH, LEAD]
+      state.earlier = [RESEARCH]
 
-      await observationCorrected(client, { ...corrected, ...before })
+      await observationCorrected(client, {
+        ...corrected,
+        region: { before: region(0), after: region(5) },
+      })
 
-      assert.deepEqual(Object.keys(told()), [IMAGES])
+      assert.deepEqual(Object.keys(told()), [LEAD, IMAGES])
     })
 
     test('made by the lead itself says so, and why its work is stale', async () => {
@@ -247,7 +278,7 @@ describe('currentness.service', () => {
 
       await observationCorrected(client, {
         ...corrected,
-        ...before,
+        region: { before: region(0), after: region(5) },
         origin: { by: 'session', attemptId: testId('a', 1) },
       })
 
@@ -381,19 +412,20 @@ describe('currentness.service', () => {
     })
 
     test('leaves long readings to the brief, naming each', async () => {
-      const readings = { literal: 'M'.repeat(9000) }
-      const reading = {
+      const long = (letter: string) => ({ markings: ['M1'], text: letter.repeat(2048) })
+      const reading: RevisionChangeDto = {
         kind: 'reading',
         observation_id: PHOTO,
-        reading_from: readings,
-        reading_to: readings,
-      } as unknown as RevisionChangeDto
+        reading_from: long('M'),
+        reading_to: long('N'),
+      }
+      const readings = Array.from({ length: 8 }, () => reading)
 
-      const [item] = await notify([reading, reading, change(1)])
+      const [item] = await notify([...readings, change(1)])
 
       assert.strictEqual(item!.values_in_brief, true)
       assert.deepEqual(changesIn(item!), [
-        ...[1, 2].map(() => ({ kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' })),
+        ...readings.map(() => ({ kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' })),
         change(1),
       ] as RevisionChangeDto[])
     })
