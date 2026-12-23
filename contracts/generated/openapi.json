@@ -455833,6 +455833,1114 @@
                                 "type": "object",
                                 "required": [
                                   "kind",
+                                  "lot_id",
+                                  "values"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "values",
+                                    "type": "string"
+                                  },
+                                  "lot_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "kind"
+                                                    ],
+                                                    "properties": {
+                                                      "kind": {
+                                                        "minLength": 1,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                                                        "type": "string"
+                                                      },
+                                                      "seal": {
+                                                        "anyOf": [
+                                                          {
+                                                            "const": "sealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "unsealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "resealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "opened",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "partially opened",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "damaged",
+                                                            "type": "string"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "minLength": 1,
+                                                    "maxLength": 256,
+                                                    "type": "string"
+                                                  },
+                                                  "seal": {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "sealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unsealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "resealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "opened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "partially opened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unknown",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "minLength": 1,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "minLength": 1,
+                                                "maxLength": 256,
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "minLength": 1,
+                                                "maxLength": 256,
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 4,
+                                    "maxItems": 4
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
                                   "reference",
                                   "label"
                                 ],
@@ -467612,6 +468720,1114 @@
                                         ]
                                       }
                                     }
+                                  }
+                                }
+                              },
+                              {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "lot_id",
+                                  "values"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "const": "values",
+                                    "type": "string"
+                                  },
+                                  "lot_id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "type": "array",
+                                    "prefixItems": [
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "pattern": "^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\\.[0-9]{0,5}[1-9])?(?![\\s\\S])",
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "quantity",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "kind"
+                                                    ],
+                                                    "properties": {
+                                                      "kind": {
+                                                        "minLength": 1,
+                                                        "maxLength": 50,
+                                                        "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                                                        "type": "string"
+                                                      },
+                                                      "seal": {
+                                                        "anyOf": [
+                                                          {
+                                                            "const": "sealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "unsealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "resealed",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "opened",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "partially opened",
+                                                            "type": "string"
+                                                          },
+                                                          {
+                                                            "const": "damaged",
+                                                            "type": "string"
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "minLength": 1,
+                                                    "maxLength": 256,
+                                                    "type": "string"
+                                                  },
+                                                  "seal": {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "sealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unsealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "resealed",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "opened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "partially opened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unknown",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "packaging",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "minLength": 1,
+                                                    "maxLength": 100,
+                                                    "pattern": "^[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f][^\\x00-\\x1f\\x7f]*$",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "minLength": 1,
+                                                "maxLength": 256,
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "date_code",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "type": "null"
+                                              },
+                                              "from": {
+                                                "type": "null"
+                                              },
+                                              "used": {
+                                                "const": "blank",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "anyOf": [
+                                                  {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "ok",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "unopened",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "attention",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "damaged",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "quarantined",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "cleared"
+                                                    ],
+                                                    "properties": {
+                                                      "cleared": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "unknown"
+                                                    ],
+                                                    "properties": {
+                                                      "unknown": {
+                                                        "const": true,
+                                                        "type": "boolean"
+                                                      }
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "const": "accepted",
+                                                "type": "string"
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "minLength": 1,
+                                                "maxLength": 256,
+                                                "type": "string"
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "accepted",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "provisional",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "field",
+                                              "value",
+                                              "from",
+                                              "used",
+                                              "ref"
+                                            ],
+                                            "properties": {
+                                              "field": {
+                                                "const": "condition",
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "unknown"
+                                                ],
+                                                "properties": {
+                                                  "unknown": {
+                                                    "const": true,
+                                                    "type": "boolean"
+                                                  }
+                                                }
+                                              },
+                                              "from": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "kind",
+                                                  "stage",
+                                                  "proposal_id"
+                                                ],
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  "stage": {
+                                                    "const": "examine",
+                                                    "type": "string"
+                                                  },
+                                                  "proposal_id": {
+                                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "used": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "held",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "blank",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "ref": {
+                                                "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+                                                "type": "string"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ],
+                                    "items": false,
+                                    "minItems": 4,
+                                    "maxItems": 4
                                   }
                                 }
                               },

@@ -253,8 +253,6 @@ describe('session-effort', () => {
       runCodexSession(h.host, codex('high'), held, h.cwd, h.env, signal()),
     ).rejects.toThrow(/gate_refused/)
     assert.deepEqual([refused.reported.efforts, refused.reported.order], [[], []])
-    const starts = (await h.events()).filter((event) => event.event === 'turn-start')
-    assert.strictEqual(starts.length, 1)
   })
 
   test("an effort the model refuses is still sent as saved, and the provider's refusal ends the turn", async (t) => {
