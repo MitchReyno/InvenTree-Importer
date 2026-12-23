@@ -7,6 +7,7 @@ import { connect } from 'node:net'
 import { spawn } from 'node:child_process'
 import { once, setMaxListeners } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
+import { closesInTime, startFailure, stopChild, whenClosed } from './relay-child.mjs'
 const key = process.env.INTAKE_VM_API_KEY_PROVIDER
 const codex = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1'
 const subscription = process.env.INTAKE_VM_CLAUDE_SUBSCRIPTION === '1'
@@ -37,26 +38,37 @@ const pump = `
   socket.on('error', () => process.exit(1))
   socket.on('close', () => process.exit())
 `
-/** How long a stopped pump gets to exit before it is killed. */
-const STOP_GRACE_MS = 2000
+/** How long a pump may take to report its socket open. */
+const PEER_START_MS = 15000
+/** What each peer's last failed start was reported as, so a retry loop reports it once. */
+const reportedFailures = new Map()
 
-/** Closes a child's input and signals it, then kills it if it hasn't exited in time. */
-async function stopChild(child, exited) {
-  child.stdin?.end()
-  child.kill()
-  const settled = new AbortController()
-  const stopped = await Promise.race([
-    exited.then(() => true),
-    delay(STOP_GRACE_MS, false, { signal: settled.signal }).catch(() => false),
-  ])
-  settled.abort()
-  if (!stopped) {
-    child.kill('SIGKILL')
-    await exited
+/** Logs why `peer` failed to start unless its last start failed alike; a start that works clears it. */
+function reportStart(peer, socketPath, failure) {
+  const name = `${peer} ${socketPath ?? ''}`
+  if (!failure) {
+    reportedFailures.delete(name)
+    return
+  }
+  // Numbers, such as the time in Lima's messages, change on every attempt.
+  const report = `${failure.reason} ${failure.detail.replace(/\d+/g, '')}`
+  if (failure.reason === 'stopped' || reportedFailures.get(name) === report) {
+    return
+  }
+  reportedFailures.set(name, report)
+  const record = { event: 'relay_peer_start_failed', peer, socket: socketPath, ...failure }
+  process.stderr.write(JSON.stringify(record) + '\n')
+}
+
+/** Ends the pump's input and leaves it to pass on what it holds, then stops it if it stays. */
+async function finishPump(peer, closed) {
+  peer.stdin.end()
+  if (!(await closesInTime(closed))) {
+    await stopChild(peer, closed)
   }
 }
 
-// `signal` abandons the attempt and stops its pump; without one the attempt waits as long as it takes.
+// `signal` abandons the attempt and stops its pump.
 async function connectCoordinator(signal) {
   if (!coordinator) {
     const socket = connect(Number(port), '127.0.0.1')
@@ -75,36 +87,17 @@ async function connectCoordinator(signal) {
   const peer = spawn('docker', ['exec', '-i', coordinator, 'node', '-e', pump, port], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
-  const closed = once(peer, 'close').then(
-    () => false,
-    () => false,
-  )
-  peer.on('error', () => {})
-  let abandon
-  const abandoned = new Promise((resolve) => {
-    abandon = () => resolve(false)
-    if (signal?.aborted) {
-      resolve(false)
-    }
-    signal?.addEventListener('abort', abandon, { once: true })
-  })
-  const ready = await Promise.race([
-    once(peer.stderr, 'data').then(
-      ([data]) => data.toString().trim() === 'ready',
-      () => false,
-    ),
-    closed,
-    abandoned,
-  ])
-  // Each turn connection passes the relay's lifetime signal, so its listener can't stay behind.
-  signal?.removeEventListener('abort', abandon)
-  if (!ready) {
+  const closed = whenClosed(peer)
+  peer.stdin.on('error', () => {})
+  const failure = await startFailure(peer, closed, { timeoutMs: PEER_START_MS, signal })
+  reportStart(coordinator, undefined, failure)
+  if (failure) {
     await stopChild(peer, closed)
     throw new Error('coordinator_unavailable')
   }
   const socket = Duplex.from({ readable: peer.stdout, writable: peer.stdin })
   peer.once('close', () => socket.destroy())
-  socket.once('close', () => peer.stdin.end())
+  socket.once('close', () => void finishPump(peer, closed))
   return socket
 }
 const delivery = process.env.INTAKE_VM_EVIDENCE_DELIVERY || 'file'
@@ -159,8 +152,6 @@ const statusPump = `
 `
 /** A missing or older credential service is retried less and less often, up to this. */
 const STATUS_RETRY_MAX_MS = 30000
-/** How long the pump and the coordinator connection may take to come up. */
-const STATUS_START_MS = 15000
 const stopping = new AbortController()
 // Every lane and status carrier listens for the stop.
 setMaxListeners(64, stopping.signal)
@@ -191,24 +182,14 @@ async function openStatusPeer(container, socketPath) {
     { stdio: ['pipe', 'pipe', 'pipe'] },
   )
   // Registered at spawn, so an exit at any point is seen.
-  const exited = once(peer, 'close').then(
-    () => undefined,
-    () => undefined,
-  )
-  peer.on('error', () => {})
+  const exited = whenClosed(peer)
   peer.stdin.on('error', () => {})
-  const settled = new AbortController()
-  const ready = await Promise.race([
-    // TODO(#540): a Lima multiplexing warning before `ready` makes a working pump count as failed.
-    once(peer.stderr, 'data').then(
-      ([data]) => data.toString().trim() === 'ready',
-      () => false,
-    ),
-    exited.then(() => false),
-    waitFor(STATUS_START_MS, false, AbortSignal.any([settled.signal, stopping.signal])),
-  ])
-  settled.abort()
-  if (!ready) {
+  const failure = await startFailure(peer, exited, {
+    timeoutMs: PEER_START_MS,
+    signal: stopping.signal,
+  })
+  reportStart(container, socketPath, failure)
+  if (failure) {
     await stopChild(peer, exited)
     return undefined
   }
@@ -224,7 +205,8 @@ async function carryStatusOnce(container, socketPath) {
   const { peer, exited } = opened
   // Giving up on the coordinator stops its pump too, so no attempt is left behind.
   const giveUp = new AbortController()
-  const timer = setTimeout(() => giveUp.abort(), STATUS_START_MS)
+  // A containerized coordinator's pump has the same limit of its own, which logs why it failed.
+  const timer = coordinator ? undefined : setTimeout(() => giveUp.abort(), PEER_START_MS)
   const abandon = () => giveUp.abort()
   stopping.signal.addEventListener('abort', abandon, { once: true })
   void exited.then(abandon)
@@ -237,7 +219,7 @@ async function carryStatusOnce(container, socketPath) {
   }
   try {
     socket.on('error', () => socket.destroy())
-    socket.once('close', () => peer.kill())
+    socket.once('close', () => void stopChild(peer, exited))
     socket.pipe(peer.stdin)
     peer.stdout.pipe(socket)
     const stop = () => socket.destroy()
@@ -458,10 +440,7 @@ const GUEST_REMOVE_MS = 10_000
 async function abandonGuest(child, exited, runId) {
   process.stderr.write(JSON.stringify({ event: 'guest_teardown_overdue', run_id: runId }) + '\n')
   const remove = stopRun(runId, { stdio: 'ignore' })
-  const removed = new Promise((resolve) => {
-    remove.once('close', resolve)
-    remove.once('error', resolve)
-  })
+  const removed = whenClosed(remove)
   // The removal is bounded too, and the launcher is stopped whether or not it succeeded.
   const settled = new AbortController()
   const finished = await Promise.race([
@@ -491,11 +470,7 @@ async function carryTurn(socket, selector, onClaimed) {
   let claimed = false
   const child = spawn('limactl', guestArgs(runId, selector), { stdio: ['pipe', 'pipe', 'pipe'] })
   process.stderr.write(JSON.stringify(launchRecord(runId, socket, selector)) + '\n')
-  // A launcher that can't be started reports an error, and may not close.
-  const exited = new Promise((resolve) => {
-    child.once('close', resolve)
-    child.once('error', resolve)
-  })
+  const exited = whenClosed(child)
   child.stdout.on('error', () => {})
   child.stderr.on('error', () => {})
   watchGuestErrors(child.stderr, () => {
@@ -510,22 +485,41 @@ async function carryTurn(socket, selector, onClaimed) {
     child.stdin.end()
     if (tools) {
       // The provider may intentionally ignore EOF, so the keeper stops the whole run.
-      const stop = stopRun(runId, { stdio: 'ignore', timeout: GUEST_REMOVE_MS })
+      const stop = stopRun(runId, {
+        stdio: 'ignore',
+        timeout: GUEST_REMOVE_MS,
+        killSignal: 'SIGKILL',
+      })
       stop.on('error', () => {})
     }
   }
   let exitTimer
   let guestExited = false
+  let abandoned = false
+  // A launcher that outlives its connection by this much is stopped, so the lane comes back.
+  const boundExit = () => {
+    if (guestExited || abandoned) {
+      return
+    }
+    clearTimeout(exitTimer)
+    const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
+    exitTimer = setTimeout(() => {
+      abandoned = true
+      void abandonGuest(child, exited, runId)
+    }, bound)
+  }
   socket.once('close', () => {
     stopGuest()
-    // A launcher that outlives its connection by this much is stopped, so the lane comes back.
-    if (!guestExited) {
-      const bound = stopping.signal.aborted ? GUEST_EXIT_STOPPING_MS : GUEST_EXIT_MS
-      exitTimer = setTimeout(() => void abandonGuest(child, exited, runId), bound)
-    }
+    boundExit()
   })
   socket.once('end', () => socket.destroy())
-  const terminate = () => socket.destroy()
+  const terminate = () => {
+    socket.destroy()
+    // A connection that closed before the stop left the longer bound running.
+    if (exitTimer) {
+      boundExit()
+    }
+  }
   stopping.signal.addEventListener('abort', terminate, { once: true })
   try {
     socket.pipe(child.stdin)

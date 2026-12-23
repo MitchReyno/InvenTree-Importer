@@ -1090,6 +1090,12 @@ Four tests outside the files I had run locally still expected the old behaviour,
 
 **How it was missed.** Each round ran the database files I knew the change reached. These three read the changed behaviour through shared fixtures, and CI skips the database tiers on a draft.
 
+### PR-B: the second full CI run, on `2faa74c99`
+
+- Every required check passed. The Coverage job failed: unit tests ran 14% of `field-questions.service.ts`, a new file, because its reads were covered only by database tests. `field-questions.service.reads.test.ts` tests what the service decides around those reads over the shared fake batch, and takes it to 83%.
+- The Deep dialog timeout (#1261) repeated.
+- Sixth merge of `main`: `media/routes.integration.test.ts` was added on both sides, so this change's figure-route test is now `routes.field-figures.integration.test.ts`. The two allow lists were joined.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.

@@ -167,7 +167,7 @@ async function ensureTurnKeeper(context) {
 async function serialiseVm(plan, { env }) {
   const release = await claimVmLock(plan.name, { env })
   try {
-    checkNoRelays(plan.name)
+    checkNoRelays(plan.name, { env })
   } catch (error) {
     release()
     throw error
