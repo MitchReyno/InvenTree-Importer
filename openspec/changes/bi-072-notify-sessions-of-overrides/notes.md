@@ -535,7 +535,8 @@ Search: `grep -rnE "identitySources|pinsOf|pinnedIdentityCurrent\(|claimPinnedId
 The rule doesn't apply to the rest:
 
 - Base and amendments only, never notes: `claimable` (`lot-claim.service.ts`), `startMatchedStages`, `stillBuildsOn` (`identity-work.service.ts`), `restartIdentity` with its Start fresh and replacement readers, and the sealed `pinned_proposal_ids` read by `propose`, `memberClaim`, `groupNeedsWake`, `claimGate`, `addPinned` and `groupMemberPinFailuresSql` (the SQL in `match/held.repository.ts`).
-- `matchHolds` (`match/held.repository.ts`) reads no stale rows for the identity, so the queue scan passed a lot the claim then held. The two now agree on notes. They still differ on a stale amendment that isn't in the sealed pins.
+- `matchHolds` (`match/held.repository.ts`) reads no stale rows for the identity, so the queue scan passed a lot the claim then held. The two now agree on a stale note. They still differ on a stale amendment that isn't in the sealed pins, and when `notesCurrent` fails: the scan passes a lot that the gate refuses with `identity_changed`, which is part of [#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281).
+- `stillBuildsOn` also checks the pending work's own proposal. A note that goes stale before the writer loop applies it is still superseded: its session is told and publishes again. ([#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284))
 - `local-reads.repository.ts` checks Examine's base only.
 - `questionAmendmentCurrent` reads the amendment that opened a question.
 - `reliesOnMovedOutcome` in the gate reads amendments only. In `recordIdentityWork` and `stillBuildsOn` it reads what the new work itself cites.
@@ -549,6 +550,10 @@ The rule doesn't apply to the rest:
 - **An existing test changed.** `identify.integration.test.ts` expected an answer to be refused once the noted output was stale. It now expects the answer to be taken.
 - **No pack changes.** No pack, guide or tool description tells Research that an amendment relies on the quantity. The Research pack says not to propose one, and only Examine's facts are told to rely on it.
 - **No sequence test change.** The gate reads the notes' validity afresh each time and stores nothing. Republishing (task 16) does depend on order.
+
+### Existing test batches
+
+A test batch with a merged amendment that already names `quantity` can still be held by a quantity edit, since the refusal applies only to new amendments. It needs a new Examine identity, or a new batch. Nothing is migrated.
 
 ### What else can stale an amendment
 
@@ -593,6 +598,19 @@ The other interactions have a clear answer. A search in flight or an open questi
 - **Approval.** `matchIdentityCurrent` no longer refuses for a stale note, so a stale `research/1` must be kept out of an approval by its own staleness. The review is asked to check that.
 - **Republishing split out.** It waits for NS-10, and a top-level task ships in one PR, so it is task 16.
 - **Filed:** #1281 and #1282, both on `main` already, each with a `TODO` in `gate.service.ts`.
+
+### Review round 1 (Opus subagent on `a4efe95b7`)
+
+No blocking findings. The reviewer traced preparation, approval, the records projection, fills and the datasheet: each checks an output's staleness itself, so nothing relied on the removed check. 6 non-blocking findings:
+
+1. **`stillBuildsOn` supersedes a note that goes stale before the writer loop applies it.** Its session is told and can publish again. Filed as [#1284](https://github.com/MitchReyno/InvenTree-Importer/issues/1284).
+2. **The queue scan and the gate still disagree when `notesCurrent` fails.** The sentence above is narrowed, and #1281 now covers the scan.
+3. **A stale note's text is still quoted in later match questions.** D13 now says the text stands with its keys.
+4. **Two behaviours were proved through a helper only.** Added: a real preparation after a quantity edit, whose plan leaves out the stale output's confirmed fill (`records-proposed.integration.test.ts`), and a match answer refused while a merged amendment is stale. Each was seen to fail under a mutation.
+5. **Check again on an operator's lot takes a note's key as the operator's own.** Already on `main`; added to #1281.
+6. **Existing test batches with a merged amendment naming `quantity` can still be held.** Recorded above and in the PR.
+
+The two tests and these notes landed after the round. No server source changed.
 
 ## Open items
 

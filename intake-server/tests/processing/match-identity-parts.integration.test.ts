@@ -197,6 +197,23 @@ async function goesOn(lot: Lot, noted: string) {
   assert.strictEqual(await lot.staleReason(String(again.id)), null)
 }
 
+/** Stales the amendment alone, as deleting evidence only it cites does. */
+async function staleAmendment(lot: Lot) {
+  await lot.fixture.db.pool.query(
+    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'evidence_removed')",
+    [lot.amendment],
+  )
+}
+
+/** Answers the lot's open match question as new Part. */
+async function answerNewPart(lot: Lot) {
+  const [asked] = (await lot.match()).questions.filter((item) => item.state === 'open')
+  return lot.fixture.http(`/batches/${lot.batchId}/match/questions/${asked.id}/answers`, {
+    expected_question_revision: asked.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+  })
+}
+
 describe('match-identity-parts', () => {
   test('a quantity edit stales a noted research/1 and tells its session, and the lot goes on', async (t) => {
     const lot = await researched(t)
@@ -237,16 +254,26 @@ describe('match-identity-parts', () => {
     assert.strictEqual(await lot.staleReason(noted), 'operator_correction')
     // The question still holds the lot's stages, as any open one does.
     assert.strictEqual(await lot.gate('images'), 'held')
-    const [asked] = (await lot.match()).questions.filter((item) => item.state === 'open')
-    const answered = await lot.fixture.http(
-      `/batches/${lot.batchId}/match/questions/${asked.id}/answers`,
-      {
-        expected_question_revision: asked.revision,
-        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
-      },
-    )
+    const answered = await answerNewPart(lot)
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     assert.strictEqual(await lot.gate('images'), 'allowed')
+  })
+
+  test('a match question waits while an amendment that didn’t open it is stale, and is answered while it is current', async (t) => {
+    for (const stale of [false, true]) {
+      const lot = await researched(t)
+      await lot.fake.seedMatch(FOUND_BY_NOTE)
+      // The note's key opened the question; the amendment was merged before it.
+      await lot.merge(await lot.noted(), 'question')
+      if (stale) {
+        await staleAmendment(lot)
+      }
+      const answered = await answerNewPart(lot)
+      assert.strictEqual(answered.status, stale ? 409 : 200, JSON.stringify(answered.value))
+      if (stale) {
+        assert.strictEqual((answered.value as { code: string }).code, 'match_waiting')
+      }
+    }
   })
 
   test('an amendment can’t rely on the quantity, so a quantity edit leaves it current', async (t) => {
@@ -301,11 +328,7 @@ describe('match-identity-parts', () => {
 
   test('a stale amendment still holds the lot, and Check again doesn’t release it', async (t) => {
     const lot = await researched(t)
-    // As when evidence only the amendment cites is deleted.
-    await lot.fixture.db.pool.query(
-      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'evidence_removed')",
-      [lot.amendment],
-    )
+    await staleAmendment(lot)
     assert.deepEqual([await lot.gate('research'), await lot.gate('images')], ['held', 'held'])
     assert.strictEqual(await lot.identityCurrent(), false)
     const checked = await lot.fixture.http(`/batches/${lot.batchId}/match/checks`, {
