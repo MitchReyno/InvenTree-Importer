@@ -1,12 +1,12 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { validate } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualRunDto,
   ManualWorkspaceDto,
-  PartOutputDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
@@ -231,7 +231,9 @@ describe('Added', () => {
       'It isn’t known whether Packet C was added to Workshop InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. It is never created again.',
     )
     expect(round).toHaveTextContent('Packet D’s result isn’t known yet. It is never created again.')
-    expect(round).toHaveTextContent('each line below says how its result is checked')
+    expect(round).toHaveTextContent(
+      'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. Nothing is created again.',
+    )
     expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
   })
@@ -257,19 +259,235 @@ describe('Added', () => {
     )
   })
 
-  // As `review/runs.service.ts` reports a queued dispatch the runner refuses to start.
-  const waiting = (n: number, reason: ManualRunDto['dispatch_waiting']) =>
-    run(n, {
-      state: 'queued',
-      effect_certainty: 'none',
-      dispatch_state: 'queued',
-      dispatch_waiting: reason,
-      operations: [operation(lotC, 'none', null)],
+  type Certainty = SupportedEffectResultDto['certainty']
+  /** One effect's journal state: its certainty, the record attributed to it and its latest inspection. */
+  interface EffectFacts {
+    certainty: Certainty
+    pk?: string
+    verification?: SupportedEffectResultDto['verification']
+    /** InvenTree refused it (400): unknown, with no record attributed. */
+    rejected?: true
+    /** InvenTree said the Part is deleted. */
+    deleted?: true
+  }
+  interface RoundFacts {
+    /** A new Part's create; absent when the plan reuses Part 77. */
+    part?: EffectFacts
+    stock: EffectFacts
+    link: EffectFacts
+    dispatch: 'not_requested' | 'queued' | 'running' | 'finished'
+    cancelled?: boolean
+    waiting?: ManualRunDto['dispatch_waiting']
+  }
+  interface Step extends EffectFacts {
+    kind: 'create_part' | 'create_stock' | 'link_stock_barcode'
+    key: string
+    /** What the journal must confirm before sending it; not the DTO's `dependencies`. */
+    after: string | null
+  }
+  const partKey = id(810)
+  const linkKey = id(811)
+  /**
+   * Each effect as the run projects it (`review/runs.service.ts` `supportedEffects`). The Part and
+   * the link come from the plan's effects, labelled by `review/effects-preview.ts`, with the
+   * inputs and dependencies `partEffects` (`effects-plan.ts`) and `fourthEffects`
+   * (`fourth-effects-scope.ts`) give them. The stock create is a plan operation, not a plan
+   * effect, so it takes its lot's label and has no dependencies or inputs.
+   */
+  const PROJECTED: Record<
+    Step['kind'],
+    Pick<SupportedEffectResultDto, 'part_subject_id' | 'label' | 'dependencies' | 'inputs'>
+  > = {
+    create_part: {
+      part_subject_id: partSubject,
+      label: 'Create one shared Part',
+      dependencies: [],
+      inputs: { name: 'RES-0144 10k resistor', category: '12', tags: '[]' },
+    },
+    create_stock: { part_subject_id: lotD, label: 'Packet D', dependencies: [], inputs: {} },
+    link_stock_barcode: {
+      part_subject_id: lotD,
+      label: 'Link the stock item to its intake barcode',
+      dependencies: [lotD],
+      inputs: { barcode: `bi1:${id(900)}:${id(901)}` },
+    },
+  }
+  const NONE: EffectFacts = { certainty: 'none' }
+
+  /**
+   * A `/4` round on a designated server, derived from its effects' journal states as the server
+   * derives it, so no test can set a field the server would not:
+   * - the journal holds one unknown effect at most and sends nothing after it
+   *   (`execution/effects/link-recovery.ts`); a stock create is sent only on a confirmed Part
+   *   (`effects-body.service.ts` `stockCreateBody`) and a link only on a confirmed line
+   *   (`state-rules.ts` `dependencyMet`);
+   * - the journal's state, stock operation and stock ids come from the effects
+   *   (`execution/authority.service.ts` `snapshot`), and the reported state from the journal and
+   *   the dispatch (`review/run-state.ts` `reportedRunState`, `dispatchWaiting`);
+   * - the Part output, each effect's PKs and verification, a link's item and `effect_certainty`
+   *   come from the same journal (`review/runs.service.ts`, `recordUsable` in `state-rules.ts`);
+   * - no effect offers a recovery while the dispatch is active, and an unknown link with no
+   *   read-back is verified, one whose read-back found no owner resent
+   *   (`review/supported-effect-result.ts`, `linkRecovery`);
+   * - a stock create never sent on a Part proven deleted is marked `target_deleted` and offers
+   *   nothing (`state-rules.ts` `withDeletedTargets`);
+   * - the result passes the `ManualRun` contract, as `runs.service.ts` validates it.
+   */
+  function fourthRound(n: number, facts: RoundFacts): ManualRunDto {
+    const effects: Step[] = [
+      ...(facts.part
+        ? [{ kind: 'create_part' as const, key: partKey, after: null, ...facts.part }]
+        : []),
+      { kind: 'create_stock', key: lotD, after: facts.part ? partKey : null, ...facts.stock },
+      { kind: 'link_stock_barcode', key: linkKey, after: lotD, ...facts.link },
+    ]
+    const byKey = new Map<string, EffectFacts>(effects.map((value) => [value.key, value]))
+    const unknown = effects.findIndex((value) => value.certainty === 'unknown')
+    for (const [index, value] of effects.entries()) {
+      const dependency = value.after ? byKey.get(value.after)! : null
+      if (unknown >= 0 && index > unknown && value.certainty !== 'none') {
+        throw new Error('the journal holds one unknown effect and sends nothing after it')
+      }
+      if (value.certainty !== 'none' && dependency && dependency.certainty !== 'confirmed') {
+        throw new Error(`${value.kind} was sent before what it depends on was confirmed`)
+      }
+      if (value.deleted && value.kind !== 'create_part') {
+        throw new Error('only a Part is proven deleted here')
+      }
+      if (value.rejected && (value.certainty !== 'unknown' || value.pk)) {
+        throw new Error('a refused create is unknown with no record attributed')
+      }
+      if ((value.verification || value.deleted) && !value.pk) {
+        throw new Error('an inspection or a deletion needs the record attributed to the effect')
+      }
+    }
+    const cancelled = facts.cancelled ?? false
+    const sent = effects.some((value) => value.certainty !== 'none')
+    const journal =
+      unknown >= 0
+        ? 'recovery_required'
+        : effects.every((value) => value.certainty === 'confirmed')
+          ? 'settled_complete'
+          : sent || cancelled
+            ? 'settled_incomplete'
+            : 'queued'
+    const revoked = cancelled && facts.dispatch === 'queued'
+    const state: ManualRunDto['state'] =
+      journal === 'settled_complete'
+        ? journal
+        : revoked
+          ? 'stopping'
+          : journal === 'recovery_required'
+            ? journal
+            : facts.dispatch === 'running'
+              ? cancelled
+                ? 'stopping'
+                : 'running'
+              : facts.dispatch === 'queued'
+                ? 'queued'
+                : journal
+    const active = facts.dispatch === 'queued' || facts.dispatch === 'running'
+
+    // A stock create never sent whose Part is proven deleted (`withDeletedTargets`); a link is left out.
+    const targetDeleted = (value: Step) =>
+      value.kind === 'create_stock' && value.certainty === 'none' && Boolean(facts.part?.deleted)
+
+    const stockPk = facts.stock.pk ?? null
+    const stockConfirmed = facts.stock.certainty === 'confirmed' && stockPk !== null
+
+    const recovery = (value: Step): SupportedEffectResultDto['recovery_action'] => {
+      if (active || targetDeleted(value)) {
+        return null
+      }
+      if (value.kind === 'link_stock_barcode' && value.certainty === 'unknown' && value.pk) {
+        return value.verification === 'missing_or_changed' ? 'resend_link' : 'verify_effect'
+      }
+      if (value.certainty !== 'none' && value.pk) {
+        return 'verify_effect'
+      }
+      // Only a link waits on its line to be offered a resume (`withUnconfirmedDependencies`); a
+      // stock create, a plan operation, has no such gate (`resumable`).
+      const dependencyMet = value.kind !== 'link_stock_barcode' || stockConfirmed
+      return value.certainty === 'none' && dependencyMet && journal !== 'recovery_required'
+        ? 'resume_effect'
+        : null
+    }
+
+    const part = facts.part
+    const round = run(n, {
+      capability: 'inventree-effects/1',
+      approved_at: '2026-12-21T09:00:00.000Z',
+      part_attachments: [],
+      attachments: [],
+      state,
+      effect_certainty: facts.stock.certainty,
+      confirmed_stock_ids: stockConfirmed ? [stockPk] : [],
+      attributed_stock_ids: stockPk ? [stockPk] : [],
+      cancellation_requested: cancelled,
+      dispatch_state: facts.dispatch,
+      ...(facts.waiting && !revoked && facts.dispatch === 'queued'
+        ? { dispatch_waiting: facts.waiting }
+        : {}),
+      operations: [
+        {
+          ...operation(lotD, facts.stock.certainty, stockPk),
+          part_label: 'RES-0144 10k resistor',
+          location_label: 'Drawer 3',
+        },
+      ],
+      part_outputs: [
+        {
+          label: 'RES-0144 10k resistor',
+          operation_key: partKey,
+          part_subject_id: partSubject,
+          spec_sha256: 'a'.repeat(64),
+          certainty: part ? part.certainty : 'confirmed',
+          remote_pks: part ? (part.pk ? [part.pk] : []) : ['77'],
+          usable: part
+            ? part.certainty === 'confirmed' &&
+              part.pk !== undefined &&
+              part.verification !== 'missing_or_changed' &&
+              part.verification !== 'unavailable' &&
+              !part.deleted
+            : true,
+          ...(part?.deleted ? { deleted: true as const } : {}),
+          verification: part?.verification ?? null,
+        },
+      ],
+      supported_effects: effects.map((value): SupportedEffectResultDto => ({
+        operation_key: value.key,
+        kind: value.kind,
+        ...PROJECTED[value.kind],
+        certainty: value.certainty,
+        remote_pks: value.pk ? [value.pk] : [],
+        verification: value.verification ?? null,
+        recovery_action: recovery(value),
+        ...(value.rejected ? { rejected: true as const } : {}),
+        ...(value.kind === 'link_stock_barcode' && stockConfirmed ? { stock_item: stockPk } : {}),
+        ...(targetDeleted(value) ? { target_deleted: true as const } : {}),
+      })),
     })
+    validate('ManualRun', round)
+    return round
+  }
+
+  /** A stock create whose reply was lost after InvenTree named the item; its link is not sent. */
+  const CHECK = { stock: { certainty: 'unknown', pk: '7104' }, link: NONE } as const
+  /** A confirmed stock create whose barcode link is unknown. */
+  const RESEND = {
+    stock: { certainty: 'confirmed', pk: '7104' },
+    link: { certainty: 'unknown', pk: '7104' },
+  } as const
+  /** A new Part's create, sent with its reply outstanding; nothing after it is sent. */
+  const PART_CREATE = { part: { certainty: 'unknown' }, stock: NONE, link: NONE } as const
+  const UNSENT = { stock: NONE, link: NONE } as const
 
   it('a waiting round says why the runner has not started it, and that nothing is sent', () => {
     setup(
-      [waiting(7, 'writer_identity_changed'), waiting(8, 'writer_identity_unreadable')],
+      [
+        fourthRound(7, { ...UNSENT, dispatch: 'queued', waiting: 'writer_identity_changed' }),
+        fourthRound(8, { ...UNSENT, dispatch: 'queued', waiting: 'writer_identity_unreadable' }),
+      ],
       [],
       WORKSHOP,
     )
@@ -289,14 +507,14 @@ describe('Added', () => {
   })
 
   it('a waiting round cancelled before the runner settles it shows it stopping, not waiting', () => {
-    // As `review/runs.service.ts` reports a queued dispatch a newer cancellation revoked.
     setup(
       [
-        {
-          ...waiting(7, undefined),
-          state: 'stopping',
-          cancellation_requested: true,
-        },
+        fourthRound(7, {
+          ...UNSENT,
+          dispatch: 'queued',
+          waiting: 'writer_identity_changed',
+          cancelled: true,
+        }),
       ],
       [],
       WORKSHOP,
@@ -305,6 +523,7 @@ describe('Added', () => {
     expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
     expect(round).not.toHaveTextContent('Waiting for the supervised runner.')
     expect(round).not.toHaveTextContent('waiting to be queued')
+    expect(round).not.toHaveTextContent('nothing is sent')
     expect(round).toHaveTextContent('Cancellation was requested.')
     expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeDisabled()
     const strip = screen.getByRole('region', { name: 'Outcome' })
@@ -313,7 +532,7 @@ describe('Added', () => {
   })
 
   it('control: a queued round the runner has not refused gives no reason', () => {
-    setup([waiting(9, undefined)], [], WORKSHOP)
+    setup([fourthRound(9, { ...UNSENT, dispatch: 'queued' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 9' })
     expect(round).toHaveTextContent('Round 9 · Queued for the supervised runner')
     expect(round).toHaveTextContent('Waiting for the supervised runner.')
@@ -321,130 +540,77 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Outcome' })).toHaveTextContent('Queued')
   })
 
-  const effect = (
-    kind: SupportedEffectResultDto['kind'],
-    operationKey: string,
-    fields: Partial<SupportedEffectResultDto>,
-  ): SupportedEffectResultDto => ({
-    operation_key: operationKey,
-    part_subject_id: partSubject,
-    kind,
-    label: kind,
-    dependencies: [],
-    inputs: {},
-    certainty: 'none',
-    remote_pks: [],
-    verification: null,
-    recovery_action: null,
-    ...fields,
-  })
-
-  const partKey = id(810)
-  const linkKey = id(811)
-
-  const stockLine = (certainty: 'none' | 'confirmed' | 'unknown', pk: string | null) => ({
-    ...operation(lotD, certainty, pk),
-    part_label: 'RES-0144 10k resistor',
-    location_label: 'Drawer 3',
-  })
-
-  const part = (certainty: 'confirmed' | 'unknown', pks: string[]) => ({
-    label: 'RES-0144 10k resistor',
-    operation_key: partKey,
-    part_subject_id: partSubject,
-    spec_sha256: 'a'.repeat(64),
-    certainty,
-    remote_pks: pks,
-    usable: certainty === 'confirmed',
-    verification: null,
-  })
-
-  /**
-   * What a `/4` run on a designated server needs checking for, as `review/runs.service.ts` reports
-   * it while a request's dispatch is queued or running. A check, a resend and an apply look alike:
-   * - an unknown effect makes the run `recovery_required`, and the journal holds one at most
-   *   (`execution/authority.service.ts` `snapshot`; `execution/effects/link-recovery.ts`);
-   * - the stock operations derive from the `create_stock` effects (`snapshot`);
-   * - a link names its confirmed line's item (`runs.service.ts` `lineItem`);
-   * - while the dispatch is active, no effect offers a recovery (`review/supported-effect-result.ts`).
-   */
-  const SNAPSHOTS = {
-    // A check of a stock create whose reply was lost after InvenTree named the item.
-    check: {
-      effect_certainty: 'unknown',
-      attributed_stock_ids: ['7104'],
-      operations: [stockLine('unknown', '7104')],
-      part_outputs: [part('confirmed', ['77'])],
-      supported_effects: [
-        effect('create_stock', lotD, {
-          part_subject_id: lotD,
-          certainty: 'unknown',
-          remote_pks: ['7104'],
-        }),
-        effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
-      ],
+  // One row per refusal in `fourthRound`, so each rule is shown to hold.
+  it.each([
+    [
+      'a second unknown effect',
+      { ...RESEND, stock: { certainty: 'unknown', pk: '7104' }, dispatch: 'finished' },
+      'one unknown',
+    ],
+    [
+      'an effect sent before what it depends on is confirmed',
+      {
+        part: NONE,
+        stock: { certainty: 'confirmed', pk: '7104' },
+        link: NONE,
+        dispatch: 'finished',
+      },
+      'depends on',
+    ],
+    [
+      'a deletion of anything but the Part',
+      {
+        stock: { certainty: 'confirmed', pk: '7104', deleted: true },
+        link: NONE,
+        dispatch: 'finished',
+      },
+      'only a Part',
+    ],
+    [
+      'a refused create that is confirmed',
+      {
+        part: { certainty: 'confirmed', pk: '77', rejected: true },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
+      'refused create',
+    ],
+    [
+      'a refused create with a record',
+      { part: { certainty: 'unknown', pk: '77', rejected: true }, ...UNSENT, dispatch: 'finished' },
+      'refused create',
+    ],
+    [
+      'an inspection with no record',
+      { part: { certainty: 'unknown', verification: 'matches' }, ...UNSENT, dispatch: 'finished' },
+      'record attributed',
+    ],
+    [
+      'a deletion with no record',
+      { part: { certainty: 'confirmed', deleted: true }, ...UNSENT, dispatch: 'finished' },
+      'record attributed',
+    ],
+  ] satisfies [string, RoundFacts, string][])(
+    'the round builder refuses %s',
+    (_, facts, reason) => {
+      expect(() => fourthRound(7, facts)).toThrow(reason)
     },
-    // A barcode resend: the stock create is confirmed and its dependent link is unknown.
-    resend: {
-      effect_certainty: 'confirmed',
-      confirmed_stock_ids: ['7104'],
-      attributed_stock_ids: ['7104'],
-      operations: [stockLine('confirmed', '7104')],
-      part_outputs: [part('confirmed', ['77'])],
-      supported_effects: [
-        effect('create_stock', lotD, {
-          part_subject_id: lotD,
-          certainty: 'confirmed',
-          remote_pks: ['7104'],
-        }),
-        effect('link_stock_barcode', linkKey, {
-          dependencies: [lotD],
-          certainty: 'unknown',
-          remote_pks: ['7104'],
-          stock_item: '7104',
-        }),
-      ],
-    },
-    // An ordinary apply whose Part create was sent and whose reply has not come back: its stock
-    // create waits on the Part, unsent, with no PK.
-    partCreate: {
-      effect_certainty: 'none',
-      operations: [stockLine('none', null)],
-      part_outputs: [part('unknown', [])],
-      supported_effects: [
-        effect('create_part', partKey, { certainty: 'unknown' }),
-        effect('create_stock', lotD, { part_subject_id: lotD, dependencies: [partKey] }),
-        effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
-      ],
-    },
-  } satisfies Record<string, Partial<ManualRunDto>>
-
-  const pending = (n: number, request: keyof typeof SNAPSHOTS, value: Partial<ManualRunDto>) =>
-    run(n, {
-      capability: 'inventree-effects/1',
-      state: 'recovery_required',
-      dispatch_state: 'queued',
-      ...SNAPSHOTS[request],
-      ...value,
-    })
+  )
 
   const UNKNOWN_WARNING = 'InvenTree may have made a change this round hasn’t confirmed'
   /** Wording that would claim the request only reads. */
   const CHECK_WORDING = /Check queued|Checking/
 
   it.each([
-    ['a queued check', pending(7, 'check', {})],
+    ['a queued check', fourthRound(7, { ...CHECK, dispatch: 'queued' })],
     [
       'a check waiting for the writer',
-      pending(7, 'check', { dispatch_waiting: 'writer_identity_changed' }),
+      fourthRound(7, { ...CHECK, dispatch: 'queued', waiting: 'writer_identity_changed' }),
     ],
-    ['a queued resend', pending(7, 'resend', {})],
-    ['a running check', pending(7, 'check', { dispatch_state: 'running' })],
-    ['an apply with a reply outstanding', pending(7, 'partCreate', { dispatch_state: 'running' })],
-    [
-      'a cancelled request',
-      pending(7, 'check', { state: 'stopping', cancellation_requested: true }),
-    ],
+    ['a queued resend', fourthRound(7, { ...RESEND, dispatch: 'queued' })],
+    ['a running check', fourthRound(7, { ...CHECK, dispatch: 'running' })],
+    ['an apply with a reply outstanding', fourthRound(7, { ...PART_CREATE, dispatch: 'running' })],
+    ['a cancelled request', fourthRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })],
   ])('the whole page never says more than is known about %s', (_, snapshot) => {
     const { container } = setup([snapshot], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Outcome' })).toBeVisible()
@@ -453,10 +619,16 @@ describe('Added', () => {
     expect(text).not.toMatch(/being checked|Checking|Check queued/i)
     // A Part create or a barcode link is unknown as often as a stock create.
     expect(text).not.toMatch('Stock may have been created')
+    // No line below explains how each result is checked, so the warning doesn't promise one.
+    expect(text).not.toMatch('says how its result is checked')
   })
 
   it('a request waiting for the writer says so, keeps its warning and can be cancelled', async () => {
-    const waiting = pending(7, 'check', { dispatch_waiting: 'writer_identity_changed' })
+    const waiting = fourthRound(7, {
+      ...CHECK,
+      dispatch: 'queued',
+      waiting: 'writer_identity_changed',
+    })
     const { command } = setup([waiting], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Request queued, waiting for the writer check')
@@ -474,10 +646,10 @@ describe('Added', () => {
   })
 
   it.each([
-    ['a check', 'check'],
-    ['a barcode resend', 'resend'],
+    ['a check', CHECK],
+    ['a barcode resend', RESEND],
   ] as const)('%s queued for the runner is a queued request and can be cancelled', (_, request) => {
-    setup([pending(7, request, {})], [], WORKSHOP)
+    setup([fourthRound(7, { ...request, dispatch: 'queued' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Request queued for the supervised runner')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -489,12 +661,12 @@ describe('Added', () => {
   })
 
   it.each([
-    ['a running check', 'check'],
-    ['an apply with a create reply outstanding', 'partCreate'],
+    ['a running check', CHECK],
+    ['an apply with a create reply outstanding', PART_CREATE],
   ] as const)(
     '%s says the runner is working on the round, and offers no cancellation',
     (_, request) => {
-      setup([pending(7, request, { dispatch_state: 'running' })], [], WORKSHOP)
+      setup([fourthRound(7, { ...request, dispatch: 'running' })], [], WORKSHOP)
       const round = screen.getByRole('region', { name: 'Round 7' })
       expect(round).toHaveTextContent('Round 7 · The runner is working on this round')
       expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -509,7 +681,7 @@ describe('Added', () => {
   )
 
   it('an apply with a Part create outstanding says the Part’s result isn’t known yet', () => {
-    setup([pending(7, 'partCreate', { dispatch_state: 'running' })], [], WORKSHOP)
+    setup([fourthRound(7, { ...PART_CREATE, dispatch: 'running' })], [], WORKSHOP)
     expect(screen.getByRole('region', { name: 'Round 7' })).toHaveTextContent(
       'Its result isn’t known yet; it is never created again.',
     )
@@ -518,115 +690,96 @@ describe('Added', () => {
 
   it('a Part the runner has not sent yet says it is not created yet', () => {
     // An apply under way before its Part create is sent: nothing is unknown.
-    setup(
-      [
-        run(7, {
-          capability: 'inventree-effects/1',
-          state: 'queued',
-          dispatch_state: 'running',
-          effect_certainty: 'none',
-          operations: [stockLine('none', null)],
-          part_outputs: [{ ...part('unknown', []), certainty: 'none' }],
-          supported_effects: [
-            effect('create_part', partKey, {}),
-            effect('create_stock', lotD, { part_subject_id: lotD, dependencies: [partKey] }),
-          ],
-        }),
-      ],
-      [],
-      WORKSHOP,
-    )
+    setup([fourthRound(7, { part: NONE, ...UNSENT, dispatch: 'running' })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).toHaveTextContent('Round 7 · Adding to InvenTree')
     expect(round).toHaveTextContent('Not created yet')
     expect(round).not.toHaveTextContent('isn’t known yet')
     expect(round).not.toHaveTextContent(UNKNOWN_WARNING)
   })
 
-  // Every Part output the server can report (`review/runs.service.ts` `partOutputs`): a usable one
-  // is confirmed as one record with no failed inspection (`execution/effects/state-rules.ts`
-  // `recordUsable`), and a verification that matches confirms an unknown create.
+  // Every Part output a `/4` round can report, each with its own line.
   const LOST = 'Its result isn’t known yet; it is never created again.'
   it.each([
     [
       'unsent, before the round is queued',
-      { certainty: 'none' },
-      { unstarted: true },
+      { part: NONE, ...UNSENT, dispatch: 'not_requested' },
       'Will be created once this round is queued',
     ],
-    ['unsent, once the round has started', { certainty: 'none' }, {}, 'Not created yet'],
-    ['unknown, never inspected', { certainty: 'unknown' }, {}, LOST],
+    [
+      'unsent, once the round has started',
+      { part: NONE, ...UNSENT, dispatch: 'running' },
+      'Not created yet',
+    ],
+    ['unknown, never inspected', { ...PART_CREATE, dispatch: 'finished' }, LOST],
     [
       'unknown, inspected missing or changed',
-      { certainty: 'unknown', remote_pks: ['77'], verification: 'missing_or_changed' },
-      {},
+      {
+        part: { certainty: 'unknown', pk: '77', verification: 'missing_or_changed' },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       LOST,
     ],
     [
       'unknown, inspection unreadable',
-      { certainty: 'unknown', remote_pks: ['77'], verification: 'unavailable' },
-      {},
+      {
+        part: { certainty: 'unknown', pk: '77', verification: 'unavailable' },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       LOST,
     ],
     [
       'confirmed, never inspected',
-      { certainty: 'confirmed', remote_pks: ['77'], usable: true },
-      {},
+      { part: { certainty: 'confirmed', pk: '77' }, ...UNSENT, dispatch: 'finished' },
       'Part 77 is ready',
     ],
     [
       'confirmed, inspected and matching',
-      { certainty: 'confirmed', remote_pks: ['77'], usable: true, verification: 'matches' },
-      {},
+      {
+        part: { certainty: 'confirmed', pk: '77', verification: 'matches' },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       'Part 77 is ready',
     ],
     [
       'confirmed, inspected missing or changed',
-      { certainty: 'confirmed', remote_pks: ['77'], verification: 'missing_or_changed' },
-      {},
+      {
+        part: { certainty: 'confirmed', pk: '77', verification: 'missing_or_changed' },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       'Part 77 was created, but its latest inspection found it missing or changed. It is never created again.',
     ],
     [
       'confirmed, inspection unreadable',
-      { certainty: 'confirmed', remote_pks: ['77'], verification: 'unavailable' },
-      {},
+      {
+        part: { certainty: 'confirmed', pk: '77', verification: 'unavailable' },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       'Part 77 was created, but its latest inspection couldn’t read it. It is never created again.',
     ],
     [
       'deleted in InvenTree',
-      { certainty: 'confirmed', remote_pks: ['77'], deleted: true },
-      {},
+      {
+        part: { certainty: 'confirmed', pk: '77', deleted: true },
+        ...UNSENT,
+        dispatch: 'finished',
+      },
       'Part 77 was deleted in InvenTree. It is never created again.',
     ],
     [
       'refused by InvenTree',
-      { certainty: 'unknown' },
-      { refused: true },
+      { part: { certainty: 'unknown', rejected: true }, ...UNSENT, dispatch: 'finished' },
       'InvenTree refused this Part, so it was not created.',
     ],
-  ] satisfies [string, Partial<PartOutputDto>, { unstarted?: true; refused?: true }, string][])(
+  ] satisfies [string, RoundFacts, string][])(
     'a Part output %s says exactly what is known',
-    (_, output, round, line) => {
-      const unstarted = 'unstarted' in round
-      setup(
-        [
-          run(7, {
-            capability: 'inventree-effects/1',
-            state: unstarted ? 'queued' : 'settled_incomplete',
-            dispatch_state: unstarted ? 'not_requested' : 'finished',
-            effect_certainty: 'none',
-            operations: [stockLine('none', null)],
-            part_outputs: [{ ...part('unknown', []), usable: false, ...output }],
-            supported_effects: [
-              effect('create_part', partKey, {
-                certainty: output.certainty,
-                ...('refused' in round ? { rejected: true } : {}),
-              }),
-            ],
-          }),
-        ],
-        [],
-        WORKSHOP,
-      )
+    (_, facts, line) => {
+      setup([fourthRound(7, facts)], [], WORKSHOP)
       const paragraphs = within(screen.getByRole('region', { name: 'Round 7' })).getAllByText(
         (_, element) => element?.tagName === 'P' && element.textContent === line,
       )
@@ -634,9 +787,26 @@ describe('Added', () => {
     },
   )
 
+  it('a Part deleted before its stock is created offers no resume for that stock', () => {
+    setup(
+      [
+        fourthRound(7, {
+          part: { certainty: 'confirmed', pk: '77', deleted: true },
+          ...UNSENT,
+          dispatch: 'finished',
+        }),
+      ],
+      [],
+      WORKSHOP,
+    )
+    const round = screen.getByRole('region', { name: 'Round 7' })
+    expect(round).toHaveTextContent('Not added: its Part was deleted in InvenTree.')
+    expect(within(round).queryByRole('button', { name: /resume/i })).toBeNull()
+  })
+
   it('a cancelled request shows it stopping and keeps its warning', () => {
     // A queued request a newer cancellation revoked, which the server reports as stopping.
-    setup([pending(7, 'check', { state: 'stopping', cancellation_requested: true })], [], WORKSHOP)
+    setup([fourthRound(7, { ...CHECK, dispatch: 'queued', cancelled: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Cancelling; nothing more is sent')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -646,26 +816,7 @@ describe('Added', () => {
   })
 
   it('control: a check settled after its cancellation is offered again, and nothing is cancellable', () => {
-    setup(
-      [
-        pending(7, 'check', {
-          dispatch_state: 'finished',
-          cancellation_requested: true,
-          supported_effects: [
-            effect('create_stock', lotD, {
-              part_subject_id: lotD,
-              label: 'Create stock',
-              certainty: 'unknown',
-              remote_pks: ['7104'],
-              recovery_action: 'verify_effect',
-            }),
-            effect('link_stock_barcode', linkKey, { dependencies: [lotD] }),
-          ],
-        }),
-      ],
-      [],
-      WORKSHOP,
-    )
+    setup([fourthRound(7, { ...CHECK, dispatch: 'finished', cancelled: true })], [], WORKSHOP)
     const round = screen.getByRole('region', { name: 'Round 7' })
     expect(round).toHaveTextContent('Round 7 · Needs checking')
     expect(round).toHaveTextContent(UNKNOWN_WARNING)
@@ -681,8 +832,8 @@ describe('Added', () => {
   it('control: a round being added says it is adding, ahead of a queued request', () => {
     setup(
       [
-        run(6, { state: 'running', dispatch_state: 'running', effect_certainty: 'none' }),
-        pending(7, 'check', {}),
+        fourthRound(6, { ...UNSENT, dispatch: 'running' }),
+        fourthRound(7, { ...CHECK, dispatch: 'queued' }),
       ],
       [],
       WORKSHOP,

@@ -12,7 +12,7 @@ import { decimalText, matchReader, type MatchUnavailableReason } from '#/invento
 
 useSystemClock()
 
-describe('inventory-match-reads', () => {
+describe('match-reads', () => {
   const CONTEXT = '7d2e5b3f-0c4a-4f6e-9b8c-1d2e3f4a5b6c'
   const BINDING = { targetId: 'target-match', contextId: 'context-match' }
   const ORIGIN = 'http://127.0.0.1:9'

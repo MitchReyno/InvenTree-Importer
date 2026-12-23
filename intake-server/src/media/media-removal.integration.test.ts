@@ -311,7 +311,15 @@ describe('media-removal', () => {
         [409, 'media_evidence_not_removed'],
       )
 
-      // The tray is Packet C's only evidence: removing it raises the existing warning.
+      // The tray is Packet C's only evidence and its attachment: removing it raises the existing
+      // warning, since the cleared attachment supports nothing.
+      await media.applied({
+        kind: 'select_attachment',
+        subject_id: lotC.id,
+        mode: 'selected',
+        version_id: tray.version,
+        destination: 'lot_attachment',
+      })
       await media.applied({ kind: 'remove', evidence_ids: [tray.evidence, label.evidence] })
       assert.ok(
         (await operatorIssues(fixture, batchId, lotC.id)).includes('no_supporting_evidence'),

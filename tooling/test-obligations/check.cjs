@@ -400,7 +400,7 @@ function parseArguments(argv) {
 const plural = (count, noun, many = `${noun}s`) => `${count} ${count === 1 ? noun : many}`
 
 function countsLine(result) {
-  return `${plural(result.logicFiles, 'logic file')}, ${result.logicFiles - result.withoutUnitTest} with a unit test, ${plural(result.listed, 'gap entry', 'gap entries')}`
+  return `${plural(result.logicFiles, 'file')} that ${result.logicFiles === 1 ? 'needs' : 'need'} a unit test, ${result.logicFiles - result.withoutUnitTest} with one, ${plural(result.listed, 'gap entry', 'gap entries')}`
 }
 
 function renderSummary(result) {

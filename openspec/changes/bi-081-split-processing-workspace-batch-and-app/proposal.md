@@ -40,7 +40,7 @@ In scope:
 
 - Extract from each file the parts the design names, each into its own file with a colocated unit or unit-dom test.
 - Name the update-required rule once in App. The render-time comparisons call one plain predicate while hook dependencies keep `writesBlocked`; the live reads use one write-gate method.
-- Update `frontend/ARCHITECTURE.md` and `frontend/src/lifecycle/README.md` where they name moved code, and `docs/tech-debt.md`.
+- Update `frontend/ARCHITECTURE.md` and `frontend/src/lifecycle/README.md` where they name moved code. The change clears [#1193](https://github.com/MitchReyno/InvenTree-Importer/issues/1193).
 
 Non-goals:
 

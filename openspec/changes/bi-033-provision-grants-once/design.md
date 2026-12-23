@@ -15,7 +15,7 @@ Evidence used throughout:
 
 - Every role keeps exactly today's privileges until a separate change decides otherwise ([proposal: non-goals](proposal.md#scope-and-non-goals)).
 - One function provisions every runtime login; development setup, the two development scripts, deployment provisioning, the Apply upgrade step and the test fixtures call it ([spec: one matrix](specs/runtime-access-provisioning/spec.md)).
-- A rerun is safe. Provisioning only adds. `check` reports privileges the matrix does not allow, and removing them is out of scope: the operator removes them by hand after reading `check` (a follow-up in the [register](../../../docs/tech-debt.md)).
+- A rerun is safe. Provisioning only adds. `check` reports privileges the matrix does not allow, and removing them is out of scope: the operator removes them by hand after reading `check` (a follow-up, [#1182](https://github.com/MitchReyno/InvenTree-Importer/issues/1182)).
 - Deployment `check` reads only, and an invalid manifest changes nothing.
 - Web startup and workers never provision (`openspec/specs/operations-backup-restore/spec.md`, "Operations explicit migration step").
 - The Apply upgrade's confirmation that the earlier writer has exited keeps its meaning (`execution/ARCHITECTURE.md`, "Switch"; `execution/cutover-bind.service.ts:59`).
@@ -556,12 +556,12 @@ Known issues left open, out of the review bar (see `notes.md`):
 
 - [#432](https://github.com/MitchReyno/InvenTree-Importer/issues/432): hand-managed logins get only the writer checks, as today they get none.
 
-Decided by the coordinator: provisioning is additive everywhere. Automated revocation is out of scope; it is a follow-up in the register.
+Decided by the coordinator: provisioning is additive everywhere. Automated revocation is out of scope; it is a follow-up, [#1182](https://github.com/MitchReyno/InvenTree-Importer/issues/1182).
 
 Decisions for the user:
 
 1. **Deployment logins.** Should `provision` keep granting operator-created logins named in a manifest (recommended), or also create them and take their passwords as secrets?
-2. **Broader grants found.** Keep the API's whole-row `outbox` UPDATE and its lineage and attempt-lot UPDATEs unchanged here and record them in the register (recommended), or narrow them in this change?
+2. **Broader grants found.** Keep the API's whole-row `outbox` UPDATE and its lineage and attempt-lot UPDATEs unchanged here and record them as known issues (recommended), or narrow them in this change?
 3. **`executor_deployment_origin_target()` and `PUBLIC`.** Revoke its `PUBLIC` EXECUTE in a small new migration outside this change (recommended), or leave it? The matrix records today's state either way.
 4. **`PUBLIC` CONNECT and TEMP** on intake databases. Leave as is (recommended for this change), or revoke them and grant CONNECT per login?
 5. **Role settings scope.** `ALTER ROLE ... IN DATABASE` (recommended) rather than BI-029's role-wide `ALTER ROLE ... SET`. BI-029's runtime check works with either.

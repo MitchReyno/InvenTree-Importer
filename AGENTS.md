@@ -50,7 +50,7 @@ Keep Claude agents and `.codex/agents/` TOML counterparts synchronised, adapting
 
 ## Known issues
 
-Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandled case in merged behaviour. Search open and closed issues first. File once with `known-issue`, type, Priority field and Effort when clear. Link related issues and use sub-issues where applicable.
+Follow [known issues](docs/KNOWN_ISSUES.md) for every deferred defect or unhandled case in merged behaviour, and [technical debt](docs/tech-debt.md) for debt you find and leave. Search open and closed issues first. File once with `known-issue`, type, Priority field and Effort when clear. Link related issues and use sub-issues where applicable.
 List in PR and change notes, add a site-specific `TODO(#n)` where applicable and check coverage before archive. Set In progress when starting a fix, Backlog if stopped. Only the fix removes TODOs and says `Fixes #n`. Otherwise use `Related: #n` or `Planned fix for #n`.
 
 Fix unmerged findings before merge and record on PR and in change notes. For disproportionate unbuilt work, document the limit, reason and follow-up owner in design risks, PR and owning plan. Delivery fixes it or files the issue. Link outstanding owners at archive.

@@ -190,7 +190,8 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - \#1152 limits, deferred because fixing them is out of proportion to this change:
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
-  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs.
+  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs. Since the \#1172 fix the runner also claims a barcode link's `resend_link` and `settle_without_link`, so a cancel just after either claim reaches it too: the link stays unknown and its source held.
+  - \#1211 (Low, filed by the coordinator; `TODO(#1211)` at `STATES.running` in `RoundOutcome.tsx`): an inspection of an unfinished round is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now" though it only reads. It predates this change (review round 5).
   - \#1173 (Low, filed by the coordinator; `TODO(#1173)` at the cancel's early return in `run-commands.service.ts`): a waiting inspection of a completed run can't be cancelled, since the run reports `settled_complete` and a cancel returns early. It predates this change (review round 3).
   - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
   - Stopping the runner while a dispatch waits takes its whole 30 s drain. A claimed apply is then waited for without a limit, since its child must be reaped first (review round 1).
@@ -1019,7 +1020,7 @@ The pass found one thing: round 3's entry said the owner chose GPT-6.3 Astra in 
   - `src/review/manual-runner.functional.test.ts` was not run.
   - `src/review/runner/runner.service.functional.test.ts` and `src/review/runner/dispatch-wait.dbos.functional.test.ts` ran on the merge `a27806f7` (6/6 and 4/4), before the rule arrived. Neither ran on `8b0a6ac2`.
 
-### Review round 4 (#1152 fix, reviewed `8b0a6ac2`), 2026-12-23T15:45+11:00
+### Review round 4 (#1152 fix, reviewed `8b0a6ac2`), 2026-12-23T15:42+11:00
 
 Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings, all in Changes › Added and its tests. This is the second round to find untrue wording, so the class is now fixed by one rule rather than case by case.
 
@@ -1089,7 +1090,7 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 **7. An unsent Part (fixed).** `partStatus` fell back to "Its result isn’t known yet" for every Part output that isn't refused, deleted, usable or still waiting for an unstarted round. These outputs reach that fallback:
 - `unknown`, in any state. The fallback is true here.
 - `none` once the round has started. This covers a queued or running dispatch before the Part create is sent, `stopping`, and `settled_incomplete`. Nothing is unknown, so it now says "Not created yet", with a test of a running apply before its Part is sent.
-- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). This contradicted the page's own effect row, "Created new Part #77", so it is fixed too. It now says "Part 77 was created, but its latest inspection found it missing or changed." or "… couldn’t read it.", each followed by "It is never created again."
+- `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). Its effect row says "Historical effect confirmed" (`EffectOutcome.tsx`, which names a record only for a new location or supplier), while the Part line said its result wasn't known, so the page contradicted itself. It is fixed too. It now says "Part 77 was created, but its latest inspection found it missing or changed." or "… couldn’t read it.", each followed by "It is never created again."
 
 `partStatus` now branches on certainty, so "isn’t known yet" is reached only by `unknown`. The unstarted branch no longer also needs no PK and no verification, since an unsent Part has neither. A test table covers every Part output the server can report, with the exact line for each:
 - `none`, before and after the round starts;
@@ -1099,6 +1100,108 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 - refused.
 
 Two rows failed first: the two `confirmed` rows whose inspection failed.
+
+### Review round 5 (#1152 fix, reviewed `8b0a6ac2..415bf3cd`), 2026-12-23T16:30+11:00
+
+Codex, on GPT-6.3 Astra, closed the count and the effect helper findings and left three blocking findings and one non-blocking.
+
+**1. Impossible fixtures, for the second time (fixed by changing how they are built).** The Part tests set fields the server would not set together:
+- a running apply reported `queued`;
+- unknown and refused Part creates reported `settled_incomplete`;
+- Part PKs and verifications were missing from their effects;
+- a stock operation had no stock create or link effect.
+
+`SNAPSHOTS`, `pending`, `waiting` and the Part table's hand-set fields are replaced by one builder, `fourthRound`, in `Added.test.tsx`. It takes the effects' journal states (a new Part's create or a reused Part, the stock create and the `/4` link), the dispatch state, the cancellation and any wait reason. It derives the rest as the server does, citing each source:
+- the journal state (`execution/authority.service.ts` `snapshot`) and the reported state (`review/run-state.ts` `reportedRunState`, `dispatchWaiting`);
+- `effect_certainty`, the stock operation and the stock ids;
+- the Part output, with its PK and verification taken from the same effect (`recordUsable`);
+- the link's item;
+- the recovery actions: none while the dispatch is active, a verification for one attributed record, a resend for a link whose read-back found no owner, and a resume only off a run that needs checking.
+
+The builder throws on a second unknown effect, on an effect sent after an unknown one or before its dependency was confirmed, on a refused create that is not unknown or has a record, and on an inspection or deletion with no record. At `6eb7f31a` a test checked three of these refusals (round 6 tests them all). No test overrides a derived field.
+
+Every `ManualRunDto` fixture this branch added to `Added.test.tsx` now uses the builder: the waiting rounds, the requests, the Part lines, the settled check and the round being added. Fixtures already on `main` are left alone, since none shares a helper this changes: `confirmed`, `uncertain`, `lostFourth` and the refusal, deletion and attention rounds.
+
+Run on derived states, the headings change in one place only. An apply under way before its Part is sent now reports `running` and says "Adding to InvenTree"; that test asserts it. No other line changed. On reading every active snapshot's page, no line was untrue, so no wording changed for this finding. One wording is left for the coordinator to decide. While a resend is queued, the unknown link's effect row says "Effect is unknown; no create retry is allowed". That is true, since a link is not a create, but it doesn't mention the queued resend.
+
+**2. The warning promised more than the page gives (fixed).** "Each line below says how its result is checked" didn't hold: a matched stock line and an unknown Part line say only that the result isn't known. Under earlier plans, "each record is checked by its import reference first" held only for stock creates (`IMPORT_REFERENCE_PLANS`): a Part, parameter or attachment create is not found by import reference. Both clauses are dropped, and the warning now ends at "Nothing is created again." The whole-page test asserts that no active snapshot promises how results are checked, and all six snapshots failed on `415bf3cd`. `Added.test.tsx` expects the new ending. No spec or design text quoted the old clause (`git grep "says how its result is checked\|checked by its import reference first"`: only `RoundOutcome.tsx:80`–`81` and `Added.test.tsx:234`, both changed).
+
+**3. A wrong quote in these notes (fixed).** Round 4 item 7 said the Part's effect row reads "Created new Part #77". It reads "Historical effect confirmed": `EffectOutcome.tsx` names a record only for a new location or supplier. The quote came from the coordinator's brief. Item 7 now quotes the real row and gives the contradiction in its terms.
+
+**4. An inspection of an unfinished round shows as adding (filed as #1211, Low; not fixed).** An apply that confirms its Part and stops before its stock create is `settled_incomplete`. When the operator inspects that Part, the running dispatch is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now". It predates this change. `TODO(#1211)` sits at `STATES.running` in `RoundOutcome.tsx`, the one entry both labels read from that state, and the issue is in the design's Risks and the open items.
+
+**Impact check:**
+- The builder replaces fixtures only. The warning is the only page text that changed, and only its last clause.
+- `checksByImportReference` is still read by the stock line, which does name the import reference.
+- The notes' round 4 timestamp is corrected to its commit time (15:42).
+
+### Review round 6 (#1152 fix, reviewed `415bf3cd..6eb7f31a`), 2026-12-23T16:50+11:00
+
+Codex, on GPT-6.3 Astra, found no product problem and three blocking findings, all in the test builder and these notes. All three are fixed in tests and notes only.
+
+**1. A Part deleted before its stock is created (fixed).** `withDeletedTargets` (`state-rules.ts`) marks a stock create that was never sent, and whose Part is proven deleted, as `target_deleted`. `supportedEffectResultState` then offers nothing. The builder offered a resume instead. It now sets `target_deleted` and no recovery on that stock create. A new test asserts that the round offers no resume and says "Not added: its Part was deleted in InvenTree." That test failed with the earlier builder.
+
+**2. Labels, dependencies and inputs (fixed).** The builder now projects each effect as `runs.service.ts` `supportedEffects` does. The Part and the link come from the plan's effects, with labels from `effects-preview.ts` ("Create one shared Part", "Link the stock item to its intake barcode"). Their inputs and dependencies come from `partEffects` (`effects-plan.ts`) and `fourthEffects` (`fourth-effects-scope.ts`):
+- Part: `name`, `category`, `tags`, and no dependencies.
+- Link: `barcode` in the `bi1:` form, depending on the stock line.
+
+The stock create is a plan operation, not a plan effect. It takes its lot's label ("Packet D"), with no dependencies or inputs. The builder's own ordering rule (`after`) is now kept apart from the DTO's `dependencies`.
+
+**3. Refusals (fixed).** A table now tests every refusal the builder has:
+- a second unknown effect;
+- an effect sent before what it depends on is confirmed;
+- a deletion of anything but the Part;
+- a refused create that is confirmed;
+- a refused create with a record;
+- an inspection with no record;
+- a deletion with no record.
+
+Round 5's claim is narrowed to the three refusals tested at `6eb7f31a`.
+
+**Field-by-field check of `fourthRound` against the server.** "Fixed" marks a field that differed and now matches.
+
+The run (`review/runs.service.ts` result):
+- `run_id`, `batch_id`, `approval_id`, `preparation_id`, `round_number`, `revision`, `cursor`: from the run's row and stream, so they are not derived from the journal. The `run` helper sets valid values.
+- `approved_at`: from the row. Fixed: it was absent.
+- `capability`: the preview's capability, `inventree-effects/1`.
+- `state`: the journal state (`authority.service.ts` `snapshot`) put through `reportedRunState`, with `revoked` as a cancellation while queued.
+- `effect_certainty`: over the stock operations and attachments. With no attachments it is the stock create's certainty.
+- `confirmed_stock_ids` and `attributed_stock_ids`: from the stock create's certainty and PKs (`snapshot`).
+- `cancellation_requested`: the journal's cancellation.
+- `dispatch_state`, and `dispatch_waiting`, which is set only while the dispatch is queued and not revoked (`dispatchWaiting`).
+- `operations`: one per stock create (`snapshot`), with the lot's label, quantity, Part label and location label from the preview. `recovery_allowed` is false for an effects plan.
+- `part_attachments`: the preview's, none here. Fixed: it was absent.
+- `attachments`: present for every plan but `bench-stock-plan/1`, and none here. Fixed: it was absent.
+- `part_outputs`: one per plan Part, as follows.
+  - `label`, `operation_key`, `part_subject_id` and `spec_sha256` come from the binding.
+  - `certainty` and `remote_pks` come from the Part create, or are confirmed with the prior PK when the Part is reused.
+  - `usable` comes from `recordUsable`, or is true for a reused Part.
+  - `deleted` comes from the record's deletion.
+  - `verification` comes from the Part create.
+
+Each supported effect (`supportedEffects`):
+- `operation_key`: the state's key. The builder uses fixed ids where the server uses `logicalEffectKey` and `linkEffectKey`. The page reads them only as keys, and the contract accepts any id.
+- `part_subject_id`, `label`, `dependencies` and `inputs`: as in finding 2. Fixed.
+- `kind`, `certainty`, `remote_pks`, `verification` and `rejected`: from the same state.
+- `stock_item`: on the link, once its line has created one item (`lineItem`).
+- `target_deleted`: as in finding 1. Fixed.
+- `recovery_action`, following `supportedEffectResultState`:
+  - nothing while the dispatch is active, or on a deleted target;
+  - an unknown link with one PK gets a verification, or a resend once its read-back found no owner (`linkRecovery`);
+  - any other effect sent with one PK gets a verification;
+  - an unsent effect gets a resume when the run doesn't need checking. Only a link waits on its line for that (`withUnconfirmedDependencies`); a stock create has no such gate. Fixed: the builder used to gate the stock create's resume on its Part.
+- Not modelled, since none arises in these rounds:
+  - `conflict` and `key_owner`, which need a recorded conflict;
+  - `manual_inspection`, which applies only to stage kinds and stock attachments;
+  - `attribution_unreadable`.
+
+Every round the builder returns now passes the `ManualRun` contract (`validate`), as `runs.service.ts` validates its own.
+
+**Seen on the corrected fixtures, product code unchanged:**
+- **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator.
+- **Inspect offered on a deleted Part.** A deleted Part's own create still offers "Inspect known original effect", since `supportedEffectResultState` offers a verification for any create sent with one PK.
+
+No line on the page changed.
 
 ### Pre-review pass (#632 fix, head `90bd1f8b`), 2026-12-23
 
