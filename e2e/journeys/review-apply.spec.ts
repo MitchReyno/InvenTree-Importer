@@ -19,7 +19,7 @@ test('a lot waits for its flagged problem, then is approved and added to the inv
   await page.goto(`/#${batch}/changes`)
   const held = page.getByRole('region', { name: 'Packet A' })
   await expect(held).toContainText(
-    'Resolve the problem the agent flagged on this lot before approving it.',
+    'Resolve every problem agents flagged on this lot before approving it.',
   )
   await expect(page.getByRole('button', { name: /need you$/ })).toBeVisible()
   await held.getByRole('link', { name: 'Resolve' }).click()

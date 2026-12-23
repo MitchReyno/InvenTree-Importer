@@ -50,6 +50,29 @@ describe('AgentQuestion', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 
+  it.each([
+    ['the read fails', async (fail: () => void) => fail()],
+    ['the operator has started on something else', () => userEvent.keyboard('{Tab}')],
+  ])('gives up a link’s focus once %s', async (_when, happen) => {
+    const onFocused = vi.fn()
+
+    const at = (waitReason: string) => (
+      <AgentQuestion
+        batchId="batch"
+        question={null}
+        waitReason={waitReason}
+        focus
+        onFocused={onFocused}
+      />
+    )
+
+    const view = render(at('Updating…'))
+    expect(onFocused).not.toHaveBeenCalled()
+    await happen(() => view.rerender(at('Status unavailable')))
+    expect(onFocused).toHaveBeenCalledOnce()
+    expect(document.body).toHaveFocus()
+  })
+
   it('waits for the read before giving up on a question a link asked for', () => {
     const onFocused = vi.fn()
 

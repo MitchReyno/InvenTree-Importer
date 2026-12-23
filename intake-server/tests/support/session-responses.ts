@@ -6,6 +6,8 @@ import { assert } from 'vitest'
 import { fc } from '@invimport/test-kit/sequence'
 import type { ProcessingQuestionDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import type { Batch } from './field-figures.ts'
+import { transaction } from '#/db/database.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
 import { problem, resolve, sessionIssues, shownFlags, suggestion } from './lot-flags.ts'
 import { result, snapshotOf, tools } from './stage-outputs.ts'
 import { running } from './stage-sessions.ts'
@@ -51,13 +53,21 @@ interface ModelFlag {
   state: 'open' | 'withdrawn' | 'resolved'
 }
 
+/** A question asked: whether any ask it answered to marked it as blocking, and who asked it. */
+interface ModelQuestion {
+  lotId: string
+  blocks: boolean
+  jobId: string
+  attemptId: string
+  open: boolean
+}
+
 /** Runs responses on the batch's labelled lots, the lead's as `lead`, and checks what blocks each. */
 export function sessionResponses(batch: Batch, labels: readonly string[], lead: string) {
   const { fixture, batchId } = batch
   const session = tools(batch)
   const flags = new Map<string, ModelFlag>()
-  /** Each question asked: its lot, and whether any ask it answered to marked it as blocking. */
-  const questions = new Map<string, { lotId: string; blocks: boolean }>()
+  const questions = new Map<string, ModelQuestion>()
   let asks = 0
 
   const lots = async () => {
@@ -68,12 +78,34 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
   /** The session to respond as, or undefined while the lot has no Images session to run. */
   const responder = async (who: 'lead' | 'images', lotId: string) => {
     if (who === 'lead') {
-      return { token: lead, lineage: batch.leadJob }
+      return { token: lead, lineage: batch.leadJob, attemptId: batch.leadAttempt }
     }
     const images = (await batch.successors(lotId)).find((row) => row.stage === 'images')
     return images && ['queued', 'running'].includes(images.attempt_state)
-      ? { token: await running(fixture, images.attempt_id), lineage: images.job_id }
+      ? {
+          token: await running(fixture, images.attempt_id),
+          lineage: images.job_id,
+          attemptId: images.attempt_id,
+        }
       : undefined
+  }
+
+  /**
+   * Closes each question whose attempt no longer holds its job: only the one that asked can take
+   * the answer. It reads who holds the job, not the questions, so it doesn't copy what it checks.
+   */
+  const closeReplaced = async () => {
+    const held = await fixture.db.pool.query<{ job: string; attempt: string }>(
+      `SELECT j.id AS job, a.id AS attempt FROM processing_job j
+       JOIN processing_attempt a ON a.id=j.current_attempt_id AND a.state<>'superseded'
+       WHERE j.batch_id=$1 AND NOT EXISTS (SELECT 1 FROM processing_attempt_lot l
+         WHERE l.job_id=j.id AND l.attempt_id=j.current_attempt_id AND l.state<>'active')`,
+      [batchId],
+    )
+    const holder = new Map(held.rows.map((row) => [row.job, row.attempt]))
+    for (const question of questions.values()) {
+      question.open &&= holder.get(question.jobId) === question.attemptId
+    }
   }
 
   /** The questions the operator can answer now, as Processing shows them. */
@@ -149,9 +181,13 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
     )
     assert.ok(asked.ok && asked.id, JSON.stringify(asked))
     const matched = asked.existing_question?.question.state
-    if (matched !== 'answered') {
-      const blocks = step.blocks || (questions.get(asked.id)?.blocks ?? false)
-      questions.set(asked.id, { lotId, blocks })
+    const kept = questions.get(asked.id)
+    if (kept) {
+      assert.strictEqual(matched, kept.open ? 'open' : 'answered', 'a closed question was matched')
+      kept.blocks ||= kept.open && step.blocks
+    } else if (!matched) {
+      const { lineage: jobId, attemptId } = as
+      questions.set(asked.id, { lotId, blocks: step.blocks, jobId, attemptId, open: true })
     }
     return matched ? `matched ${matched}` : 'asked'
   }
@@ -172,6 +208,7 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
       steps: [{ step_id: 'which', value: { kind: 'text', text: 'The first.' } }],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    questions.get(question.id)!.open = false
     return 'answered'
   }
 
@@ -193,18 +230,32 @@ export function sessionResponses(batch: Batch, labels: readonly string[], lead: 
       }
     },
 
+    /** Ends a run: the lead asks, then is replaced, which few runs reach by chance. */
+    async replaceLead() {
+      const lotId = (await lots())[0].id
+      await ask({ kind: 'ask', by: 'lead', lot: 0, blocks: true, fresh: true }, lotId)
+      await this.check()
+      assert.include(await sessionIssues(batch, lotId), 'question_unanswered')
+      await transaction(fixture.db.pool, (client) => supersedeJobAttempts(client, batch.leadJob))
+      await this.check()
+    },
+
     /** A lot is blocked by exactly its open problems and its marked questions still answerable. */
     async check() {
-      const open = await answerable()
+      await closeReplaced()
+      const open = [...questions].filter(([, question]) => question.open)
+      assert.sameMembers(
+        (await answerable()).map((item) => item.id).filter((id) => questions.has(id)),
+        open.map(([id]) => id),
+        'Processing shows other questions as open',
+      )
       const live = [...flags].filter(([, flag]) => flag.state === 'open')
       assert.sameMembers(
         (await shownFlags(batch)).map((flag) => flag.id),
         live.map(([id]) => id),
       )
       for (const { id: lotId } of await lots()) {
-        const asked = open
-          .map((question) => questions.get(question.id))
-          .some((question) => question?.lotId === lotId && question.blocks)
+        const asked = open.some(([, question]) => question.lotId === lotId && question.blocks)
         const flagged = live.some(([, flag]) => flag.lotId === lotId && flag.blocks)
         assert.deepEqual(await sessionIssues(batch, lotId), [
           ...(flagged ? ['agent_problem_open'] : []),

@@ -1,11 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import styled from 'styled-components'
 import { questionView } from '@invimport/contracts'
 import { Button, Link, Small } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 import type { OpenQuestion } from '#/operator/review-model'
+import { useLinkFocus } from '#/operator/useLinkFocus'
 import { STEP_LABELS } from '#/records/model'
 import { space } from '#/theme/generated/tokens'
+import { clearOfFooter } from './line-strip'
 import { QuestionLine } from './QuestionLine'
 
 type Props = {
@@ -14,6 +16,8 @@ type Props = {
   question: OpenQuestion | null
   /** Why answering waits, such as the question coming from a read still landing. */
   waitReason?: string
+  /** An answer to another of the lot's questions is open. */
+  answeringAnother?: boolean
   /** Opens the answer in place; absent while it is open, or where it can't be answered. */
   onAnswer?: () => void
   /** Takes the operator to the question, once; `onFocused` is told when that is done. */
@@ -26,27 +30,24 @@ export function AgentQuestion({
   batchId,
   question,
   waitReason,
+  answeringAnother = false,
   onAnswer,
   focus = false,
   onFocused,
 }: Props) {
   const block = useRef<HTMLDivElement>(null)
-  const found = question !== null
-  const read = waitReason === undefined
-  useEffect(() => {
-    if (!focus || (!found && !read)) {
-      return
-    }
-    // Focus scrolls it into view; a question answered meanwhile has nowhere to go.
-    if (found) {
-      block.current?.focus()
-    }
-    onFocused?.()
-  }, [focus, found, read, onFocused])
+  useLinkFocus(block, {
+    active: focus,
+    found: question !== null,
+    known: waitReason !== 'Updating…',
+    onSpent: onFocused,
+  })
 
   if (!question) {
     return null
   }
+
+  const agent = STEP_LABELS[question.step] ?? question.step
 
   return (
     <Block ref={block} tabIndex={-1}>
@@ -59,8 +60,9 @@ export function AgentQuestion({
             open
           />
           <Small>
-            This lot can’t be approved until you answer the{' '}
-            {STEP_LABELS[question.step] ?? question.step} agent’s question.
+            {answeringAnother
+              ? `Another question, from the ${agent} agent, holds this lot’s approval. Send or discard your answer below first.`
+              : `This lot can’t be approved until you answer the ${agent} agent’s question.`}
           </Small>
         </>
       ) : (
@@ -91,6 +93,7 @@ const Block = styled.div`
   gap: ${space[3]};
   min-width: 0;
   margin: ${space[4]} 0;
+  ${clearOfFooter}
 `
 
 const Actions = styled.div`

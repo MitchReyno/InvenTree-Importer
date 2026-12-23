@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import {
   FLAG_TEXT_MAX_CHARACTERS,
@@ -27,9 +27,14 @@ type Props = {
   readyNow: () => boolean
   send: (input: FlagResolutionDto, key: string) => Promise<unknown>
   onSettled: () => void
-  /** The server refused it, so what is shown may be out of date. */
-  onRefused: () => void
-  onDirtyChange: (dirty: boolean) => void
+  /** The server refused it, saying why, so what is shown may be out of date. */
+  onRefused: (message: string) => void
+  /** What was typed or not confirmed was dropped. */
+  onDiscarded: () => void
+  /** Must be stable: a new one is told the current state again. */
+  onDirtyChange: (flag: LotFlagDto, dirty: boolean) => void
+  /** The line is going away with focus inside it. */
+  onGoneWithFocus: () => void
 }
 
 /** One problem or suggestion an agent flagged on a lot, with how to settle it. */
@@ -43,35 +48,57 @@ export function FlagLine({
   send,
   onSettled,
   onRefused,
+  onDiscarded,
   onDirtyChange,
+  onGoneWithFocus,
 }: Props) {
   const [answering, setAnswering] = useState(false)
   const [reason, setReason] = useState('')
   const command = useRetainedCommand(send)
   const returning = useRef(false)
+  const row = useRef<HTMLDivElement>(null)
   const textId = useId()
   const problem = flag.kind === 'problem'
   const unsent = reason !== '' || command.pending
-  useReportDirty(unsent, onDirtyChange)
+  const reportDirty = useCallback(
+    (dirty: boolean) => onDirtyChange(flag, dirty),
+    [flag, onDirtyChange],
+  )
+  useReportDirty(unsent, reportDirty)
+
+  // Runs as the line leaves, while it is still in the page, so focus has somewhere to go.
+  useLayoutEffect(
+    () => () => {
+      if (row.current?.contains(document.activeElement)) {
+        onGoneWithFocus()
+      }
+    },
+    [onGoneWithFocus],
+  )
 
   function type(value: string) {
     setReason(value)
-    onDirtyChange(value !== '')
+    reportDirty(value !== '')
   }
 
   function clear() {
     command.discard()
     setReason('')
     setAnswering(false)
-    onDirtyChange(false)
+    reportDirty(false)
+  }
+
+  function discard() {
+    clear()
+    onDiscarded()
   }
 
   function cancel() {
     returning.current = true
-    clear()
+    discard()
   }
 
-  /** Cancelling brings the Resolve button back, and focus with it. */
+  /** Cancelling brings the line's own button back, and focus with it. */
   function opener(button: HTMLButtonElement | null) {
     if (button && returning.current) {
       returning.current = false
@@ -81,15 +108,15 @@ export function FlagLine({
 
   async function settle(attempt: () => Promise<unknown>) {
     // An outcome still unknown is unsent work, which a refresh must not drop.
-    onDirtyChange(true)
+    reportDirty(true)
     if (await attempt()) {
       clear()
       onSettled()
       return
     }
-    onDirtyChange(reason !== '' || command.hasPendingIntent())
+    reportDirty(reason !== '' || command.hasPendingIntent())
     if (!command.hasPendingIntent()) {
-      onRefused()
+      onRefused(command.messageNow())
     }
   }
 
@@ -126,7 +153,7 @@ export function FlagLine({
   }
 
   return (
-    <Row role="group" aria-label={name}>
+    <Row ref={row} role="group" aria-label={name}>
       <Strip data-tone={problem ? 'hold' : 'quiet'}>
         <LineKind>
           {problem ? <HoldIcon /> : <InfoIcon />}
@@ -148,13 +175,19 @@ export function FlagLine({
             Resolve
           </Button>
         )}
-        {!problem &&
-          canSettle &&
-          (retry || (
-            <Button {...sendProps} aria-describedby={textId}>
-              Dismiss
+        {!problem && retry && (
+          <Actions>
+            {retry}
+            <Button size="sm" variant="ghost" onClick={cancel}>
+              Discard
             </Button>
-          ))}
+          </Actions>
+        )}
+        {!problem && !retry && canSettle && (
+          <Button ref={opener} {...sendProps} aria-describedby={textId}>
+            Dismiss
+          </Button>
+        )}
       </Strip>
       {!problem && failure}
       {answering && (
@@ -185,7 +218,7 @@ export function FlagLine({
               size="sm"
               variant="ghost"
               disabled={command.busy}
-              onClick={open ? cancel : clear}
+              onClick={open ? cancel : discard}
             >
               {open ? 'Cancel' : 'Discard my reason'}
             </Button>

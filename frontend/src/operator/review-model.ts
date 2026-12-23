@@ -93,6 +93,23 @@ export function blockingIssues(lot: OperatorLotDto): OperatorIssueDto[] {
   return lot.issues.filter((issue) => issue.severity === 'blocking')
 }
 
+/** Issues raised once for however many questions or problems hold the lot. */
+const FOR_SEVERAL: ReadonlySet<string> = new Set(['question_unanswered', 'agent_problem_open'])
+
+/** Whether the number of issues is the number of things to settle, so it can be shown as one. */
+export function countsEach(issues: readonly { code: string }[]): boolean {
+  return !issues.some((issue) => FOR_SEVERAL.has(issue.code))
+}
+
+/** What blocks a lot, in a chip's words; null when nothing does. */
+export function blockingLabel(lot: OperatorLotDto): string | null {
+  const blocking = blockingIssues(lot)
+  if (!blocking.length) {
+    return null
+  }
+  return countsEach(blocking) ? `${blocking.length} blocking` : 'Blocking'
+}
+
 export function openWarnings(lot: OperatorLotDto): OperatorIssueDto[] {
   return lot.issues.filter((issue) => issue.severity === 'warning' && !issue.disposition)
 }
@@ -114,6 +131,33 @@ export type OpenQuestion = {
   captureRevision: string
 }
 
+/** A question by its ID as Processing reads now, whatever its state, or undefined once it has left. */
+export function questionInRead(
+  processing: ProcessingSnapshotDto | undefined,
+  questionId: string,
+): OpenQuestion | undefined {
+  for (const job of processing?.jobs ?? []) {
+    const question = job.questions.find((item) => item.id === questionId)
+    if (question) {
+      return asOpenQuestion(processing!, job, question)
+    }
+  }
+  return undefined
+}
+
+function asOpenQuestion(
+  processing: ProcessingSnapshotDto,
+  job: ProcessingSnapshotDto['jobs'][number],
+  question: OpenQuestion['question'],
+): OpenQuestion {
+  return {
+    id: question.id,
+    step: processingStepFor(job.stage),
+    question,
+    captureRevision: processing.capture_revision,
+  }
+}
+
 /**
  * Each active lot's open Processing question, one that holds its approval first, then the oldest:
  * its own, else its Part's, since a job can be about a Part that several lots share.
@@ -133,12 +177,7 @@ export function openQuestionsByLot(
   for (const { job, question } of asked) {
     const subject = question.subject_id
     if (question.state === 'open' && subject && !bySubject.has(subject)) {
-      bySubject.set(subject, {
-        id: question.id,
-        step: processingStepFor(job.stage),
-        question,
-        captureRevision: processing!.capture_revision,
-      })
+      bySubject.set(subject, asOpenQuestion(processing!, job, question))
     }
   }
   const byLot = new Map<string, OpenQuestion>()

@@ -3,7 +3,7 @@ import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
 import { Button, HoldIcon, Paragraph, Pill, media, onField, raisedOnField } from '#/components/ui'
 import { issueFilter } from '#/changes/model'
 import { batchHref } from '#/navigation/batch-route'
-import { reviewHash, settleHash } from '#/operator/review-model'
+import { countsEach, reviewHash, settleHash } from '#/operator/review-model'
 import { color, icon, radius, space, type, typeVar } from '#/theme/generated/tokens'
 
 type Props = {
@@ -79,7 +79,9 @@ export function ApprovalCheck({ batch, issues, refused = false }: Props) {
             <section key={lotId ?? 'batch'} aria-label={label}>
               <LotHead>
                 <strong>{label}</strong>
-                <Pill tone="warn">{found.length} to settle</Pill>
+                <Pill tone="warn">
+                  {countsEach(found) ? `${found.length} to settle` : 'To settle'}
+                </Pill>
               </LotHead>
               <List>
                 {found.map((issue, index) => {

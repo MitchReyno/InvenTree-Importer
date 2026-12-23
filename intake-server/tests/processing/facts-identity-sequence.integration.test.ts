@@ -717,6 +717,7 @@ async function run(
     await responding.check()
     await checkInvariants(batch, trace)
   }
+  await responding.replaceLead()
 }
 
 describe('facts-identity-sequence', () => {

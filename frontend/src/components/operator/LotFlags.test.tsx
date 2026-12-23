@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,8 @@ import { IDENTITY_IDS, identityBatch } from '#/test/identity-batch'
 import { flagsClient, problemFlag, refusedFlag, suggestionFlag } from '#/test/lot-flags'
 import { fixtureScope, render } from '#/test/render'
 import { LotFlags } from './LotFlags'
+
+const noReport = () => {}
 
 const batch = identityBatch()
 const lotId = IDENTITY_IDS.lot
@@ -296,6 +299,53 @@ describe('LotFlags', () => {
     expect(client.resolveFlag).not.toHaveBeenCalled()
   })
 
+  it('drops a dismissal whose outcome is unknown, even once the batch is archived', async () => {
+    const user = userEvent.setup()
+    const { client, report, rerender } = show([suggestion])
+    client.resolveFlag.mockRejectedValueOnce(new Error('lost'))
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    await screen.findByRole('button', { name: 'Try again' })
+    expect(report).toHaveBeenLastCalledWith(true)
+    rerender(<LotFlags batch={{ ...batch, archived: true }} lotId={lotId} report={report} />)
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(report).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByText(/may not have been saved/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('moves focus to the lot’s flags when the line holding it is settled elsewhere', async () => {
+    const user = userEvent.setup()
+    const { held, refresh } = show([problem])
+    await user.click(await screen.findByRole('button', { name: 'Resolve' }))
+    held.flags = []
+    await refresh()
+    await waitFor(() => expect(screen.queryByText(problem.text)).toBeNull())
+    expect(screen.getByRole('region', { name: 'Flagged by agents' })).toHaveFocus()
+  })
+
+  it('leaves focus where it is when a line without it goes', async () => {
+    const { held, refresh } = show([problem, suggestion])
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+    dismiss.focus()
+    held.flags = [suggestion]
+    await refresh()
+    await waitFor(() => expect(screen.queryByText(problem.text)).toBeNull())
+    expect(dismiss).toHaveFocus()
+  })
+
+  it('keeps saying why a dismissal was refused after its line has gone', async () => {
+    const user = userEvent.setup()
+    const { client, held } = show([suggestion])
+    client.resolveFlag.mockRejectedValueOnce(refusedFlag('flag_closed'))
+    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
+    held.flags = []
+    await user.click(dismiss)
+    await waitFor(() => expect(screen.queryByText(suggestion.text)).toBeNull())
+    const region = screen.getByRole('region', { name: 'Flagged by agents' })
+    expect(await within(region).findByRole('alert')).toHaveTextContent(/already settled/)
+    expect(region).toHaveFocus()
+  })
+
   it('takes no action in an archived batch', async () => {
     show([problem, suggestion], { archived: true })
     await line(/^Problem/)
@@ -312,6 +362,39 @@ describe('LotFlags', () => {
     await line(/^Problem/)
     expect(screen.getByRole('region', { name: 'Flagged by agents' })).toHaveFocus()
     expect(onFocused).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the read fails', async (fail: () => void) => fail()],
+    ['the operator has started on something else', () => userEvent.keyboard('{Tab}')],
+  ])('gives up a link’s focus once %s', async (_when, happen) => {
+    const { client, processing } = flagsClient(batch.id, [problem])
+    const first = deferred<Awaited<ReturnType<typeof client.flags>>>()
+    client.flags.mockReturnValueOnce(first.promise)
+    const cache = createServerQueryClient()
+
+    function Linked() {
+      const [asked, setAsked] = useState(true)
+      return (
+        <LotFlags
+          batch={batch}
+          lotId={lotId}
+          report={noReport}
+          focusProblem={asked}
+          onFocused={() => setAsked(false)}
+        />
+      )
+    }
+
+    render(<Linked />, { clients: { processing }, cache })
+    await act(async () => happen(() => first.reject(new Error('offline'))))
+    await act(async () => first.resolve({ batch_id: batch.id, flags: [problem] }))
+    await waitFor(() => expect(client.flags).toHaveBeenCalled())
+    await act(() =>
+      cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', batch.id) }),
+    )
+    await line(/^Problem/)
+    expect(document.body).toHaveFocus()
   })
 
   it('leaves focus alone when the problem was settled before the link opened', async () => {

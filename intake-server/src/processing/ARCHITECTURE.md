@@ -40,7 +40,7 @@ A `/7` session can answer back in two ways that block its lot's approval. Both t
 - **A question marked `blocks_approval`** blocks while the operator can still answer it. The mark is kept beside the question, never in its sealed text, and is never cleared: the question's state decides. A repeat with the mark marks the open question it matched without moving its revision, so an answer already under way still holds.
 - **A flagged problem** (`flags/`) blocks until the operator resolves it with a reason or the lineage that raised it withdraws it. The lineage is the job, so the lot's next session of that stage can withdraw it. A suggestion never blocks.
 
-`lotAgentOutcomes` reads both beside the lot's agent values, and `materialize` raises `question_unanswered` and `agent_problem_open`. No review binds them, because settling one changes no fact. A retired lot is blocked by neither, and a split or merged lot's successors don't inherit its flags.
+`lotAgentOutcomes` reads both beside the lot's agent values, whether or not the batch has an Examine lead, and `materialize` raises `question_unanswered` and `agent_problem_open`. No review binds them, because settling one changes no fact. A retired lot is blocked by neither, and a split or merged lot's successors don't inherit its flags.
 
 ## UI and retained display
 

@@ -285,7 +285,8 @@ export interface PartAgentUse {
 /**
  * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
- * first, so a save waits for the transaction that plans with it. Empty for an earlier batch.
+ * first, so a save waits for the transaction that plans with it. Values are empty for an earlier
+ * batch and for one with no Examine lead; `blocks` is read for every batch.
  */
 export async function lotAgentOutcomes(
   client: PoolClient,
@@ -306,12 +307,14 @@ export async function lotAgentOutcomes(
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
   const parts = new Map<string, PartAgentUse>()
+  // A batch with no Examine lead has lot sessions too, so its blocks don't wait on a lead.
+  const blocks = await batchSessionBlocks(client, binding, capture)
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return { outcomes, parts, blocks: new Map() }
+    // TODO(#1368): a batch with no lead has Research values too, and the plan leaves them out.
+    return { outcomes, parts, blocks }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  const blocks = await batchSessionBlocks(client, capture.id, processing.jobs)
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
     return { outcomes, parts, blocks }

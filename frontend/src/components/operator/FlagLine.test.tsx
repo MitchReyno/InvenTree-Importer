@@ -12,6 +12,8 @@ function show(props: Partial<ComponentProps<typeof FlagLine>> = {}) {
     onSettled: vi.fn(),
     onRefused: vi.fn(),
     onDirtyChange: vi.fn(),
+    onDiscarded: vi.fn(),
+    onGoneWithFocus: vi.fn(),
   }
   render(
     <FlagLine
@@ -51,10 +53,10 @@ describe('FlagLine', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByText(/may not have been saved/)).toBeVisible()
     expect(onRefused).not.toHaveBeenCalled()
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    expect(onDirtyChange).toHaveBeenLastCalledWith(suggestionFlag('lot'), true)
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/already settled/)).toBeVisible()
-    expect(onRefused).toHaveBeenCalledOnce()
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/already settled/))
+    expect(onDirtyChange).toHaveBeenLastCalledWith(suggestionFlag('lot'), false)
   })
 })

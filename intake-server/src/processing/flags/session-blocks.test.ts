@@ -3,13 +3,13 @@ import { sessionBlockIssues, sessionBlocks } from './session-blocks.ts'
 
 describe('session blocks', () => {
   const question = { job_id: 'job', attempt_id: 'now', lot_id: 'asked' }
-  const job = { id: 'job', state: 'running' as const, attempt_id: 'now' }
+  const job = { state: 'running' as const, attemptId: 'now' }
 
   test('an answerable question and an open problem block their own lots', () => {
     const blocks = sessionBlocks(
       [question, { ...question, lot_id: 'both' }],
       ['flagged', 'both'],
-      [job],
+      new Map([['job', job]]),
     )
     assert.deepEqual(Object.fromEntries(blocks), {
       asked: { question: true, problem: false },
@@ -19,13 +19,12 @@ describe('session blocks', () => {
   })
 
   for (const { name, jobs } of [
-    { name: 'a replaced attempt', jobs: [{ ...job, attempt_id: 'later' }] },
-    { name: 'a job waiting unclaimed', jobs: [{ ...job, attempt_id: null }] },
+    { name: 'a replaced attempt', jobs: [{ ...job, attemptId: 'later' }] },
     { name: 'a job that reads as superseded', jobs: [{ ...job, state: 'superseded' as const }] },
-    { name: 'a job the batch doesn’t show', jobs: [] },
+    { name: 'a job waiting unclaimed', jobs: [] },
   ]) {
     test(`a question of ${name} can’t be answered, so it blocks nothing`, () => {
-      assert.isEmpty(sessionBlocks([question], [], jobs))
+      assert.isEmpty(sessionBlocks([question], [], new Map(jobs.map((item) => ['job', item]))))
     })
   }
 

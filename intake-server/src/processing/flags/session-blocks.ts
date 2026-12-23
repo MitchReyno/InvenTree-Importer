@@ -1,17 +1,9 @@
-import type { ProcessingStateDto } from '@invimport/contracts'
-import { staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
+import { staleOpenQuestion, type EffectiveJob } from '#/processing/jobs/job-state.service.ts'
 
 /** What sessions raised on a lot that must be settled before it is approved. */
 export interface SessionBlocks {
   question: boolean
   problem: boolean
-}
-
-/** A job as the Processing read shows it. */
-export interface JobStanding {
-  id: string
-  state: ProcessingStateDto
-  attempt_id?: string | null
 }
 
 /**
@@ -21,18 +13,14 @@ export interface JobStanding {
 export function sessionBlocks(
   questions: readonly { job_id: string; attempt_id: string; lot_id: string }[],
   problemLots: readonly string[],
-  jobs: readonly JobStanding[],
+  jobs: ReadonlyMap<string, EffectiveJob>,
 ): Map<string, SessionBlocks> {
-  const standing = new Map(jobs.map((job) => [job.id, job]))
   const questionLots = questions
     .filter((question) => {
-      const job = standing.get(question.job_id)
+      const job = jobs.get(question.job_id)
       return (
         job !== undefined &&
-        !staleOpenQuestion(
-          { state: 'open', attemptId: question.attempt_id },
-          { state: job.state, attemptId: job.attempt_id ?? null },
-        )
+        !staleOpenQuestion({ state: 'open', attemptId: question.attempt_id }, job)
       )
     })
     .map((question) => question.lot_id)
@@ -44,14 +32,14 @@ export function sessionBlocks(
   )
 }
 
-/** The blocking issues a lot's session blocks raise. */
+/** The blocking issues a lot's session blocks raise, one of each however many it stands for. */
 export function sessionBlockIssues(blocks: SessionBlocks | undefined) {
   return [
     ...(blocks?.question
       ? [
           {
             code: 'question_unanswered',
-            detail: 'Answer the agent’s question about this lot before approving it.',
+            detail: 'Answer every agent question that holds this lot’s approval.',
           },
         ]
       : []),
@@ -59,7 +47,7 @@ export function sessionBlockIssues(blocks: SessionBlocks | undefined) {
       ? [
           {
             code: 'agent_problem_open',
-            detail: 'Resolve the problem the agent flagged on this lot before approving it.',
+            detail: 'Resolve every problem agents flagged on this lot before approving it.',
           },
         ]
       : []),

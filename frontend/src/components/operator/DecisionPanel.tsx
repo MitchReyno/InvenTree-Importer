@@ -23,13 +23,17 @@ import type {
   MediaSnapshotDto,
   OperatorLotDto,
   ProcessingAnswerDto,
+  ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
 import {
+  blockingIssues,
+  countsEach,
   lotLocationFact,
   lotProvenance,
   partProvenance,
+  questionInRead,
   type OpenQuestion,
   type SettleTarget,
 } from '#/operator/review-model'
@@ -67,6 +71,8 @@ interface Props {
   activeLotIds: string[]
   disabled: boolean
   inspect: (lotId: string) => void
+  /** The Processing read, for the question being answered, whichever the lot offers now. */
+  processing?: ProcessingSnapshotDto
   /** The lot's open Processing question, which problems can offer to answer. */
   openQuestion?: OpenQuestion | null
   /** Answers the open question in place, queued to the asking session. */
@@ -109,9 +115,11 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   if (lot.review_state === 'reviewed') {
     return 'Already reviewed'
   }
-  const blocking = lot.issues.filter((issue) => issue.severity === 'blocking').length
-  if (blocking) {
-    return `Fix ${blocking} blocking ${blocking === 1 ? 'problem' : 'problems'} first`
+  const blocking = blockingIssues(lot)
+  if (blocking.length) {
+    return countsEach(blocking)
+      ? `Fix ${blocking.length} blocking ${blocking.length === 1 ? 'problem' : 'problems'} first`
+      : 'Fix what blocks this lot first'
   }
   const warnings = lot.issues.filter(
     (issue) => issue.severity === 'warning' && !issue.disposition,
@@ -189,6 +197,7 @@ export function DecisionPanel({
   disabled,
   inspect,
   markReviewed,
+  processing,
   openQuestion = null,
   answerQuestion,
   answerWaitReason,
@@ -219,6 +228,11 @@ export function DecisionPanel({
   const [excluding, setExcluding] = useState(false)
   // The question being answered is pinned, so a later read cannot drop the draft or its retry.
   const [answering, setAnswering] = useState<OpenQuestion | null>(null)
+  const answeringNow = answering ? questionInRead(processing, answering.id) : undefined
+  const answeringAnother =
+    answering !== null && openQuestion !== null && openQuestion.id !== answering.id
+  // With nothing typed there is nothing to lose, so the question offered now can be opened instead.
+  const canOpenAnswer = !answering || (answeringAnother && !drafts.isDirty('answer'))
   const [restructure, setRestructure] = useState<RestructureKind | null>(null)
   const sharing = batch.lots.filter(
     (other) =>
@@ -294,7 +308,8 @@ export function DecisionPanel({
         batchId={batch.id}
         question={openQuestion}
         waitReason={answerWaitReason}
-        onAnswer={answerQuestion && !answering ? () => setAnswering(openQuestion) : undefined}
+        answeringAnother={answeringAnother}
+        onAnswer={answerQuestion && canOpenAnswer ? () => setAnswering(openQuestion) : undefined}
         focus={settle === 'question'}
         onFocused={onSettleShown}
       />
@@ -306,8 +321,8 @@ export function DecisionPanel({
             lot={lot.label}
             question={answering.question}
             captureRevision={answering.captureRevision}
-            currentQuestion={openQuestion?.id === answering.id ? openQuestion.question : undefined}
-            currentCaptureRevision={openQuestion?.captureRevision ?? answering.captureRevision}
+            currentQuestion={answeringNow?.question}
+            currentCaptureRevision={answeringNow?.captureRevision ?? answering.captureRevision}
             disabled={
               disabled || drafts.hasOtherSources('answer') || answerWaitReason !== undefined
             }

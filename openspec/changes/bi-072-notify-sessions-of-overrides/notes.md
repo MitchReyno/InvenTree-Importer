@@ -52,6 +52,10 @@ A noted `research/1` going stale no longer holds the lot. Its search keys stand 
 
 A lot's match note keys stay until its identity revision or Capture binding changes, whatever a later `research/1` leaves out. Mitch first chose to keep a note's keys only while they had found something, then changed to adding only, after seeing that the first choice could drop a useful name that wasn't repeated and lead to a duplicate Part. Mitch accepts that a wrong name can't be withdrawn by leaving it out, and may cause one extra match question. Design D15; the evidence is under "Implementation (Match hold)".
 
+### NS-11. When a same-item mark tells the other agents: once, after the recount (2026-12-24)
+
+A same-item mark or count correction withdraws an agent lot's quantity from `lotFields` until the lead publishes facts again. The notices don't follow that gap: Examine's last quantity stays the value in force for them, and the other sessions are told once, when the new facts change it. If the recount gives the same quantity, nobody is told. Outputs resting on the corrected observation still go stale at once, and their sessions are told that by PR-B. Rejected: telling them twice, first that there is no quantity and then the new one, since a session may start again with no number to use. Applies to tasks 5 and 9; closes the open item from task 1.1.
+
 ## Planning
 
 ### What the plan found in the code (2026-12-21)
@@ -829,7 +833,7 @@ No stored row is incompatible with migration 0091. Existing questions read as no
 
 ### Who counts a lot's blocking issues
 
-Searched for `materializeWithMedia(`, `checkedSelection(`, `.issues`, `blockingIssues`, `field_unanswered` and `quantity_required` in `intake-server/src`, `contracts/src` and `frontend/src`. All server readers go through `materialize`, so each counts the two new issues.
+Searched for `materializeWithMedia(`, `checkedSelection(`, `.issues`, `blockingIssues`, `field_unanswered` and `quantity_required` in `intake-server/src`, `contracts/src` and `frontend/src`. All server readers go through `materialize`, so each counts the two new issues. That held only for a batch with an Examine lead until review round 1 (B1 below): `materialize` was given no blocks without one.
 
 | Reader                                                                                                                                      | Counts them                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -944,7 +948,65 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - Main's 0090 replaced Examine's and Research's packs, so 0092 starts from those rows. "Telling the operator" now says not to ask what the app already asks, which matches Examine's own rule.
 - Main took read levels 6 and 7.
 
+### Review round 1, server (Opus 5.6 subagent on `1ed591f0d`)
+
+1 blocking finding and 4 smaller ones.
+
+- **B1, blocking. A batch with no Examine lead ignored every open problem and blocking question.** A batch with no photos has none, and its lots the operator identifies still get Research and Images. `lotAgentOutcomes` returned before it read the blocks. Fixed: the blocks are read first and returned on every path.
+  - **The profile isn't needed.** `effectiveJobStates` used it only through `inputCurrency`, which reads it only for `blocked_code`. Whether a job's input is current is now one function, `inputCurrent`, that `inputCurrency` and `effectiveJobStates` share, so the Processing read and the blocks keep one rule.
+  - **A manual-only deployment.** Its role reads `processing_job` and `processing_question`, but not `processing_lot_flag`. A batch with no jobs has neither kind of block, so nothing more is read for it.
+  - **Shown by** a case in `records-proposed.integration.test.ts`: approval, Mark reviewed and preparation each refuse for a problem and then a question that a Research session raised, and pass once each is settled. A suggestion stays open throughout. A unit case checks the blocks of a `/6` batch and of one with no lead. Both fail with the early return put back.
+- **N1. The sequence test took "answerable" from the read it checks.** The model now closes a question itself once its attempt no longer holds the job. Each run ends by replacing the lead after it asks, since few runs did by chance. With questions never closed and never stale on the server, the test now fails. A run with no lead would need its own Match and lot setup, so it isn't cheap. The lead changes only the early return, which the integration case covers.
+- **N2. Closed flags count toward the session's result budget for good.** An accepted limit, as D12 says.
+- **N3. BI-071's own holds take the same early return.** Neither can be needed without a lead. A value is held or needs confirming only in a field that asks, and `lotFields` marks a field as asking only from Examine's identity or facts. But the same return loses Research's accepted values, which is worse (see "Found, not fixed").
+- **N4.** Corrected "Who counts a lot's blocking issues" above and `processing/ARCHITECTURE.md`.
+
+**The same class.** Searched `batchReadConfig`, `leadInputProfile`, `leadInputVersion`, `lotAgentOutcomes`, `leadJobOfBatch`, `pipeline ===` and `stage='examine'` in `intake-server/src`.
+
+| Match                                                             | With no lead                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `lotAgentOutcomes`                                                | Blocks fixed here. Agent values are still left out: found, not fixed                    |
+| `identityHoldsStages`                                             | Holds nothing. It asks only about a lot whose identity Examine gave, so there is a lead |
+| `batchInputVersion`, `jobs.service.ts` (`leadInputVersion`)       | Fall back to the configured version                                                     |
+| `open_flags`                                                      | Read by lineage. A lot session gets its own                                             |
+| The operator's flags read, and resolving                          | Read by batch and live lot                                                              |
+| Attention, Records and the Processing read (`blocks_approval`)    | Use the deployment's own configuration, not the lead's                                  |
+| `identity-work.service.ts` (`leadJobOfBatch`)                     | Tells the lead what Research added; there is nobody to tell                             |
+| `attempt-currentness.repository.ts`, `examine-trigger.service.ts` | About the lead's own outputs and its start                                              |
+
+**Found, not fixed (from main).** In a batch with no lead, Records shows a Research value as accepted and used, but the plan leaves it out. Reproduced: the operator gives a lot's new Part its MPN and manufacturer; Match is clear; Research publishes a High description; Records shows it with `used: accepted` and asks for nothing; the prepared plan's `create_part` has no description. Suggested priority: High, since the import silently lacks what Review showed.
+
+**Impact of the fix.** Readers: every caller of `materialize`, through `materializeWithMedia`, and nothing else reads `blocks`. The session brief is the other caller of `effectiveJobStates`; its states are unchanged. Two of `materializeWithMedia`'s paths return earlier, for media not ready and for a scope over its limit. Each carries its own blocking issue, so nothing is approved there. Order: the blocks are read under the batch lock, as before, and before the settings lock instead of after the Processing read. `ask`, `flag` and the operator's commands take the batch lock, so nothing lands between. Cost: a batch with an open blocking question reads its jobs once more.
+
+### Review round 1, frontend (Opus 5.6 subagent on `1ed591f0d`)
+
+2 blocking findings and 5 smaller ones, all fixed.
+
+- **F-B1, blocking. A lot with a flag and an unsaved value rendered for ever.** `LotFlags` gave each line a new callback on each render. Each line reported again, `Batch` stored a new list of changes, and everything rendered again. `LotFlags` now passes one stable callback, and the line adds its flag to it.
+  - **Other callers.** Searched every `useReportDirty` and `useDirtySources` caller for a callback made while rendering. All the others pass `forSource(…)`, a `useCallback` or a prop. `EvidenceGroupPanel`'s note editor and `CaptureEditor` pass inline ones to editors that don't use the hooks.
+  - **The shared hooks are unchanged.** Dropping a report that changes nothing would also stop the loop. But a parent may clear its own state (`App.tsx` does when it loads restored data), and the next input event must then report again. One caller broke the rule, so the hook now states it.
+- **F-B2, blocking. A blocking question that arrived mid-answer stranded the answer.** The form looked its question up through the lot's preferred one. It now looks it up by ID in the Processing read, whatever its state (`questionInRead`). The lot's line says that another question holds approval. It offers that question once nothing is typed in the open answer, and after the answer is sent. A question really superseded still says so.
+- **N1.** A dismissal with an unknown outcome offers Discard beside Try again, in an archived batch too, and the unsaved mark clears.
+- **N2.** A line that leaves with focus inside it moves focus to the region, which stays while it holds focus. A refusal's message moves there once its line has gone, including when both happen in one render. For that, the retained command gives its latest message at once (`messageNow`).
+- **N3.** A link's focus is given up when the read fails, or on the first key, press or scroll. `LotFlags` and `AgentQuestion` share `useLinkFocus`.
+- **N4.** The lines and their controls keep a `scroll-margin-bottom` of the sticky footer's published height.
+- **N5.** Each new issue is raised once per lot, however many it stands for. Its words now say "every". No review binds an issue's words. Where a count of issues would mislead, the lot says "Fix what blocks this lot first", its card is headed "What blocks this lot", the approval check says "To settle", and the lot's chip in the list and the table says "Blocking".
+
+**Impact of the fixes.**
+
+| State                          | Set by            | Cleared by                                                               | Read by                                      |
+| ------------------------------ | ----------------- | ------------------------------------------------------------------------ | -------------------------------------------- |
+| The answer being given         | Answer here       | Sent, closed, or another opened with nothing typed. Another lot remounts | The form, and whether Answer here is offered |
+| A refusal shown in the region  | A refused attempt | Discard, or a flag settled. Shown only while its own line isn't          | The region                                   |
+| Whether the region holds focus | Focus entering it | Focus leaving it. A removed line's focus moves to it first               | Whether an empty region stays                |
+| A link's request               | The link          | Focus given, the read landing or failing, an interaction, or another lot | Both lines                                   |
+
+- **Readers and siblings.** Records uses the same `LotFlags`. Processing and the session drawer already looked their questions up by ID. `messageNow` adds to the retained command and changes no other caller. `IssuePanel`, `DecisionPanel`, `ApprovalCheck`, `LotStatusChips` and `ReviewTable` are the only places that count issues in words. The filters count lots.
+- **Order.** A refusal and the read that drops its flag can land in either order. The pinned question can be answered elsewhere before, or after, another arrives.
+
 ## Open items
+
+- From review round 1 (server N3), from main, filed as [#1368](https://github.com/MitchReyno/InvenTree-Importer/issues/1368): with no Examine lead, a plan leaves out the Research values that Records shows as accepted.
 
 - Filed from "Implementation (Match hold)": the four routes on which a stale amendment holds a lot with no way out ([#1282](https://github.com/MitchReyno/InvenTree-Importer/issues/1282)). The Add stock hold ([#1281](https://github.com/MitchReyno/InvenTree-Importer/issues/1281)) and #1284 are fixed in PR-I.
 
@@ -963,8 +1025,6 @@ Decided by the coordinator: a problem belongs in Needs you by the rule the other
 - The history wording found above, as a candidate known issue.
 
 - BI-068 adds the acknowledging attempt to `agent_session_ack` if it needs proof that a session never saw a lot (design "Reuse by BI-068").
-
-- From task 1.1: for an agent lot inheriting its estimate, a same-item mark that moves `lot.estimated_quantity` withdraws the agent quantity from `lotFields` until the lead republishes, so a quantity in force read through `lotFields` would change its reference (Implementation (PR-A) above). Tasks 5 and 9 must read the facts value in force without that withdrawal, or the plan must accept the extra notice; raise with Mitch if the design changes.
 
 - From review round 1 (N6), for task 5: an operator lot whose quantity is explicitly `unset` gives the operator value `{ cleared: true }`, since BI-071's `quantityGiven` (now `heldQuantity`) counts it as given. Once `valueOverride` is wired, the lead would be told of an override to "(none)". Task 5 decides whether that is intended, or treats `unset` as not given for overrides in the one helper.
 

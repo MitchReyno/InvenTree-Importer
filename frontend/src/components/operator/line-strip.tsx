@@ -1,5 +1,5 @@
 import styled, { css } from 'styled-components'
-import { media } from '#/components/ui'
+import { FOOTER_CLEARANCE, media } from '#/components/ui'
 import { color, radius, size, space, typeVar } from '#/theme/generated/tokens'
 
 export const linePill = css`
@@ -9,6 +9,16 @@ export const linePill = css`
   border-radius: ${radius.pill};
   font-size: ${typeVar.small.size};
   font-weight: ${typeVar.bodyStrong.weight};
+`
+
+/** Keeps a line and its controls clear of the sticky footer when focus scrolls to them. */
+export const clearOfFooter = css`
+  &,
+  a,
+  button,
+  textarea {
+    scroll-margin-bottom: calc(var(${FOOTER_CLEARANCE}, 0px) + ${space[4]});
+  }
 `
 
 /** What a line is, beside its icon. */

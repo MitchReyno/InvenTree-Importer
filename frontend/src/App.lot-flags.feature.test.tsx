@@ -40,7 +40,7 @@ function flaggedServer() {
     const workspace = manualWorkspace(server.batch)
     const issue = {
       code: 'agent_problem_open',
-      message: 'Resolve the problem the agent flagged on this lot before approving it.',
+      message: 'Resolve every problem agents flagged on this lot before approving it.',
       lot_id: lotId,
       run_id: null,
     }

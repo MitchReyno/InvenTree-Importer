@@ -617,6 +617,7 @@ export function ReviewWorkspace({
                 }
                 inspect={inspect}
                 markReviewed={() => reviewLots([lot.id])}
+                processing={processing}
                 openQuestion={openQuestions.get(lot.id) ?? null}
                 answerQuestion={answerQuestion}
                 answerWaitReason={answerWaitReason}

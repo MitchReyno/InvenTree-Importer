@@ -43,12 +43,16 @@ describe('ApprovalCheck', () => {
 
   it('takes an agent’s question or problem to its line on the lot', () => {
     show(
-      issue('question_unanswered', 'Answer the agent’s question about this lot.'),
-      issue('agent_problem_open', 'Resolve the problem the agent flagged on this lot.'),
+      issue('question_unanswered', 'Answer every agent question that holds this lot’s approval.'),
+      issue('agent_problem_open', 'Resolve every problem agents flagged on this lot.'),
     )
     const lot = within(screen.getByRole('region', { name: 'LED 0603 red' }))
-    expect(lot.getByText('Answer the agent’s question about this lot.')).toBeVisible()
-    expect(lot.getByText('Resolve the problem the agent flagged on this lot.')).toBeVisible()
+    expect(
+      lot.getByText('Answer every agent question that holds this lot’s approval.'),
+    ).toBeVisible()
+    expect(lot.getByText('Resolve every problem agents flagged on this lot.')).toBeVisible()
+    // Each line may stand for several, so they aren't counted.
+    expect(lot.getByText('To settle')).toBeVisible()
     const line = `/review/lots/${IDENTITY_IDS.lot}?settle=`
     expect(lot.getByRole('link', { name: 'Answer' })).toHaveAttribute(
       'href',
