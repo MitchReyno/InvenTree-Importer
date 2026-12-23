@@ -1452,7 +1452,7 @@ A session whose input is `/7` SHALL start from a brief sealed into its input: th
 
 For `/7` work, a Research or Images session SHALL serve a lot group: 1 to N lot jobs of its stage, all in the same mode at claim, in one batch, taken at claim, oldest first, from queued lots that Match allows and that are neither superseded nor stale. N SHALL be the attempt's sealed cap for its stage. A lot that becomes ready after the claim SHALL go to a new session. Each lot SHALL keep its own job, and the session SHALL hold one concurrency slot.
 
-A lot whose own inputs no session can take SHALL stay queued with no session, and a session SHALL still be able to take the stage's other lots under the sealing rules below: one whose linked Part has a selected attachment, or one with no photo or meaningful note left. Processing SHALL show such a lot's reason and what to change. Once the operator removes that reason, later claims SHALL treat the lot like any other queued lot, with no other action.
+A lot whose own inputs no session can take SHALL stay queued with no session, and a session SHALL still be able to take the stage's other lots under the sealing rules below: one whose linked Part has a selected attachment, or one with no photo or meaningful note left. Processing SHALL show such a lot's reason and what to change. Once the operator removes that reason, later claims SHALL treat the lot like any other queued lot, with no other action. A lot whose own notes or media are over what one session input can hold, with no such attachment selected, SHALL fail on its own, and the stage's other lots SHALL still be claimed.
 
 #### Scenario: Three lots in one session
 

@@ -12,7 +12,13 @@ import {
 import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
-import { fail, sessionCaptureFields, unseal, type RetainedMediaDescriptor } from './model.ts'
+import {
+  fail,
+  requireMediaRoom,
+  sessionCaptureFields,
+  unseal,
+  type RetainedMediaDescriptor,
+} from './model.ts'
 import { sessionProfiles, type SessionProfileId } from './sessions/session-policy.ts'
 import { stageOnlyProfile } from './stage-policy.service.ts'
 
@@ -212,6 +218,7 @@ export function sessionLeadInputManifest(
   if (decoded.batchId !== snapshot.id || decoded.subjectIds.length > 0) {
     fail('processing_media_binding_invalid')
   }
+  requireMediaRoom(media)
   const mediaNotes = [
     ...decoded.context.groups.flatMap((group) => (group.note ? [group.note] : [])),
     ...decoded.context.evidenceNotes.map((item) => item.note),

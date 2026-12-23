@@ -1,12 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
-import { seedPhoto } from '#test/support/sessions.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import {
   claimPass,
   researchJobs,
   requeue,
+  seedNotedPhotos,
   waitedFor,
   type ResearchJob,
 } from '#test/support/queued-research.ts'
@@ -114,30 +113,14 @@ describe('lot claim pacing', () => {
     )
   })
 
-  /** Links four ready photos with 24 kB notes to the lot: it fits one input, but three such lots don't. */
-  async function addLongNotes(fixture: Fixture, batchId: string, lotId: string) {
-    for (let count = 0; count < 4; count += 1) {
-      const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
-      await fixture.db.pool.query(
-        `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
-         VALUES($1,$2,$3,$4,true,1,$5)`,
-        [randomUUID(), batchId, photo.evidence, lotId, fixture.identity.actor],
-      )
-      await fixture.db.pool.query(
-        `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
-         VALUES($1,$2,$3,1,$4,$5)`,
-        [randomUUID(), batchId, photo.evidence, '袋'.repeat(8000), fixture.identity.actor],
-      )
-    }
-  }
-
   test('lots whose media fits no one session wait for the quiet period, but no longer than 60 seconds', async (t) => {
     // A cap of three, so the count of lots alone never makes the claim wait.
     const { fixture, batchId } = await threeLots(t, { research: 3, images: 8 })
     const [first, second, third] = await researchJobs(fixture, batchId)
     const pacing = { ...WORKER_CLAIM_PACING, slotsToSpare: SLOT_TO_SPARE }
     for (const job of [first, second, third]) {
-      await addLongNotes(fixture, batchId, job.subject_id)
+      // Four 24 kB notes: each lot fits one input, but three such lots don't.
+      await seedNotedPhotos(fixture, batchId, job.subject_id, { count: 4, text: '袋'.repeat(8000) })
       await requeue(fixture, batchId, job)
     }
     await waitedFor(fixture, first, 50_000)

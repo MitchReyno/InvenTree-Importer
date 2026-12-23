@@ -2,6 +2,7 @@ import { assert, describe, test } from 'vitest'
 import type { SessionBriefDto } from '@invimport/contracts'
 import { briefPages, sealBrief } from '#/processing/brief/brief-pages.service.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
+import { BATCH_MEDIA_SCOPE, scopeMediaInputs } from '#/media/inputs.service.ts'
 import { sha256 } from '#/db/authority.ts'
 import { sealed } from '#/processing/model.ts'
 import {
@@ -10,10 +11,12 @@ import {
   stageInputManifest,
 } from '#/processing/session-input.ts'
 import {
+  linkedPhotos,
   NOTED_EVIDENCE_NOTE,
   NOTED_INSTRUCTION,
   NOTED_LOT_NOTE,
   notedMedia,
+  withPhotoNotes,
 } from '#test/support/noted-media.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 
@@ -90,6 +93,18 @@ describe('session lead input manifest', () => {
         [NOTED_INSTRUCTION.id, null, NOTED_INSTRUCTION.text],
         [NOTED_EVIDENCE_NOTE, null, 'Blurred label.'],
       ],
+    )
+  })
+
+  test('a batch whose photo notes alone pass the input limit is refused for its size', () => {
+    const { capture, media } = notedMedia()
+    const evidence = withPhotoNotes(linkedPhotos(29, capture.lots[0].id), 8000)
+    const inputs = scopeMediaInputs({ ...media, revision: '88', evidence }, BATCH_MEDIA_SCOPE)
+    const long = { manifest: inputs.bytes.toString(), sha256: inputs.digest.toString('hex') }
+
+    assert.throws(
+      () => sessionLeadInputManifest(capture, long, SYNTHETIC),
+      /^processing_input_capacity$/,
     )
   })
 

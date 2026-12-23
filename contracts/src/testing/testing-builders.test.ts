@@ -983,8 +983,8 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   // Its own inputs can keep it waiting; a claimed row's blockers are others.
   const blocked = { ...waiting, blocked_code: 'unsupported_processing_input' as const }
   const partId = testId('3', 1)
-  // What queues one lot: Check again for both, a settlement each, then its Match decision.
-  const matched = 4
+  // What queues one lot: its Check again, that search's settlement, then its Match decision.
+  const matched = 3
   // `add_part`, one `lot` edit linking each lot, then the attachment's upload, preparation and choice.
   const linked = nextCapture(
     lots,

@@ -11,8 +11,12 @@ import {
   testId,
 } from '@invimport/contracts/testing'
 import { scopeMediaInputs } from '#/media/inputs.service.ts'
-import { decodedPhoto } from '#test/support/noted-media.ts'
-import { processingSubjectScope, waitingInputBlocker } from '#/processing/model.ts'
+import { decodedPhoto, linkedPhotos, withPhotoNotes } from '#test/support/noted-media.ts'
+import {
+  processingSubjectScope,
+  sessionCaptureFields,
+  waitingInputBlocker,
+} from '#/processing/model.ts'
 
 useSystemClock()
 
@@ -42,17 +46,19 @@ describe('waiting input blocker', () => {
     const snapshot = nextCapture(batch, { events: 3 })
     const media = mediaOf(snapshot, '3', {
       evidence: [photo],
-      attachments: [
-        {
-          id: randomUUID(),
-          subject_id: PART,
-          mode: 'selected',
-          version_id: photo.versions[0].id,
-          destination: 'part_attachment',
-        },
-      ],
+      attachments: [selected(photo.versions[0].id)],
     })
     return { snapshot, media }
+  }
+
+  function selected(versionId: string) {
+    return {
+      id: randomUUID(),
+      subject_id: PART,
+      mode: 'selected' as const,
+      version_id: versionId,
+      destination: 'part_attachment' as const,
+    }
   }
 
   function mediaOf(
@@ -108,6 +114,21 @@ describe('waiting input blocker', () => {
       waitingInputBlocker(held.snapshot, lotId, held.media),
       'unsupported_processing_input',
     )
+  })
+
+  test('media notes too long for a session input are left to sealing, which refuses them for their size', () => {
+    const { snapshot, lotId } = linkedLot()
+    const photos = withPhotoNotes(linkedPhotos(29, lotId), 8000)
+    const media = mediaOf(snapshot, '88', { evidence: photos })
+    assert.strictEqual(waitingInputBlocker(snapshot, lotId, media), undefined)
+    assert.throws(() => sessionCaptureFields(snapshot, lotId, media), /^processing_input_capacity$/)
+
+    // The attachment is named first here too.
+    const held = mediaOf(snapshot, '89', {
+      evidence: photos,
+      attachments: [selected(photos[0].versions[0].id)],
+    })
+    assert.strictEqual(waitingInputBlocker(snapshot, lotId, held), 'unsupported_processing_input')
   })
 
   test('a broken descriptor is thrown', () => {

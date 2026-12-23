@@ -12,6 +12,7 @@ import {
   researchJobs,
   stageJobs,
   requeue,
+  seedNotedPhotos,
   waitedFor,
   type ResearchJob,
 } from '#test/support/queued-research.ts'
@@ -230,6 +231,23 @@ describe('lot claim inputs', () => {
       ['unclaimed', undefined],
       ['unclaimed', undefined],
     ])
+  })
+
+  test('a lot whose photo notes alone pass the input limit fails, and the others are claimed', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const { fixture, batchId, other } = batch
+    // 29 notes of 8,000 characters: under the 256 KiB of one media scope, over the 240 KiB of an input.
+    await seedNotedPhotos(fixture, batchId, other.subject_id, { count: 29, text: 'n'.repeat(8000) })
+    for (const job of [...batch.linked, other]) {
+      await batch.requeue(job)
+    }
+
+    assert.strictEqual(await batch.claim(UNPACED), 1)
+    const states = new Map((await batch.research()).map((job) => [job.id, job.state]))
+    assert.strictEqual(states.get(other.id), 'failed')
+    for (const { id } of batch.linked) {
+      assert.strictEqual(states.get(id), 'queued')
+    }
   })
 
   test('an attachment changed while the claim runs waits for it, and counts from the next group', async (t) => {

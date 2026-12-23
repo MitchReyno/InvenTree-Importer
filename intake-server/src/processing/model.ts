@@ -14,6 +14,7 @@ import {
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 
 /** A generous upper bound for the read-model fields around one proposal or question. */
 export const RESULT_PROJECTION_BYTES = 512
@@ -202,6 +203,13 @@ function requireNoteCapacity(notes: readonly unknown[]) {
   }
 }
 
+/** An input holds its media manifest whole, so one over the input's own cap can never be sealed. */
+export function requireMediaRoom(media: RetainedMediaDescriptor) {
+  if (Buffer.byteLength(media.manifest) > MAX_PROCESSING_INPUT_BYTES) {
+    fail('processing_input_capacity', 422)
+  }
+}
+
 /**
  * Processing never consumes locations, so a Part location's value stays out of every sealed input
  * version. The Part edit still bumps the Part revision, making earlier attempts stale as any edit does.
@@ -290,6 +298,7 @@ export function sessionCaptureFields(
   if (decodedMedia.attachments.some((attachment) => attachment.destination === 'part_attachment')) {
     fail('unsupported_processing_input')
   }
+  requireMediaRoom(media)
   const fields = captureInputFields(snapshot, subjectId)
   const expectedSubjectIds = processingSubjectScope(snapshot, subjectId)
   const subjectScopeMatches = canonical(decodedMedia.subjectIds) === canonical(expectedSubjectIds)

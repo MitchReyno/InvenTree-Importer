@@ -1,8 +1,8 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { MEDIA_INPUT_MAX_VERSIONS, type MediaSnapshotDto } from '@invimport/contracts'
-import { checked, testId } from '@invimport/contracts/testing'
-import { decodedPhoto } from '#test/support/noted-media.ts'
+import { checked, TEST_IDS, testId } from '@invimport/contracts/testing'
+import { linkedPhotos, withPhotoNotes } from '#test/support/noted-media.ts'
 import { MediaInputUnavailableError } from './input-errors.ts'
 import { scopeMediaInputs } from './inputs.service.ts'
 
@@ -11,50 +11,38 @@ useSystemClock()
 const LOT = testId('2', 1)
 const PART = testId('3', 1)
 
-type Evidence = MediaSnapshotDto['evidence'][number]
-
-/** The lot's photos, `count` of them, with distinct IDs. */
-function photos(count: number): Evidence[] {
-  return Array.from({ length: count }, (_, index) => {
-    const photo = decodedPhoto(1, { linked_subject_ids: [LOT] })
-    const id = testId('5', index + 1)
-    return {
-      ...photo,
-      id,
-      versions: photo.versions.map((version) => ({
-        ...version,
-        id: testId('6', index + 1),
-        evidence_id: id,
-        pages: version.pages.map((page) => ({ ...page, preview_id: testId('7', index + 1) })),
-      })),
-    }
-  })
-}
+type Media = Partial<Pick<MediaSnapshotDto, 'evidence' | 'groups'>>
 
 /**
- * A note of 5,000 characters on each photo, so 60 photos pass 256 KiB while under the version limit.
- * Each upload, link and note raises the media revision, so the notes' versions follow the first two.
+ * 200 kB of photo notes, then ten group instructions of 8 kB. The instructions are Capture edits,
+ * so they can take the batch's media past what one media edit may return.
  */
-function longNotes(evidence: Evidence[]): Evidence[] {
-  return evidence.map((photo, index) => ({
-    ...photo,
+function longNotes(): Media {
+  const groups = Array.from({ length: 10 }, (_, index) => ({
+    id: testId('9', index + 1),
+    label: `Bag ${index + 1}`,
     note: {
       id: testId('4', index + 1),
-      version: String(1 + 2 * evidence.length + index + 1),
-      text: 'n'.repeat(5000),
-      actor_id: testId('1', 1),
-      created_at: '2026-11-02T03:00:00.000Z',
+      version: String(index + 2),
+      text: 'i'.repeat(8000),
+      actor_id: TEST_IDS.actor,
+      created_at: '2026-11-02T04:00:00.000Z',
     },
   }))
+  const evidence = withPhotoNotes(linkedPhotos(40, LOT), 5000).map((photo, index) => ({
+    ...photo,
+    group_id: groups[index % 10].id,
+  }))
+  return { evidence, groups }
 }
 
 /** The refusal's reason and whether it names a selected Part attachment. */
-function refusal(evidence: Evidence[], attached: boolean) {
+function refusal({ evidence = [], groups = [] }: Media, attached: boolean) {
   const media = checked('MediaSnapshot', {
     batch_id: testId('1', 2),
-    revision: '200',
+    revision: '300',
     evidence,
-    groups: [],
+    groups,
     attachments: [
       {
         id: testId('8', 1),
@@ -77,25 +65,29 @@ function refusal(evidence: Evidence[], attached: boolean) {
 
 describe('media inputs', () => {
   test('a scope within its limits is not refused, attachment or not', () => {
-    assert.strictEqual(refusal(photos(60), true), undefined)
-    assert.strictEqual(refusal(photos(60), false), undefined)
+    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, true), undefined)
+    assert.strictEqual(refusal({ evidence: linkedPhotos(60, LOT) }, false), undefined)
   })
 
   const refusals = [
-    ['too many versions', 'capacity', () => photos(MEDIA_INPUT_MAX_VERSIONS + 1)],
-    ['too many bytes', 'capacity', () => longNotes(photos(60))],
+    [
+      'too many versions',
+      'capacity',
+      () => ({ evidence: linkedPhotos(MEDIA_INPUT_MAX_VERSIONS + 1, LOT) }),
+    ],
+    ['too many bytes', 'capacity', longNotes],
     [
       'a photo still preparing',
       'not_ready',
       () => {
-        const [first, second] = photos(2)
+        const [first, second] = linkedPhotos(2, LOT)
         const preparing = {
           ...second.versions[0],
           state: 'queued' as const,
           decoder_build: null,
           pages: [],
         }
-        return [first, { ...second, versions: [preparing] }]
+        return { evidence: [first, { ...second, versions: [preparing] }] }
       },
     ],
   ] as const

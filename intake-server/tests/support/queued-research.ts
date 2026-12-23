@@ -1,5 +1,6 @@
-/** A batch's Research jobs in the claim's queue: reading them, queueing one again, ageing its wait, claiming. */
+/** A batch's Research jobs in the claim's queue: reading them, queueing one again, ageing its wait, giving its lot photos, claiming. */
 
+import { randomUUID } from 'node:crypto'
 import { assert } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import {
@@ -9,6 +10,7 @@ import {
 } from '#/processing/lot-claim.service.ts'
 import { queueLotWork } from '#/processing/lot-work.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
+import { seedPhoto } from './sessions.ts'
 
 export function researchJobs(fixture: Fixture, batchId: string) {
   return stageJobs(fixture, batchId, 'research')
@@ -57,6 +59,28 @@ export async function waitedFor(fixture: Fixture, job: ResearchJob, ms: number) 
     [job.id, ms],
   )
   assert.strictEqual(moved.rowCount, 1)
+}
+
+/** Links `count` ready photos to the lot, each with a note of its own saying `text`. */
+export async function seedNotedPhotos(
+  fixture: Fixture,
+  batchId: string,
+  lotId: string,
+  { count, text }: { count: number; text: string },
+) {
+  for (let index = 0; index < count; index += 1) {
+    const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
+    await fixture.db.pool.query(
+      `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+       VALUES($1,$2,$3,$4,true,1,$5)`,
+      [randomUUID(), batchId, photo.evidence, lotId, fixture.identity.actor],
+    )
+    await fixture.db.pool.query(
+      `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
+       VALUES($1,$2,$3,1,$4,$5)`,
+      [randomUUID(), batchId, photo.evidence, text, fixture.identity.actor],
+    )
+  }
 }
 
 /**

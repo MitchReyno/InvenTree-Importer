@@ -147,6 +147,7 @@ export async function materializeWithMedia(
         )
         return base
       }
+      // TODO(#1262): one subject over the media limit fails the whole read.
       throw error
     }
     if (inputs.versions.length || inputs.attachments.length) {
