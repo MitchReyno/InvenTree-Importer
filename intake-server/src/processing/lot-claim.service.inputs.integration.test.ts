@@ -281,9 +281,12 @@ describe('lot claim inputs', () => {
     const partId = await confirmSharedPart(fixture, batchId, lotIds)
     const jobOf = async (lotId: string) =>
       (await researchJobs(fixture, batchId)).find((job) => job.subject_id === lotId)!
-    for (const lotId of lotIds) {
-      await requeue(fixture, batchId, await jobOf(lotId))
+    const requeueBoth = async () => {
+      for (const lotId of lotIds) {
+        await requeue(fixture, batchId, await jobOf(lotId))
+      }
     }
+    await requeueBoth()
 
     const states = async () => [(await jobOf(first)).state, (await jobOf(second)).state]
     const blockers = async () => {
@@ -301,6 +304,7 @@ describe('lot claim inputs', () => {
       secondPhoto,
       media,
       addPhoto,
+      requeueBoth,
       states,
       blockers,
       claim: () => claimPass(fixture, UNPACED),
@@ -343,6 +347,16 @@ describe('lot claim inputs', () => {
     await attach(null)
     assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['queued', 'queued'])
+
+    // Over the limit on its own photos, the first lot fails once the attachment no longer holds it.
+    await batch.addPhoto(batch.first)
+    await batch.requeueBoth()
+    await attach(batch.secondPhoto.version)
+    assert.strictEqual(await batch.claim(), 0)
+    assert.deepEqual(await batch.states(), ['unclaimed', 'unclaimed'])
+    await attach(null)
+    assert.strictEqual(await batch.claim(), 1)
+    assert.deepEqual(await batch.states(), ['failed', 'queued'])
   })
 
   test('a lot held back by its attachment does not end the quiet period for the others', async (t) => {
