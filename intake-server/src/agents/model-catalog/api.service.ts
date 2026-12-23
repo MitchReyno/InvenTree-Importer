@@ -119,8 +119,8 @@ export async function readModelCatalog(
   const forProvider = (provider: CatalogProvider) => {
     const authentication = settings.providers[provider].authentication
     // Only a list read where this profile reads serves it: a list an earlier profile stored on
-    // another route belongs to another sign-in, and a mode with no route keeps the built-in list.
-    const route = catalogRoute(config.profileId, authentication)
+    // another route belongs to another sign-in, and a profile with no route keeps the built-in one.
+    const route = catalogRoute(config.profileId)
     const readIn = route === 'guest' ? 'vm' : route
 
     const same = (candidate: CatalogRow) =>

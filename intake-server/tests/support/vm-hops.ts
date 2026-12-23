@@ -111,10 +111,10 @@ export function wire(socket: Duplex) {
 
 /**
  * A sealed session input for the guest, which validates the manifest it is sent: a `/7` Examine
- * lead for the VM stage profile, a `/6` lot for the others.
+ * lead for the VM stage profile, a `/6` lot for the other.
  */
 export function guestManifest(
-  profile: 'shared-vm-agent/1' | 'shared-vm-agent/4' | 'synthetic-session/1',
+  profile: 'shared-vm-agent/1' | 'shared-vm-agent/4',
   provider: Provider = 'claude',
 ): SessionDriverContext['manifest'] {
   const model = provider === 'codex' ? 'gpt-test-one' : 'claude-opus-5-5'
@@ -130,14 +130,12 @@ export function guestManifest(
       lot,
       'research',
       { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
-      profile === 'synthetic-session/1'
-        ? { id: profile, web: { public_pages: false, prefer_datasheets: false } }
-        : {
-            id: profile,
-            agent: { provider, authentication: 'api_key', model },
-            settingsRevision: '1',
-            web: { public_pages: false, prefer_datasheets: false },
-          },
+      {
+        id: profile,
+        agent: { provider, authentication: 'api_key', model },
+        settingsRevision: '1',
+        web: { public_pages: false, prefer_datasheets: false },
+      },
     ),
   )
 }
@@ -308,24 +306,23 @@ export async function guestRoot(t: TestHooks) {
   return root
 }
 
-/** The lane a guest of the general route was started for, with nothing to mount. */
+/** The lane a guest of the Claude subscription route was started for. */
 export const GUEST_LANE: LaneBinding = {
   selector: 'default',
-  route: 'none',
-  version_id: null,
+  route: 'claude',
+  version_id: FIXTURE_VERSION,
   run_id: '0f8fad5b-d9cb-469f-a165-70867728950e',
   credential_missing: false,
 }
 
 export function guestCredential(route: LaneBinding['route'] = 'claude-key') {
-  return { route, version_id: route === 'none' ? null : FIXTURE_VERSION, run_id: GUEST_LANE.run_id }
+  return { route, version_id: FIXTURE_VERSION, run_id: GUEST_LANE.run_id }
 }
 
 export const GUEST_CREDENTIAL = guestCredential()
 
 export function guestOptions(root: string, route: LaneBinding['route'] = 'claude-key') {
-  const provider: Provider | undefined =
-    route === 'none' ? undefined : route.startsWith('claude') ? 'claude' : 'codex'
+  const provider: Provider = route.startsWith('claude') ? 'claude' : 'codex'
   return {
     provider,
     isolated: false,

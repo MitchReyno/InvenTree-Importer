@@ -6,11 +6,9 @@ import {
   TurnEvidenceReleases,
 } from './evidence/evidence-release.ts'
 import { evidenceRequest } from './evidence/evidence-request.ts'
-import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { createServer as createTcpServer, type Socket } from 'node:net'
 import { once } from 'node:events'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type {
   SessionDriver,
   SessionDriverContext,
@@ -41,6 +39,7 @@ import {
   type LaneBinding,
   type LaneSelector,
 } from './lane-binding.ts'
+import { guestRoute, reapCommand, routeKey, type GuestRoute } from './guest-route.ts'
 import { StartupGate } from './startup-gate.ts'
 import {
   launchFields,
@@ -111,6 +110,7 @@ export interface TurnTiming {
 const TURN_TIMING: TurnTiming = {
   // A tool relay starts its provider tunnel, worker and paired supervisor for each new connection.
   toolWorkerPeerWaitMs: 45_000,
+  // TODO(#1293): a loaded VM can take longer to start a guest, which fails the turn.
   peerWaitMs: 15_000,
   // The connection wait, the CLI's 45 s admission and a margin.
   startupHoldMs: 120_000,
@@ -583,16 +583,11 @@ export async function startSessionBridge(
   /**
    * Whether the guest confirms the worker of an earlier turn removed, for the exact command that
    * turn sent (as recorded on its slot). Only `worker_removed` confirms; anything else, an
-   * unreadable command or no peer before `signal` ends, does not.
+   * unreadable command, one of a profile no guest runs or no peer before `signal` ends, does not.
    */
   async function confirmReaped(commandText: string, signal: AbortSignal) {
-    let command: unknown
-    try {
-      command = JSON.parse(commandText)
-    } catch {
-      return false
-    }
-    if (!isRecord(command) || !isRecord(command.manifest)) {
+    const command = reapCommand(commandText)
+    if (!command) {
       return false
     }
     // A command that names its run is confirmed by the keeper's removal record, which any probe
@@ -682,10 +677,9 @@ export async function startSessionBridge(
     // One turn at a time starts on the VM, from its guest's start to its provider's admission.
     const started = await enterStartup(context.signal)
     try {
-      const credentialVersion =
-        route.kind && options?.selectVersion
-          ? await options.selectVersion(route.kind)
-          : context.credentialVersion
+      const credentialVersion = options?.selectVersion
+        ? await options.selectVersion(route.kind)
+        : context.credentialVersion
       if (credentialVersion === null) {
         throw new NativeSessionError('agent_login_required')
       }
@@ -745,7 +739,6 @@ export async function startSessionBridge(
       socket.destroy()
       throw new NativeSessionError('agent_login_required')
     }
-    const client = new Client({ name: 'shared-vm', version: '1' })
     let providerAdmitted = false
 
     // The provider's first validated frame admits the turn; later frames and releases log nothing.
@@ -819,18 +812,10 @@ export async function startSessionBridge(
     }
 
     try {
-      if (context.manifest.profile_id === 'synthetic-session/1') {
-        await client.connect(
-          new StreamableHTTPClientTransport(new URL(turn.toolUrl), {
-            requestInit: { headers: { Authorization: 'Bearer ' + turn.capability } },
-          }),
-        )
-      }
       context.signal.throwIfAborted()
       // Committed before the guest can start anything, so a restart can ask about this command;
       // the keeper's removal record of its run answers even if the guest never read it.
-      const mounted =
-        route.kind && lane.version_id ? { ...route.kind, version_id: lane.version_id } : undefined
+      const mounted = lane.version_id ? { ...route.kind, version_id: lane.version_id } : undefined
       await context.recordChild({ kind: 'vm', command: JSON.stringify(command) }, mounted)
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()
@@ -942,7 +927,7 @@ export async function startSessionBridge(
           await frames.send({ ok: true })
           continue
         }
-        if (typeof msg.mcp === 'string' && vmAgentProfile(context.manifest.profile_id)) {
+        if (typeof msg.mcp === 'string') {
           if (releaseCommit) {
             // So a citation right after a fetch finds the view released, unless the commit is slow.
             const held = releaseCommit
@@ -979,30 +964,7 @@ export async function startSessionBridge(
           handOff()
           return
         }
-        if (msg.started === true && context.manifest.profile_id === 'synthetic-session/1') {
-          admitProvider()
-          await turn.onStarted({
-            providerSessionId: 'synthetic-' + context.manifest.batch_id,
-            actualModel: 'synthetic',
-          })
-          await frames.send({ ok: true })
-          continue
-        }
-        if (
-          context.manifest.profile_id !== 'synthetic-session/1' ||
-          typeof msg.tool !== 'string' ||
-          !turn.tools.includes(msg.tool) ||
-          !msg.args ||
-          typeof msg.args !== 'object' ||
-          Array.isArray(msg.args)
-        ) {
-          throw new Error('runner_tool_refused')
-        }
-        const result = await client.callTool({
-          name: msg.tool,
-          arguments: msg.args as Record<string, unknown>,
-        })
-        await frames.send({ result: result.structuredContent })
+        throw new Error('runner_frame_refused')
       }
     } catch (error) {
       if (dispatched) {
@@ -1067,7 +1029,6 @@ export async function startSessionBridge(
       if (!handedOff) {
         socket.destroy()
       }
-      await client.close()
     }
   }
 
@@ -1117,10 +1078,6 @@ function turnSelector(context: SessionDriverContext): LaneSelector {
   return version
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /**
  * Why a turn got no connection: its route's connections were all busy, so it waits in the queue,
  * or none was open, so its relay isn't running. A subscription route without tools needs a sign-in
@@ -1134,29 +1091,6 @@ function noConnection(route: GuestRoute, relaySeen: boolean) {
     return new NativeSessionError('agent_login_required')
   }
   return new NativeSessionError('agent_vm_unavailable')
-}
-
-type GuestRoute = ReturnType<typeof guestRoute>
-
-function routeKey(route: { providerRoute: unknown; toolWorker: boolean }) {
-  return `${String(route.providerRoute ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
-}
-
-/** The guest route a manifest needs: a tool worker for `/4`, and its credential relay if any. */
-function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
-  const profile = manifest.profile_id
-  const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  const selected =
-    vmAgentProfile(profile) &&
-    (agent?.provider === 'claude' || agent?.provider === 'codex') &&
-    (agent.authentication === 'api_key' || agent.authentication === 'subscription')
-      ? ({ provider: agent.provider, authentication: agent.authentication } as const)
-      : undefined
-  return {
-    toolWorker: vmToolProfile(profile),
-    kind: selected,
-    providerRoute: selected && providerRoute(selected.provider, selected.authentication),
-  }
 }
 
 async function probeTerminal(

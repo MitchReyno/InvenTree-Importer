@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
+import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { BridgeCatalogAnswer, BridgeCommandAnswer } from '#/agents/shared-vm/coordinator.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credentials/credential-command.ts'
 import { CatalogReadError, claudeApiModels, codexModels } from './normalise.ts'
-import { guestReader, type GuestCatalog } from './readers.ts'
+import { guestReader, profileCatalogReaders, type GuestCatalog } from './readers.ts'
 
 useSystemClock()
 
@@ -257,5 +258,27 @@ describe('readers: the guest', () => {
       )
       assert.deepEqual(guest.asked, [])
     }
+  })
+
+  test('a VM profile reads every list through its paired guest, and others read none there', () => {
+    const { catalog } = fakeGuest(() => assert.fail('nothing is read'))
+    const read = (profileId: string, guest?: GuestCatalog) => {
+      const readerOf = profileCatalogReaders({
+        profileId,
+        host: { env: {} } as NativeAgentHost,
+        secret: 'synthetic-secret',
+        guest,
+      })
+      return (['claude', 'codex'] as const).flatMap((provider) =>
+        (['subscription', 'api_key'] as const).map(
+          (authentication) => readerOf({ provider, authentication })?.readIn,
+        ),
+      )
+    }
+    assert.deepEqual(read('shared-vm-agent/4', catalog), ['vm', 'vm', 'vm', 'vm'])
+    assert.deepEqual(read('native-agent/3', catalog), ['host', 'host', 'host', 'host'])
+    const none = [undefined, undefined, undefined, undefined]
+    assert.deepEqual(read('shared-vm-agent/4'), none)
+    assert.deepEqual(read('synthetic-session/1', catalog), none)
   })
 })

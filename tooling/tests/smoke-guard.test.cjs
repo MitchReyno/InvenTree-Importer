@@ -150,14 +150,13 @@ test('default smoke requires completed journals in each actual plain mount', asy
     await writeFile(file, 'c'.repeat(64) + '\n' + outcome + '\n')
     return file
   }
-  await journal('none', 1, 'done')
-  await journal('none', 2, 'done')
   await journal('claude-key', 1, 'done')
   const codex = await journal('codex-key', 1, 'done')
   assert.equal(await check(), 0)
   await journal('codex-key', 1, 'agent_turn_failed')
   await writeFile(join(codex, '../printed'), 'done\n')
   assert.equal(await check(), 1)
-  await journal('none', 3, 'done')
+  await journal('codex-key', 1, 'done')
+  await journal('codex-key', 2, 'done')
   assert.equal(await check(), 1)
 })

@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import type { TLSSocket } from 'node:tls'
 import { vmAgentProfile, vmToolProfile } from '#/processing/sessions/session-policy.ts'
 import { sessionManifest } from '#/agents/shared-vm/session-manifest.ts'
-import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence/evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import {
@@ -39,8 +38,8 @@ import {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 
 export interface GuestTurnOptions {
-  /** The provider this peer serves, if any. */
-  provider: 'claude' | 'codex' | undefined
+  /** The provider this peer serves. */
+  provider: 'claude' | 'codex'
   /** True for the paired supervisor of a tool worker. */
   isolated: boolean
   /** True when the VM-side launcher confirms worker removal through `reapPath`. */
@@ -53,8 +52,6 @@ export interface GuestTurnOptions {
   policyPath: string
   /** Replaces the provider runner; the default follows `isolated`. */
   runNative?: typeof nativeTurn
-  /** Replaces the synthetic runner. */
-  runSynthetic?: typeof syntheticTurn
   /** Told once the coordinator has claimed this connection with its first packet. */
   onClaimed?: () => void
   /** The VM's total memory, which the coordinator sizes concurrent turns by; absent if unread. */
@@ -210,19 +207,13 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     throw new Error('invalid_turn')
   }
   const manifest = sessionManifest(command.manifest)
-  if (
-    isolated
-      ? !vmToolProfile(manifest.profile_id)
-      : !['synthetic-session/1', 'shared-vm-agent/1'].includes(manifest.profile_id)
-  ) {
+  if (!vmAgentProfile(manifest.profile_id) || isolated !== vmToolProfile(manifest.profile_id)) {
     throw new Error('invalid_profile')
   }
   if (
-    vmAgentProfile(manifest.profile_id)
-      ? !manifest.agent ||
-        manifest.agent.provider !== provider ||
-        providerRoute(manifest.agent.provider, manifest.agent.authentication) !== lane.route
-      : provider !== undefined || lane.route !== 'none'
+    !manifest.agent ||
+    manifest.agent.provider !== provider ||
+    providerRoute(manifest.agent.provider, manifest.agent.authentication) !== lane.route
   ) {
     throw new Error('wrong_guest_route')
   }
@@ -274,14 +265,14 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
     return
   }
   // Decoded before the session directory, reap receipt or journal exists.
-  const opening = manifest.profile_id === 'synthetic-session/1' ? undefined : nativeOpening(command)
+  const opening = nativeOpening(command)
   laneCredential(command, lane, false)
   await mkdir(cwd, { recursive: true, mode: 0o700 })
   const abort = new AbortController()
   // Set only when this turn ran; a journaled replay has only the recorded outcome.
   let ran: TurnEnd | undefined
-  // Only a native turn whose coordinator asked for it keeps a record.
-  const cutoff = opening ? receivedCutoff(rawOutputField, greetedAt) : undefined
+  // Only a turn whose coordinator asked for it keeps a record.
+  const cutoff = receivedCutoff(rawOutputField, greetedAt)
   const rawOutput = cutoff === undefined ? undefined : new RawOutputSink(cutoff)
   // A closed connection drops the record; the outcome it can no longer send is journaled.
   abort.signal.addEventListener('abort', () => rawOutput?.discard(), { once: true })
@@ -303,77 +294,48 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           '\n',
       )
     }
-    if (opening) {
-      let pending = Promise.resolve()
+    let pending = Promise.resolve()
 
-      const request = (body: Record<string, unknown>) => {
-        const result = pending.then(async () => {
-          try {
-            await frames.send(body)
-            return await frames.read(
-              isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
-            )
-          } catch (error) {
-            abort.abort()
-            throw error
-          }
-        })
-        pending = result.then(
-          () => {},
-          () => {},
-        )
-        return result
-      }
-
-      ran = await nativeTurnOutcome({
-        // The egress proxy allows only provider hosts until this file exists.
-        publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
-        run: async () => {
-          const runNative =
-            options.runNative ??
-            (isolated ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, turnCredential(lane)) : nativeTurn)
-          await runNative(
-            {
-              manifest,
-              cwd,
-              signal: abort.signal,
-              identity,
-              ...(rawOutput ? { rawOutput } : {}),
-            },
-            opening,
-            request,
+    const request = (body: Record<string, unknown>) => {
+      const result = pending.then(async () => {
+        try {
+          await frames.send(body)
+          return await frames.read(
+            isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
           )
-        },
+        } catch (error) {
+          abort.abort()
+          throw error
+        }
       })
-      return ran.outcome
-    } else {
-      await frames.send({ started: true })
-      if ((await frames.read()).ok !== true) {
-        throw new Error('start_refused')
-      }
-      const resume = typeof command.resume === 'string' ? command.resume : undefined
-      // A synthetic turn that fails, like a provider turn, ends as a journaled outcome, so the
-      // coordinator settles it instead of waiting on a turn that will never report.
-      const end = await nativeTurnOutcome({
-        run: () =>
-          (options.runSynthetic ?? syntheticTurn)(
-            { resume },
-            { cwd, manifest },
-            async (tool, args) => {
-              await frames.send({ tool, args })
-              const reply = await frames.read()
-              if (!reply.result || typeof reply.result !== 'object') {
-                throw new Error('invalid_tool_reply')
-              }
-              return reply.result as SyntheticResult
-            },
-          ),
-      })
-      // A synthetic turn has no provider, so it reports no provider error.
-      const { providerError: _none, ...synthetic } = end
-      ran = synthetic
-      return ran.outcome
+      pending = result.then(
+        () => {},
+        () => {},
+      )
+      return result
     }
+
+    ran = await nativeTurnOutcome({
+      // The egress proxy allows only provider hosts until this file exists.
+      publishPolicy: policy ? () => writeTurnPolicy(options.policyPath, policy) : undefined,
+      run: async () => {
+        const runNative =
+          options.runNative ??
+          (isolated ? isolatedToolTurnAt(TOOL_WORKER_SOCKET, turnCredential(lane)) : nativeTurn)
+        await runNative(
+          {
+            manifest,
+            cwd,
+            signal: abort.signal,
+            identity,
+            ...(rawOutput ? { rawOutput } : {}),
+          },
+          opening,
+          request,
+        )
+      },
+    })
+    return ran.outcome
   }
 
   const outcome = await journalTurn(path, command, execute, abort.signal)
