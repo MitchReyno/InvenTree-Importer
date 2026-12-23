@@ -90,8 +90,10 @@ export * from './value-outcome.ts'
 export {
   agentIssue,
   lotAgentUse,
+  partAgentValues,
   stockSources,
   type AgentValueSource,
+  type AgentValueUse,
   type LotAgentUse,
 } from './records-outcomes.ts'
 export type { FillConfirmation } from './records-proposed.ts'

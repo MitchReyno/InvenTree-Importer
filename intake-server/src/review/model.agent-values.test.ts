@@ -234,6 +234,26 @@ describe('a /7 lot’s agent values in its plan', () => {
     assert.isUndefined(agentValues(materialize(capture, [lotId])))
   })
 
+  test('a Part’s review binds its unconfirmed agent values, whichever output gives them', () => {
+    const { capture, partId, lotId } = snapshot()
+    const review = (value: string, used: 'accepted' | 'provisional' = 'provisional') =>
+      materialize(
+        capture,
+        [lotId],
+        new Map(),
+        EMPTY_REVIEW_CONTEXT,
+        new Set(),
+        null,
+        new Map(),
+        new Map([[partId, { values: [{ key: 'parameter:template:201', value, used }] }]]),
+      )
+        .subjects.find((item) => item.subjectId === partId)!
+        .digest.toString('hex')
+    assert.notStrictEqual(review('20 MHz'), review('16 MHz'))
+    assert.notStrictEqual(review('16 MHz', 'accepted'), review('16 MHz'))
+    assert.strictEqual(review('16 MHz'), review('16 MHz'))
+  })
+
   test('a created Part is planned and reviewed with its accepted values, and unchanged without', () => {
     const { capture, partId, lotId, spec } = snapshot()
     const plain = materialize(capture, [lotId])
@@ -251,7 +271,7 @@ describe('a /7 lot’s agent values in its plan', () => {
       new Set(),
       null,
       new Map(),
-      new Map([[partId, accepted]]),
+      new Map([[partId, { values: [], filled: accepted }]]),
     )
     const planned = withAgent.parts.find((part) => part.subjectId === partId)!
     assert.strictEqual(planned.spec.parameters.length, 1)
@@ -262,8 +282,8 @@ describe('a /7 lot’s agent values in its plan', () => {
     // The facts keep the Part as captured, with the accepted values by digest.
     const part = facts(withAgent, partId)
     assert.deepEqual(part.part, capture.parts[0])
-    assert.isString(part.agentSpecSha256)
-    assert.notProperty(facts(plain, partId), 'agentSpecSha256')
+    assert.isString(part.agentSha256)
+    assert.notProperty(facts(plain, partId), 'agentSha256')
     assert.deepEqual(
       materialize(
         capture,

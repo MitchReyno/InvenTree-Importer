@@ -7,6 +7,7 @@ import {
   askedLines,
   agentIssue,
   lotAgentUse,
+  partAgentValues,
   stockSources,
   usedValues,
 } from './records-outcomes.ts'
@@ -192,5 +193,20 @@ test('a stock item’s sources are its accepted agent values, not its Part’s o
       ].map(from),
     ),
     [{ field: 'quantity', step: 'examine', proposal_id: proposalId }],
+  )
+})
+
+test('a Part’s review values are the agent’s used ones, without the stock item’s', () => {
+  const text = (item: FieldOutcome, value: string): FieldOutcome => ({
+    ...item,
+    field: { ...item.field, text: value },
+  })
+  assert.deepEqual(
+    partAgentValues([
+      text(outcome('description', 'provisional'), 'A crystal'),
+      text(outcome('mpn', 'held'), 'ABM3'),
+      text(outcome('quantity', 'accepted'), '50'),
+    ]),
+    [{ key: 'description', value: 'A crystal', used: 'provisional' }],
   )
 })

@@ -6,10 +6,9 @@ import {
   mediaKindsOf,
   type CaptureSnapshotDto,
   type MediaKinds,
-  type AcceptedPartSpec,
   stockSources,
 } from '@invimport/contracts'
-import { lotAgentOutcomes } from '#/processing/field-questions.service.ts'
+import { lotAgentOutcomes, type PartAgentUse } from '#/processing/field-questions.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
@@ -90,7 +89,7 @@ async function lotStageInputs(
   snapshot: CaptureSnapshotDto,
   selectedIds: readonly string[],
   options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<{ inputs: Map<string, LotStageInputs>; specs: Map<string, AcceptedPartSpec> }> {
+): Promise<{ inputs: Map<string, LotStageInputs>; parts: Map<string, PartAgentUse> }> {
   const batchId = snapshot.id
   const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
@@ -100,7 +99,7 @@ async function lotStageInputs(
     snapshot.lots.map((lot) => lot.id),
   )
   const fills = allFills.filter((fill) => selected.has(fill.lot_id))
-  const { outcomes, specs } = await lotAgentOutcomes(
+  const { outcomes, parts } = await lotAgentOutcomes(
     client,
     config,
     snapshot,
@@ -141,7 +140,7 @@ async function lotStageInputs(
       })
     }
   }
-  return { inputs, specs }
+  return { inputs, parts }
 }
 
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
@@ -166,7 +165,7 @@ export async function materializeWithMedia(
       new Set(),
       null,
       stage.inputs,
-      stage.specs,
+      stage.parts,
     )
     if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
@@ -223,7 +222,7 @@ export async function materializeWithMedia(
     mediaSupportedSubjects(media),
     lotLocationGroups(media.evidence),
     stage.inputs,
-    stage.specs,
+    stage.parts,
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

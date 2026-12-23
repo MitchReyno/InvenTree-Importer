@@ -241,7 +241,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 8.1 RED: component tests for the provisional, held, question and hold states, the popover's "not imported unless confirmed" for a provisional value that does not block, and the table sub-row.
 
-- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display.
+- [ ] 8.2 GREEN: Review › Records, the parameter table and the Part-start form's final display, including a Part's provisional values in their own fields and the parameter table, marked unconfirmed (PR-B lists them only as proposed), and the Lots view's estimate texts, which still ask to accept an accepted quantity.
 
 - [ ] 8.3 GREEN: Processing › Examine, with "Question open" in place of "Provisional".
 

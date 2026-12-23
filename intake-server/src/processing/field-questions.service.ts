@@ -23,6 +23,8 @@ import {
   type ProcessingQuestionFigureDto,
   type ProcessingSnapshotDto,
   type AcceptedPartSpec,
+  type AgentValueUse,
+  partAgentValues,
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { FieldQuestionChangedError } from '#/capture/model.ts'
@@ -269,6 +271,13 @@ export async function batchReadConfig(
   return profileId ? { ...binding, profileId, channelSecret: '' } : undefined
 }
 
+/** What a Part's review and plan take from its first active lot's agent values (design D9). */
+export interface PartAgentUse {
+  values: AgentValueUse[]
+  /** For a created Part, its spec with the accepted values it lacks; absent when it lacks none. */
+  filled?: AcceptedPartSpec
+}
+
 /**
  * Each `/7` lot's agent values with their outcomes, read as Records reads them: the batch's
  * current outputs, Match, the confirmed fills and the settings. `lock` takes the settings row
@@ -286,19 +295,19 @@ export async function lotAgentOutcomes(
   },
 ): Promise<{
   outcomes: Map<string, FieldOutcome[]>
-  /** Each selected lot's created Part's spec with the accepted values it lacks, by Part. */
-  specs: Map<string, AcceptedPartSpec>
+  /** What each selected lot's Part takes from its agent values, by Part. */
+  parts: Map<string, PartAgentUse>
 }> {
   const outcomes = new Map<string, FieldOutcome[]>()
-  const specs = new Map<string, AcceptedPartSpec>()
+  const parts = new Map<string, PartAgentUse>()
   const config = await batchReadConfig(client, binding, capture.id)
   if (!config) {
-    return { outcomes, specs }
+    return { outcomes, parts }
   }
   const processing = await processingSnapshot(client, config, capture, { sessions: false })
   const match = await matchFor(client, config, capture, processing)
   if (!match) {
-    return { outcomes, specs }
+    return { outcomes, parts }
   }
   const settings = await readAgentSettings(client, binding, options.lock)
   const input = {
@@ -325,9 +334,10 @@ export async function lotAgentOutcomes(
     }
     const leadOutcomes = outcomes.get(lead) ?? lotOutcomes(input, lead, settings)
     const filled = acceptedPartSpec(input, lead, leadOutcomes)
-    if (filled) {
-      specs.set(partId, filled)
+    const values = partAgentValues(leadOutcomes)
+    if (filled || values.length) {
+      parts.set(partId, { values, ...(filled ? { filled } : {}) })
     }
   }
-  return { outcomes, specs }
+  return { outcomes, parts }
 }

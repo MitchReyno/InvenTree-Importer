@@ -11,12 +11,12 @@ import {
   resolveLotLocation,
   type LotLocationGroups,
   type LotLocationResolution,
-  type AcceptedPartSpec,
   type AgentValueSource,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { fail } from '#/capture/model.ts'
 import { sha256 } from '#/db/authority.ts'
+import type { PartAgentUse } from '#/processing/field-questions.service.ts'
 import type { MediaInputs, MediaInputVersion } from '#/media/inputs.service.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import {
@@ -293,15 +293,15 @@ function stageInputFacts(inputs: LotStageInputs | undefined) {
 
 function withAgentSpecs(
   snapshot: CaptureSnapshotDto,
-  specs: ReadonlyMap<string, AcceptedPartSpec>,
+  uses: ReadonlyMap<string, PartAgentUse>,
 ): CaptureSnapshotDto {
-  if (!specs.size) {
+  if (!uses.size) {
     return snapshot
   }
   return {
     ...snapshot,
     parts: snapshot.parts.map((part) => {
-      const spec = specs.get(part.id)?.spec
+      const spec = uses.get(part.id)?.filled?.spec
       return spec && part.choice.mode === 'create'
         ? { ...part, choice: { ...part.choice, spec } }
         : part
@@ -341,11 +341,11 @@ export function materialize(
   lotGroups: LotLocationGroups | null = null,
   /** Lots' confirmed images and fills; a lot with neither has no entry. */
   stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
-  /** `/7` created Parts' specs with the accepted agent values they lack (design D9). */
-  agentSpecs: ReadonlyMap<string, AcceptedPartSpec> = new Map(),
+  /** What `/7` Parts take from their agent values (design D9); one with none has no entry. */
+  partUses: ReadonlyMap<string, PartAgentUse> = new Map(),
 ): ManualMaterial {
   // The plan, and the Part's review, use the spec with its accepted values.
-  const snapshot = withAgentSpecs(captured, agentSpecs)
+  const snapshot = withAgentSpecs(captured, partUses)
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
   const supplier = supplierDraft(snapshot)
@@ -518,7 +518,7 @@ export function materialize(
       partDestinations.set(part.id, part.choice.value.pk)
     }
     if (part) {
-      const agentSpec = agentSpecs.get(part.id)?.spec
+      const use = partUses.get(part.id)
       const partFacts = {
         version: 'manual-part-review/2',
         captureContext: captureContextRecords(snapshot, null),
@@ -526,9 +526,11 @@ export function materialize(
         batchId: snapshot.id,
         title: snapshot.title,
         targetContextId: snapshot.target_context_id,
-        // The Part as captured; accepted agent values it is planned with are held by digest.
+        // The Part as captured; the agent values it uses, and any it is planned with, by digest.
         part: captured.parts.find((value) => value.id === part.id),
-        ...(agentSpec ? { agentSpecSha256: digestOf(agentSpec) } : {}),
+        ...(use
+          ? { agentSha256: digestOf({ values: use.values, spec: use.filled?.spec ?? null }) }
+          : {}),
         notes: snapshot.notes.filter(
           (value) => value.subject_id === null || value.subject_id === part.id,
         ),
@@ -754,7 +756,7 @@ export function materialize(
     new Map([
       ...selected.map((lotId) => [lotId, stageInputs.get(lotId)?.sources ?? []] as const),
       ...[...newParts.keys()].map(
-        (partId) => [partId, agentSpecs.get(partId)?.sources ?? []] as const,
+        (partId) => [partId, partUses.get(partId)?.filled?.sources ?? []] as const,
       ),
     ]),
   )

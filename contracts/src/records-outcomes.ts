@@ -219,13 +219,31 @@ function list(fields: readonly AskingField[]) {
   return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
 }
 
+/** An agent value a review binds to: what it is and how it is used, not which output gave it. */
+export interface AgentValueUse {
+  key: string
+  value: string
+  used: 'accepted' | 'provisional'
+}
+
+const valueUses = (outcomes: readonly FieldOutcome[]): AgentValueUse[] =>
+  outcomes.flatMap(({ field, outcome }) =>
+    outcome.from === 'agent' && (outcome.used === 'accepted' || outcome.used === 'provisional')
+      ? [{ key: field.key, value: field.text, used: outcome.used }]
+      : [],
+  )
+
+/** The agent values a Part's review binds to: its first lot's, but for the stock item's own. */
+export const partAgentValues = (outcomes: readonly FieldOutcome[]) =>
+  valueUses(outcomes.filter(({ field }) => !STOCK_KEYS.has(field.key)))
+
 /**
  * What a `/7` lot's agent values do to its review and plan: the values that fill a field (bound by
  * the lot's review facts, without their proposals, so a republish that keeps them keeps the
  * review), the accepted estimate to plan as its quantity, and the fields that block approval.
  */
 export interface LotAgentUse {
-  values: { key: string; value: string; used: 'accepted' | 'provisional' }[]
+  values: AgentValueUse[]
   quantity?: string
   held: AskingField[]
   unconfirmed: AskingField[]
@@ -233,11 +251,7 @@ export interface LotAgentUse {
 
 export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | undefined {
   const agent = outcomes.filter((item) => item.outcome.from === 'agent')
-  const values = agent.flatMap(({ field, outcome }) =>
-    outcome.used === 'accepted' || outcome.used === 'provisional'
-      ? [{ key: field.key, value: field.text, used: outcome.used }]
-      : [],
-  )
+  const values = valueUses(outcomes)
   const quantity = agent.find(
     (item) => item.field.key === 'quantity' && item.outcome.used === 'accepted',
   )?.field.text

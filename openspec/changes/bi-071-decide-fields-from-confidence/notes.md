@@ -1021,6 +1021,15 @@ This is the third round to find the same class, and my round 2 search missed it:
 - `materialize` now takes the subjects present media supports, from main; our stage inputs are unchanged.
 - Main now refuses an estimate from evidence changed since the lead read it. An operator's quantity or field answer is a capture edit, not evidence, so it does not trigger that. The nine database files where the two meet pass.
 
+### PR-B: review round 7 on `bc1ba09f0` (Codex, gpt-6.2-sol)
+
+1 blocking, 0 non-blocking. Valid and fixed: **a Part's review ignored its unconfirmed agent values.** It bound only the accepted ones, as the spec it would be planned with. The requirement names both, for the lot and its Part. The reviewed lot's own review did go stale, so its approval was blocked; another lot sharing the Part was not told.
+
+- A Part's review now binds its first lot's accepted and provisional values (`partAgentValues`), by the same rule as the lot's (`valueUses`), leaving out the stock item's. The outputs that gave them stay out.
+- **Impact check.** Every reader gets a Part's use from `lotAgentOutcomes` through `materializeWithMedia`, so marking reviewed, reading review state, preparing and approving agree. A Part with no agent values has no entry and keeps its bytes.
+
+**Requirement sweep before round 8.** Rounds 5 to 7 each found one sentence of the specs with no code behind it, so I read every SHALL in the change's deltas against the code and tests. One is only partly met in PR-B: "a provisional value SHALL fill its field marked unconfirmed" holds for a lot's stock record, but a *Part's* provisional value is shown in its proposed values, marked "Unconfirmed", not in its field or the Parameters table. It is not planned, blocks nothing and can be confirmed there. Task 8.2 (PR-C) owns the in-field display and now names it. The settings controls, the chip styles and Processing › Examine's lines are PR-C's by plan.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
