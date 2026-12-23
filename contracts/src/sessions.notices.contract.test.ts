@@ -91,36 +91,6 @@ describe('value changes', () => {
   })
 })
 
-describe('blocks_approval', () => {
-  const ask = {
-    schema_version: 'bench-intake-question/2',
-    subject_id: id(10),
-    reason: 'The reel’s SKU may no longer fit the quantity.',
-    fields: ['research'],
-    steps: [
-      {
-        id: 'sku',
-        prompt: 'Should the reel’s SKU replace the cut-tape one?',
-        assumption: 'Keeping the cut-tape SKU.',
-        answer: { kind: 'text' },
-      },
-    ],
-  }
-
-  test('a `/7` question may block approval, and may say false, meaning it does not', () => {
-    validate('SessionStageAskArgs', ask)
-    validate('SessionStageAskArgs', { ...ask, blocks_approval: true })
-    validate('SessionStageAskArgs', { ...ask, blocks_approval: false })
-  })
-
-  test('a `/2` question may not, and the mark is a boolean', () => {
-    validate('SessionAskArgsV2', ask)
-    assert.throws(() => validate('SessionAskArgsV2', { ...ask, blocks_approval: true }))
-    assert.throws(() => validate('SessionAskArgsV2', { ...ask, blocks_approval: false }))
-    assert.throws(() => validate('SessionStageAskArgs', { ...ask, blocks_approval: 'yes' }))
-  })
-})
-
 describe('flag', () => {
   const raise = {
     kind: 'problem',

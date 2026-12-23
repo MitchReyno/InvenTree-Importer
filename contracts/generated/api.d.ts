@@ -20281,11 +20281,6 @@ export interface components {
                 kind: "proposal";
                 proposal_id: string;
             })[];
-            values?: {
-                lot_id: string;
-                field: "quantity" | "packaging" | "date_code" | "condition";
-                ref: string;
-            }[];
         };
         CatalogueProposal: {
             category: ({
@@ -20657,11 +20652,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -21040,11 +21030,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -21417,11 +21402,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -21799,11 +21779,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -22158,11 +22133,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -22436,11 +22406,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -23316,11 +23281,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -23497,11 +23457,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -24043,11 +23998,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -24130,11 +24080,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -24407,11 +24352,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -25286,11 +25226,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -25466,11 +25401,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -26011,11 +25941,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -26098,11 +26023,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -26375,11 +26295,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -27254,11 +27169,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -27434,11 +27344,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -27998,11 +27903,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -28380,11 +28280,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -28738,11 +28633,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -29015,11 +28905,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -29894,11 +29779,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -30074,11 +29954,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -30619,11 +30494,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -30895,11 +30765,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -31277,11 +31142,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             catalogue?: {
                 category: ({
@@ -31635,11 +31495,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -31912,11 +31767,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -32791,11 +32641,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -32971,11 +32816,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -33516,11 +33356,6 @@ export interface components {
                     kind: "proposal";
                     proposal_id: string;
                 })[];
-                values?: {
-                    lot_id: string;
-                    field: "quantity" | "packaging" | "date_code" | "condition";
-                    ref: string;
-                }[];
             };
             sources: ({
                 /** @constant */
@@ -33970,11 +33805,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     catalogue?: {
                         category: ({
@@ -34352,11 +34182,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     catalogue?: {
                         category: ({
@@ -34710,11 +34535,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -34987,11 +34807,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -35866,11 +35681,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -36046,11 +35856,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -36591,11 +36396,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -36896,11 +36696,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -37278,11 +37073,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -37636,11 +37426,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -37913,11 +37698,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -38792,11 +38572,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -38972,11 +38747,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -39517,11 +39287,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -41727,11 +41492,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             catalogue?: {
                                 category: ({
@@ -42109,11 +41869,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             catalogue?: {
                                 category: ({
@@ -42467,11 +42222,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -42744,11 +42494,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -43623,11 +43368,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -43803,11 +43543,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -44348,11 +44083,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -44833,11 +44563,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             catalogue?: {
                                 category: ({
@@ -45215,11 +44940,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             catalogue?: {
                                 category: ({
@@ -45573,11 +45293,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -45850,11 +45565,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -46729,11 +46439,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -46909,11 +46614,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -47454,11 +47154,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -48073,11 +47768,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -48455,11 +48145,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -48813,11 +48498,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -49090,11 +48770,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -49969,11 +49644,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -50149,11 +49819,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -50694,11 +50359,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -51179,11 +50839,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -51561,11 +51216,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         catalogue?: {
                             category: ({
@@ -51919,11 +51569,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -52196,11 +51841,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -53075,11 +52715,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -53255,11 +52890,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -53800,11 +53430,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -54408,11 +54033,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -54685,11 +54305,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -54871,11 +54486,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -56382,11 +55992,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 catalogue?: {
                     category: ({
@@ -56764,11 +56369,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 catalogue?: {
                     category: ({
@@ -57122,11 +56722,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -57399,11 +56994,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -58278,11 +57868,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -58458,11 +58043,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -59003,11 +58583,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -59364,11 +58939,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 catalogue?: {
                     category: ({
@@ -59746,11 +59316,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 catalogue?: {
                     category: ({
@@ -60107,11 +59672,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -60384,11 +59944,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -61263,11 +60818,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -61443,11 +60993,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -62071,11 +61616,6 @@ export interface components {
                         kind: "proposal";
                         proposal_id: string;
                     })[];
-                    values?: {
-                        lot_id: string;
-                        field: "quantity" | "packaging" | "date_code" | "condition";
-                        ref: string;
-                    }[];
                 };
                 sources: ({
                     /** @constant */
@@ -62216,7 +61756,6 @@ export interface components {
                 version_id: string;
             }[];
             conflict?: string;
-            blocks_approval?: boolean;
         };
         SessionFlagArgs: {
             kind?: "suggestion" | "problem";
@@ -63411,11 +62950,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -63688,11 +63222,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -63874,11 +63403,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -66654,11 +66178,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -66931,11 +66450,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -67117,11 +66631,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -68878,11 +68387,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -69155,11 +68659,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -69341,11 +68840,6 @@ export interface components {
                                 kind: "proposal";
                                 proposal_id: string;
                             })[];
-                            values?: {
-                                lot_id: string;
-                                field: "quantity" | "packaging" | "date_code" | "condition";
-                                ref: string;
-                            }[];
                         };
                         sources: ({
                             /** @constant */
@@ -71091,11 +70585,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -71368,11 +70857,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -71554,11 +71038,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -73312,11 +72791,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -73589,11 +73063,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -73775,11 +73244,6 @@ export interface components {
                             kind: "proposal";
                             proposal_id: string;
                         })[];
-                        values?: {
-                            lot_id: string;
-                            field: "quantity" | "packaging" | "date_code" | "condition";
-                            ref: string;
-                        }[];
                     };
                     sources: ({
                         /** @constant */
@@ -75671,11 +75135,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -75948,11 +75407,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -76134,11 +75588,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -78012,11 +77461,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -78289,11 +77733,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -78475,11 +77914,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -80705,11 +80139,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -80982,11 +80411,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -81168,11 +80592,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -83052,11 +82471,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -83329,11 +82743,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */
@@ -83515,11 +82924,6 @@ export interface components {
                                     kind: "proposal";
                                     proposal_id: string;
                                 })[];
-                                values?: {
-                                    lot_id: string;
-                                    field: "quantity" | "packaging" | "date_code" | "condition";
-                                    ref: string;
-                                }[];
                             };
                             sources: ({
                                 /** @constant */

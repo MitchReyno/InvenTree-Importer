@@ -112,12 +112,6 @@ export const SessionStageAskArgs = object({
   conflict: Type.Optional(
     Type.String({ minLength: 1, maxLength: 512, pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]' }),
   ),
-  /**
-   * The lot can't be approved while the question is open. Only for a question about a live lot
-   * the session works on, which the handler checks. False is the same as leaving it out, as
-   * models send it explicitly.
-   */
-  blocks_approval: Type.Optional(Type.Boolean()),
 })
 export const FLAG_TEXT_MAX_CHARACTERS = 500
 const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])

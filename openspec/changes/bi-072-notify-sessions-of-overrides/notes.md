@@ -346,7 +346,7 @@ One blocking and seven non-blocking findings, all fixed in place.
 
 - `overrideChange\|valueChange(` and `lotValues(`: only `contracts/src/testing/notices.ts`, its test `notices.test.ts`, the `testing/index.ts` export and the `ids.ts` comment. No other package uses the builders yet, so the signature change has no other caller.
 - `BriefValuesEntry\|LOT_VALUE_SCHEMAS`: `contracts/src/brief.ts` and `contracts/src/testing/notices.ts` only. No server code builds a values entry yet; the generated files were regenerated.
-- `blocks_approval`: `contracts/src/sessions.ts` and its contract test only. The ask handler reads no new field until task 3.
+- `blocks_approval`: `contracts/src/sessions.ts` and its contract test only. The ask handler reads no new field until task 3. (Wrong: the handler spreads the validated arguments into the sealed question, and the tool server publishes the whole schema. See round 5.)
 - `notices_settling\|continuationWaitWords`: `contracts/src/session-continuation.ts`, its test, and `frontend/src/processing/continuation.ts:5,72`, which shows the words as given. No server sends the wait until task 6.
 - Siblings of the apostrophe fix: the other `WAIT_WORDS` already use straight apostrophes.
 
@@ -484,6 +484,23 @@ The other cases tested only the builders, or rules `value-in-force.test.ts` and 
 - **Leftovers.** A search of contracts, intake-server, frontend, test-kit and tooling for the removed builders, their options and their constants finds nothing.
 - **Schema compile time.** "every contract schema compiles under the strict validator" timed out once on a loaded machine. Three alternating runs against `main` took 18.7 to 22.8 s here and 18.2 to 18.5 s there, against a 60 s limit, so the larger schemas are not the cause.
 - **The narrowed operator branch.** It takes Capture's own schemas, and `operatorFactValue` returns Capture's value unchanged, so it refuses nothing the server can hold.
+
+### Review round 5 (Opus subagent on `beae2ce75`)
+
+1 blocking and 3 non-blocking findings. The builder removal and the narrowed operator branch were verified, and the class of rounds 1 to 4 did not recur.
+
+- **B1: `ask` with `blocks_approval` failed as `tool_failed`.** `SessionStageAskArgs` is the live schema of every `/7` session's `ask`, so agents would have been offered the field at merge. `askOf` (`agents/tools/handlers.service.ts`) spreads it into the question, and the envelope's closed `SessionAskArgsV2` then refuses it as an infrastructure fault.
+- **N1: `relies_on.values` had the same cause.** It is part of the live `propose` arguments and would have been stored unchecked until task 9.
+- **N2: the impact check for `blocks_approval` was wrong.** It searched for the field's name, which neither a spread nor a published schema shows. It is marked where it stands.
+- **N3: D12 said `blocks_approval: true`.** It now says a boolean, `false` meaning absent.
+
+**The rule:** a field on a live tool's input lands with the code that reads it. Both fields left PR-A: `blocks_approval` is task 3's and `relies_on.values` task 9's, each with its cases. The readings above still give their shapes.
+
+**Impact check,** by schema, not field name. Of the schemas PR-A extends:
+
+- `SessionStageAskArgs` and `ProcessingReliance` were live inputs, and match `main` again.
+- `RevisionChange`, `BriefEntry` and `SessionToolResult` are written by the server.
+- `SessionFlagArgs` belongs to a tool no session is offered until task 3.
 
 ## Open items
 

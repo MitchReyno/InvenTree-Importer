@@ -320,17 +320,6 @@ export const ProcessingReliance = object({
     ]),
     { minItems: 1, maxItems: 200, uniqueItems: true },
   ),
-  /**
-   * The lot values the output used, each with the reference its brief gave; one per field, of
-   * the output's own lot, which `publish` checks.
-   */
-  values: Type.Optional(
-    Type.Array(object({ lot_id: Id, field: ReliedValueField, ref: Digest }), {
-      minItems: 1,
-      maxItems: RELIED_VALUE_FIELDS.length,
-      uniqueItems: true,
-    }),
-  ),
 })
 const catalogueSources = Type.Array(ProcessingSource, {
   minItems: 1,
