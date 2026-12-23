@@ -8,7 +8,7 @@
 
 ## App-to-guest dispatch
 
-Set `INTAKE_PROCESSING_PROFILE=shared-vm-agent/1` on the API and session coordinator. Set `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` on the coordinator.
+Set `INTAKE_PROCESSING_PROFILE=shared-vm-agent/4` on the API and session coordinator. Set `INTAKE_VM_PAIR` and `INTAKE_VM_PORT` on the coordinator.
 The pairing directory contains a dedicated installation CA certificate in `ca.pem`, the coordinator certificate in `cert.pem` with DNS SAN `bench-coordinator`, and its private key in `key.pem`.
 The guest identity uses the same filenames with SAN `bench-guest`. Keep the CA signing key offline and the private keys readable only by their owners.
 The bridge listens on IPv4 loopback inside the coordinator's network namespace.

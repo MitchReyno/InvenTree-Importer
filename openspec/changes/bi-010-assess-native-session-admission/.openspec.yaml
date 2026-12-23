@@ -12,7 +12,7 @@ x-planning:
   blocker: "Blocked — tool admission, actionable tool results, retained failure
     details and the live qualification merged in #133, #134, #137 and #141.
     Claude Haiku qualified apart from partial status cadence, but Codex still
-    receives code-mode tools on subscription turns, so `native-agent/2` keeps
+    receives code-mode tools on subscription turns, so `native-agent/3` keeps
     `native_unverified`. Continuing needs a decision on how to detect or refuse
     that Codex surface."
   prerequisites:

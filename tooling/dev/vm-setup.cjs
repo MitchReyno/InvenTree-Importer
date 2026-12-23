@@ -354,7 +354,7 @@ async function refreshRunner({
     await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
   }
   const imageCurrent = (await guestImageDigest(context)) === context.digest
-  const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
+  const policyCurrent = await browserPolicyCurrent(context)
   const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')

@@ -21,19 +21,20 @@ describe('stage-profile-admission', () => {
     INTAKE_CREDENTIAL_REF: 'owned-fake',
   })
 
-  test('the default local session and the stage profiles seal /7, while a test-only synthetic bridge seals /6', () => {
+  test('the default local session and the stage profiles seal /7, while the test-only bridge and retired profiles seal /6', () => {
     const local = processingConfig(development, {})
     assert.strictEqual(local.profileId, 'synthetic-session/1')
     assert.strictEqual(configuredInputVersion(local), 'bench-intake-input/7')
-    // Only a test's config object names the bridge; no process can be started on it.
+    // Only a test's config object names the bridge or a retired profile; no process starts on one.
     const bridge = { ...local, syntheticRoute: 'bridge' as const }
     assert.strictEqual(configuredInputVersion(bridge), 'bench-intake-input/6')
     const vm = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'shared-vm-agent/4' })
     assert.strictEqual(configuredInputVersion(vm), 'bench-intake-input/7')
     const host = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/3' })
     assert.strictEqual(configuredInputVersion(host), 'bench-intake-input/7')
-    const earlier = processingConfig(development, { INTAKE_PROCESSING_PROFILE: 'native-agent/2' })
-    assert.strictEqual(configuredInputVersion(earlier), 'bench-intake-input/6')
+    for (const profileId of ['native-agent/2', 'shared-vm-agent/1'] as const) {
+      assert.strictEqual(configuredInputVersion({ ...local, profileId }), 'bench-intake-input/6')
+    }
     for (const route of ['bridge', 'unknown']) {
       assert.throws(
         () => processingConfig(development, { INTAKE_SYNTHETIC_ROUTE: route }),

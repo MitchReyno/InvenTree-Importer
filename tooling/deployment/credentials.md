@@ -136,8 +136,8 @@ A missing version reads as signed out. Checking a key only holds it. See [creden
 
 ## API-key relays
 
-For standalone key turns run a separate relay with `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex` and neither subscription flag.
-For [native tools](dispatch.md#shared-vm-sessions-with-native-tools), also set `INTAKE_VM_BUILTIN_TOOLS=1`. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
+For standalone key turns run a separate relay with `INTAKE_VM_BUILTIN_TOOLS=1`, `INTAKE_VM_API_KEY_PROVIDER=claude` or `INTAKE_VM_API_KEY_PROVIDER=codex`, and neither subscription flag.
+See [native tools](dispatch.md#shared-vm-sessions-with-native-tools) for the rest of the setup. Keep subscription relays for the management connections. Only the plain provider guest or the isolated provider worker mounts the named key version read-only.
 Each provider’s key route keeps separate session directories for its plain guest, tool worker and paired supervisor. These directories persist across key rotations.
 The supervisor keeps its journal and removal receipt together. No subscription lane mounts a key session directory.
 

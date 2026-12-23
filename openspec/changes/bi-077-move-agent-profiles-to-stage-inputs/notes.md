@@ -661,6 +661,64 @@ As three rounds found lines of this kind, every mention of the fixtures, the ent
 
 Every test tier passes, the functional and PostgreSQL ones for the first time. The closing-reference check failed: it searches the whole tree for the marker of an issue the PR closes, and three plan texts still spelled out the one for #478. The marker in the code was already gone. The three now say "TODO" in words.
 
+## PR-D: derivation (task 5.0)
+
+### 2026-12-24T01:04:29+11:00: VM runs, relays and fixtures
+
+Read from `smoke.sh`, `check-journals.sh`, the keeper, `runner.Dockerfile`, the fake CLI, `qualification.md` and `credentials.md`. No stop condition applies.
+
+| Run                | Target                 | Relays now                                | After PR-D                           | Containers expected                                                    | Journals                                                                |
+| ------------------ | ---------------------- | ----------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| O1, default mode   | `controlled-provider`  | One plain key relay per provider          | The same two, with tools             | Worker, supervisor and egress per turn; was one plain guest and egress | One in each of `claude-key-peer-sessions` and `codex-key-peer-sessions` |
+| O2, `controlled`   | `controlled-lifecycle` | Two Claude subscription relays with tools | Unchanged                            | Unchanged                                                              | None: it exits before the check                                         |
+| O3, scenario modes | Each mode's own        | Subscription relays with tools            | Unchanged                            | Unchanged                                                              | None                                                                    |
+| L1                 | `personal`             | One plain subscription relay              | One subscription relay with tools    | Worker, supervisor and egress; was one plain guest                     | None                                                                    |
+| L2, L3             | `personal`             | Already with tools, and `pnpm dev`'s      | L2 unchanged; L3's always have tools | Unchanged                                                              | None                                                                    |
+
+- **Journals:** only the supervisor journals a turn (`guest-turn.ts`), so a key tool turn's record is in its `peer` directory. The `worker` directory holds the CLI's own files.
+- **No plain lane is left** in a documented run, so nothing rests on how the fake behaves there.
+- **Baked default:** `toolProfile` changes what the fake reports as built-in tools and config, and its `resume-only` tool call. The O3 modes that run it set `guest-tools` or `toolProfile` already, so the default changes nothing for them.
+- **`browser-seccomp.json`:** installed for every mode now, since every mode has tool workers.
+- **Fixture owners:** `shared-vm.functional` belongs to `smoke.sh` and row L1; `session-worker-main.functional` to the functional tier.
+
+### 2026-12-24T01:04:29+11:00: The refusals alone
+
+The launcher table, the retired switch and `processingConfig` changed first, with nothing else.
+
+- `pnpm typecheck` passes.
+- `pnpm test:tooling` fails eight tests in `dev-settings`, `dev-vm` and `dev-vm-setup`. Each asserts the retired switch or profile. They move to the new table; the test of every switch combination goes, because the table now covers them all.
+- `config.test.ts` and `stage-profile-admission.test.ts` select the retired profiles through the environment. The first now expects a refusal. The second uses a config object, as PR-C did for the bridge.
+- The twelve integration files the search finds pass. One test of 159 timed out while other work loaded the machine, and its file passes alone. The first `pnpm test` stopped at frontend timeouts under the same load; the suites were then run apart, and the results are on the PR.
+- **Departure:** the functional files the search finds were not run here, by Mitch's rule. CI runs them. By reading, only `session-worker-main` and `shared-vm` start a process on a retired profile.
+
+### 2026-12-24T01:15:00+11:00: The cutover (tasks 5.1 to 5.5)
+
+- **RED:** against the old sources, the new and changed launcher tests fail ten times and `config.test.ts` once. All pass with the change. The entry-point tests are functional, so CI runs them.
+- **The refusal's code:** neither entry point printed `unsupported_processing_profile`; both gave their general code. Both now print it, as PR-C did for the route.
+- **Sealing:** `config.test.ts` checks that every selectable profile seals `/7`, in place of the planned integration test. `configuredInputVersion` alone decides it, and the host-stage and VM tests already seal real batches.
+- **Flow tests:** both use `formedLotBatch`, which gained a host profile and a way to start one lot's Research without claiming it. `shared-vm.functional` starts it inside `beforeClaim`, so the worker's own claim forms the session.
+- **The slot test queues its four sessions before the worker starts.** The worker's claim seals no lot while every slot is taken, so a fourth lot started later would wait unclaimed, not queued.
+- **`plan.tools` is gone** from the launcher's VM plan. `vm-setup.cjs` read it to skip the browser policy, and now always checks the policy.
+
+**Callers checked (task 5.5).** Search: `git grep -nE "configuredInputVersion|batchInputVersion|processingConfig\(|resolveProcessing|refuseRetiredSettings|resolveVmSetup"`.
+
+- `processingConfig`: `main.ts` and `session-worker-main.ts` only. Both call it before opening a database.
+- `configuredInputVersion` and `batchInputVersion`: every caller is unchanged. They return `/7` under each selectable profile unless a batch's lead sealed `/6`, which the wipe removes (design D8).
+- `isSessionProfile`: `capability.service.ts` keeps it, so a stored session on a retired profile still decodes.
+- `resolveProcessing`, `refuseRetiredSettings`: `resolveDevelopmentSettings` and, for the refusal, `resolveVmSetup`. So `pnpm dev`, `vm:setup`, `codex:login` and `dev:wipe-batches` all refuse the switch.
+
+**Remaining mentions (task 5.4).** `git grep -nE "native-agent/2|shared-vm-agent/1\b|INTAKE_VM_AGENT_TOOLS"` outside tests, migrations, `/6` contracts and plans finds the refusal itself (`settings.cjs`, `environment.cjs`, `docs/development.md`) and the policy code left for BI-011 (`session-policy.ts`, `session-input.ts`).
+
+**Adversarial pass.**
+
+- **An empty switch** (`INTAKE_VM_AGENT_TOOLS=`) counts as unset, like every retired name.
+- **The shell sets `INTAKE_VM_BUILTIN_TOOLS=0`:** the launcher's value wins, and a test covers it.
+- **An unmanaged VM with a relay started without tools:** it offers a plain lane that no profile asks for, so turns fail with `agent_vm_unavailable`. The guide gives only tool commands now.
+- **A lead already sealed `/6`:** its successors still ask for `/6` and are refused. The wipe removes it (design D8).
+- **The flow test passing on the wrong session:** it reads the session through the started job's current attempt, and checks its profile and input version.
+- **The slot test missing the queue:** all four sessions exist before the worker does, so only the worker's slot claim decides which wait.
+- **O1 passing under another sandbox:** the smoke guard's test requires the seccomp file to be installed in the default mode.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.

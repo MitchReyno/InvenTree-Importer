@@ -175,6 +175,22 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
+test('the retired VM tool switch is refused from an env file and from the shell, for pnpm dev and pnpm vm:setup', async () => {
+  const { resolveDevelopmentSettings, resolveVmSetup } = require('../dev/settings.cjs')
+  const root = await directory()
+  const refused = (settings) => {
+    for (const resolveSettings of [resolveDevelopmentSettings, resolveVmSetup]) {
+      assert.throws(() => resolveSettings(settings, { stateDirectory: '/state' }), {
+        message: 'retired_development_setting',
+        names: [{ name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' }],
+      })
+    }
+  }
+  refused(await developmentEnvironment(root, { INTAKE_VM_AGENT_TOOLS: 'true' }))
+  await writeFile(join(root, '.env'), 'INTAKE_VM_AGENT_TOOLS=false\n')
+  refused(await developmentEnvironment(root, {}))
+})
+
 test('a bridge route is refused from an env file and from the shell', async () => {
   const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
   const root = await directory()
