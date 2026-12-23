@@ -35,7 +35,8 @@ describe('raw-output-connection', () => {
   /** Raw output's backends, as the server sees them. */
   async function rawOutputBackends(fixture: Fixture) {
     const result = await fixture.db.pool.query<{ pid: number }>(
-      'SELECT pid FROM pg_stat_activity WHERE application_name = $1',
+      `SELECT pid FROM pg_stat_activity
+        WHERE application_name = $1 AND datname = current_database()`,
       [RAW_OUTPUT_APPLICATION],
     )
     return result.rows.map((row) => row.pid)
@@ -229,6 +230,32 @@ describe('raw-output-connection', () => {
     }
   }
 
+  /**
+   * A store behind a held lock that only the app's deadline can end: once the store has set the
+   * server's own timeouts, they are put out of reach.
+   */
+  async function cutStore(connection: RawOutputConnection, row: ReturnType<typeof record>) {
+    const started = performance.now()
+    let lease: pg.PoolClient | undefined
+    const source = {
+      options: connection.options,
+      connect: async () => (lease = await connection.connect()),
+    }
+    const result = await retainRawOutput(source, row, {
+      deadlineMs: 300,
+      between: async (step) => {
+        if (step === 'bound') {
+          await lease!.query(
+            "SELECT set_config('statement_timeout', '60s', true), set_config('lock_timeout', '60s', true)",
+          )
+        }
+      },
+    })
+    // The test server ends the blocker's idle transaction after 10 s, which would free the store too.
+    assert.isBelow(performance.now() - started, 5_000)
+    return result
+  }
+
   // The lock `backupArchive` takes on every table (operations/archive.service.ts).
   const BACKUP_LOCK = 'SHARE'
 
@@ -261,7 +288,7 @@ describe('raw-output-connection', () => {
     }
   })
 
-  test("a sweep behind a backup's lock fails its run, and a later run deletes", async (t) => {
+  test("a sweep behind a backup's lock fails its run, and the next scheduled run deletes", async (t) => {
     const fixture = await fixtureFor(t)
     const attempt = await sessionWithTurns(fixture, 1)
     await seedExpired(fixture, attempt, 1)
@@ -272,17 +299,16 @@ describe('raw-output-connection', () => {
       const before = await rawOutputBackends(fixture)
       const logged = await events(async () => {
         await whileLocked(fixture, BACKUP_LOCK, async () => {
-          await expect(sweepRawOutput(connection, shutdown.signal)).rejects.toMatchObject({
-            code: '55P03',
-          })
+          sweep = startRawOutputSweep(connection, shutdown.signal, { intervalMs: 500 })
+          // Longer than the sweep's 5 s lock wait, so its first run has failed.
+          await sleep(5_500)
+          assert.deepEqual(await storedTurns(fixture, attempt), [1])
         })
+        await expect.poll(() => storedTurns(fixture, attempt), { timeout: 10_000 }).toEqual([])
       })
+      assert.ok(logged.some((line) => line.includes('"sqlstate":"55P03"')))
       assert.ok(!logged.some((line) => line.includes('raw_output_disabled')))
       assert.strictEqual(connection.available, true)
-
-      sweep = startRawOutputSweep(connection, shutdown.signal)
-      await sweep.close()
-      assert.deepEqual(await storedTurns(fixture, attempt), [])
       assert.deepEqual(await rawOutputBackends(fixture), before)
     } finally {
       await sweep?.close()
@@ -299,8 +325,7 @@ describe('raw-output-connection', () => {
       const before = await rawOutputBackends(fixture)
       let sweep: Promise<number> | undefined
       await whileLocked(fixture, 'ACCESS EXCLUSIVE', async () => {
-        // The time left is under the lock wait's cap, so the app's deadline ends the wait.
-        const store = retainRawOutput(connection, record(attempt, 1n), { deadlineMs: 300 })
+        const store = cutStore(connection, record(attempt, 1n))
         sweep = sweepRawOutput(connection, new AbortController().signal)
         sweep.catch(() => undefined)
         assert.strictEqual(await store, 'unavailable')
@@ -342,12 +367,12 @@ describe('raw-output-connection', () => {
               await blocker.query('ROLLBACK')
               locked = false
             } else if (event === 'store' || event === 'cut store') {
-              // Past the lock wait's cap, PostgreSQL ends the wait; under it, the app's deadline does.
-              const deadlineMs = event === 'store' ? 1_500 : 300
-              const result = await retainRawOutput(connection, record(attempt, BigInt(step)), {
-                // Only a lock may cut the store: unlocked, it gets the usual deadline.
-                deadlineMs: locked ? deadlineMs : undefined,
-              })
+              const row = record(attempt, BigInt(step))
+              // Behind the lock, PostgreSQL's lock timeout ends a store and the app ends a cut one.
+              // Unlocked, both get the usual deadline.
+              const result = await (locked && event === 'cut store'
+                ? cutStore(connection, row)
+                : retainRawOutput(connection, row))
               assert.strictEqual(result, locked ? 'unavailable' : 'stored', context)
               if (!locked) {
                 expected.push(step)
@@ -367,7 +392,8 @@ describe('raw-output-connection', () => {
               }
             }
             const session = await fixture.db.pool.query<{ pid: number; state: string }>(
-              'SELECT pid, state FROM pg_stat_activity WHERE application_name = $1',
+              `SELECT pid, state FROM pg_stat_activity
+                WHERE application_name = $1 AND datname = current_database()`,
               [RAW_OUTPUT_APPLICATION],
             )
             assert.strictEqual(connection.available, true, context)
