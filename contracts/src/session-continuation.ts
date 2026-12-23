@@ -32,10 +32,16 @@ export const SESSION_CONTINUATION_STEPS = ['resume_agents', 'unarchive', 'sign_i
 
 /**
  * What the server itself must settle before a queued message or turn runs, after the operator's
- * steps: Match must clear the lot, the lot's identity must be current again, or Inventory's
- * Research and Images must be current.
+ * steps: Match must clear the lot, the lot's identity must be current again, Inventory's Research
+ * and Images must be current, or the notices of the operator's changes must settle before they
+ * wake the session.
  */
-export const SESSION_CONTINUATION_WAITS = ['match', 'identity', 'inventory'] as const
+export const SESSION_CONTINUATION_WAITS = [
+  'match',
+  'identity',
+  'inventory',
+  'notices_settling',
+] as const
 
 /** Why a session that a fresh one replaces won't run again. */
 export const SESSION_STOPPED_CAUSES = [
@@ -118,6 +124,7 @@ const WAIT_WORDS: Record<SessionContinuationWait, string> = {
   match: 'Match clears the lot',
   identity: "the lot's identity is current again",
   inventory: "the lot's Research and Images are current",
+  notices_settling: "the notices of the operator's recent changes settle",
 }
 
 /** What the server must settle first, as one phrase: "Match clears the lot and …". */

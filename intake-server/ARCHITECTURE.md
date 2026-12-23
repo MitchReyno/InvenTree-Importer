@@ -28,6 +28,7 @@ The Examine lead uses a restricted agent writer. Observations refer to regions o
 ## PostgreSQL and exact authority
 
 Use reviewed SQL migrations and the existing transaction client throughout a command. Preserve exact numeric text, row locks, SQLSTATE and atomic increments. Never expose query parameters in errors.
+The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.

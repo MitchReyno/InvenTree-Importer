@@ -544,15 +544,15 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Risks and decisions: It uses real provider accounts; nothing costs model tokens except the one turn per route.
 
-- [ ] 11.1 Refresh the VM image and confirm existing credentials were imported as the defaults and turns still run on them.
+- [x] 11.1 Refresh the VM image and confirm existing credentials were imported as the defaults and turns still run on them.
 
-- [ ] 11.2 Run each route's check, save and turn, and the refusal and expiry cases. Confirm the Claude card lists models read from Anthropic's models API for the setup token, and read the stored catalogue row.
+- [x] 11.2 Run each route's check, save and turn, and the refusal and expiry cases. Confirm the Claude card lists models read from Anthropic's models API for the setup token, and read the stored catalogue row.
 
-- [ ] 11.3 Swap the Codex sign-in during a running turn and confirm the turn finishes on its sign-in.
+- [x] 11.3 Swap the Codex sign-in during a running turn and confirm the turn finishes on its sign-in.
 
-- [ ] 11.4 Replace a token while a turn uses the old one, and confirm clean-up refuses to delete it until the turn ends, then deletes it.
+- [ ] 11.4 Replace a token while a turn uses the old one, and confirm clean-up refuses to delete it until the turn ends, then deletes it. Deferred at Mitch's request on 2026-12-23 to #1200.
 
-- [ ] 11.5 Attach the record to PR-E, and note any departure in `notes.md`.
+- [x] 11.5 Attach the record to PR-E, and note any departure in `notes.md`.
 
 ## 13. The turn keeper
 
@@ -590,7 +590,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 13.3 GREEN: implement the keeper, the launchers through it, and the refresh helper.
 
-- [ ] 13.4 Refresh `bench-agent-m1-local` from the current release with both entry points, and record the result on the PR.
+- [x] 13.4 Refresh `bench-agent-m1-local` from the current release with both entry points, and record the result on the PR.
 
 ## 14. Lanes started for one credential version
 
@@ -797,9 +797,9 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 20.4 GREEN: the card, popover and pickers, and the after-Save note.
 
-- [ ] 20.5 Update `intake-server/src/agents/ARCHITECTURE.md` and `frontend/ARCHITECTURE.md` within their word budgets, run the checks above, record the demo and results in the PR description, and remove the #1013 markers if any; the PR says `Fixes #1013`.
+- [x] 20.5 Update `intake-server/src/agents/credentials.md` (the two `ARCHITECTURE.md` files needed no change; see the departure in `notes.md`), run the checks above, record the demo and results in the PR description, and remove the #1013 markers if any; the PR says `Fixes #1013`.
 
-- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`.
+- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`. A Claude key's list before Save is confirmed; the rest is deferred at Mitch's request on 2026-12-23 to #1200.
 
 ## 12. Sync specs and archive
 

@@ -23,7 +23,7 @@ PR-A (task 1) is being implemented on `refactor/bi-078-split-session-bridge-by-s
 
 - **2026-12-23T01:02+11:00, planning:** Mitch chose the smaller option (2026-12-23): PR-A only (limits, peers and the three guest services). Removed tasks 2 and 3 and PR-B and PR-C; task 1 takes the docs and tech-debt updates; size M. Turn lanes and turn running are deferred until BI-034 PR-C2 and BI-077's bridge retirement PR land.
 
-- **2026-12-23T15:55+11:00, PR-A, departure:** `docs/tech-debt.md` is not edited. Open PR #1197 moves that register to GitHub issues, and #1190 now tracks its "Most-changed large files" entry for `coordinator.ts`.
+- **2026-12-23T15:55+11:00, PR-A, departure:** `docs/tech-debt.md` is not edited. #1197 moved that register to GitHub issues, so #1190 is updated after the merge instead.
 
 - **2026-12-23T15:55+11:00, PR-A, departure:** #1190 stays open after PR-A, because turn admission, the turn lanes and turn running still share one closure. PR-A relates to it and does not fix it.
 
