@@ -67,6 +67,12 @@ describe('parameterReadings', () => {
     assert.strictEqual(shown([reading(null, '5 V'), reading(null, '7 V')]).length, 2)
   })
 
+  test('keeps a different value over repeats of the one shown', () => {
+    const same = Array.from({ length: 10 }, () => reading('1', '5 V'))
+    const [only] = shown([...same, reading('1', '7 V')])
+    assert.deepEqual([only.others[0], only.origins[0]], ['7 V', '/parameters/10'])
+  })
+
   test('keeps no more alternatives than a sources summary holds', () => {
     const many = Array.from({ length: 12 }, (_, index) => reading('1', `${index} V`))
     const [only] = shown(many)

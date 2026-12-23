@@ -217,7 +217,7 @@ export function parameterReadings<P extends Reading>(
         origin: `/parameters/${index}/alternatives/${position}`,
       }))
 
-    const alternatives: { value: Alternative; origin: string }[] = [
+    const others: { value: Alternative; origin: string }[] = [
       ...rest.map(({ parameter, index }) => ({
         value: {
           value: parameter.value,
@@ -228,6 +228,16 @@ export function parameterReadings<P extends Reading>(
         origin: `/parameters/${index}`,
       })),
       ...[shown, ...rest].flatMap(own),
+    ]
+
+    const repeats = ({ value: { value } }: (typeof others)[number], at: number) =>
+      value === shown.parameter.value ||
+      others.findIndex((other) => other.value.value === value) < at
+
+    // Repeats come last, so the limit never leaves out a different value for one.
+    const alternatives = [
+      ...others.filter((other, at) => !repeats(other, at)),
+      ...others.filter(repeats),
     ].slice(0, MAX_ALTERNATIVES)
     return [
       {

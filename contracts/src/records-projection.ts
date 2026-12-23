@@ -443,11 +443,15 @@ function originsFromOne(
       )
       return {
         ...matched,
-        alternatives: different.slice(0, 4).map((other) => ({
-          value: other.value,
-          ...(other.confidence ? { confidence: other.confidence } : {}),
-          ...(other.source_kind ? { source_kind: other.source_kind } : {}),
-        })),
+        ...(different.length
+          ? {
+              alternatives: different.slice(0, 4).map((other) => ({
+                value: other.value,
+                ...(other.confidence ? { confidence: other.confidence } : {}),
+                ...(other.source_kind ? { source_kind: other.source_kind } : {}),
+              })),
+            }
+          : {}),
         ...(item.chosen_because ? { chosen_because: item.chosen_because } : {}),
       }
     },

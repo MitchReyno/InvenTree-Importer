@@ -1,5 +1,5 @@
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
-import { assert, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import {
   applyRecordChange,
   projectRecords,
@@ -1246,7 +1246,7 @@ test('a repeated template shows a reading its Part can take, and lists each valu
   )
 })
 
-test('each different reading of a repeated template shows exactly once, whichever its Part can take', () => {
+describe('a template Research gives twice or three times', () => {
   const links = {
     usable: ref(905, 'category_parameter'),
     unusable: { ...ref(905, 'category_parameter'), pk: '999' },
@@ -1257,57 +1257,92 @@ test('each different reading of a repeated template shows exactly once, whicheve
   )
   const pairs = readings.flatMap((one) => readings.map((two) => [one, two]))
   const lists = [...pairs, ...pairs.flatMap((pair) => readings.map((next) => [...pair, next]))]
-  for (const catalogueCreation of [false, true]) {
-    for (const parameters of lists) {
-      const part = byKey(
-        project({
-          catalogueCreation,
-          capture: captureWith(
-            [
-              {
-                id: diodePart,
-                label: 'Diode',
-                revision: '2',
-                choice: { mode: 'create', spec: diodeSpec },
-              },
-            ],
-            [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+  const valuesOf = (parameters: { value: string }[]) => [
+    ...new Set(parameters.map((item) => item.value)),
+  ]
+  const named = (parameters: typeof readings) =>
+    JSON.stringify(parameters.map((item) => [item.value, item.category_mapping?.pk ?? null]))
+
+  const batchOf = (parameters: object[], spec = diodeSpec, catalogueCreation = false) =>
+    project({
+      catalogueCreation,
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(diodeLots[0], diodePart, 'Diode reel A')],
+      ),
+      processing: processing([
+        job(701, diodeLots[0], 'research', [
+          proposal(
+            720,
+            research(diodeLots[0], {
+              category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
+              parameters,
+            }),
           ),
-          processing: processing([
-            job(701, diodeLots[0], 'research', [
-              proposal(
-                720,
-                research(diodeLots[0], {
-                  category: {
-                    choice: 'existing',
-                    reference: ref(901, 'category'),
-                    sources: [note],
-                  },
-                  parameters,
-                }),
-              ),
-            ]),
-          ]),
-        }),
-        `part:${diodePart}`,
-      )
-      const proposed = (part.proposed_values ?? []).filter((item) => item.field === 'parameter')
-      const shown = [
-        ...proposed.flatMap((item) => [
-          item.value,
-          ...(item.sources?.others.map((other) => other.value) ?? []),
         ]),
-        ...(part.unsupported ?? []).map((item) => item.value.replace('Frequency: ', '')),
-        ...(part.draft_offers ?? []).map((item) => item.value),
-      ]
-      const given = JSON.stringify(
-        parameters.map((item) => [item.value, item.category_mapping?.pk ?? null]),
-      )
-      assert.sameMembers(shown, [...new Set(parameters.map((item) => item.value))], given)
-      const first = parameters.find((item) => item.category_mapping === links.usable)
-      assert.strictEqual(proposed[0]?.value, first?.value, given)
+      ]),
+    })
+
+  test.each([false, true])(
+    'shows each different reading exactly once, whichever its Part can take (creation %s)',
+    (catalogueCreation) => {
+      for (const parameters of lists) {
+        const part = byKey(batchOf(parameters, diodeSpec, catalogueCreation), `part:${diodePart}`)
+        const proposed = (part.proposed_values ?? []).filter((item) => item.field === 'parameter')
+        const shown = [
+          ...proposed.flatMap((item) => [
+            item.value,
+            ...(item.sources?.others.map((other) => other.value) ?? []),
+          ]),
+          ...(part.unsupported ?? []).map((item) => item.value.replace('Frequency: ', '')),
+          ...(part.draft_offers ?? []).map((item) => item.value),
+        ]
+        assert.sameMembers(shown, valuesOf(parameters), named(parameters))
+        const first = parameters.find((item) => item.category_mapping === links.usable)
+        assert.strictEqual(proposed[0]?.value, first?.value, named(parameters))
+      }
+    },
+  )
+
+  const holding = (value: string) => ({
+    ...diodeSpec,
+    parameters: [
+      { template: ref(903, 'parameter_template'), category_mapping: links.usable, value },
+    ],
+  })
+
+  test('gives a parameter the Part holds each other value once, and none when all agree', () => {
+    for (const parameters of lists) {
+      for (const value of ['16 MHz', '8 MHz', '4 MHz']) {
+        const { origin } = byKey(batchOf(parameters, holding(value)), `parameter:${diodePart}:201`)
+          .fields[0]
+        if (origin.kind === 'step') {
+          assert.sameMembers(
+            [value, ...(origin.alternatives?.map((other) => other.value) ?? [])],
+            valuesOf(parameters),
+            named(parameters),
+          )
+        }
+      }
+      const shown = parameters.find((item) => item.category_mapping === links.usable)
+      if (shown) {
+        const held = byKey(batchOf(parameters, holding(shown.value)), `parameter:${diodePart}:201`)
+          .fields[0]
+        assert.strictEqual(held.origin.kind, 'step', named(parameters))
+      }
     }
-  }
+  })
+
+  test('lists no other value when a reading’s own alternative repeats it', () => {
+    const repeated = {
+      ...frequency('16 MHz', 'high'),
+      alternatives: [{ value: '16 MHz', sources: [note], confidence: 'low' }],
+    }
+    const { origin } = byKey(batchOf([repeated], holding('16 MHz')), `parameter:${diodePart}:201`)
+      .fields[0]
+    assert.strictEqual(origin.kind, 'step')
+    assert.notProperty(origin, 'alternatives')
+  })
 })
 
 test('a gap fill shows every reading Research gave its template', () => {
