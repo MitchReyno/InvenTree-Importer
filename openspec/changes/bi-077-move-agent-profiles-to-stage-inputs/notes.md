@@ -413,6 +413,16 @@ The sequence test (`host-releases.sequence.integration.test.ts`) passed seeds 1 
 - A report made after a failure cannot overwrite the turn's outcome: it runs inside the driver, and the runner settles the turn only once the driver has ended.
   Neither recorder checks that the worker still owns the turn. That was already so for every start and effort report.
 
+### 2026-12-23T17:05:43+11:00: PR-B review round 6 (Codex gpt-6.2-sol, on `5c4762e1`)
+
+0 blocking, 3 non-blocking, all in tests and all fixed. It opened every changed file.
+
+- **Sequence oracle.** It still allowed `media_evidence_removed` for a removal beside a proposal. Both take the batch's lock, so the removal can't fall between the proposal's checks.
+- **Cleanup order.** The release tests closed their server after the database had gone, and let held releases write then. The server and its writes now end first, and held ones are abandoned.
+- **A comment** that listed the added profiles left out `native-agent/3`.
+
+**Impact pass:** `git grep -n "steeredReleases" -- intake-server` gives the two release test files, both changed. No runtime code changed.
+
 ## Open items
 
 - **#1234** (Medium): `read_inbox`'s description is wrong for a lot group.

@@ -480,7 +480,7 @@ describe('session-schema', () => {
       const after = await db.pool.query<{ id: string }>(
         'SELECT id FROM processing_profile ORDER BY id',
       )
-      // native-agent/2, shared-vm-agent/1 to /4, and synthetic-session/1.
+      // native-agent/2 and /3, shared-vm-agent/1 to /4, and synthetic-session/1.
       assert.strictEqual(after.rows.length, Number(before.rows[0].count) + 7)
       const nullable = await db.pool.query<{ is_nullable: string }>(
         "SELECT is_nullable FROM information_schema.columns WHERE table_name='processing_job' AND column_name='subject_id'",

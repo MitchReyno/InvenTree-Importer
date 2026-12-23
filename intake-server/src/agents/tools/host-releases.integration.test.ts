@@ -1,9 +1,10 @@
+import { ownedResources } from '@invimport/test-kit/owned'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import sharp from 'sharp'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe, vi } from 'vitest'
-import { testCleanup, type TestHooks } from '@invimport/test-kit'
+import type { TestHooks } from '@invimport/test-kit'
 import type { StageProfileId } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
@@ -29,6 +30,8 @@ describe('host-releases', () => {
     { releaseHoldMs, bytes }: { releaseHoldMs?: number; bytes?: () => Promise<Buffer> } = {},
   ) {
     const photos: Awaited<ReturnType<typeof lotPhoto>>[] = []
+    // Registered before the batch, so the server and its writes end before the database goes.
+    const own = ownedResources(t)
     const batch = await formedBatch(t, {
       stageInputs: true,
       images: true,
@@ -51,9 +54,9 @@ describe('host-releases', () => {
       recordRelease: releases.record,
       releaseHoldMs,
     })
-    testCleanup(t).after(async () => {
-      releases.letGo()
+    own(async () => {
       await server.close()
+      await releases.stop()
     })
     const fetchCall = (photo: object) => ({ name: 'fetch_evidence', args: { ...photo } })
     const citing = (source: ToolReply['source']) => ({

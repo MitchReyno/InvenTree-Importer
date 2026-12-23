@@ -1,7 +1,7 @@
+import { ownedResources } from '@invimport/test-kit/owned'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { assert, test, describe, vi } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
@@ -114,6 +114,8 @@ describe('host-releases-sequence', () => {
       { timeout: 120_000 },
       async (t) => {
         const photos: Awaited<ReturnType<typeof lotPhoto>>[] = []
+        // Registered before the batch, so the server and its writes end before the database goes.
+        const own = ownedResources(t)
         const batch = await formedBatch(t, {
           stageInputs: true,
           images: true,
@@ -172,9 +174,9 @@ describe('host-releases-sequence', () => {
             releaseHoldMs: HOLD_MS,
           })
         let server = await start()
-        testCleanup(t).after(async () => {
-          releases.letGo()
+        own(async () => {
           await server.close()
+          await releases.stop()
         })
 
         const views = async () =>
@@ -310,15 +312,17 @@ describe('host-releases-sequence', () => {
           if (!inScope || !after.has(version)) {
             assert.strictEqual(reply.error, 'source_not_delivered', shown)
           } else if (isStale) {
-            // `publish` checks delivery, then the identity, then removed photos.
+            // `publish` checks delivery, then the identity.
             const allowed = ['stale']
             if (!before.has(version) && !storedInTime) {
               // Released while the call ran: its check may have come first.
               allowed.push('source_not_delivered')
             }
             if (!wasStale) {
-              // The removal landed beside the call, on either side of each check.
-              allowed.push('media_evidence_removed', 'accepted')
+              // The removal landed beside the call. Both take the batch's lock, so it came wholly
+              // before or wholly after, never between the checks (`captureInTransaction`,
+              // `lockMediaBatch`).
+              allowed.push('accepted')
             }
             assert.ok(allowed.includes(reply.ok ? 'accepted' : reply.error!), shown)
           } else if (before.has(version) || storedInTime) {

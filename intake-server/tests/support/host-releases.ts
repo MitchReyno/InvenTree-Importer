@@ -63,6 +63,7 @@ export function steeredReleases() {
   const attempts: string[] = []
   const fates: ReleaseFate[] = []
   const held = new Set<() => void>()
+  const writing = new Set<Promise<void>>()
   const record: typeof recordPhotoRelease = async (pool, attemptId, viewSeq) => {
     attempts.push(viewSeq)
     const fate = fates.shift() ?? 'committed'
@@ -72,7 +73,13 @@ export function steeredReleases() {
     if (fate === 'failed') {
       throw new Error('connection_lost')
     }
-    await recordPhotoRelease(pool, attemptId, viewSeq)
+    const write = recordPhotoRelease(pool, attemptId, viewSeq)
+    writing.add(write)
+    try {
+      await write
+    } finally {
+      writing.delete(write)
+    }
     if (fate === 'acknowledgement_lost') {
       throw new Error('connection_lost')
     }
@@ -91,6 +98,11 @@ export function steeredReleases() {
     /** The process died: a release that had not reached the database never will. */
     lose() {
       held.clear()
+    },
+    /** Before the fixture goes: abandons held releases and joins those being written. */
+    async stop() {
+      held.clear()
+      await Promise.allSettled(writing)
     },
   }
 }
