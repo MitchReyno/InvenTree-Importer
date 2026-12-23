@@ -298,6 +298,28 @@ describe('LotFields', () => {
     expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue('480')
   })
 
+  it('keeps a typed answer when a newer record has nothing to list', async () => {
+    const user = userEvent.setup()
+    const { rerender } = show(
+      [
+        {
+          kind: 'identity',
+          proposalId: 'i',
+          fields: [value('candidate:0', 'Candidate', 'LM337T', { picks: { mpn: 'LM337T' } })],
+        },
+      ],
+      [stock({ asked: [{ field: 'mpn', line: 'question' }] })],
+      [{ ...question('mpn', 'Which?'), identity: { options: [], mpn: 'LM337T' } }],
+    )
+    await user.click(screen.getByRole('button', { name: 'Answer MPN' }))
+    await user.click(screen.getByRole('button', { name: 'Check and answer' }))
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), '-X')
+    rerender([], [stock()], [])
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LM337T-X')
+    await user.click(screen.getByRole('button', { name: 'Discard my answer' }))
+    expect(screen.queryByRole('group', { name: 'Identity' })).toBeNull()
+  })
+
   it('takes no answer while another draft would be lost to its save', async () => {
     show(
       [facts(value('quantity', 'Quantity', '500'))],

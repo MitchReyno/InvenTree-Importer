@@ -98,7 +98,19 @@ export function LotFields({ known, records, review }: Props) {
     ) : null
   }
 
-  return records.map((record) => {
+  // A group stays while it has a question or an unsaved answer, though its record lists nothing.
+  const groups = (['identity', 'facts'] as const).flatMap((kind): ExamineRecord[] => {
+    const record = records.find((item) => item.kind === kind)
+    if (record) {
+      return [record]
+    }
+    const fields = kind === 'identity' ? IDENTITY : FACTS
+    const asked = kind === 'identity' ? identityAsked : factsAsked
+    const needed = asked.length > 0 || fields.some((field) => kept.has(field))
+    return needed ? [{ kind, proposalId: '', fields: [] }] : []
+  })
+
+  return groups.map((record) => {
     const shown = new Set(record.fields.flatMap(askedBy))
     const asked = record.kind === 'identity' ? identityAsked : factsAsked
     // A question whose field this record doesn't list still shows, on a row of its own.

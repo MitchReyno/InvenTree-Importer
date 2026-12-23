@@ -1207,6 +1207,18 @@ Seen in the demo and fixed: "Confirm it on the lot’s Part" also showed beside 
 - **Readers of `picks`:** `askedBy`, for where to ask, and `outcomeOf`, which no longer goes through it for identity.
 - **`FieldQuestion`,** checked for the same cause: a quantity a newer record no longer gives moved to a second list of rows, which would have dropped a typed answer. Examine's rows are now one list keyed by field, as Records' already were.
 
+### PR-C: review round 6 (GPT-6.2 Sol, `a9264912d`)
+
+One finding, blocking and fixed. A typed identity answer was kept but could not be reached in Examine when a newer identity had nothing to list, since its whole group was left out. A group now shows while it has a record, a question or an unsaved answer, for identity and facts alike.
+
+**Everything between an unsaved answer and the screen,** checked from the inside out so that no gate is left to find:
+
+- **The form:** shown while asked or held (round 2).
+- **Its row:** listed while its field is in the record, asked or kept, in Records and Examine (rounds 2 and 5).
+- **Its group in Examine:** as above.
+- **Its lot in Examine:** listed while it has observations or a record. A lot loses both only by being retired or regrouped away, which ends the question.
+- **The page:** leaving it is guarded as unsaved, and Processing's reload after a save is covered by `refused-answers.ts`.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
