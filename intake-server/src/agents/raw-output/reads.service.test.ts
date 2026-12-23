@@ -184,7 +184,7 @@ describe('reads.service', () => {
     })
 
     test('a record marked withheld is shown only if it holds no text', async () => {
-      const none = { ...whole(''), bytes_read: 10, bytes_omitted: 10 }
+      const none = { ...whole(''), bytes_read: 10 }
       const withheld = {
         stdout: { ...none, lines_read: 1, lines_omitted: 0 },
         stderr: none,

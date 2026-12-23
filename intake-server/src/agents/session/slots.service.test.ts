@@ -63,8 +63,8 @@ async function world(count = 3, limit?: number) {
   const state = {
     /** The slot rows another transaction holds. */
     locked: false,
-    /** This worker holds its supervisor lock. */
-    fenced: true,
+    /** The connections holding the supervisor lock: this worker's own. */
+    holders: [{ pid: FENCE.backendPid, started: FENCE.backendStartMicros }],
     /** The attempts a lot group's other lots still name. */
     grouped: [] as string[],
   }
@@ -86,11 +86,11 @@ async function world(count = 3, limit?: number) {
       { match: 'SELECT pg_advisory_xact_lock', reply: () => [] },
       {
         match: 'SELECT pg_try_advisory_xact_lock_shared',
-        reply: () => [{ taken: state.fenced }],
+        reply: () => [{ taken: true }],
       },
       {
         match: 'FROM pg_locks held',
-        reply: () => [{ pid: FENCE.backendPid, started: FENCE.backendStartMicros }],
+        reply: () => state.holders,
       },
       // `selectClaimedSlotCount`
       {
@@ -336,14 +336,15 @@ describe('slots.service', () => {
     })
 
     test('a worker that lost its supervisor lock starts nothing', async () => {
-      const { own, record, slotOf, state } = await running()
-      state.fenced = false
+      const lost = { code: 'agent_supervisor_lock_lost' }
+      for (const holders of [[], [{ pid: FENCE.backendPid + 1, started: '1795592604243999' }]]) {
+        const { own, record, slotOf, state } = await running()
+        state.holders = holders
 
-      await expect(own()).rejects.toMatchObject({ code: 'agent_supervisor_lock_lost' })
-      await expect(record({ kind: 'host' })).rejects.toMatchObject({
-        code: 'agent_supervisor_lock_lost',
-      })
-      assert.strictEqual(slotOf(1)!.turn_child, 'none')
+        await expect(own()).rejects.toMatchObject(lost)
+        await expect(record({ kind: 'host' })).rejects.toMatchObject(lost)
+        assert.strictEqual(slotOf(1)!.turn_child, 'none')
+      }
     })
 
     test('a slot another change holds is told apart, so the turn is tried again', async () => {

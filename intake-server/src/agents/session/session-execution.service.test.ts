@@ -118,7 +118,7 @@ describe('session-execution.service', () => {
         { match: 'FROM public.processing_attempt_mode m', reply: () => [] },
         { match: 'JOIN public.processing_lot_group g', reply: () => [] },
         // `selectPendingLineages` and `selectCancelledIdleSessions`: nor a message or a cancellation
-        { match: /^select distinct "session_lineage_id"/, reply: () => [] },
+        { match: /^select distinct "agent_session"\."session_lineage_id"/, reply: () => [] },
         { match: /'?"agent_session"\."session_state" in \(/, reply: () => [] },
         // `selectWakeCandidates`, oldest first
         {

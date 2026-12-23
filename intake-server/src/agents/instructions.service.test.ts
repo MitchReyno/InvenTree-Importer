@@ -253,13 +253,16 @@ describe('instructions.service', () => {
     })
 
     test('is refused for an archived batch, or one not the operator’s', async () => {
-      const { deliver, find, given, instruction, save, session } = await world()
+      const { deliver, find, given, instruction, pool, save, session } = await world()
       save(instruction(1, null))
 
-      await expect(deliver(testId('b', 9))).rejects.toMatchObject({
-        code: 'not_found',
-        statusCode: 404,
-      })
+      for (const key of ['actorId', 'targetId', 'targetContextId']) {
+        const other = { ...FAKE_BINDING, [key]: testId('9', 9) }
+        await expect(deliverInstructions(pool, other, BATCH), key).rejects.toMatchObject({
+          code: 'not_found',
+          statusCode: 404,
+        })
+      }
       find('capture_batch', { id: BATCH })[0]!.archived = true
       await expect(deliver()).rejects.toMatchObject({ code: 'batch_archived', statusCode: 409 })
       session(GROUP.attempt, 'cancelled')

@@ -320,12 +320,13 @@ describe('model-catalog.service', () => {
 
     test('that fails keeps the stored list, and says where it failed', async () => {
       const { begin, db, publish, row, scope } = world()
-      await publish(await begin())
+      await publish(await begin(), 'first', { readIn: 'host' })
 
       await recordCatalogFailure(db, scope, KEY, 'timeout', await begin(), LATER)
 
       assert.deepInclude(await row(), {
         models: MODELS,
+        readIn: 'host',
         failure: 'timeout',
         attemptIn: 'vm',
         readingSince: null,

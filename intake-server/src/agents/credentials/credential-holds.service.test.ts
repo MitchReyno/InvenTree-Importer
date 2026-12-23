@@ -295,8 +295,7 @@ describe('credential-holds.service', () => {
           refused('credential_version_limit', 409),
         ],
         [{ provider: 'claude', outcome: 'busy' }, refused('credential_busy', 409)],
-        [{ ...heldToken(), kind: 'key' }, unavailable],
-        [{ ...heldToken(), provider: 'codex' }, unavailable],
+        [{ ...heldKey(), provider: 'claude' }, unavailable],
         [undefined, unknown],
       ] as const) {
         const { context, rows, state } = await world(t)
@@ -466,7 +465,7 @@ describe('credential-holds.service', () => {
       }
 
       const limited = { provider: 'codex', outcome: 'version_limit' } as const
-      for (const answer of [undefined, heldToken(), heldKey(), limited]) {
+      for (const answer of [undefined, heldKey(), limited]) {
         state.answer = answer
         await expect(pollCodexHold(context, poll, DEADLINE)).rejects.toMatchObject(unavailable)
       }
