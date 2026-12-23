@@ -77,12 +77,15 @@ function outputNotes(meta: RawOutputMetaDto) {
   if (meta.stderr.bytes_omitted > 0) {
     notes.push(`The first ${bytes(meta.stderr.bytes_omitted)} of stderr were not kept.`)
   }
-  const refused = meta.stdout.bytes_refused + meta.stderr.bytes_refused
-  if (refused > 0) {
-    // Only stdout's refusals leave markers, and only where text is kept.
-    const marked = meta.stdout.bytes_refused > 0 && !meta.withheld
-    const where = marked ? '; markers in the text say where' : ''
-    notes.push(`${bytes(refused)} of output the recorder refused were left out${where}.`)
+  if (meta.stdout.bytes_refused > 0) {
+    const where = meta.withheld ? '' : '; markers in the text say where'
+    notes.push(
+      `${bytes(meta.stdout.bytes_refused)} of stdout the recorder refused were left out${where}.`,
+    )
+  }
+  // Stderr's refusals leave no marker.
+  if (meta.stderr.bytes_refused > 0) {
+    notes.push(`${bytes(meta.stderr.bytes_refused)} of stderr the recorder refused were left out.`)
   }
   if (meta.redactions > 0) {
     notes.push(

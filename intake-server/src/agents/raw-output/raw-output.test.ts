@@ -1850,9 +1850,18 @@ describe('raw-output', () => {
       const withheldLines = Reflect.get(rec, 'withheldLines') as (
         text: string,
         slice: () => Promise<boolean>,
+        printedBefore: (at: number) => number,
       ) => Promise<unknown[] | undefined>
       // A slicer that refuses at once: nothing of the text may be scanned.
-      assert.strictEqual(await withheldLines.call(rec, text, async () => false), undefined)
+      assert.strictEqual(
+        await withheldLines.call(
+          rec,
+          text,
+          async () => false,
+          (at) => at,
+        ),
+        undefined,
+      )
       assert.strictEqual(scans, 0)
     } finally {
       String.prototype.indexOf = indexOf

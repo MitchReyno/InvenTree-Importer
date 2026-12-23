@@ -213,16 +213,27 @@ function sequenceLength(bytes: Buffer, at: number) {
   return length
 }
 
+/**
+ * Counts how many of `bytes` come before a UTF-16 unit of the text they decode to. It walks on
+ * from the last count, so ask for units in ascending order.
+ */
+function byteCounter(bytes: Buffer) {
+  let at = 0
+  let units = 0
+  return (index: number) => {
+    while (units < index && at < bytes.length) {
+      const length = sequenceLength(bytes, at)
+      // Only a whole four-byte sequence decodes to a surrogate pair.
+      units += length === 4 ? 2 : 1
+      at += length
+    }
+    return at
+  }
+}
+
 /** How many of `bytes` come before the UTF-16 unit at `index` of the text they decode to. */
 function bytesBefore(bytes: Buffer, index: number) {
-  let at = 0
-  for (let units = 0; units < index && at < bytes.length;) {
-    const length = sequenceLength(bytes, at)
-    // Only a whole four-byte sequence decodes to a surrogate pair.
-    units += length === 4 ? 2 : 1
-    at += length
-  }
-  return at
+  return byteCounter(bytes)(index)
 }
 
 /** Entries counted or gathered between slicer checks, so bookkeeping keeps to the unit bound. */
@@ -786,20 +797,21 @@ export class RawOutputRecorder implements ChildOutputTap {
    * hold no piece of a known value and no credential pattern. A line that does keeps only its
    * size. Bounded by the output the recorder keeps, so it runs outside the work budget.
    */
-  private checkedLine(line: string) {
+  private checkedLine(line: string, size = () => utf8Bytes(line)) {
     if (!line || !this.leaksIn(line)) {
       return line
     }
     // The marker is checked too; one that would itself match keeps nothing.
-    const marker = `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
+    const marker = `[raw-output: line withheld, ${size()} bytes]`
     return this.leaksIn(marker) ? '' : marker
   }
 
   /**
    * The lines of `text` the last check withholds, each with what replaces it. One line per slicer
-   * check, so even finding a line waits its unit.
+   * check, so even finding a line waits its unit. `printedBefore` gives the bytes printed before
+   * a character of `text`, asked in ascending order.
    */
-  private async withheldLines(text: string, slice: Slicer) {
+  private async withheldLines(text: string, slice: Slicer, printedBefore: (at: number) => number) {
     const withheld: TextEdit[] = []
     for (let start = 0; start <= text.length;) {
       if (!(await slice())) {
@@ -808,7 +820,11 @@ export class RawOutputRecorder implements ChildOutputTap {
       const newline = text.indexOf('\n', start)
       const end = newline === -1 ? text.length : newline
       const line = text.slice(start, end)
-      const checked = this.checkedLine(line)
+      const lineStart = start
+      const checked = this.checkedLine(line, () => {
+        const before = printedBefore(lineStart)
+        return printedBefore(end) - before
+      })
       if (checked !== line) {
         withheld.push({ start, end, text: checked })
       }
@@ -830,8 +846,8 @@ export class RawOutputRecorder implements ChildOutputTap {
   /**
    * Stderr redacted whole, each line checked, then its newest stored bytes. Output that ended
    * early has its unresolved suffix, which could be the start of a secret, replaced by a cut
-   * marker first. Omitted and cut bytes are counted as printed, not as decoded, redacted or
-   * withheld: whatever comes before the first character the kept text stands for.
+   * marker first. Omitted, cut and withheld bytes are counted as printed, not as decoded or
+   * redacted. The omitted ones are all before the first character the kept text stands for.
    */
   private async stderrText(slice: Slicer) {
     const printed = Buffer.concat(this.stderr)
@@ -862,7 +878,11 @@ export class RawOutputRecorder implements ChildOutputTap {
     // TODO(#765): every kept stderr line is checked, including those the cut below discards.
     const redacted = this.redactor.redactTraced(written)
     const lines = redacted.text + cut
-    const withheld = await this.withheldLines(lines, slice)
+    const count = byteCounter(printed)
+    // The cut marker stands for everything after the redacted text.
+    const withheld = await this.withheldLines(lines, slice, (at) =>
+      at < lines.length ? count(redacted.rawStart(at)) : printed.length,
+    )
     if (!withheld) {
       return undefined
     }

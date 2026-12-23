@@ -322,6 +322,14 @@ describe('raw-output-property', () => {
       () => ({ bytes: Buffer.from(`${wide} ${unicodeEscaped(secret)}`), plain: false }),
       // A piece of the secret, which redaction leaves and the last check withholds.
       () => ({ bytes: Buffer.from(secret.slice(4, 16)), plain: false }),
+      // The same, in a line whose redacted text is shorter than what was printed.
+      () => ({
+        bytes: Buffer.concat([
+          Buffer.from(`${wide} \\u20ac /home/bench/ ${secret.slice(4, 16)} `),
+          Buffer.from([0xff]),
+        ]),
+        plain: false,
+      }),
       () => ({ bytes: Buffer.from(`${wide} \\u20ac\\ud83d\\ude00\\/ ${filler}`), plain: false }),
       () => ({ bytes: Buffer.from(`/home/bench/${filler} ${wide}`), plain: false }),
       // Ill-formed: a stray byte, a cut-short sequence and an encoded surrogate.
@@ -339,6 +347,7 @@ describe('raw-output-property', () => {
     const newline = Buffer.from('\n')
     const executed = executedTuples('intake/raw-output-property', 'stderr bytes')
     let exact = 0
+    let withheld = 0
     try {
       for (let seed = 1; seed <= Math.ceil(SEEDS / 8); seed += 1) {
         executed.add(seed, 1)
@@ -390,6 +399,14 @@ describe('raw-output-property', () => {
           printed
             .slice(printed.length - rest.length)
             .reduce((sum, { bytes }) => sum + bytes.length, 0)
+        for (const [index, line] of rest.entries()) {
+          const size = /^\[raw-output: line withheld, (\d+) bytes\]$/.exec(line)?.[1]
+          if (size !== undefined) {
+            withheld += 1
+            const { bytes } = printed[printed.length - rest.length + index]!
+            assert.strictEqual(Number(size), bytes.length, `seed ${seed}: withheld line ${index}`)
+          }
+        }
         const before = written.length - after - firstLine.bytes.length
         assert.ok(omitted >= before, `seed ${seed}: ${omitted} omitted, ${before} before the tail`)
         assert.ok(omitted + after <= written.length, `seed ${seed}: ${omitted} omitted`)
@@ -403,6 +420,7 @@ describe('raw-output-property', () => {
       executed.report()
     }
     assert.ok(exact > 0, 'no seed cut a line kept as printed')
+    assert.ok(withheld > 0, 'no seed kept a withheld line')
   })
 
   // The same two rules, with fast-check choosing every draw, so a failure shrinks to a small turn.

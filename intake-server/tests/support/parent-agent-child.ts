@@ -1,6 +1,7 @@
 // The parent's `AgentChild`, `src/agents/child.ts` at `c45d46ad`, kept verbatim except for its
-// relative imports and what `refuseInvalidLine` reports, for `child-differential.functional.test.ts` to compare the lifecycle machine against.
-// Never change it to match the new code.
+// relative imports and what `refuseInvalidLine` reports, for
+// `child-differential.functional.test.ts` to compare the lifecycle machine against. Otherwise
+// never change it to match the new code.
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'

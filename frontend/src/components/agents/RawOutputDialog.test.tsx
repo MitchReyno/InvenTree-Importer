@@ -174,7 +174,7 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
       lines_read: 40,
       lines_omitted: 12,
     },
-    stderr: { bytes_read: 305, bytes_kept: 5, bytes_omitted: 300, bytes_refused: 0 },
+    stderr: { bytes_read: 312, bytes_kept: 5, bytes_omitted: 300, bytes_refused: 7 },
     redactions: 3,
     incomplete: true,
   }
@@ -188,7 +188,13 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
   ).toBeInTheDocument()
   expect(within(notes).getByText(/The first 300 B of stderr were not kept/)).toBeInTheDocument()
   expect(
-    within(notes).getByText(/10 B of output the recorder refused were left out/),
+    within(notes).getByText(
+      '10 B of stdout the recorder refused were left out; markers in the text say where.',
+    ),
+  ).toBeInTheDocument()
+  // Stderr's refusals leave no marker in the text, so its note points to none.
+  expect(
+    within(notes).getByText('7 B of stderr the recorder refused were left out.'),
   ).toBeInTheDocument()
   expect(within(notes).getByText(/3 credential values were replaced/)).toBeInTheDocument()
   expect(within(notes).getByText(/This record is marked incomplete/)).toBeInTheDocument()
@@ -213,7 +219,7 @@ test('a withheld turn says why it has no text, and points to no markers', async 
 
   expect(await within(dialog).findByText(/This turn’s text was withheld/)).toBeInTheDocument()
   expect(
-    within(dialog).getByText('7 B of output the recorder refused were left out.'),
+    within(dialog).getByText('7 B of stdout the recorder refused were left out.'),
   ).toBeInTheDocument()
 })
 
