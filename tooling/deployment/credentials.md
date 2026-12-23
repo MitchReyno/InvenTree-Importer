@@ -71,7 +71,7 @@ Codex's sign-in is checked in the background, because one check takes longer tha
 A read starts a new check when there is no result or the last check ended over a minute ago; **Check again** starts one unless a check is already running or the last one started under 5 seconds ago.
 No check starts within 5 seconds of the previous one's start, except the first after a sign-in change. Update the intake server (API and session worker) and the frontend together, from one build, and then refresh the runner image: a credential service from an image built for an earlier status protocol reads as outdated, never signed out, until it is refreshed.
 Settings › Agents shows it on the provider cards, read when the page opens, after a sign-in change and on **Check again**.
-A provider whose status can't be read is unknown with the reason, never signed out: no agent sessions in this deployment, the session worker didn't answer, the VM isn't connected, the credential service is missing or older than the status read, it is busy with a sign-in change, it didn't answer in time, or Codex's first check hasn't finished.
+A provider whose status can't be read is unknown with the reason, never signed out: this profile has no agent VM, the session worker didn't answer, the VM isn't connected, the credential service is missing or older than the status read, it is busy with a sign-in change, it didn't answer in time, or Codex's first check hasn't finished.
 When a provider's latest session used the subscription and the provider refused its sign-in, the answer also names that session.
 
 The read never changes sign-in state: it opens the Claude store read-only, and reads the Codex account without a refresh or any sign-in action (the Codex app-server may still write its own caches and logs, as it does for every turn).
@@ -109,7 +109,8 @@ A worker that loses that connection while running, for example to an idle discon
 Reads still hide records past 14 days, but their rows stay in the database until a restarted worker's sweep deletes them, so restart the session worker after that event.
 Archives keep the table without its rows.
 
-Migration `0075` adds `agent_vm_drain_fence`, `agent_session_parked` and `agent_session_drain_turn`. No process reads or writes them, and no start needs a grant on them.
+Migration `0088` drops five unused tables and the lane's `attempt_id` column, whose grants go with them.
+Apply it, then refresh the API, coordinator and agent writer roles' grants the way they were provisioned, before starting the new build. Start, Cancel and Start fresh lock the actor's `processing_lane` row, which now needs `UPDATE(actor_id)` on the API role; the other two lose their access to it.
 
 Migration `0076` adds a trigger on `ui_event` that notifies `bench_ui_event` once per committed transaction that appends events; it needs no grant refresh.
 The API's Match sweep listens on it from a pool of its own (`application_name` `intake-match-sweep`), so the API opens two more connections than before: eight in all.

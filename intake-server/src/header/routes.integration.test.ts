@@ -52,7 +52,6 @@ describe('header-routes', () => {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
-        lane_occupied: false,
       }),
     )
     try {
@@ -117,7 +116,6 @@ describe('header-routes', () => {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
-        lane_occupied: false,
       }),
     )
     try {
@@ -167,7 +165,6 @@ describe('header-routes', () => {
             stage: 'research',
             state: 'waiting_for_user',
             input_current: true,
-            occupies_lane: false,
             blocked_code: null,
             parked: true,
             steps: [{ stage: 'research', state: 'waiting_for_user' }],
@@ -179,7 +176,6 @@ describe('header-routes', () => {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
-        lane_occupied: false,
         batch_steps: [
           {
             batch_id: batch,

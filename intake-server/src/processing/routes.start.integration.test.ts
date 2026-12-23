@@ -155,11 +155,6 @@ describe('the Processing start command on a session profile', () => {
             [['1', 'queued', 'bench-intake-input/6']],
           )
         }
-        const dependencies = await fixture.db.pool.query(
-          'SELECT 1 FROM processing_dependency WHERE batch_id=$1',
-          [batchId],
-        )
-        assert.strictEqual(dependencies.rowCount, 0)
 
         const replayed = await start(
           fixture,

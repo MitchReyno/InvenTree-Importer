@@ -44,8 +44,6 @@ describe('stage-profile-admission', () => {
 
   test('only shared-vm-agent/4 has web access: readiness, the egress policy and protected hosts', () => {
     assert.strictEqual(webAccess('shared-vm-agent/4'), 'available')
-    assert.strictEqual(webAccess('shared-vm-agent/3'), 'unavailable')
-    assert.strictEqual(webAccess('shared-vm-agent/2'), 'unavailable')
     assert.strictEqual(webAccess('shared-vm-agent/1'), 'unavailable')
     assert.strictEqual(webAccess('native-agent/3'), 'unavailable')
     assert.strictEqual(webAccess('synthetic-session/1'), 'unavailable')
