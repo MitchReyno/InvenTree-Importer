@@ -148,7 +148,7 @@ describe('match read.service', () => {
       assert.notProperty(await first(), 'target', JSON.stringify(change))
 
       const again = { kind: 'decision', decision: 'add_stock' } as const
-      conclude(outcomeRecord(FIRST, 2n, again, decisionModes('add_stock', PART)), PART.part.pk)
+      conclude(outcomeRecord(FIRST, 2n, again, decisionModes('add_stock', PART)), PART)
       assert.property(await first(), 'target')
     }
   })
