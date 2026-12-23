@@ -118,7 +118,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the approval check does network work, so it must finish before the transaction opens. A repeated approval must find the earlier approval first.
 
-- [ ] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks, approval, repeated approval, run command and live tests.
+- [ ] 3.1 RED: the route walk, manifest results, every row of the access and transition tables, overlapping checks including an unreachable one, approval, repeated approval, run command and live tests.
 
 - [ ] 3.2 GREEN: the manifest and check, with designation behavior unchanged.
 
@@ -172,11 +172,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
 
-- [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
+- [ ] 5.2 RED: every row and state of the design's open-page table. An unsaved edit also survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
   - [ ] 5.2.3 Access is denied, then refused for each other reason, then restored. The workspace stays covered until it is restored.
-  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message.
+  - [ ] 5.2.4 The owner signs out in another tab, with an edit and with an unconfirmed message, then each refusal follows. The workspace stays covered.
   - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
 - [ ] 5.3 GREEN: the pages, the sign-in tab and its blocked-tab link, account menu and activity request, with keyboard and screen-reader checks.

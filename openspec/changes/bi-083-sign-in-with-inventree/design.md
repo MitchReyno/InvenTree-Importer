@@ -161,10 +161,10 @@ Some requests don't use a stored check:
 
 Other rules:
 
-- One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives.
-- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one.
+- One ordinary check runs per session at a time, and requests share its answer. A request that needs a fresh check never joins it: it starts its own after it arrives, and goes ahead only if that check's grant was stored.
+- Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a newer one. An unreachable check stores nothing and doesn't count as completed here.
 - If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
-- What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set doesn't count.
+- What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set is treated as none.
 - A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. Requests that need a fresh check and **Check again** ignore that memory.
 - A live connection applies the rule at each ten-second heartbeat, so it notices a denial, expiry or sign-out without any other request.
 
@@ -180,30 +180,33 @@ Rejected: letting a page without access cancel. Every run command names the run'
 
 ### An open page keeps its work
 
-The live connection closes every five minutes, and the page then reads bootstrap again. Today a bootstrap without a CSRF token replaces the page and would discard drafts. In sign-in mode:
+The live connection closes every five minutes, and the page then reads bootstrap again. Today a bootstrap without a CSRF token replaces the page and would discard drafts. In sign-in mode, a page that has shown a workspace is in one of three states:
 
-| Bootstrap answer on a page that already shows a workspace | What the page does                                                                                |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Allowed                                                   | Carries on                                                                                        |
-| `sign_in_required`                                        | Keeps the content and drafts, disables commands and offers sign-in in a new tab                   |
-| `access_unverified`                                       | Keeps the content and drafts, disables commands and offers to check again                         |
-| `access_denied`                                           | Covers the workspace with the access-denied page. Drafts stay in memory and return if access does |
-| Allowed, but for a different operator, target or context  | Reloads after warning about unsaved edits                                                         |
-| `setup_required`                                          | Keeps the content and drafts, disables commands and says the server needs setting up              |
+- **Working:** as normal.
+- **Paused:** the content stays visible, and commands are disabled.
+- **Covered:** nothing from the workspace is visible, and commands are disabled.
+
+Drafts stay in memory in all three. As on the server, only "allowed" widens access, so nothing else uncovers a page:
+
+| What happens                                                | Working                                    | Paused  | Covered |
+| ----------------------------------------------------------- | ------------------------------------------ | ------- | ------- |
+| Allowed, same operator, target and context                  | Working                                    | Working | Working |
+| Allowed, but a different operator, target or context        | Reloads, after warning about unsaved edits | Same    | Same    |
+| `sign_in_required`, `access_unverified` or `setup_required` | Paused                                     | Paused  | Covered |
+| `access_denied`                                             | Covered                                    | Covered | Covered |
+| Signed out in another tab, with unsaved edits here          | Covered                                    | Covered | Covered |
+| Signed out in another tab, with none                        | Cleared, and the sign-in page shows        | Same    | Same    |
+| The operator chooses to discard their edits after that      | Not offered                                | Same    | Cleared |
+
+A paused or covered page says why, using the latest answer, and offers what helps: signing in through a new tab, checking again, or discarding the edits after a sign-out. A covered page clears its stored reads.
 
 Bootstrap includes the session's CSRF token whenever there is a session, whatever its access, and the page always adopts it. **Check again** and signing out need it.
 
-Full access pages appear only in a tab that has not shown a workspace. Once a denial has covered a workspace, it stays covered through any later refusal, including `access_unverified`, `sign_in_required` and `setup_required`, until bootstrap allows the same operator, target and context.
+Full access pages appear only in a tab that has not shown a workspace.
 
-Only a bootstrap answer changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
+Only a bootstrap answer or a sign-out changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
 
-Below, "unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
-
-Signing out on purpose is different, and tabs learn of it through a `BroadcastChannel` message:
-
-- The tab signing out warns first if it has unsaved edits.
-- Every other tab without unsaved edits clears its workspace data and shows the sign-in page.
-- Another tab with unsaved edits covers its workspace, clears its stored reads, and asks whether to discard the edits or sign in again to keep them.
+Tabs learn of a sign-out through a `BroadcastChannel` message. The tab signing out warns first if it has unsaved edits. "Unsaved edits" means everything the app already protects before a history restore: form input, drafts, and messages or answers not yet confirmed. Both use one helper.
 
 ### The gate refuses by default
 
@@ -260,7 +263,7 @@ An approval that was refused for access can be sent again after sign-in, because
 | Protocol attacks                             | Integration tests with a test issuer: state, nonce, audience, issuer, signature, reused code and account substitution                                                                                                     |
 | A route without the gate                     | A test over every registered route, signed out and denied                                                                                                                                                                 |
 | Session state depends on event order         | A seeded sequence test of sign-in, refresh, lost refresh response, role loss, an error answer, outage, expiry, sign-out and restart, a changed issuer, and overlapping checks, with events between the calls of a request |
-| A result widens access without a grant       | A table test of every stored result against every answer, and a page test of every refusal after a denial                                                                                                                 |
+| A result widens access without a grant       | Table tests of every stored result against every answer, and of every page state against everything that can happen to it                                                                                                 |
 | Secrets leak                                 | Existing log-contract tests, extended with codes, tokens, session IDs and callback URLs                                                                                                                                   |
 | Rights lost just before approval or start    | Integration tests that remove a role between preparation and approval, and between approval and start                                                                                                                     |
 | An open page loses drafts                    | Feature tests that end the session, and stop InvenTree, with an unsaved edit and no save attempted, then let the live connection close                                                                                    |

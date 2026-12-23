@@ -96,7 +96,7 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 
 ### Requirement: Access refusals name their cause
 
-Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing, or while an earlier denial still stands. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
 
 #### Scenario: Missing permissions page
 
@@ -107,7 +107,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 #### Scenario: InvenTree unreachable at sign-in
 
 - **GIVEN** an InvenTree that can't be reached
-- **WHEN** the app loads with a session that has no recent check
+- **WHEN** the app loads with a session that has no completed check
 - **THEN** it says access couldn't be checked and offers to try again, without saying a permission is missing.
 
 ### Requirement: Access is rechecked while a session is open
@@ -202,7 +202,7 @@ A session SHALL end after 12 hours without use, 7 days after sign-in, on sign-ou
 
 ### Requirement: Losing access keeps unsaved edits
 
-When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. From a denial until access is granted again it SHALL cover workspace data, even if the session ends meanwhile. It MUST NOT resend a command by itself afterwards.
+When a session ends or access is lost while a page is open, the app SHALL keep edits that are not yet saved, stop sending commands and offer sign-in or another check without leaving the page. Once a denial or a sign-out in another tab has covered workspace data, it SHALL stay covered until access is granted again, whatever refusals come in between. It MUST NOT resend a command by itself afterwards.
 
 #### Scenario: Session ends before saving
 
@@ -243,6 +243,12 @@ Signing out SHALL remove workspace data held by the app in memory and in browser
 - **GIVEN** an unsaved lot edit, or a message not yet confirmed, in one tab
 - **WHEN** the owner signs out in another
 - **THEN** the first tab covers its workspace and asks, signing in again brings the edit back, and discarding clears it.
+
+#### Scenario: Covered tab reads bootstrap again
+
+- **GIVEN** a tab covered after a sign-out elsewhere, with an unsaved lot edit
+- **WHEN** its live connection closes and bootstrap answers `sign_in_required`, `access_unverified` or `setup_required`
+- **THEN** the workspace stays covered and the edit is kept.
 
 ### Requirement: Sign-in secrets stay on the server
 

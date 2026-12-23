@@ -12,6 +12,8 @@ Task 1 is implemented in PR-A. Nothing is delivered yet.
 
 - **2026-12-24T02:12+11:00, PR-A review round 2:** Two rounds found gaps in which check result replaces which. The design now states one rule, that only a granting check widens access, with a table of every transition, instead of a list of cases. A covered page also stays covered until access is granted.
 
+- **2026-12-24T02:24+11:00, PR-A review round 3:** The page has the same rule as the server. The design now gives an open page three states and a table of what moves it between them, because a tab covered by a sign-out could have been uncovered by the next refusal.
+
 ## Unexpected challenges
 
 - **2026-12-24T01:40+11:00, task 1:** Changing "Enforce MFA" signs every InvenTree user out, so the check never touches it. It covers an account that has a second factor set up. From source only: with enforcement on, a user without one gets 401 from `/o/authorize/`.
