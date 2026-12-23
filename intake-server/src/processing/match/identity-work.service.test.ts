@@ -503,6 +503,7 @@ describe('identity-work.service', () => {
     })
 
     test('a note on a lot still to be identified is let go', async () => {
+      // No session can publish one now: this holds should the rules on publishing change
       const { apply, conclude, identity, publish } = world()
       conclude(outcomeRecord(LOT, 2n, { kind: 'identify' }, IDENTIFY_MODES))
       await publish(noted('296-1395-5-ND'))

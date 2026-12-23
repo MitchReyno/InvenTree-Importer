@@ -202,5 +202,29 @@
   {
     "file": "intake-server/src/capture/capture.service.settings.test.ts",
     "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/read.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/processing.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/match.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/processing/match/answers.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/header/processing.service.test.ts",
+    "issue": 1101
+  },
+  {
+    "file": "intake-server/src/header/work.service.test.ts",
+    "issue": 1101
   }
 ]

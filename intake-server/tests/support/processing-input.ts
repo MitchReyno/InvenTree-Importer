@@ -77,8 +77,10 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
 export function stageLeadInputFixture(
   agent: AgentSelectionDto,
   profileId: 'shared-vm-agent/4' | 'native-agent/3' = 'shared-vm-agent/4',
+  batchId?: string,
 ): ProcessingInputV7Dto {
-  const capture = manualInputFixture()
+  const fixture = manualInputFixture()
+  const capture = { ...fixture, id: batchId ?? fixture.id }
   const media = canonicalMedia({
     version: 'media-inputs/3',
     context: { groups: [], evidenceNotes: [] },

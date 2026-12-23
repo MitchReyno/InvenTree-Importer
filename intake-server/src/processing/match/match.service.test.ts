@@ -1,0 +1,294 @@
+import { canonicalRecord } from '@invimport/contracts/json'
+import { testId } from '@invimport/contracts/testing'
+import { assert, describe, test } from 'vitest'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import {
+  DRAFTED,
+  draftOf,
+  EXISTING,
+  fakeMatchBatch,
+  keysOf,
+  MPN,
+} from '#test/support/fake-match-batch.ts'
+import { partCandidate } from '#test/support/match-results.ts'
+import {
+  checkMatches,
+  matchCaptureHooks,
+  reopenMatch,
+  requestDriftedSearches,
+} from './match.service.ts'
+
+useSystemClock()
+
+const [FIRST, SECOND, THIRD] = LOTS.map(({ lot }) => lot) as [string, string, string]
+const PROPOSAL = testId('7', 1)
+
+function world() {
+  const fake = fakeMatchBatch()
+  const check = (lot_ids: string[], key = 'check') =>
+    checkMatches(fake.pool, fake.config, BATCH, key, { lot_ids }) as Promise<{
+      lots: { lot_id: string; generation: string }[]
+    }>
+  const reopen = (lot = FIRST, key = 'reopen') =>
+    reopenMatch(fake.pool, fake.config, BATCH, lot, key)
+  const refusal = (work: Promise<unknown>) =>
+    work.then(
+      () => 'done',
+      (error: { code?: string }) => error.code,
+    )
+  /** The lot is Examine's, searched by this proposal, which is still its identity or is not. */
+  const byExamine = (lot: string, { stable = true } = {}) => {
+    Object.assign(fake.lotRow(lot), { origin: 'agent', agent_session_id: testId('a', 6) })
+    fake.examine(lot, PROPOSAL)
+    if (stable) {
+      fake.stable.set(lot, PROPOSAL)
+    }
+  }
+  const searches = (lot: string) => fake.find('processing_match_search', { lot_id: lot }).length
+  const question = (lot = FIRST) =>
+    fake.find('processing_match_question', { id: fake.matchOf(lot).question_id })[0]
+  const events = () => fake.tables.ui_event!.length
+  return { ...fake, byExamine, check, events, question, refusal, reopen, searches }
+}
+
+describe('match.service', () => {
+  describe('checking again', () => {
+    test('searches each lot by what it is now, once for each request', async () => {
+      const { check, events, requested, searches } = world()
+
+      const receipt = await check([SECOND, FIRST])
+
+      assert.deepEqual(receipt.lots, [
+        { lot_id: FIRST, generation: '2' },
+        { lot_id: SECOND, generation: '2' },
+      ])
+      const { identity, keys, reason } = requested(FIRST)
+      assert.deepEqual(
+        [identity, keys, reason],
+        [{ kind: 'operator', revision: '4' }, keysOf(MPN), 'check_again'],
+      )
+      assert.strictEqual(events(), 1)
+      assert.deepEqual(await check([SECOND, FIRST]), receipt)
+      assert.strictEqual(searches(FIRST), 2)
+    })
+
+    test('a draft whose identifiers changed is another identity', async () => {
+      const { check, choose, requested } = world()
+      choose(DRAFTED, draftOf('RC0603FR-0722KL'))
+
+      await check([FIRST])
+
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '5' },
+        keys: keysOf('RC0603FR-0722KL'),
+      })
+    })
+
+    test('Examine’s lot is searched by its identity, or left out until it has one', async () => {
+      const { byExamine, check, refusal, requested, searches } = world()
+      byExamine(FIRST)
+      byExamine(SECOND, { stable: false })
+
+      const { lots } = await check([FIRST, SECOND])
+
+      assert.deepEqual(
+        lots.map(({ lot_id }) => lot_id),
+        [FIRST],
+      )
+      assert.deepEqual(requested(FIRST).identity, { kind: 'examine', proposal_id: PROPOSAL })
+      assert.strictEqual(await refusal(check([SECOND], 'alone')), 'match_not_searchable')
+      assert.strictEqual(searches(SECOND), 1)
+    })
+
+    test('an amendment’s question waits for its answer, while it still holds', async () => {
+      const { bindingOf, check, find, found, question, refusal, relink, reopen, requested } =
+        world()
+      found(FIRST, [partCandidate()])
+      await reopen()
+      const [search] = find('processing_match_search', { lot_id: FIRST })
+      const asked = { ...requested(FIRST), reason: 'amendment_question' }
+      search!.request_bytes = Buffer.from(canonicalRecord(asked))
+      question()!.binding = bindingOf(FIRST)
+
+      assert.strictEqual(await refusal(check([FIRST])), 'match_waiting')
+      const { lots } = await check([FIRST, SECOND], 'with another')
+      assert.deepEqual(
+        lots.map(({ lot_id }) => lot_id),
+        [SECOND],
+      )
+
+      relink(FIRST, EXISTING)
+      assert.strictEqual(await refusal(check([FIRST], 'moved')), 'done')
+    })
+
+    test('a lot since retired has nothing to search', async () => {
+      const { capture, check, refusal } = world()
+      capture.capture_lot_retirement!.push({ batch_id: BATCH, lot_id: FIRST })
+
+      assert.strictEqual(await refusal(check([FIRST])), 'match_not_searchable')
+      assert.lengthOf((await check([FIRST, SECOND], 'both')).lots, 1)
+
+      capture.capture_lot_retirement!.push({ batch_id: BATCH, lot_id: SECOND })
+      assert.strictEqual(await refusal(check([FIRST, SECOND], 'gone')), 'match_not_searchable')
+    })
+
+    test('an operator’s correction of Examine’s lot stands while its draft confirms it', async () => {
+      const { check, lotRow, requested, stable } = world()
+      Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
+      stable.set(FIRST, PROPOSAL)
+
+      await check([FIRST])
+
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '4' },
+        keys: keysOf(MPN),
+      })
+    })
+
+    test('a batch of an earlier version is not matched', async () => {
+      const { config, pool, refusal } = world()
+      const earlier = { ...config, profileId: 'shared-vm-agent/1' as const }
+
+      const code = await refusal(checkMatches(pool, earlier, BATCH, 'check', { lot_ids: [FIRST] }))
+
+      assert.strictEqual(code, 'unsupported_processing_profile')
+    })
+  })
+
+  describe('deciding again', () => {
+    test('asks about what the last search found, and holds the lot until answered', async () => {
+      const { events, found, matchOf, question, reopen } = world()
+      found(FIRST, [partCandidate()])
+
+      await reopen()
+
+      assert.deepInclude(question(), { kind: 'candidates', state: 'open', lot_id: FIRST })
+      assert.deepInclude(matchOf(FIRST), {
+        state: 'question',
+        waits: ['research', 'images'],
+        outcome_revision: '2',
+      })
+      assert.strictEqual(events(), 1)
+    })
+
+    test('a search that found nothing asks what the lot is', async () => {
+      const { found, question, reopen } = world()
+      found(FIRST, [])
+
+      await reopen()
+
+      assert.strictEqual(question()!.kind, 'unresolved')
+    })
+
+    test('waits for the question open, the search under way or a search that ran', async () => {
+      const { check, found, refusal, reopen } = world()
+      found(FIRST, [partCandidate()])
+      await reopen()
+      assert.strictEqual(await refusal(reopen(FIRST, 'again')), 'match_waiting')
+
+      found(SECOND, [], { searched: 'unavailable' })
+      assert.strictEqual(await refusal(reopen(SECOND, 'second')), 'match_waiting')
+
+      await check([THIRD])
+      assert.strictEqual(await refusal(reopen(THIRD, 'third')), 'match_waiting')
+      assert.strictEqual(await refusal(reopen(testId('a', 9), 'none')), 'not_found')
+    })
+
+    test('a lot of another batch is not found in this one', async () => {
+      const { found, matchOf, refusal, reopen } = world()
+      found(FIRST, [partCandidate()])
+      matchOf(FIRST).batch_id = testId('b', 9)
+
+      assert.strictEqual(await refusal(reopen()), 'not_found')
+    })
+  })
+
+  describe('a lot Capture has bound again', () => {
+    test('is searched by what it is now, and the rest are left alone', async () => {
+      const { choose, events, pool, config, relink, requested, searches } = world()
+      choose(EXISTING, draftOf('RC0603FR-0722KL'))
+      relink(SECOND, EXISTING)
+
+      const scan = await requestDriftedSearches(pool, config)
+
+      assert.deepEqual(scan, { searched: [SECOND], pageFilled: false })
+      assert.deepEqual(requested(SECOND).keys, keysOf('RC0603FR-0722KL'))
+      assert.strictEqual(searches(FIRST), 1)
+      assert.strictEqual(events(), 1)
+      assert.deepEqual((await requestDriftedSearches(pool, config)).searched, [])
+    })
+
+    test('waits, looked at, where there is nothing to search it by', async () => {
+      const { byExamine, config, events, pool, relink } = world()
+      byExamine(FIRST, { stable: false })
+      relink(FIRST, EXISTING)
+      const looks: unknown[] = []
+      const memory = { current: () => [], record: (taken: unknown[]) => looks.push(...taken) }
+
+      const scan = await requestDriftedSearches(pool, config, memory as never, 1)
+
+      assert.deepEqual(scan, { searched: [], pageFilled: true })
+      assert.deepInclude(looks[0], { lotId: FIRST, head: '7' })
+      assert.strictEqual(events(), 0)
+    })
+  })
+
+  describe('after the operator’s edit', () => {
+    const edited = async (
+      setup: ReturnType<typeof world>,
+      change: object,
+      config = setup.config,
+    ) => {
+      const client = await setup.pool.connect()
+      const { snapshot } = await captureInTransaction(client, setup.config, BATCH)
+      await matchCaptureHooks(config).afterEdit(client, snapshot, change as never)
+    }
+
+    test('a draft’s new identifiers search its lots, and other edits do not', async () => {
+      const setup = world()
+      const { choose, requested, searches } = setup
+      await edited(setup, { kind: 'lot', id: FIRST, quantity: { mode: 'set', value: '5' } })
+      assert.strictEqual(searches(FIRST), 1)
+
+      choose(DRAFTED, draftOf('RC0603FR-0722KL'))
+      await edited(setup, { kind: 'part', id: DRAFTED })
+
+      for (const lot of [FIRST, SECOND, THIRD]) {
+        assert.deepInclude(requested(lot), {
+          reason: 'operator',
+          keys: keysOf('RC0603FR-0722KL'),
+        })
+      }
+    })
+
+    test('choosing an existing Part decides the lot, with nothing left to ask', async () => {
+      const setup = world()
+      const { matchOf, relink, requested } = setup
+      relink(FIRST, EXISTING)
+
+      await edited(setup, { kind: 'lot', id: FIRST, part_subject_id: EXISTING })
+
+      assert.deepInclude(matchOf(FIRST), { state: 'decided', waits: ['images'] })
+      assert.deepInclude(requested(FIRST), { reason: 'operator_choice', keys: keysOf(MPN) })
+      assert.strictEqual(matchOf(SECOND).state, 'clear')
+    })
+
+    test('a batch of an earlier version is left alone', async () => {
+      const setup = world()
+      setup.choose(DRAFTED, draftOf('RC0603FR-0722KL'))
+
+      await edited(
+        setup,
+        { kind: 'part', id: DRAFTED },
+        {
+          ...setup.config,
+          profileId: 'shared-vm-agent/1',
+        },
+      )
+
+      assert.strictEqual(setup.searches(FIRST), 1)
+    })
+  })
+})
