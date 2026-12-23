@@ -20,7 +20,6 @@ contracts/src/preparation-tree.ts unit-test
 contracts/src/records-proposed.ts unit-test
 contracts/src/records-stock.ts unit-test
 contracts/src/scalars.ts unit-test
-contracts/src/session-continuation.ts unit-test
 contracts/src/session-failure-text.ts unit-test
 contracts/src/session-failures.ts unit-test
 contracts/src/stage-input.ts unit-test
@@ -35,7 +34,6 @@ contracts/src/testing/session.ts unit-test
 contracts/src/testing/steps.ts unit-test
 contracts/src/testing/vectors/continuation.ts unit-test
 contracts/src/unicode-text.ts unit-test
-contracts/src/validation-issues.ts unit-test
 flows/agent-cancel-recover ui-flow-test
 flows/agent-question-answer ui-flow-test
 flows/agent-raw-output ui-flow-test
