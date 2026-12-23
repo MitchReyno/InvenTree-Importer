@@ -108,7 +108,7 @@ export type ChildEffect =
   | { kind: 'recordRead'; bytes: number }
   | { kind: 'recordDiscarded'; bytes: number }
   | { kind: 'recordAccepted'; line: Buffer; frame: unknown }
-  | { kind: 'recordInvalidLine'; bytes: number }
+  | { kind: 'recordInvalidLine'; bytes: number; restBytes: number }
   | { kind: 'recordRefused'; bytes: number; reason: StdoutRefusal }
   /** Emitted before `discardQueued`, while the partial line is still known. */
   | { kind: 'recordPartialLine'; bytes: number }
@@ -460,7 +460,7 @@ function lineTaken(state: ChildLifecycle, queuedBytes: number): ChildTransition 
     }
   }
   if (step.kind === 'refused') {
-    return { state: next, effects: [step.report, refuse(step.code, step.dropBuffer)] }
+    return { state: next, effects: [step.report, refuse(step.code, true)] }
   }
   if (step.rest.length > limits.frameBytes) {
     return {
@@ -548,10 +548,8 @@ export type LineStep =
       kind: 'refused'
       code: 'agent_output_capacity' | 'agent_frame_capacity' | 'agent_protocol_invalid'
       report: Extract<ChildEffect, { kind: 'recordRefused' | 'recordInvalidLine' }>
-      /** What is buffered after the line while it is reported. */
+      /** What is buffered after the line while it is reported; the report counts it as refused. */
       rest: Buffer
-      /** Whether the report counted the rest as refused, so the failure drops it unreported. */
-      dropBuffer: boolean
     }
   /** No whole line left; empty lines before the rest are dropped. */
   | { kind: 'none'; rest: Buffer }
@@ -607,18 +605,15 @@ function refusedLine(
     code,
     report: { kind: 'recordRefused', bytes: line.length + 1 + rest.length, reason },
     rest,
-    dropBuffer: true,
   }
 }
 
-// TODO(#427): the newline and the rest of the chunk are reported as a partial line.
 function invalidLine(rest: Buffer, bytes: number): LineStep {
   return {
     kind: 'refused',
     code: 'agent_protocol_invalid',
-    report: { kind: 'recordInvalidLine', bytes },
+    report: { kind: 'recordInvalidLine', bytes, restBytes: rest.length },
     rest,
-    dropBuffer: false,
   }
 }
 
