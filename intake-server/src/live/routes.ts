@@ -2,14 +2,7 @@ import websocket from '@fastify/websocket'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
 import type { WebSocket } from 'ws'
-import {
-  LIVE_PROTOCOL,
-  validate,
-  type LiveCursorDto,
-  type LiveFrameDto,
-  type LiveSubscribeDto,
-} from '@invimport/contracts'
-import { strictJson } from '@invimport/contracts/json'
+import { LIVE_PROTOCOL, type LiveFrameDto } from '@invimport/contracts'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { requestRecorder } from '#/events/request-recorder.ts'
@@ -20,6 +13,8 @@ import {
   projectionGate,
 } from './projection-gate.service.ts'
 import { sendLiveFrame } from './frames.ts'
+import { passFrames, sentAfter, type SentState } from './pass-frames.ts'
+import { readSubscription } from './subscription.ts'
 import { log } from '#/events/log.ts'
 import { clock, every } from '#/time/clock.ts'
 
@@ -84,10 +79,7 @@ export function registerLive(
         let subscribed = false
         let reading = false
         let alive = true
-        let cursors: LiveCursorDto[] = []
-        let truncated = false
-        // The agent settings revision this socket's last pass read.
-        let settingsRevision: string | undefined
+        let sent: SentState = { cursors: [], truncated: false, settingsRevision: undefined }
         let stopHeartbeat: (() => void) | undefined
         let stopInterval: (() => void) | undefined
         // Aborts the pass in flight, if any, when the socket closes.
@@ -115,68 +107,15 @@ export function registerLive(
           })
           try {
             const state = await gate.pass(pass.signal, (client, signal) =>
-              projectHeads(client, config, cursors, signal),
+              projectHeads(client, config, sent.cursors, signal),
             )
             if (pass.signal.aborted || socket.readyState !== socket.OPEN) {
               return
             }
-            const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
-            const current = new Set(state.heads.map((head) => head.stream_id))
-            const streamAdded = state.heads.some((head) => !previous.has(head.stream_id))
-            const streamRemoved = cursors.some((cursor) => !current.has(cursor.stream_id))
-            // A head below the cursor this socket last sent can't be a `changed` frame: the
-            // browser treats the lower head in a `ready` as a restored history for its batch.
-            const headRegressed = state.heads.some((head) => {
-              const sent = previous.get(head.stream_id)
-              return sent !== undefined && BigInt(head.sequence) < BigInt(sent)
-            })
-            const replaced =
-              initial ||
-              state.truncated !== truncated ||
-              streamAdded ||
-              streamRemoved ||
-              headRegressed
-            if (replaced) {
-              send({
-                type: 'ready',
-                protocol: LIVE_PROTOCOL,
-                cursors: state.heads.map(({ stream_id, sequence, batch_id }) => ({
-                  stream_id,
-                  sequence,
-                  batch_id,
-                })),
-                truncated: state.truncated,
-                ...(historyId ? { history_id: historyId } : {}),
-              })
-            } else {
-              for (const head of state.heads) {
-                if (previous.get(head.stream_id) !== head.sequence) {
-                  // This server sends no progress yet, so no window's status is covered.
-                  send({
-                    type: 'changed',
-                    protocol: LIVE_PROTOCOL,
-                    batch_id: head.batch_id,
-                    stream_id: head.stream_id,
-                    sequence: head.sequence,
-                    reset: head.reset,
-                    topics: head.topics,
-                    progress_count: 0,
-                    status_covered: false,
-                  })
-                }
-              }
+            for (const frame of passFrames(sent, state, { initial, historyId })) {
+              send(frame)
             }
-            // A `ready` already makes the browser read everything again.
-            if (!replaced && state.settingsRevision !== settingsRevision) {
-              send({
-                type: 'agent_settings',
-                protocol: LIVE_PROTOCOL,
-                revision: state.settingsRevision,
-              })
-            }
-            settingsRevision = state.settingsRevision
-            cursors = state.heads.map(({ stream_id, sequence }) => ({ stream_id, sequence }))
-            truncated = state.truncated
+            sent = sentAfter(state)
             if (initial) {
               stopHeartbeat = every(HEARTBEAT_MS, () => {
                 if (!alive || socket.readyState !== socket.OPEN) {
@@ -214,36 +153,19 @@ export function registerLive(
             return
           }
           subscribed = true
-          try {
-            const value = strictJson(bytes.toString())
-            if (
-              value &&
-              typeof value === 'object' &&
-              'protocol' in value &&
-              value.protocol !== LIVE_PROTOCOL
-            ) {
-              socket.close(1002, 'version_mismatch')
-              return
-            }
-            validate('LiveSubscribe', value)
-            const subscription = value as LiveSubscribeDto
-            if (
-              !authorizeLive(app, subscription.csrf_token) ||
-              new Set(subscription.cursors.map((cursor) => cursor.stream_id)).size !==
-                subscription.cursors.length
-            ) {
-              socket.close(1008, 'subscription_refused')
-              return
-            }
-            cancelAuthDeadline()
-            cursors = subscription.cursors
-            void read(true)
-            stopInterval = every(READ_INTERVAL_MS, () => {
-              void read(false)
-            })
-          } catch {
-            socket.close(1008, 'invalid_subscription')
+          const subscription = readSubscription(bytes.toString(), (token) =>
+            authorizeLive(app, token),
+          )
+          if (!subscription.accepted) {
+            socket.close(subscription.code, subscription.reason)
+            return
           }
+          cancelAuthDeadline()
+          sent = { ...sent, cursors: subscription.cursors }
+          void read(true)
+          stopInterval = every(READ_INTERVAL_MS, () => {
+            void read(false)
+          })
         })
 
         const cleanup = () => {

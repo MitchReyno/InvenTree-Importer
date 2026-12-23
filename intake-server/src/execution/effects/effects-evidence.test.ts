@@ -1,0 +1,110 @@
+import { assert, describe, test } from 'vitest'
+import {
+  attributedPks,
+  fieldsMatch,
+  replyRules,
+  sameDecimal,
+  supportedResponseEvidence,
+} from './effects-evidence.ts'
+
+const real = replyRules('bench-effects-plan/4', 'create_part')
+
+describe('effects-evidence', () => {
+  test('every readable PK is kept once, whatever stands beside it', () => {
+    assert.deepEqual(attributedPks([{ pk: 5 }, null, { pk: 'x' }, { pk: '6' }, [], { pk: 5 }]), [
+      '5',
+      '6',
+    ])
+    assert.deepEqual(attributedPks({ pk: 5 }), ['5'])
+    assert.deepEqual(attributedPks('5'), [])
+  })
+
+  test('only a /4 stock create answers with a list, and its verification does not', () => {
+    const rules = (version: string, kind: string, verification?: boolean) =>
+      Object.values(replyRules(version, kind, verification))
+
+    assert.deepEqual(rules('bench-effects-plan/4', 'create_stock'), [true, true])
+    assert.deepEqual(rules('bench-effects-plan/4', 'create_stock', true), [true, false])
+    assert.deepEqual(rules('bench-effects-plan/4', 'create_part'), [true, false])
+    assert.deepEqual(rules('bench-effects-plan/3', 'create_stock'), [false, false])
+  })
+
+  test('a number and a quantity match as decimals, never loosely', () => {
+    for (const [observed, expected] of [
+      [7, '7'],
+      ['7.000000', '7'],
+      ['007.50', '7.5'],
+      [0.5, '0.50'],
+      ['0', '0.0'],
+    ] as const) {
+      assert.isTrue(sameDecimal(observed, expected), `${observed}`)
+    }
+    for (const [observed, expected] of [
+      [70, '7'],
+      ['7.01', '7'],
+      ['-7', '7'],
+      ['7e0', '7'],
+      ['', '0'],
+      [null, '0'],
+      [Number.NaN, '0'],
+    ] as const) {
+      assert.isFalse(sameDecimal(observed, expected), `${observed}`)
+    }
+  })
+
+  test('each sent field must read back; what InvenTree never returns is not compared', () => {
+    const body = { name: 'R1', category: '5', copy_category_parameters: false, link: null }
+    const row = { name: 'R1', category: 5, link: null, extra: 1 }
+
+    assert.isTrue(fieldsMatch(row, body))
+    assert.isFalse(fieldsMatch({ ...row, name: 'R2' }, body))
+    assert.isFalse(fieldsMatch({ name: 'R1', category: 5 }, body))
+    assert.isFalse(fieldsMatch([row], body))
+    assert.isTrue(fieldsMatch({ image: '/media/a.png' }, { image: true }))
+    assert.isFalse(fieldsMatch({ image: '' }, { image: true }))
+    assert.isFalse(fieldsMatch({ image: null }, { image: true }))
+  })
+
+  test("InvenTree's own spelling of a quantity or model matches only for /4", () => {
+    const body = { quantity: '7', model_type: 'part' }
+    const row = { quantity: 7.0, model_type: 'part.part' }
+
+    assert.isTrue(fieldsMatch(row, body, real))
+    assert.isFalse(fieldsMatch(row, body))
+    assert.isFalse(fieldsMatch({ ...row, model_type: 'part' }, body, real))
+    assert.isTrue(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }, real))
+    assert.isFalse(fieldsMatch({ quantity: '7.0' }, { quantity: '7' }))
+  })
+
+  test('a create is confirmed by its status, one PK and the fields sent', () => {
+    const evidence = (value: unknown, status = 201, rules?: typeof real) => {
+      const text = typeof value === 'string' ? value : JSON.stringify(value)
+      return supportedResponseEvidence(status, Buffer.from(text), { name: 'R1' }, 201, rules)
+    }
+    const row = { pk: 5, name: 'R1' }
+
+    assert.deepEqual(evidence(row), { pks: ['5'], confirmed: true })
+    assert.deepEqual(evidence(row, 200), { pks: ['5'], confirmed: false })
+    assert.deepEqual(evidence({ pk: 5, name: 'other' }), { pks: ['5'], confirmed: false })
+    assert.deepEqual(evidence([row]), { pks: ['5'], confirmed: false })
+    // A number past exact range makes the reply uncertain, but the record is still attributed.
+    assert.deepEqual(evidence('{"pk":5,"name":"R1","size":9007199254740993}'), {
+      pks: ['5'],
+      confirmed: false,
+    })
+    assert.throws(() => evidence('{"pk":5,"pk":6}'), 'duplicate_json_key')
+  })
+
+  test('a list reply confirms only as exactly one row', () => {
+    const list = replyRules('bench-effects-plan/4', 'create_stock')
+    const evidence = (value: unknown) =>
+      supportedResponseEvidence(201, Buffer.from(JSON.stringify(value)), { batch: 'B' }, 201, list)
+    const row = { pk: 5, batch: 'B' }
+
+    assert.isTrue(evidence([row]).confirmed)
+    assert.deepEqual(evidence([]), { pks: [], confirmed: false })
+    assert.deepEqual(evidence([row, { pk: 6, batch: 'B' }]), { pks: ['5', '6'], confirmed: false })
+    assert.isFalse(evidence([row, {}]).confirmed)
+    assert.isFalse(evidence(row).confirmed)
+  })
+})

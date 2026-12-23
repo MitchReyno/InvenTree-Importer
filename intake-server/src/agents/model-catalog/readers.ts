@@ -271,6 +271,10 @@ export async function hostCodexPages(
     throw error
   }
   try {
+    // Codex exits when its home is missing. A ChatGPT home is made by its sign-in, not here.
+    if (authentication === 'api_key') {
+      await privateDirectory(env.CODEX_HOME!)
+    }
     await rejectHostCustomizations(env.CODEX_HOME!)
   } catch (error) {
     throw new CatalogReadError('unavailable', { cause: error })
@@ -364,7 +368,8 @@ async function boundedText(response: Response, signal: AbortSignal) {
       }
       size += value.byteLength
       if (size > MAX_MODELS_API_BYTES) {
-        await reader.cancel().catch(() => undefined)
+        // Not awaited: a cancel that never settles must not hold the read open.
+        void reader.cancel().catch(() => undefined)
         throw new CatalogReadError('malformed')
       }
       chunks.push(value)
