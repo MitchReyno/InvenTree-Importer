@@ -156,7 +156,6 @@ frontend/src/components/operator/ReviewFilters.tsx unit-test
 frontend/src/components/operator/ReviewTable.tsx unit-test
 frontend/src/components/operator/TableWorkspace.tsx unit-test
 frontend/src/components/operator/fixtures/EvidenceViewerProof.tsx unit-test
-frontend/src/components/operator/observation-names.ts unit-test
 frontend/src/components/processing/ActivitySubject.tsx unit-test
 frontend/src/components/processing/JobEarlierAttempts.tsx unit-test
 frontend/src/components/processing/LotDetails.tsx unit-test
