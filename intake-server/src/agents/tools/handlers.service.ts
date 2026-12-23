@@ -763,6 +763,7 @@ async function requireCurrentReliance(
 }
 
 /** Whether an Examine identity says what the item is: anything beyond its markings. */
+// TODO(#1276): misses an undetermined identity, so its record can omit the observation set.
 function carriesIdentity(
   proposal: Extract<RetainedSessionProposalDto, { schema_version: 'examine-identity/2' }>,
 ) {
@@ -1179,6 +1180,7 @@ async function queuePreviews(
 }
 
 /** Each field's question figures an Examine record gives, with where they sit in the record. */
+// TODO(#1275): leaves out `nos_signals`, whose question figures are then stored unchecked.
 function materialFigures(proposal: RetainedSessionProposalDto) {
   const given: { field: AskingField; path: string; figures: QuestionFigureDto[] }[] = []
   if (proposal.schema_version === 'examine-identity/2') {

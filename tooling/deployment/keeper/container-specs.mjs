@@ -1,8 +1,8 @@
 // The Docker arguments for every container of a turn launch. Only the turn keeper uses them, so
 // no launcher can create or remove a turn container itself.
 
-/** The routes a launch may name: a provider's subscription or API key, or a synthetic turn. */
-export const ROUTES = new Set(['claude', 'codex', 'claude-key', 'codex-key', 'none'])
+/** The routes a launch may name: a provider's subscription or API key. */
+export const ROUTES = new Set(['claude', 'codex', 'claude-key', 'codex-key'])
 /** How a launch runs: one bounded guest container, or the tool worker with its peer and egress. */
 export const KINDS = new Set(['plain', 'tools'])
 export const DELIVERIES = new Set(['inline', 'file'])
@@ -41,13 +41,13 @@ export const VERSION_ID = /^[0-9a-f]{32}$/
 
 /**
  * What a lane's start line asks the keeper to mount (design decision 6): the route's default,
- * one named version, or nothing for a probe. The `none` route has no credential to name.
+ * one named version, or nothing for a probe.
  */
-export function laneSelector(route, value) {
+export function laneSelector(value) {
   if (value === 'default' || value === 'probe') {
     return true
   }
-  return route !== 'none' && typeof value === 'string' && VERSION_ID.test(value)
+  return typeof value === 'string' && VERSION_ID.test(value)
 }
 
 /** Where a probe's guest reads the keeper's removal records, by run, read-only. */
@@ -114,7 +114,7 @@ export function codexThreadStore(guestDir) {
  * tokens there, with the thread store bound over its thread paths. No version mounts nothing.
  */
 export function versionMounts(guestDir, route, versionId) {
-  if (!versionId || route === 'none') {
+  if (!versionId) {
     return []
   }
   const version = versionPath(guestDir, route, versionId)
@@ -183,23 +183,20 @@ export function plainTurn({
   const lane = { runId, selector, versionId, credentialMissing }
   const dirs = names.egress ? toolTurnDirectories(turnDir) : undefined
   const socket = dirs?.egress ?? guestDir + (route === 'codex' ? '/codex-egress' : '/egress')
-  const providerMounts =
-    route === 'none'
-      ? []
-      : [
-          '-e',
-          providerFlag(route),
-          ...versionMounts(guestDir, route, versionId),
-          '--mount',
-          'type=bind,src=' + socket + ',dst=/run/egress,readonly',
+  const providerMounts = [
+    '-e',
+    providerFlag(route),
+    ...versionMounts(guestDir, route, versionId),
+    '--mount',
+    'type=bind,src=' + socket + ',dst=/run/egress,readonly',
 
-          ...(route.startsWith('claude')
-            ? [
-                '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
-                '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
-              ]
-            : []),
+    ...(route.startsWith('claude')
+      ? [
+          '--tmpfs=/home/node/.claude:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=32m',
+          '--tmpfs=/home/node/.config:rw,nosuid,nodev,uid=1000,gid=1000,mode=700,size=4m',
         ]
+      : []),
+  ]
   return {
     ...(dirs ? { egress: egressSpec(names, dirs, providerFlag(route), image) } : {}),
     attach: turn,

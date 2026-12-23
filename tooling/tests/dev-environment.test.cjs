@@ -175,6 +175,18 @@ test('a fresh clone that copies the template runs the mock inventory and scripte
   assert.equal(resolved.vm, null)
 })
 
+test('a bridge route is refused from an env file and from the shell', async () => {
+  const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
+  const root = await directory()
+  const refused = (settings) =>
+    assert.throws(() => resolveDevelopmentSettings(settings, { stateDirectory: '/state' }), {
+      message: 'synthetic_route_mismatch',
+    })
+  refused(await developmentEnvironment(root, { INTAKE_SYNTHETIC_ROUTE: 'bridge' }))
+  await writeFile(join(root, '.env'), 'INTAKE_SYNTHETIC_ROUTE=bridge\n')
+  refused(await developmentEnvironment(root, {}))
+})
+
 test("the services' log level loads from the file; an undocumented variable does not", async (t) => {
   const repository = await mkdtemp(join(tmpdir(), 'intake-dev-env-'))
   t.after(() => rm(repository, { recursive: true, force: true }))
