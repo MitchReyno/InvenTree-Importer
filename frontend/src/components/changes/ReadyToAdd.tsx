@@ -150,7 +150,9 @@ export function ReadyToAdd({
 
   // Approval waits until the tree shows every write the plan makes; a preview alone never does.
   const shown = tree?.complete === true
-  const approvable = !busy && current && matches && shown && !batch.archived
+  // An operator approves writes to a server the page can name, so approval waits for the answer.
+  const destinationKnown = writesTo !== undefined
+  const approvable = !busy && current && matches && shown && destinationKnown && !batch.archived
   // The lots the operator ticked, which approval waits to match the shown preparation.
   const lots = preview ? ticked.length : 0
 
@@ -306,6 +308,11 @@ export function ReadyToAdd({
             {tree?.nodes && !tree.complete && (
               <Small role="status">
                 This preparation makes changes this page can’t show, so it can’t be approved here.
+              </Small>
+            )}
+            {!destinationKnown && (
+              <Small role="status">
+                Approval waits until the connection check says where approvals write.
               </Small>
             )}
             {untickedSincePrepared && (
