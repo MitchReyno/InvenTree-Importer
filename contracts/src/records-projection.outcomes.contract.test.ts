@@ -439,6 +439,73 @@ describe('a /7 Part’s values', () => {
     }
   })
 
+  test('Confirm all writes what is left to confirm, not a value already filling its field', () => {
+    const part = (confidence: string) =>
+      partRecords(capture({ choice: { mode: 'create', spec } }), [
+        researchJob(
+          proposal(
+            720,
+            output(confidence, {
+              description: {
+                text: 'Adjustable regulator',
+                sources: [datasheet],
+                confidence: 'high',
+              },
+            }),
+          ),
+        ),
+      ]).find((item) => item.key === `part:${id(10)}`)!
+    const change = part('medium').confirm_all as unknown as {
+      choice: { spec: { description?: string; parameters: object[] } }
+    }
+    assert.strictEqual(change.choice.spec.parameters.length, 1)
+    assert.notProperty(change.choice.spec, 'description')
+    // With both accepted there is nothing left to confirm.
+    assert.isUndefined(part('high').confirm_all)
+  })
+
+  test('Confirm all leaves out an MPN whose manufacturer is held, on a started Part and a new one', () => {
+    const identity = examineIdentity({
+      candidates: [{ mpn: 'LM317T', confidence: 'high', sources: [photoRef] }],
+      maker: {
+        name: 'National Semiconductor',
+        method: 'text',
+        confidence: 'low',
+        sources: [photoRef],
+      },
+      questions: { manufacturer: material },
+    })
+    const shape = {
+      merged: merged('LM317T', 'National Semiconductor'),
+      keys: [{ kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }],
+    }
+    const jobs = [researchJob(proposal(720, output('medium')))]
+    const started = partRecords(
+      capture({ choice: { mode: 'create', spec } }),
+      jobs,
+      HOLDING,
+      identity,
+      shape,
+    ).find((item) => item.key === `part:${id(10)}`)!
+    const unstarted = partRecords(
+      capture({ lot: { part_subject_id: null } }),
+      jobs,
+      HOLDING,
+      identity,
+      shape,
+    ).find((item) => item.key === `part:proposed:${lot}`)!
+    for (const record of [started, unstarted]) {
+      assert.deepInclude(proposedOf(record, 'mpn'), { used: 'held' })
+      const change = record.confirm_all as unknown as {
+        spec?: { manufacturer: unknown }
+        choice?: { spec: { manufacturer: unknown } }
+      }
+      const written = change.spec ?? change.choice?.spec
+      assert.ok(written, 'Confirm all writes no spec')
+      assert.isNull(written.manufacturer)
+    }
+  })
+
   test('a Medium Research parameter stays proposed and unconfirmed, and is not planned', () => {
     const records = partRecords(capture({ choice: { mode: 'create', spec } }), [
       researchJob(proposal(720, output('medium'))),

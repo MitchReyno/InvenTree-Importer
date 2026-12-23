@@ -896,7 +896,11 @@ export function projectRecords({
     return capture.lots.some((lot) => lot.id === lead) ? outcomesOf(lead) : []
   }
 
-  const proposedFor = (part: (typeof parts)[number]) =>
+  const proposedFor = (
+    part: (typeof parts)[number],
+    /** Whether an accepted value already fills its field, so there is nothing to confirm. */
+    fills: (candidate: { field: string; template_pk?: string }) => boolean = () => false,
+  ) =>
     partProposedValues({
       media: mediaKinds,
       part,
@@ -905,7 +909,8 @@ export function projectRecords({
       matchLots: matchLotsOf(part.id),
       capture,
       label,
-      held: (candidate) => outcomeFor(partOutcomes(part.id), candidate)?.used === 'held',
+      leftOut: (candidate) =>
+        fills(candidate) || outcomeFor(partOutcomes(part.id), candidate)?.used === 'held',
     })
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
@@ -1146,7 +1151,7 @@ export function projectRecords({
         given: RecordOriginDto,
       ) => (added(value) ? agentOrigin(given, outcomeFor(partOutcomes(part.id), value)) : given)
 
-      const proposed = proposedFor(part)
+      const proposed = proposedFor(part, added)
       // Who gave each value is read from the spec that holds them, the agent's accepted ones too.
       const { confirmed = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
@@ -1312,7 +1317,7 @@ export function projectRecords({
       capture,
       label,
       // A held value stays proposed, but Confirm all starts the Part without it (design D9).
-      held: (candidate) => outcomeFor(lotOutcomes, candidate)?.used === 'held',
+      leftOut: (candidate) => outcomeFor(lotOutcomes, candidate)?.used === 'held',
     })
     // Nothing fills an unstarted Part's fields: starting its spec is the operator's write.
     const values = usedValues(lotOutcomes, proposed, () => false)

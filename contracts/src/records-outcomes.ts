@@ -34,22 +34,30 @@ const MODEL_KEYS: Record<string, string> = {
 /**
  * The agent's outcome for the field a proposed value or Review candidate stands for: none for the
  * operator's own context, a field the model doesn't place (tags, notes), or one the operator gave.
+ * An MPN is written with its manufacturer, so it is used no further than the manufacturer is.
  */
 export function outcomeFor(
   outcomes: readonly FieldOutcome[],
   value: { field: string; template_pk?: string; step?: string },
-) {
+): ValueOutcome | undefined {
   if (value.step === 'context') {
     return undefined
   }
+  if (value.field === 'parameter') {
+    return outcomes.find(
+      (item) =>
+        item.outcome.from === 'agent' &&
+        item.field.field === 'parameter' &&
+        item.field.template_pk === value.template_pk,
+    )?.outcome
+  }
   const key = MODEL_KEYS[value.field]
-  return outcomes.find(
-    (item) =>
-      item.outcome.from === 'agent' &&
-      (value.field === 'parameter'
-        ? item.field.field === 'parameter' && item.field.template_pk === value.template_pk
-        : key !== undefined && item.field.key === key),
-  )?.outcome
+  const own = key === undefined ? undefined : agentOutcome(outcomes, key)
+  const maker = key === 'mpn' ? agentOutcome(outcomes, 'manufacturer') : undefined
+  if (own && maker?.used === 'held') {
+    return maker
+  }
+  return own?.used === 'accepted' && maker?.used === 'provisional' ? maker : own
 }
 
 /** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */

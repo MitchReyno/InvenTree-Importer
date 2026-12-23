@@ -37,6 +37,7 @@ import {
   stockFactConfirm,
   type StockFact,
 } from './records-stock.ts'
+import { outcomeFor } from './records-outcomes.ts'
 import { targetAgrees } from './match-target.ts'
 import type { MediaKinds } from './records-sources.ts'
 import { summariseSources } from './sources-summary.ts'
@@ -1256,20 +1257,21 @@ export function acceptedPartSpec(
   if (!context.spec) {
     return undefined
   }
-  const candidates = candidatesOf(context.part)
-  const accepted = outcomes.filter(
-    ({ outcome }) => outcome.from === 'agent' && outcome.used === 'accepted',
-  )
-  const pair = accepted.some(({ field }) => field.key === 'manufacturer')
+
+  const accepted = (candidate: Candidate) =>
+    candidate.field === 'parameter'
+      ? outcomes.some(
+          ({ field, outcome }) =>
+            outcome.from === 'agent' &&
+            outcome.used === 'accepted' &&
+            field.origin === originOf(candidate.proposal_id, `/parameters/${candidate.entry}`),
+        )
+      : (candidate.field === 'description' || candidate.field === 'mpn') &&
+        outcomeFor(outcomes, candidate)?.used === 'accepted'
+
   let next = context.spec
-  for (const { field } of accepted) {
-    const candidate = candidates.find((item) =>
-      item.field === 'parameter'
-        ? field.origin === originOf(item.proposal_id, `/parameters/${item.entry}`)
-        : (item.field === 'description' || (item.field === 'mpn' && pair)) &&
-          item.field === field.key,
-    )
-    if (candidate && candidate.current(next) === undefined) {
+  for (const candidate of candidatesOf(context.part)) {
+    if (accepted(candidate) && candidate.current(next) === undefined) {
       next = candidate.apply(next)
     }
   }

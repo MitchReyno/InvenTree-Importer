@@ -959,6 +959,15 @@ I read the whole source diff against `main` and tried each part with the inputs 
 - `quantityGiven` now uses main's `heldQuantity`, which states the same rule: an agent lot never takes the batch's default.
 - **The deep sequence run did not finish.** On `28170f0d2` it hit its 41-minute limit after 17 of 40 sequences, on a machine also running other suites. None of the 17 failed. The remaining depth is made up with repeated `ci` runs, each with its own seeds, on the reviewed commit.
 
+### PR-B: review round 2 on `095376eca` (Codex, gpt-6.2-sol)
+
+2 blocking, 0 non-blocking. Both valid, both fixed.
+
+1. **Confirm all could confirm a held manufacturer.** An MPN is proposed with its manufacturer and writes both, but only the MPN's outcome was asked. This is the same cause as round 1's dropped MPN pair, so the rule moved to one place: `outcomeFor` gives an MPN no further use than its manufacturer has. Confirm all, both kinds of Part, the accepted spec and the "used" pill all read it.
+2. **Confirm all also wrote values already filling their field**, making them the operator's, so a later correction by Research could not replace them. It now leaves those out, and is not offered when nothing else is left. An unstarted Part keeps its Confirm all, which creates the spec.
+
+**Impact check.** Searched every reader of `'mpn'` in contracts, server and frontend, and every caller of `outcomeFor`. The others read search keys, questions or stage holds, which treat the two fields separately on purpose. Confirming the MPN on its own still works while the manufacturer is held: that shows both values and is the operator's own act. Mutations caught: ignoring a held manufacturer, ignoring a provisional one, and leaving filled values in Confirm all.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
