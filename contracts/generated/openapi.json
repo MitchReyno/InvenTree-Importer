@@ -44575,6 +44575,31 @@
                                               "type": "null"
                                             }
                                           ]
+                                        },
+                                        "authorship": {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": [
+                                            "origin",
+                                            "operator_edited"
+                                          ],
+                                          "properties": {
+                                            "origin": {
+                                              "anyOf": [
+                                                {
+                                                  "const": "agent",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "operator",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            },
+                                            "operator_edited": {
+                                              "type": "boolean"
+                                            }
+                                          }
                                         }
                                       }
                                     },
@@ -44707,6 +44732,31 @@
                                                     "type": "null"
                                                   }
                                                 ]
+                                              },
+                                              "authorship": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "origin",
+                                                  "operator_edited"
+                                                ],
+                                                "properties": {
+                                                  "origin": {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "agent",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "operator",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "operator_edited": {
+                                                    "type": "boolean"
+                                                  }
+                                                }
                                               }
                                             }
                                           }
@@ -44926,6 +44976,37 @@
                                       }
                                     }
                                   ]
+                                },
+                                "cited_observations": {
+                                  "maxItems": 200,
+                                  "type": "array",
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "revision",
+                                      "region",
+                                      "readings"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "revision": {
+                                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "region": {
+                                        "$ref": "#/components/schemas/EvidenceRegion"
+                                      },
+                                      "readings": {
+                                        "$ref": "#/components/schemas/EvidenceReadings"
+                                      }
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -45283,6 +45364,167 @@
                                   "minLength": 1,
                                   "maxLength": 2048,
                                   "type": "string"
+                                },
+                                "revision_source": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "actor_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "operator",
+                                          "type": "string"
+                                        },
+                                        "actor_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "stage",
+                                        "attempt_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "session",
+                                          "type": "string"
+                                        },
+                                        "stage": {
+                                          "anyOf": [
+                                            {
+                                              "const": "examine",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "research",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "images",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "attempt_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "match",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "app",
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                "change_kinds": {
+                                  "minItems": 1,
+                                  "maxItems": 17,
+                                  "uniqueItems": true,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "const": "field",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "reading",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "reading_in_brief",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "answer",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "answer_in_brief",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "region",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "count",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "same_item",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "observation",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "evidence",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "proposal",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "match",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "match_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "lot_left",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "identity",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "override",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "value",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
                                 }
                               }
                             }
@@ -45710,6 +45952,31 @@
                                               "type": "null"
                                             }
                                           ]
+                                        },
+                                        "authorship": {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": [
+                                            "origin",
+                                            "operator_edited"
+                                          ],
+                                          "properties": {
+                                            "origin": {
+                                              "anyOf": [
+                                                {
+                                                  "const": "agent",
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "const": "operator",
+                                                  "type": "string"
+                                                }
+                                              ]
+                                            },
+                                            "operator_edited": {
+                                              "type": "boolean"
+                                            }
+                                          }
                                         }
                                       }
                                     },
@@ -45842,6 +46109,31 @@
                                                     "type": "null"
                                                   }
                                                 ]
+                                              },
+                                              "authorship": {
+                                                "additionalProperties": false,
+                                                "type": "object",
+                                                "required": [
+                                                  "origin",
+                                                  "operator_edited"
+                                                ],
+                                                "properties": {
+                                                  "origin": {
+                                                    "anyOf": [
+                                                      {
+                                                        "const": "agent",
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "const": "operator",
+                                                        "type": "string"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "operator_edited": {
+                                                    "type": "boolean"
+                                                  }
+                                                }
                                               }
                                             }
                                           }
@@ -46061,6 +46353,37 @@
                                       }
                                     }
                                   ]
+                                },
+                                "cited_observations": {
+                                  "maxItems": 200,
+                                  "type": "array",
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "type": "object",
+                                    "required": [
+                                      "id",
+                                      "revision",
+                                      "region",
+                                      "readings"
+                                    ],
+                                    "properties": {
+                                      "id": {
+                                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                        "type": "string"
+                                      },
+                                      "revision": {
+                                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                        "format": "int64",
+                                        "type": "string"
+                                      },
+                                      "region": {
+                                        "$ref": "#/components/schemas/EvidenceRegion"
+                                      },
+                                      "readings": {
+                                        "$ref": "#/components/schemas/EvidenceReadings"
+                                      }
+                                    }
+                                  }
                                 }
                               }
                             },
@@ -46418,6 +46741,167 @@
                                   "minLength": 1,
                                   "maxLength": 2048,
                                   "type": "string"
+                                },
+                                "revision_source": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "actor_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "operator",
+                                          "type": "string"
+                                        },
+                                        "actor_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind",
+                                        "stage",
+                                        "attempt_id"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "session",
+                                          "type": "string"
+                                        },
+                                        "stage": {
+                                          "anyOf": [
+                                            {
+                                              "const": "examine",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "research",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "images",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "attempt_id": {
+                                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "match",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "kind"
+                                      ],
+                                      "properties": {
+                                        "kind": {
+                                          "const": "app",
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                "change_kinds": {
+                                  "minItems": 1,
+                                  "maxItems": 17,
+                                  "uniqueItems": true,
+                                  "type": "array",
+                                  "items": {
+                                    "anyOf": [
+                                      {
+                                        "const": "field",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "reading",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "reading_in_brief",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "answer",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "answer_in_brief",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "region",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "count",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "same_item",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "observation",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "evidence",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "proposal",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "match",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "match_hold",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "lot_left",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "identity",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "override",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "value",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  }
                                 }
                               }
                             }
@@ -47798,6 +48282,31 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "authorship": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "origin",
+                                        "operator_edited"
+                                      ],
+                                      "properties": {
+                                        "origin": {
+                                          "anyOf": [
+                                            {
+                                              "const": "agent",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "operator",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "operator_edited": {
+                                          "type": "boolean"
+                                        }
+                                      }
                                     }
                                   }
                                 },
@@ -47930,6 +48439,31 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "authorship": {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "origin",
+                                              "operator_edited"
+                                            ],
+                                            "properties": {
+                                              "origin": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "operator_edited": {
+                                                "type": "boolean"
+                                              }
+                                            }
                                           }
                                         }
                                       }
@@ -48149,6 +48683,37 @@
                                   }
                                 }
                               ]
+                            },
+                            "cited_observations": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "revision",
+                                  "region",
+                                  "readings"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "region": {
+                                    "$ref": "#/components/schemas/EvidenceRegion"
+                                  },
+                                  "readings": {
+                                    "$ref": "#/components/schemas/EvidenceReadings"
+                                  }
+                                }
+                              }
                             }
                           }
                         },
@@ -48506,6 +49071,167 @@
                               "minLength": 1,
                               "maxLength": 2048,
                               "type": "string"
+                            },
+                            "revision_source": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "actor_id"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "operator",
+                                      "type": "string"
+                                    },
+                                    "actor_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "stage",
+                                    "attempt_id"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "session",
+                                      "type": "string"
+                                    },
+                                    "stage": {
+                                      "anyOf": [
+                                        {
+                                          "const": "examine",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "research",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "images",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "attempt_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "match",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "app",
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "change_kinds": {
+                              "minItems": 1,
+                              "maxItems": 17,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "field",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reading",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reading_in_brief",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "answer",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "answer_in_brief",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "region",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "count",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "same_item",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "observation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "evidence",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "proposal",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "match",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "match_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "lot_left",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "identity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "override",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "value",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
                             }
                           }
                         }
@@ -48933,6 +49659,31 @@
                                           "type": "null"
                                         }
                                       ]
+                                    },
+                                    "authorship": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "origin",
+                                        "operator_edited"
+                                      ],
+                                      "properties": {
+                                        "origin": {
+                                          "anyOf": [
+                                            {
+                                              "const": "agent",
+                                              "type": "string"
+                                            },
+                                            {
+                                              "const": "operator",
+                                              "type": "string"
+                                            }
+                                          ]
+                                        },
+                                        "operator_edited": {
+                                          "type": "boolean"
+                                        }
+                                      }
                                     }
                                   }
                                 },
@@ -49065,6 +49816,31 @@
                                                 "type": "null"
                                               }
                                             ]
+                                          },
+                                          "authorship": {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "origin",
+                                              "operator_edited"
+                                            ],
+                                            "properties": {
+                                              "origin": {
+                                                "anyOf": [
+                                                  {
+                                                    "const": "agent",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "const": "operator",
+                                                    "type": "string"
+                                                  }
+                                                ]
+                                              },
+                                              "operator_edited": {
+                                                "type": "boolean"
+                                              }
+                                            }
                                           }
                                         }
                                       }
@@ -49284,6 +50060,37 @@
                                   }
                                 }
                               ]
+                            },
+                            "cited_observations": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "revision",
+                                  "region",
+                                  "readings"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                    "type": "string"
+                                  },
+                                  "revision": {
+                                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                                    "format": "int64",
+                                    "type": "string"
+                                  },
+                                  "region": {
+                                    "$ref": "#/components/schemas/EvidenceRegion"
+                                  },
+                                  "readings": {
+                                    "$ref": "#/components/schemas/EvidenceReadings"
+                                  }
+                                }
+                              }
                             }
                           }
                         },
@@ -49641,6 +50448,167 @@
                               "minLength": 1,
                               "maxLength": 2048,
                               "type": "string"
+                            },
+                            "revision_source": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "actor_id"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "operator",
+                                      "type": "string"
+                                    },
+                                    "actor_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind",
+                                    "stage",
+                                    "attempt_id"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "session",
+                                      "type": "string"
+                                    },
+                                    "stage": {
+                                      "anyOf": [
+                                        {
+                                          "const": "examine",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "research",
+                                          "type": "string"
+                                        },
+                                        {
+                                          "const": "images",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
+                                    "attempt_id": {
+                                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "match",
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "properties": {
+                                    "kind": {
+                                      "const": "app",
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "change_kinds": {
+                              "minItems": 1,
+                              "maxItems": 17,
+                              "uniqueItems": true,
+                              "type": "array",
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "const": "field",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reading",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "reading_in_brief",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "answer",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "answer_in_brief",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "region",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "count",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "same_item",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "observation",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "evidence",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "proposal",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "match",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "match_hold",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "lot_left",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "identity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "override",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "value",
+                                    "type": "string"
+                                  }
+                                ]
+                              }
                             }
                           }
                         }

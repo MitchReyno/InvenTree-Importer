@@ -2,6 +2,8 @@ import type {
   BatchActivityDto,
   BriefEntryDto,
   ProcessingJobDto,
+  RevisionChangeKindDto,
+  RevisionSourceDto,
   SessionBriefDto,
   SessionHistoryAttemptDto,
   SessionHistoryBriefDto,
@@ -187,6 +189,11 @@ function researchPages(ids: Ids) {
   const datasheet = 'https://www.ti.com/lit/ds/symlink/lm358.pdf'
   const listing = 'https://www.mouser.com/ProductDetail/595-LM358P'
   const proposalId = `outbox:${second}:3`
+  const datasheetPage = {
+    kind: 'web_page' as const,
+    url: datasheet,
+    title: 'LM358 datasheet (TI)',
+  }
   const media = {
     kind: 'media_version' as const,
     evidence_id: ids.id(70),
@@ -203,17 +210,74 @@ function researchPages(ids: Ids) {
       kind: 'proposal',
       proposal_id: ids.id(60),
       proposal: {
-        schema_version: 'bench-intake-proposal/6',
+        schema_version: 'research/1',
         subject_id: ids.lot(3),
         summary: 'LM358P dual op-amp, DIP-8, Texas Instruments',
-        sources: [
-          media,
-          { kind: 'web_page', url: datasheet, title: 'LM358 datasheet (TI)' },
-          { kind: 'web_page', url: listing },
+        sources: [media, datasheetPage, { kind: 'web_page', url: listing }],
+        relies_on: {
+          fields: ['identity'],
+          sources: [
+            media,
+            {
+              kind: 'evidence_observation',
+              evidence_observation_id: ids.id(46),
+              revision: '2',
+            },
+          ],
+        },
+        manufacturer: {
+          company: {
+            choice: 'proposed_new',
+            name: 'Texas Instruments',
+            reason: 'The tube print carries TI’s logo.',
+            confidence: 'high',
+            sources: [media, datasheetPage],
+          },
+          mpn: 'LM358P',
+          confidence: 'high',
+          sources: [media, datasheetPage],
+        },
+        description: {
+          text: 'Dual op-amp, 3–32 V supply, DIP-8',
+          confidence: 'high',
+          sources: [datasheetPage],
+        },
+        parameters: [
+          {
+            name: 'Supply voltage',
+            value: '3–32 V',
+            template: null,
+            category_mapping: null,
+            confidence: 'medium',
+            sources: [datasheetPage],
+            alternatives: [
+              {
+                value: '3–30 V',
+                confidence: 'low',
+                sources: [{ kind: 'web_page', url: listing }],
+              },
+            ],
+            chosen_because: 'The datasheet outranks the listing.',
+          },
         ],
-        relies_on: { fields: ['identity'], sources: [media] },
       },
       currentness: { state: 'provisional', question_ids: [ids.id(61)] },
+      cited_observations: [
+        {
+          id: ids.id(46),
+          revision: '2',
+          region: {
+            kind: 'pixels',
+            x: 820,
+            y: 440,
+            width: 300,
+            height: 200,
+            source_width: 4000,
+            source_height: 3000,
+          },
+          readings: { markings: ['LM358P'], confidence: 'high' },
+        },
+      ],
     },
     [
       lotLink,
@@ -232,6 +296,27 @@ function researchPages(ids: Ids) {
     details: { kind: 'web_read', url, proposal_entry_id: proposalId },
   })
 
+  const revision = (
+    source: RevisionSourceDto,
+    change: RevisionChangeKindDto,
+    seq: number,
+    reason: string,
+  ): Entry => ({
+    id: `inbox:${seq + 1}`,
+    at: at(7 + seq),
+    who: 'app',
+    read: true,
+    summary: `Revision: ${reason}`,
+    links: [],
+    details: {
+      kind: 'revision',
+      fields: ['identity'],
+      reason,
+      revision_source: source,
+      change_kinds: [change],
+    },
+  })
+
   const newest: Entry[] = [
     agentEntry(second, 2, 5, 17, 'Checking whether the tube holds 50 or 40', {
       kind: 'status',
@@ -243,7 +328,7 @@ function researchPages(ids: Ids) {
       text: 'The TI print code matches; I’ll check the count next.',
     }),
     {
-      id: 'inbox:3',
+      id: 'inbox:4',
       at: at(15),
       who: 'operator',
       read: true,
@@ -255,19 +340,18 @@ function researchPages(ids: Ids) {
     webRead(2, listing, 'www.mouser.com'),
     webRead(1, datasheet, 'LM358 datasheet (TI)'),
     photoView(ids, second, 2, 2, 12),
-    {
-      id: 'inbox:2',
-      at: at(9),
-      who: 'app',
-      read: true,
-      summary: 'Revision: The tube label reads LM358P, not LM358N',
-      links: [],
-      details: {
-        kind: 'revision',
-        fields: ['identity'],
-        reason: 'The tube label reads LM358P, not LM358N',
-      },
-    },
+    revision(
+      { kind: 'match' },
+      'match',
+      2,
+      'Match found no Part for this lot; work out its Part values.',
+    ),
+    revision(
+      { kind: 'operator', actor_id: ids.id(67) },
+      'reading',
+      1,
+      'The tube label reads LM358P, not LM358N',
+    ),
   ]
   const older: Entry[] = [
     agentEntry(first, 1, 3, 6, 'Reading the tube label', {
@@ -315,7 +399,7 @@ function researchPages(ids: Ids) {
         },
       }),
     ],
-    inbox_acked_seq: '3',
+    inbox_acked_seq: '4',
     // A running session isn't replaced (`startFreshEligibility`).
     start_fresh: { allowed: false, reason: 'session_not_replaceable' },
   }
@@ -345,7 +429,7 @@ function researchPages(ids: Ids) {
 function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHistoryDto {
   const attemptId = ids.id(20 + Number(jobId.slice(-2)))
 
-  const observation = (seq: number, reading: string): Entry =>
+  const observation = (seq: number, reading: string, corrected = false): Entry =>
     agentEntry(
       attemptId,
       1,
@@ -368,10 +452,16 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
             source_width: 4000,
             source_height: 3000,
           },
-          readings: { markings: [reading], text: reading, source_kind: 'label' },
+          readings: {
+            markings: [reading],
+            text: reading,
+            source_kind: 'label',
+            ...(corrected ? {} : { confidence: 'high' }),
+          },
           visible_count: 3,
           status: 'active',
           lot_id: ids.lot(2),
+          authorship: { origin: 'agent', operator_edited: corrected },
         },
       },
       [photoLink(ids), { kind: 'map', observation_id: ids.id(40 + seq) }],
@@ -405,7 +495,7 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
         text: 'Asked about the last letter',
       }),
       ...(jobId === ids.id(2)
-        ? [observation(3, 'ATMEGA328P'), observation(2, '2341'), observation(1, 'AU')]
+        ? [observation(3, 'ATMEGA328P', true), observation(2, '2341'), observation(1, 'AU')]
         : []),
     ],
   }

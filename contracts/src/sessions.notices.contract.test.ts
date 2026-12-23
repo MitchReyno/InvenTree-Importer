@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { validate } from './index.ts'
+import { RevisionChange, RevisionChangeKind } from './sessions.ts'
 
 const id = (n: number) => `6a2b9c4d-1e3f-4a5b-8c6d-${n.toString(16).padStart(12, '0')}`
 const digest = (c: string) => c.repeat(64)
@@ -137,5 +138,44 @@ describe('flag', () => {
     )
     const { created: _created, ...unsaid } = flag
     assert.throws(() => validate('SessionToolResult', { ok: true, pending_inbox: 0, flag: unsaid }))
+  })
+})
+
+describe('a history entry’s revision', () => {
+  const activity = (details: object) => ({
+    entries: [
+      {
+        job_id: id(1),
+        stage: 'research',
+        subject_id: id(10),
+        agent_note: null,
+        entry: {
+          id: 'inbox:3',
+          at: '2026-12-22T01:02:05.000Z',
+          who: 'app',
+          read: true,
+          summary: 'Revision: Match settled the lot.',
+          links: [],
+          details: {
+            kind: 'revision',
+            fields: ['identity'],
+            reason: 'Match settled the lot.',
+            ...details,
+          },
+        },
+      },
+    ],
+  })
+  const kinds = RevisionChange.anyOf.map((change) => change.properties.kind.const)
+
+  test('can name every kind of change a notice carries, each once', () => {
+    assert.deepEqual(
+      RevisionChangeKind.anyOf.map((kind) => kind.const),
+      kinds,
+    )
+    validate('BatchActivity', activity({ revision_source: { kind: 'match' }, change_kinds: kinds }))
+    validate('BatchActivity', activity({}))
+    assert.throws(() => validate('BatchActivity', activity({ change_kinds: ['match', 'match'] })))
+    assert.throws(() => validate('BatchActivity', activity({ change_kinds: ['guess'] })))
   })
 })

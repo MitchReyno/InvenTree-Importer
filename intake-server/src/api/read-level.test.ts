@@ -7,6 +7,7 @@ const at = (level: string | string[]) => ({ [READ_LEVEL_HEADER]: level })
 function read() {
   return {
     id: 'batch',
+    details: { authorship: {}, cited_observations: [], revision_source: {}, change_kinds: [] },
     continuation: { state: 'open' },
     read_underway: false,
     sessions: [
@@ -19,23 +20,27 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('3'), value), value)
+    assert.strictEqual(forReadLevel(at('4'), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
+    assert.deepEqual(forReadLevel(at('3'), read()) as unknown, { ...read(), details: {} })
     assert.deepEqual(forReadLevel(at('2'), read()) as unknown, {
       id: 'batch',
+      details: {},
       continuation: { state: 'open' },
       sessions: read().sessions,
     })
     assert.deepEqual(forReadLevel(at('1'), read()) as unknown, {
       id: 'batch',
+      details: {},
       continuation: { state: 'open' },
       sessions: [{ id: 'one', continuation: null }, { id: 'two' }],
     })
     assert.deepEqual(forReadLevel(at('0'), read()) as unknown, {
       id: 'batch',
+      details: {},
       sessions: [{ id: 'one' }, { id: 'two' }],
     })
   })
