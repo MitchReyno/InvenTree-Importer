@@ -112,7 +112,7 @@ Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_den
 
 ### Requirement: Access is rechecked while a session is open
 
-In sign-in mode, bootstrap, reads, commands and live connections SHALL follow one rule, except where a requirement names another. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree doesn't answer at all, it SHALL remain usable for at most 15 minutes after it was made. A new approval, and starting or recovering a run, SHALL NOT use a stored check. Losing access MUST NOT delete saved work, approvals or results.
+In sign-in mode, bootstrap, reads, commands and live connections SHALL follow this rule, except where another requirement needs a check made for the request. A granted check SHALL be used for at most 60 seconds before InvenTree is asked again. If InvenTree is unreachable, meaning no connection, a timeout or a 502, 503 or 504 answer, it SHALL remain usable for at most 15 minutes after it was made. Losing access MUST NOT delete saved work, approvals or results.
 
 #### Scenario: Permission removed during use
 
@@ -146,7 +146,7 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 
 #### Scenario: InvenTree answers with an error
 
-- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with an error, as it does for a deactivated owner
+- **GIVEN** a granted check made 2 minutes ago, and an InvenTree that now answers identity reads with a 500, as it does for a deactivated owner
 - **WHEN** the owner opens a batch
 - **THEN** the request is refused with `access_unverified`, without the outage allowance.
 
@@ -158,7 +158,13 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 
 ### Requirement: A denial takes effect at once
 
-A denied check SHALL take effect at once and end any outage allowance. The answer to a check that started earlier MUST NOT replace it.
+A denied check, or an answer that can't be used, SHALL take effect at once and end the use of any earlier granted check, including during an outage, until a later check grants access. The answer to a check that started earlier MUST NOT replace it.
+
+#### Scenario: Outage after an error answer
+
+- **GIVEN** a granted check made 4 minutes ago, followed by an identity read that InvenTree answered with a 500
+- **WHEN** InvenTree then becomes unreachable and the owner opens a batch
+- **THEN** the request is refused with `access_unverified`.
 
 #### Scenario: Slow answer from before a denial
 

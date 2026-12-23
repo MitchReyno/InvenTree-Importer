@@ -161,12 +161,12 @@ A later `up` skips that init when this same image was already initialized, both 
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
 The file holds the image digest, a hash of the bootstrap script and the migration count, and no secrets.
 
-A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, or a migration count that no longer matches also runs init.
+A new image version still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, or a missing or changed sign-in client also runs init.
 
 ```bash
 pnpm inventree:dev up           # start, make ready and seed (idempotent)
 pnpm inventree:dev seed         # re-run seeding
-pnpm inventree:dev credentials  # admin password and API tokens
+pnpm inventree:dev credentials  # passwords, API tokens and the sign-in client
 pnpm inventree:dev env          # INVENTREE_URL / INVENTREE_TOKEN for the importer
 pnpm inventree:dev check-sign-in # check the OAuth2/OIDC provider
 pnpm inventree:dev status
@@ -182,7 +182,7 @@ The app only reads from the instance unless it is made writable (below). For imp
 
 The stack turns on InvenTree's experimental OAuth2/OIDC provider and registers a client for the app. It also creates two accounts: `intake-owner`, with the writer's permissions, and `intake-limited`, which can only view. `pnpm inventree:dev credentials` prints their passwords and the client values.
 
-Before moving to another InvenTree version, run `pnpm inventree:dev check-sign-in`. It drives the whole sign-in and reports anything the app relies on that has changed. It changes only those two accounts and the client, and puts them back.
+After changing the InvenTree version, run `pnpm inventree:dev check-sign-in` against it before relying on sign-in. It drives the whole flow and reports anything the app relies on that has changed. It changes only those two accounts and the client, and puts them back. If it is interrupted, run it again to restore them.
 
 ### Writing to the local development InvenTree
 

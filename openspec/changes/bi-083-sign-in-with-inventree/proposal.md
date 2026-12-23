@@ -29,7 +29,7 @@ Checked in this repository at `5e66d861c`:
 - `intake-server/src/execution/server-identity.ts` already reads `/api/user/me/` and `/api/user/me/roles/`. `intake-server/src/operations/designate.service.ts` already lists the roles that writing needs (`REQUIRED_ROLES`).
 - `tooling/dev/tailnet.cjs` admits only the tailnet node's owner, then rewrites Host and Origin to loopback. The API therefore can't tell which origin the browser used.
 
-Read from InvenTree 1.5.0 source and confirmed on the local instance on 2026-12-24, except where noted:
+Read from InvenTree 1.5.0 source. `pnpm inventree:dev check-sign-in` confirmed the ones sign-in depends on against the local instance on 2026-12-24:
 
 - The provider is django-oauth-toolkit 3.4.0, mounted at `/o/` behind the experimental `OIDC` flag. `INVENTREE_FLAGS` can turn it on.
 - The ID token's `sub` is the user's primary key as text, so it can be compared with `pk` from `/api/user/me/`. No username or email claim is added.

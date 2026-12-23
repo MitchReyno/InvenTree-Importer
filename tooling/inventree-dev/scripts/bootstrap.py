@@ -96,6 +96,7 @@ def write_ready_stamp():
         "image": os.environ["BENCH_INTAKE_IMAGE"],
         "bootstrap_sha256": hashlib.sha256(script).hexdigest(),
         "migrations": applied,
+        "redirect_uris": os.environ["BENCH_INTAKE_REDIRECT_URIS"],
     }
     temporary = f"{READY_STAMP}.tmp"
     stamp = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

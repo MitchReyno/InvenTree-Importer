@@ -662,6 +662,7 @@ async function readyInstance(h, overrides = {}) {
     image: lib.IMAGE,
     bootstrap_sha256: digest,
     migrations: 40,
+    redirect_uris: lib.REDIRECT_URIS.join(' '),
     ...overrides.stamp,
   }
   const innerQuery = h.ctx.query
@@ -742,6 +743,7 @@ test('init still runs when a token, the stamp, or the migration count does not m
     { tokens: 'throw' },
     { stampStatus: 1 },
     { stamp: { bootstrap_sha256: 'ab'.repeat(32) } },
+    { stamp: { redirect_uris: 'http://127.0.0.1:4330/elsewhere' } },
     { migrations: 39 },
   ]
   for (const overrides of cases) {

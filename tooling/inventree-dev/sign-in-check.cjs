@@ -1,11 +1,12 @@
 // Checks that the local InvenTree's experimental OAuth2/OIDC provider still does what signing in to
-// the app relies on. Run it before moving to a new InvenTree version. The app's own sign-in code
-// isn't used here.
+// the app relies on. Run it against a new InvenTree version before relying on that version. The
+// app's own sign-in code isn't used here.
 //
 // It changes only the two sign-in accounts and the app's client, and puts them back. It leaves
 // InvenTree's "Enforce MFA" setting alone, because changing it signs every user out. It touches
 // no inventory. Two checks make InvenTree fail on purpose, which adds entries to its error log.
 const {
+  APP_SCOPE,
   Browser,
   ISSUER,
   REDIRECT_URI,
@@ -22,8 +23,6 @@ const {
 
 const OWNER = 'intake-owner'
 const LIMITED = 'intake-limited'
-/** What the app asks for: it only reads who the user is and which roles they have. */
-const APP_SCOPE = 'openid g:read'
 
 /** Collects results: a check compares, a note only records. */
 function report(log) {
@@ -137,6 +136,11 @@ async function signInChecks({ check, heading, note }, state, setup) {
   check('identity read', 200, me.status)
   check('ID token subject is the user ID', String(me.body.pk), claims.sub)
   check('the account is the owner', setup.owner, me.body.pk)
+  // The app doesn't rely on this. 1.5.0 ignores scopes (GHSA-m4r7-7rrj-gfm2), so it answers 200.
+  note(
+    'stock read without its scope',
+    (await api(tokens.access_token, '/api/stock/?limit=1')).status,
+  )
   check('a used code is refused', 'invalid_grant', (await redeem(client, attempt)).body.error)
 
   const wrongVerifier = await redeem(client, await authorize(browser, client), {
@@ -165,8 +169,8 @@ async function signInChecks({ check, heading, note }, state, setup) {
 }
 
 /** A fresh pair of tokens for the signed-in browser. */
-async function tokensFor(browser, client, scope = APP_SCOPE) {
-  const { status, body } = await redeem(client, await authorize(browser, client, { scope }))
+async function tokensFor(browser, client) {
+  const { status, body } = await redeem(client, await authorize(browser, client))
   if (status !== 200) throw new Error('sign_in_check_no_tokens')
   return body
 }
@@ -198,6 +202,8 @@ async function accountChecks({ check, heading, note }, state, setup, browser) {
   }
   heading('Changes to the account while tokens are live')
   const tokens = await tokensFor(browser, client)
+  const before = await roles(tokens.access_token)
+  check('the owner starts with the writer role', true, before.stock?.includes('add'))
   await setup.setOwner({ group_ids: [setup.readers] })
   check(
     'roles after a role is removed',
@@ -239,8 +245,8 @@ async function mfaChecks({ check, heading }, state) {
   const [recoveryCode] = (await codes.json()).data.unused_codes
 
   const halfway = new Browser()
-  await halfway.signIn(OWNER, client.owner_password)
-  check('password only', 'web app', (await authorize(halfway, client)).end)
+  check('the password alone', 401, await halfway.signIn(OWNER, client.owner_password))
+  check('it ends at', 'web app', (await authorize(halfway, client)).end)
   const complete = new Browser()
   check(
     'password and second factor',

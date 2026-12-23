@@ -318,6 +318,7 @@ function stampMatches(stamp, digest) {
   return (
     stamp?.image === IMAGE &&
     stamp?.bootstrap_sha256 === digest &&
+    stamp?.redirect_uris === REDIRECT_URIS.join(' ') &&
     Number.isInteger(stamp?.migrations) &&
     stamp.migrations > 0
   )

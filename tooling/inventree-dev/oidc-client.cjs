@@ -4,6 +4,8 @@ const { ORIGIN, REDIRECT_URIS } = require('./lib.cjs')
 
 const ISSUER = `${ORIGIN}/o`
 const REDIRECT_URI = REDIRECT_URIS[0]
+/** What the app asks for: it only reads who the user is and which roles they have. */
+const APP_SCOPE = 'openid g:read'
 const REQUEST_TIMEOUT_MS = 20_000
 const TOTP_STEP_SECONDS = 30
 const CONSENT_FIELD = /name="allow"/
@@ -122,7 +124,7 @@ class Browser {
 }
 
 /** Follows one authorization request to where the user ends: the app, a form, or InvenTree. */
-async function authorize(browser, client, { scope = 'openid g:read', prompt, allow = true } = {}) {
+async function authorize(browser, client, { prompt, allow = true } = {}) {
   const attempt = {
     ...pkce(),
     state: base64url(randomBytes(16)),
@@ -132,7 +134,7 @@ async function authorize(browser, client, { scope = 'openid g:read', prompt, all
     response_type: 'code',
     client_id: client.client_id,
     redirect_uri: REDIRECT_URI,
-    scope,
+    scope: APP_SCOPE,
     state: attempt.state,
     nonce: attempt.nonce,
     code_challenge: attempt.challenge,
@@ -215,6 +217,7 @@ async function api(token, path) {
 }
 
 module.exports = {
+  APP_SCOPE,
   Browser,
   ISSUER,
   REDIRECT_URI,
