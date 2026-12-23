@@ -111,12 +111,12 @@ A dispatched turn that ends without a final frame settles only from the turn's j
 
 - **Frame errors.** `Frames` (`shared-vm/frames.ts`) rejects with a `RunnerFrameError`, whose code `frameFailure` maps to a stored failure code. Its log record carries the limit and the size, and never a byte of the frame.
 
-  | Frame error              | Stored as                | When                                                |
-  | ------------------------ | ------------------------ | --------------------------------------------------- |
-  | `runner_frame_limit`     | `agent_frame_capacity`   | a frame, or a tool's reply, is over its limit       |
-  | `invalid_runner_frame`   | `agent_protocol_invalid` | the bytes aren't a frame, or not one the turn takes |
-  | `runner_frame_truncated` | `agent_truncated_frame`  | the peer went away part-way through a frame         |
-  | `runner_disconnected`    | `agent_vm_unavailable`   | the peer went away between frames                   |
+  | Frame error              | Stored as                | When                                                   |
+  | ------------------------ | ------------------------ | ------------------------------------------------------ |
+  | `runner_frame_limit`     | `agent_frame_capacity`   | a frame, or a tool's reply, is over its limit          |
+  | `invalid_runner_frame`   | `agent_protocol_invalid` | the bytes aren't a frame, or not a kind the turn knows |
+  | `runner_frame_truncated` | `agent_vm_unavailable`   | the peer went away part-way through a frame            |
+  | `runner_disconnected`    | `agent_vm_unavailable`   | the peer went away between frames                      |
 
 - **Refusals and failed inbox reads** (`shared-vm/turns/turn-faults.ts`). The guest's greeting says `turn_faults: 1`. The coordinator then sends `turn_faults: 1` beside the recorded command, and beside a probe, and the guest strips it before hashing the command. A peer of an older build sends and gets the frames it always did.
   - A guest that refuses sends `{ turn_refused: <code> }` when its connection is still open, waits at most a second for the write, then closes. The code is from a fixed list, and any other error is `unclassified`.

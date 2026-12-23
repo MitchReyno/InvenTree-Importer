@@ -1104,3 +1104,11 @@ Each copy runs one probe. No new event class was found.
 - **Fixed:** the archived BI-078 proposal quoted the #441 marker, which the closing reference check reads as open work.
 - **Accepted:** the session list's headline is the innermost cause, so an unconfirmed disconnect reads as the VM connection not being available. The category, summary and advice still say the process isn't confirmed stopped.
 - **Impact of the fixes:** tests and docs only; no production line moved.
+
+### Review round 2 (at 67302d7a)
+
+- **Nothing blocking.** Four small findings, three fixed.
+- **Fixed:** a connection lost part-way through a frame was stored as `agent_truncated_frame`, whose text says the provider's reply was cut off. It is stored as `agent_vm_unavailable`, as any lost connection is, which departs from #442's suggestion. The log keeps the exact code.
+- **Fixed:** `diagnostics.md` said a frame the turn refuses for its contents is `invalid_runner_frame`; only an unknown kind is. The sequence test waits for the guest's close instead of a fixed time.
+- **Accepted:** a turn whose inbox read failed and whose worker then can't be confirmed gone stores no cause. It needs two faults, and `vm_inbox_read_failed` names the attempt.
+- **Impact of the fixes:** `FRAME_FAILURES` is read by `frameFailure` and the refusal table, and both follow the one row. `agent_truncated_frame` from a CLI's own output is unchanged.

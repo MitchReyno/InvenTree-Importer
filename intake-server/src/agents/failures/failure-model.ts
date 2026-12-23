@@ -390,11 +390,14 @@ export function retainedCause(value: unknown) {
   return registered ? new NativeSessionError(value as string) : undefined
 }
 
-/** The failure code stored for each way a VM frame or its connection fails. */
+/**
+ * The failure code stored for each way a VM frame or its connection fails. A frame cut off is the
+ * connection's loss too: `agent_truncated_frame` would say the provider's own reply was cut off.
+ */
 export const FRAME_FAILURES: Record<FrameFault, SessionFailureCode> = {
   runner_frame_limit: 'agent_frame_capacity',
   invalid_runner_frame: 'agent_protocol_invalid',
-  runner_frame_truncated: 'agent_truncated_frame',
+  runner_frame_truncated: 'agent_vm_unavailable',
   runner_disconnected: 'agent_vm_unavailable',
 }
 

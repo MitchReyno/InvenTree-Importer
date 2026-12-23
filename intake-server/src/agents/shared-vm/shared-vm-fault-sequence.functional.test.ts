@@ -8,6 +8,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // `FAULT_SEQUENCE_TRACE=1` prints each passing seed's events.
 import { assert, describe, test } from 'vitest'
 import type { TestHooks } from '@invimport/test-kit'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TLSSocket } from 'node:tls'
@@ -133,8 +134,10 @@ describe('shared-vm-fault-sequence', () => {
         cancel()
         await delay(20)
       } else if (fault === 'disconnect') {
+        // The turn aborts on the close, so nothing after it can be journaled.
+        const closed = once(lane.socket, 'close')
         lane.socket.destroy()
-        await delay(20)
+        await closed
       } else if (fault === 'malformed_frame') {
         lane.socket.write(Buffer.alloc(4))
       } else if (fault === 'unknown_frame') {

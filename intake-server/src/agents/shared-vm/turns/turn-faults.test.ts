@@ -97,7 +97,7 @@ describe('turn-faults', () => {
         'agent_protocol_invalid',
         'agent_protocol_invalid',
       ],
-      [new RunnerFrameError('runner_frame_truncated'), 'agent_truncated_frame', undefined],
+      [new RunnerFrameError('runner_frame_truncated'), 'agent_vm_unavailable', undefined],
       [new RunnerFrameError('runner_disconnected'), 'agent_vm_unavailable', undefined],
       [refused('invalid_manifest'), 'agent_input_invalid', 'agent_input_invalid'],
       [refused('runner_frame_limit'), 'agent_frame_capacity', 'agent_frame_capacity'],
