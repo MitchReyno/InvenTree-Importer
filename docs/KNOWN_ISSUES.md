@@ -34,7 +34,6 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 | Field       | Values                                                                                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Type        | Required. Bug, Performance, Missing Functionality, Testing or Tech Debt. The form sets Bug; change it for a performance problem, missing functionality, a fault or gap in the tests, or code that works but makes later changes harder. Task and Feature are not known issues.                                                                                                             |
-| Module labels | Required for every type when a module fits. The labels of the modules most relevant to the issue ([Module labels](#module-labels)). |
 | Priority    | Required, on the Priority field. Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. Do not add a `priority:` label. |
 | Effort      | XS, S, M, L or XL. Set it at filing when the size is clear from what is already known ([Estimating effort](#estimating-effort)). Leave it unset when sizing would need investigation.                                                                                                                                                         |
 | Start date  | Optional. Set it only when work is scheduled to begin. Most issues leave it empty.                                                                                                                                                                                                                                                            |
@@ -47,8 +46,8 @@ The Priority field is required. CI rejects a known issue whose Priority is missi
 
 ## Module labels
 
-Label every known issue, whatever its type, with the modules most relevant to it, so the list can be filtered by the code someone is about to change.
-The label is the module's directory name: `backend`, `contracts`, `e2e`, `frontend`, `intake-server`, `media-decoder`, `test-kit` or `tooling`. Use `tooling` for CI workflows and root scripts, and the `documentation` label for guides and plans.
+Tag every known issue, whatever its type, with a GitHub label for each module most relevant to it, so the list can be filtered by the code someone is about to change.
+These are ordinary labels, not an issue field or a section of the body. Each is named after the module's directory: `backend`, `contracts`, `e2e`, `frontend`, `intake-server`, `media-decoder`, `test-kit` or `tooling`. Use `tooling` for CI workflows and root scripts, and the `documentation` label for guides and plans.
 
 Choose the modules where the problem sits or the fix belongs, usually one or two. Do not label every module that is merely affected. For a parent issue, use the modules its sub-issues cover.
 Add no module label when none fits.
