@@ -393,6 +393,7 @@ describe('RecordFields by outcome', () => {
             sources,
             used: 'provisional',
             reasons: ['medium', 'conflict'],
+            blocks: true,
           },
         },
       ] as BatchRecordDto['fields'],

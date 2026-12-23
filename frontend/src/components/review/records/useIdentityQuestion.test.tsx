@@ -66,9 +66,14 @@ function Host({
   })
   return (
     <>
-      {identity.line('mpn')}
-      {identity.line('manufacturer')}
-      {identity.form}
+      <div key="mpn">
+        {identity.line('mpn')}
+        {identity.under === 'mpn' && identity.form}
+      </div>
+      <div key="manufacturer">
+        {identity.line('manufacturer')}
+        {identity.under === 'manufacturer' && identity.form}
+      </div>
     </>
   )
 }
@@ -120,7 +125,10 @@ async function answerToSecondSave(reloads: boolean, meanwhile: Asking) {
   await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
   view.rerender(at(reloads ? '10' : '9', saved, meanwhile))
-  return { user, save, kept, settle: (value: boolean) => act(async () => settle(value)) }
+
+  const ask = (asking: Asking) => view.rerender(at(reloads ? '10' : '9', saved, asking))
+
+  return { user, save, kept, ask, settle: (value: boolean) => act(async () => settle(value)) }
 }
 
 describe('useIdentityQuestion', () => {
@@ -154,6 +162,17 @@ describe('useIdentityQuestion', () => {
       }
     },
   )
+
+  it('keeps what was edited in a refused answer when a question moves', async () => {
+    const { user, settle, ask } = await answerToSecondSave(true, BOTH)
+    await settle(false)
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), '-X')
+    // The form sat under the MPN's line, which is gone.
+    ask(MEANWHILE['one question closes'])
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT-X')
+    ask(MEANWHILE['both questions close'])
+    expect(screen.getByRole('textbox', { name: 'MPN' })).toHaveValue('LTST-C191KRKT-X')
+  })
 
   it.each(cases)(
     'keeps nothing of an accepted answer (reloads: $reloads, $meanwhile)',

@@ -265,3 +265,24 @@ test('an MPN and its manufacturer are used no further than each other, saying wh
     manufacturer: ['provisional', ['medium'], undefined],
   })
 })
+
+test('a value says approval waits for it exactly when Review’s issue names its lot', () => {
+  const blocksOf = (mpnAsks: boolean, makerAsks: boolean, maker: ValueOutcome['used']) => {
+    const outcomes = [
+      outcome('mpn', 'provisional', { asks: mpnAsks }),
+      outcome('manufacturer', maker, { asks: makerAsks }),
+    ]
+    const value = {
+      ...proposed('mpn', 'LTST-C191KRKT'),
+      manufacturer: { value: 'Lite-On', step: 'examine' as const },
+    }
+    const [pair] = usedValues(outcomes, [value], () => false)
+    const issue = agentIssues(lotAgentUse(outcomes)).length > 0
+    return [issue, pair.blocks === true, pair.manufacturer?.blocks === true]
+  }
+  // Examine's identity asks; Research's doesn't.
+  assert.deepEqual(blocksOf(true, true, 'accepted'), [true, true, true])
+  assert.deepEqual(blocksOf(false, false, 'accepted'), [false, false, false])
+  assert.deepEqual(blocksOf(false, true, 'provisional'), [true, true, true])
+  assert.deepEqual(blocksOf(false, true, 'accepted'), [false, false, false])
+})

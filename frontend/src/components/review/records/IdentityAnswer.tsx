@@ -133,6 +133,8 @@ export function IdentityAnswer({
       return
     }
     setProblem('')
+    // This form holds the answer from here; an earlier refusal must not replace what was edited.
+    forgetRefused(key)
     const answers = { lot_id: lotId, basis: answering.basis }
     const [first, then] = planned.edits
     const saved = await (then ? send(first) : send(first, answers))

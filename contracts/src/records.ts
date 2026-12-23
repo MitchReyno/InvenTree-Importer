@@ -248,6 +248,8 @@ const agentUse = {
   used: Type.Optional(choice(['accepted', 'provisional'])),
   reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
   waits_on: Type.Optional(waitsOn),
+  /** Approval waits until the operator confirms or replaces the unconfirmed value. */
+  blocks: Type.Optional(Type.Literal(true)),
 }
 
 /**
@@ -436,6 +438,8 @@ const proposedUse = {
   used: Type.Optional(choice(['provisional', 'held', 'shown'])),
   reasons: Type.Optional(Type.Array(RecordProvisionalReason, { minItems: 1, maxItems: 7 })),
   waits_on: Type.Optional(waitsOn),
+  /** Approval waits until the operator confirms or replaces the unconfirmed value. */
+  blocks: Type.Optional(Type.Literal(true)),
 }
 
 /**

@@ -8,7 +8,7 @@ describe('outcomeWords', () => {
     ).toBe(
       'Unconfirmed because its confidence is Low and it has no sources, for an important field. Confirm or replace it before approving the lot.',
     )
-    expect(outcomeWords({ used: 'provisional', reasons: ['medium'], blocks: false })).toBe(
+    expect(outcomeWords({ used: 'provisional', reasons: ['medium'] })).toBe(
       'Unconfirmed because its confidence is Medium. Not imported unless confirmed.',
     )
   })
@@ -23,8 +23,8 @@ describe('outcomeWords', () => {
   })
 
   it('says nothing about a value simply used', () => {
-    expect(outcomeWords({ used: 'accepted', blocks: true })).toBeUndefined()
-    expect(valueWhy('Printed on the label', { blocks: true })).toBe('Printed on the label.')
-    expect(valueWhy(undefined, { blocks: true })).toBeUndefined()
+    expect(outcomeWords({ used: 'accepted' })).toBeUndefined()
+    expect(valueWhy('Printed on the label', {})).toBe('Printed on the label.')
+    expect(valueWhy(undefined, {})).toBeUndefined()
   })
 })

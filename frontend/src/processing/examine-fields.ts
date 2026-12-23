@@ -273,7 +273,7 @@ function namesTheItem(value: Proposal['value']) {
 
 /**
  * The lot's newest identity and facts records from Examine, each value with its level and sources
- * summary. Proposals come newest first, so the first of each kind is the lot's own.
+ * summary: the one that is still current, or a stale one when none is.
  */
 export function examineRecords(
   proposals: readonly Proposal[],
@@ -283,9 +283,11 @@ export function examineRecords(
   const own = proposals.filter((proposal) => proposal.value.subject_id === lotId)
   return (['identity', 'facts'] as const).flatMap((kind) => {
     const schema = kind === 'identity' ? 'examine-identity/2' : 'examine-facts/1'
-    const proposal = own.find(
+    const given = own.filter(
       (candidate) => candidate.value.schema_version === schema && namesTheItem(candidate.value),
     )
+    // The read gives them in no useful order; a newer record makes those before it stale.
+    const proposal = given.find(({ currentness }) => currentness?.state !== 'stale') ?? given[0]
     const fields = proposal ? (examineFields(proposal.value, proposal.id, media) ?? []) : []
     // An identity whose candidates name nothing has no row to show.
     if (!proposal || fields.length === 0) {

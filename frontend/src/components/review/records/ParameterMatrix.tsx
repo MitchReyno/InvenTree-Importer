@@ -145,7 +145,7 @@ export function ParameterMatrix({
                                 step={said.step}
                                 confidence={said.confidence}
                                 sources={said.sources}
-                                why={valueWhy(undefined, { ...cell.outcome, blocks: false })}
+                                why={valueWhy(undefined, cell.outcome ?? {})}
                                 compact
                               />
                             )}

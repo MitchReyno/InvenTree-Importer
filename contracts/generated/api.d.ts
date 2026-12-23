@@ -8171,6 +8171,8 @@ export interface components {
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         } | {
             /** @constant */
             kind: "estimate";
@@ -8185,6 +8187,8 @@ export interface components {
             used?: "accepted" | "provisional";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         } | {
             /** @constant */
             kind: "undetermined";
@@ -8266,6 +8270,8 @@ export interface components {
                 used?: "provisional" | "held" | "shown";
                 reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
                 waits_on?: "mpn" | "manufacturer";
+                /** @constant */
+                blocks?: true;
             };
             state: "proposed" | "suggestion";
             confirm: components["schemas"]["RecordConfirmChange"] | null;
@@ -8275,6 +8281,8 @@ export interface components {
             used?: "provisional" | "held" | "shown";
             reasons?: ("unsearched" | "shared_draft" | "edit_refuses" | "low" | "medium" | "conflict" | "no_sources")[];
             waits_on?: "mpn" | "manufacturer";
+            /** @constant */
+            blocks?: true;
         };
         RecordSources: {
             count: number;

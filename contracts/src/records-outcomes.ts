@@ -31,6 +31,16 @@ const MODEL_KEYS: Record<string, string> = {
   category: 'category',
 }
 
+/** An agent value's outcome, and whether approval waits until the operator confirms or replaces it. */
+type AgentOutcome = ValueOutcome & { blocks?: true }
+
+/** Every reader of what stops approval asks this, so a value's words and Review's issue agree. */
+const needsConfirming = ({ field, outcome }: FieldOutcome) =>
+  outcome.used === 'provisional' && field.asks
+
+const withBlocks = (item: FieldOutcome): AgentOutcome =>
+  needsConfirming(item) ? { ...item.outcome, blocks: true } : item.outcome
+
 /**
  * The agent's outcome for the field a proposed value or Review candidate stands for: none for the
  * operator's own context, a field the model doesn't place (tags, notes), or one the operator gave.
@@ -38,17 +48,18 @@ const MODEL_KEYS: Record<string, string> = {
 export function outcomeFor(
   outcomes: readonly FieldOutcome[],
   value: { field: string; template_pk?: string; step?: string },
-): ValueOutcome | undefined {
+): AgentOutcome | undefined {
   if (value.step === 'context') {
     return undefined
   }
   if (value.field === 'parameter') {
-    return outcomes.find(
+    const found = outcomes.find(
       (item) =>
         item.outcome.from === 'agent' &&
         item.field.field === 'parameter' &&
         item.field.template_pk === value.template_pk,
-    )?.outcome
+    )
+    return found && withBlocks(found)
   }
   const key = MODEL_KEYS[value.field]
   if (key === 'mpn') {
@@ -77,9 +88,12 @@ function pairUse(outcomes: readonly FieldOutcome[], field: PairField) {
   const [own, limit] = [outcome.used, beside?.used].map((used) =>
     LESSER.findIndex((item) => item === used),
   )
+  // Confirming one confirms both, so approval waits for either.
+  const blocks = outcome.blocks ?? beside?.blocks
+  const shown = { ...outcome, ...(blocks ? { blocks } : {}) }
   return own >= 0 && limit >= 0 && limit < own
-    ? { outcome, used: LESSER[limit], waits_on: other }
-    : { outcome, used: outcome.used }
+    ? { outcome: shown, used: LESSER[limit], waits_on: other }
+    : { outcome: shown, used: outcome.used }
 }
 
 /** A pair member's use as its record or proposed value carries it. */
@@ -88,7 +102,9 @@ function pairFields(outcomes: readonly FieldOutcome[], field: PairField) {
   if (!use) {
     return undefined
   }
-  return use.waits_on ? { used: use.used, waits_on: use.waits_on } : fieldsOf(use.outcome)
+  return use.waits_on
+    ? { ...blocksOf(use.outcome), used: use.used, waits_on: use.waits_on }
+    : fieldsOf(use.outcome)
 }
 
 /**
@@ -106,18 +122,22 @@ export function leftOutOfConfirmAll(
 
 /** The agent's outcome for a field; none when the operator gave it, so the agent's value isn't used. */
 function agentOutcome(outcomes: readonly FieldOutcome[], key: string) {
-  return outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')?.outcome
+  const found = outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')
+  return found && withBlocks(found)
 }
 
-function fieldsOf(outcome: ValueOutcome) {
+const blocksOf = ({ blocks }: AgentOutcome) => (blocks ? { blocks } : {})
+
+function fieldsOf(outcome: AgentOutcome) {
   return {
     used: outcome.used,
+    ...blocksOf(outcome),
     ...(outcome.reasons.length ? { reasons: outcome.reasons } : {}),
   }
 }
 
 /** An origin for a value the agent's outcome lets fill its field, or the origin as it was. */
-export function agentOrigin(origin: RecordOriginDto, outcome: ValueOutcome | undefined) {
+export function agentOrigin(origin: RecordOriginDto, outcome: AgentOutcome | undefined) {
   if (!outcome || (outcome.used !== 'accepted' && outcome.used !== 'provisional')) {
     return origin
   }
@@ -316,9 +336,7 @@ export function lotAgentUse(outcomes: readonly FieldOutcome[]): LotAgentUse | un
   const held = agent
     .filter((item) => item.outcome.used === 'held')
     .map((item) => item.field.field as AskingField)
-  const unconfirmed = agent
-    .filter((item) => item.outcome.used === 'provisional' && item.field.asks)
-    .map((item) => item.field.field as AskingField)
+  const unconfirmed = agent.filter(needsConfirming).map((item) => item.field.field as AskingField)
   if (!values.length && !held.length && !unconfirmed.length) {
     return undefined
   }

@@ -46,25 +46,22 @@ function proposedBy(value: RecordProposedValueDto) {
 }
 
 /** What the value's use means; an MPN alone says what it lacks, since only a pair is imported. */
-function proposedOutcome(value: RecordProposedValueDto, blocks: boolean) {
+function proposedOutcome(value: RecordProposedValueDto) {
   return value.field === 'mpn' && value.used === 'shown' && !value.manufacturer
     ? 'Not imported without a manufacturer.'
-    : outcomeWords({ ...value, blocks })
+    : outcomeWords(value)
 }
 
 /** One proposed value with its source and what confirming it does. */
 function ProposedValue({
   known,
   value,
-  blocks,
   disabled,
   busy,
   onConfirm,
 }: {
   known: KnownSources
   value: RecordProposedValueDto
-  /** Whether approval waits for the value while it is unconfirmed. */
-  blocks: boolean
   disabled: boolean
   busy: boolean
   onConfirm: (change: RecordConfirmChangeDto) => void
@@ -72,7 +69,7 @@ function ProposedValue({
   const source = proposedBy(value)
   const said = evidenceWords(value)
   const confirm = value.confirm
-  const outcome = proposedOutcome(value, blocks)
+  const outcome = proposedOutcome(value)
 
   return (
     <Item aria-label={`${value.label}: ${value.value}`}>
@@ -134,7 +131,7 @@ function ProposedValue({
               step={value.manufacturer.step}
               confidence={value.manufacturer.confidence}
               sources={value.manufacturer.sources}
-              why={outcomeWords({ ...value.manufacturer, blocks })}
+              why={outcomeWords(value.manufacturer)}
             />
           )}
         </Said>
@@ -198,7 +195,6 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
         {values.map((value) => (
           <ProposedValue
             known={known}
-            blocks={record.type === 'stock_item'}
             key={`${value.field}:${value.template_pk ?? ''}:${value.value}`}
             value={value}
             disabled={disabled}

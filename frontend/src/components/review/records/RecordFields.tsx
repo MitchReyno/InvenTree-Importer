@@ -155,7 +155,6 @@ function Source({
   ask,
   reportFor,
 }: Pick<Props, 'batch' | 'record' | 'ask' | 'reportFor'> & { row: FieldRow }) {
-  const blocks = record.type === 'stock_item'
   if (waiting) {
     const { value, step, confidence, sources } = waiting
     return confidence && sources ? (
@@ -166,7 +165,7 @@ function Source({
         step={step}
         confidence={confidence}
         sources={sources}
-        why={valueWhy(undefined, { ...waiting, blocks })}
+        why={valueWhy(undefined, waiting)}
       />
     ) : (
       <Small>From {STEP_LABELS[step] ?? step}</Small>
@@ -180,7 +179,7 @@ function Source({
   const send = step && ask?.(step)
   return (
     <Stack>
-      <FieldSourceChip batch={batch} label={label} field={field} blocks={blocks} />
+      <FieldSourceChip batch={batch} label={label} field={field} />
       {step && send && (
         <AskControl
           step={STEP_LABELS[step]}

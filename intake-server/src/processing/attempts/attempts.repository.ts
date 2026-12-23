@@ -239,6 +239,7 @@ export function selectActiveBatchIds(
   )
 }
 
+// TODO(#1290): the order is by random ID, so nothing says which of two proposals is newer.
 export function selectCurrentProposalsByJob(
   client: PoolClient,
   chunk: string[],

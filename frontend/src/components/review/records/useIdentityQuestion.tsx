@@ -61,6 +61,10 @@ export function useIdentityQuestion({
   const expanded = opened !== undefined || held
   const under =
     opened && (askedOn(opened) || held) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
+  // Moving the form would remount it and lose the answer, so it is pinned while it holds one.
+  if (held && !opened) {
+    setOpened(under)
+  }
   useEffect(() => {
     onKept('mpn', held)
     onKept('manufacturer', held)

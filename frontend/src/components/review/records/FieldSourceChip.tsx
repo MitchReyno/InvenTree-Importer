@@ -18,17 +18,14 @@ function estimateWhy(step: string, used: string | undefined) {
 }
 
 /** A step's value with no level, as a retained earlier proposal gives it, or an estimate. */
-function attribution(
-  origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>,
-  blocks: boolean,
-) {
+function attribution(origin: Extract<RecordOriginDto, { kind: 'step' | 'estimate' }>) {
   const step = STEP_LABELS[origin.step]
   if (origin.kind === 'estimate') {
     return {
       source: step,
       certainty: 'Estimated',
       tone: 'likely' as const,
-      why: valueWhy(estimateWhy(step, origin.used), { ...origin, blocks }),
+      why: valueWhy(estimateWhy(step, origin.used), origin),
     }
   }
   const said = evidenceWords(origin)
@@ -42,7 +39,7 @@ function attribution(
         (origin.used === 'accepted'
           ? `Used from the ${step} step.`
           : `Proposed by the ${step} step.`),
-      { ...origin, blocks },
+      origin,
     ),
     evidence: otherValues(origin),
   }
@@ -66,15 +63,13 @@ type Props = {
   batch: CaptureSnapshotDto
   label: string
   field: RecordFieldDto
-  /** Whether approval waits for the field's unconfirmed value. */
-  blocks?: boolean
 }
 
 /**
  * Who set a record's field. An agent's value with a level shows its level and sources; a field
  * the agent could not determine shows why; the operator's own value shows "You".
  */
-export function FieldSourceChip({ batch, label, field, blocks = false }: Props) {
+export function FieldSourceChip({ batch, label, field }: Props) {
   const value = field.value ?? '—'
   const origin = field.origin
   switch (origin.kind) {
@@ -106,12 +101,12 @@ export function FieldSourceChip({ batch, label, field, blocks = false }: Props) 
               origin.kind === 'estimate'
                 ? estimateWhy(STEP_LABELS[origin.step], origin.used)
                 : origin.chosen_because,
-              { ...origin, blocks },
+              origin,
             )}
           />
         )
       }
 
-      return <SourceChip {...attribution(origin, blocks)} field={label} value={value} />
+      return <SourceChip {...attribution(origin)} field={label} value={value} />
   }
 }

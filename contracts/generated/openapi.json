@@ -15670,6 +15670,10 @@
                     "type": "string"
                   }
                 ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -15794,6 +15798,10 @@
                     "type": "string"
                   }
                 ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16346,6 +16354,10 @@
                     "type": "string"
                   }
                 ]
+              },
+              "blocks": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -16444,6 +16456,10 @@
                 "type": "string"
               }
             ]
+          },
+          "blocks": {
+            "const": true,
+            "type": "boolean"
           }
         }
       },

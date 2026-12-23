@@ -1162,6 +1162,21 @@ Two findings, both blocking and both fixed.
 - **Set and cleared:** set by typing or by a refusal; cleared by a save, by Discard, by closing the line of an unchanged form, and by discarding all changes or loading a restored batch.
 - **Readers of `picks`:** `askedBy` and `outcomeOf` only. Facts compare by proposal, not by words, so spacing can't affect them.
 
+### PR-C: review round 3 (GPT-6.2 Sol, `cc5eb4d51`)
+
+Two findings, both blocking and both fixed.
+
+1. **An edited refused answer was lost when its form moved to another row.** With MPN no longer asked, the form moved under Manufacturer and took the refused answer again without the edits. The form is now pinned to its row while it holds an answer, and sending an answer again drops the earlier refusal first. The test renders the form in rows, as Records does, which the round 2 test did not.
+2. **An Examine MPN on a Part said "Not imported unless confirmed", though it blocks approval.** The screen guessed from the record's type. The projection now sets `blocks` on the value, by the same function that raises Review's issue, and no screen decides it.
+
+**Found while recording the demo:** Examine could show a superseded identity instead of the current one, because the Processing read orders proposals by random ID while the screen took the first as newest. It now takes the current record. The server's order is #1290 (Low): it only matters between two stale records.
+
+**Impact check of the fixes**
+
+- **Readers of `blocks`:** `outcomeWords` alone, reached from the chip, the proposed values, the rows, the parameter table and Examine. Research's values never carry it, unless saved with a doubtful Examine manufacturer.
+- **Where the form can move:** `under` is the only thing that places it. It can change only while nothing is held, when there is no answer to lose.
+- **Others taking the first proposal as newest:** searched `proposals.find`, `proposals[0]` and "newest first". The Images review orders its own; nothing else does.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
@@ -1169,6 +1184,8 @@ Two findings, both blocking and both fixed.
 - \#1142 (Low): an identity answer on a Part shared by several lots checks only the answering lot's basis.
 
 - \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
+
+- \#1290 (Low): the Processing read lists a job's proposals in random order; found recording PR-C's demo.
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 

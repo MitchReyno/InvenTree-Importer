@@ -59,9 +59,7 @@ export function outcomeOf(
       asks === 'mpn'
         ? proposed?.proposal_id === examined.proposalId
         : proposed?.manufacturer?.step === 'examine'
-    return same && value && field.picks?.[asks] === value.value
-      ? { used: value.used, reasons: value.reasons, waits_on: value.waits_on, blocks: true }
-      : undefined
+    return same && field.picks?.[asks] === value?.value ? value : undefined
   }
   const name = ROW_OF[asks]
   const filled = record.fields
@@ -71,8 +69,7 @@ export function outcomeOf(
   const waiting = record.proposed_values?.find(
     (item) => item.field === name && item.proposal_id === examined.proposalId,
   )
-  const source = filled?.used ? filled : waiting
-  return source && { used: source.used, reasons: source.reasons, blocks: true }
+  return filled?.used ? filled : waiting
 }
 
 /** The lot's questions on one of Examine's records. */

@@ -28,8 +28,8 @@ export type Outcome = {
   reasons?: readonly Reason[]
   /** The other of an MPN and its manufacturer, when only that one keeps this from being used. */
   waits_on?: 'mpn' | 'manufacturer'
-  /** Whether the value's field asks, so approval waits until it is confirmed or replaced. */
-  blocks: boolean
+  /** Approval waits until the unconfirmed value is confirmed or replaced. */
+  blocks?: true
 }
 
 /** What a value's outcome means for the operator; nothing for one simply used, or none. */

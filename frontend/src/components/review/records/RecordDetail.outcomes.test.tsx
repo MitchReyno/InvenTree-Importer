@@ -65,7 +65,13 @@ const lot = (record: Partial<BatchRecordDto>) =>
 const estimate = (used: 'accepted' | 'provisional') => ({
   name: 'quantity',
   value: '50',
-  origin: { kind: 'estimate', step: 'examine', proposal_id: id(700), used },
+  origin: {
+    kind: 'estimate',
+    step: 'examine',
+    proposal_id: id(700),
+    used,
+    ...(used === 'provisional' ? { blocks: true } : {}),
+  },
 })
 
 function show(
@@ -139,6 +145,7 @@ describe('a /7 record’s values by their outcome', () => {
             confirm: null,
             used: 'provisional',
             reasons: ['medium'],
+            blocks: true,
           },
           {
             field: 'condition',
