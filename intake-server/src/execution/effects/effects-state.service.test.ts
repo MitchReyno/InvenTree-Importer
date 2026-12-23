@@ -56,7 +56,7 @@ describe('effects-state', () => {
     assert.ok(!(await derived(keys.parameter, journalled)).targetDeleted)
   })
 
-  test('an unknown write settles once its record and its Part are recorded as gone', async () => {
+  test('an unknown write settles once its record, or that and its Part, is recorded as gone', async () => {
     const operationKey = keys.parameterFill
     const PARAMETER = '9101'
     // `parameter_malformed` (tests/fixtures/effects-fake.ts): the reply names the row and nothing
@@ -90,6 +90,13 @@ describe('effects-state', () => {
     )
     const settled = await derived(operationKey, { sent, missing: [ownGone, parentGone] })
     assert.deepEqual([settled.certainty, settled.conflict], ['none', 'part_missing'])
+
+    const alone: MissingRead = { ...ownGone, settles: 'own_record_missing' }
+    const onItsOwn = await derived(operationKey, { sent, missing: [alone] })
+    assert.deepEqual(
+      [onItsOwn.certainty, onItsOwn.conflict, onItsOwn.remotePks],
+      ['none', 'own_record_missing', [PARAMETER]],
+    )
   })
 
   /** The read before a write to the reused Part, which found it deleted. */

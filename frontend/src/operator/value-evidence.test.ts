@@ -15,6 +15,8 @@ describe('evidenceWords', () => {
       certainty: 'Likely',
       tone: 'likely',
     })
+    expect(evidenceWords({ source_kind: 'manufacturer_page' }).kind).toBe('Manufacturer page')
+    expect(evidenceWords({ source_kind: 'datasheet' }).kind).toBe('Datasheet')
     expect(evidenceWords({ confidence: 'high' })).toEqual({ certainty: 'Sure', tone: 'default' })
     expect(evidenceWords({ confidence: 'low' })).toEqual({ certainty: 'Unsure', tone: 'likely' })
     expect(evidenceWords({})).toEqual({ tone: 'default' })

@@ -1839,6 +1839,22 @@ A Research value MAY cite a web page that its proposal lists among its own sourc
 - **WHEN** it proposes a frequency citing that page, and a tolerance citing a page the proposal does not list
 - **THEN** the frequency's source is accepted and shown as reported by the agent, and the proposal is refused naming the tolerance's source.
 
+### Requirement: Source kinds
+
+A value MAY say what kind of source it came from: a label, a packing slip, handwriting, a distributor's page, the manufacturer's page or a datasheet. The server SHALL refuse, as correctable, a Research value whose kind none of its own sources can be: a page or datasheet kind needs a web page or a file, and a label, packing slip or handwriting needs a source other than a web page. Whose page a web page is SHALL be the agent's word, shown as such. A source kind SHALL NOT change a value's confidence, its use or whether it is imported.
+
+#### Scenario: A value from the manufacturer's page
+
+- **GIVEN** a Research session that read a part's page on its manufacturer's site
+- **WHEN** it proposes the Part's name citing that page as a manufacturer's page
+- **THEN** the proposal is accepted, and Review names the source kind "Manufacturer page" beside the proposed value and lists the page as reported by the agent
+
+#### Scenario: A label kind with only a web page
+
+- **GIVEN** a Research session
+- **WHEN** it proposes a name of kind label that cites only a datasheet's web page
+- **THEN** the proposal is refused naming the value's source kind
+
 ### Requirement: A field an agent could not determine
 
 Examine's facts SHALL be able to say that a field could not be determined, with why and with no value or confidence level.

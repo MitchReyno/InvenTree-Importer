@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { answerRefusal } from './answers.service.ts'
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
 import { selectBatchQuestion } from './questions.repository.ts'
-import { selectMatch } from './match.repository.ts'
+import { selectMatch, selectWaitingBatches } from './match.repository.ts'
 import { selectResearchOwnedLots } from './stage-work.repository.ts'
 
 /** The stages a lot's Match work can belong to. */
@@ -16,12 +16,35 @@ type MatchWorkLot = Pick<MatchLotDto, 'lot_id' | 'state' | 'waits'> &
 
 type MatchWorkQuestion = Pick<MatchQuestionDto, 'lot_id' | 'state'>
 
+const SETTLED: readonly MatchLotDto['state'][] = ['clear', 'decided']
+/** Match states only the operator moves on. */
+const ASKING = ['question', 'unavailable'] as const
+
 /**
  * Whether a lot's Match has settled: a clear verdict or the operator's decision. The one place
  * that says so, so a later kind of settled answer extends it here.
  */
 export function matchSettled(state: MatchLotDto['state'] | undefined) {
-  return state === 'clear' || state === 'decided'
+  return state !== undefined && SETTLED.includes(state)
+}
+
+/**
+ * Up to `limit` of the scope's live batches, apart from `openBatchId`, with a lot whose Match is
+ * open or a job queued for a group claim, which no attempt lists: those asking the operator, then
+ * the rest.
+ */
+export async function waitingBatches(
+  client: PoolClient,
+  scope: Parameters<typeof selectWaitingBatches>[1],
+  openBatchId: string | undefined,
+  limit: number,
+) {
+  const states = { settled: SETTLED, asking: ASKING }
+  const rows = await selectWaitingBatches(client, scope, states, openBatchId ?? null, limit)
+
+  const ids = (asks: boolean) => rows.filter((row) => row.asks === asks).map((row) => row.batch_id)
+
+  return { asking: ids(true), queued: ids(false) }
 }
 
 /**

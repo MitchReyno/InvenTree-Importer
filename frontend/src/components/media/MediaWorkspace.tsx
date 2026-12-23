@@ -55,6 +55,8 @@ interface Props {
   afterActions?: ReactNode
   /** A photo the address names: its viewer opens on arrival, or it says it was removed. */
   photoId?: string
+  /** The version of it the viewer opens at. */
+  versionId?: string
 }
 
 const GROUPS_EXPLANATION =
@@ -127,6 +129,7 @@ export function MediaWorkspace({
   headingId,
   afterActions,
   photoId,
+  versionId,
 }: Props) {
   const state = useEvidenceWorkspace(batch.id, client, disabled, onDirtyChange)
   const { snapshot, drafts, command, edit } = state
@@ -649,6 +652,7 @@ export function MediaWorkspace({
                   <EvidenceGroupPanel
                     key={groupId ?? 'ungrouped'}
                     initialOpenId={photoId}
+                    linkedVersionId={versionId}
                     batch={batch}
                     snapshot={snapshot}
                     groupId={groupId}

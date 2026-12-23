@@ -258,12 +258,12 @@ Decisions and departures:
 
 Deferred, filed as known issues:
 
-- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. `TODO(#1105)` at `factEvidence`.
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. its TODO at `factEvidence`.
 - [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. its TODO in `ObservationReading`.
 - [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record. Older than this change. its TODO in `ProposalDetails`.
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". its TODO at `entrySource`.
-- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. `TODO(#1110)` in `SourceEntry`.
-- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. `TODO(#1111)` at `versionKind`.
+- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. its TODO in `SourceEntry`.
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. its TODO at `versionKind`.
 - [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read". `TODO(#1112)` in `LotObservations` and `ExamineView`.
 
 Demo fixes (`3feb66b3f`): the records proof's batch lacked the tray reading its Examine records cite, so the popover said "No longer in the batch"; the processing proof gained `?examined`; the job card labels a facts record "Facts:".
@@ -310,14 +310,14 @@ Impact check: `manufacturer.step` is required; its one producer is the MPN candi
 Review round 6 (GPT-6.2 Sol on `d09900119`): 1 blocking, 2 non-blocking.
 
 1. Fixed: a newer markings-only identity hid the lot's stable identity, as the field list took the newest identity record. It now takes the newest that says what the lot is, by the server's rule (`carriesIdentity`, or relying on `identity`).
-2. Filed: two versions of one file read alike in a popover: [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low), `TODO(#1110)` in `SourceEntry`.
+2. Filed: two versions of one file read alike in a popover: [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low), its TODO in `SourceEntry`.
 3. Fixed: the rules helper's proposal kinds were optional and no proof check passed them. They are required, and every call site fills them from its fixture's proposals.
 
 Impact check: `examineRecords` also decides which lots Examine lists (`examined` in `ExamineView`) and which summary lines it hides; a lot whose only identity is markings-only is listed only for its facts, and its summary line still shows.
 
 Review round 7 (GPT-6.2 Sol on `b0743668a`; the first six tries read nothing until the prompt was cut to one instruction): 1 blocking as reported, 1 non-blocking.
 
-1. Filed, judged non-blocking: a removed photo's source reads "Document", as the media read leaves out removed files and `versionKind` counts an unseen version as a document. The source, its count and its link are right; only the kind's word is wrong, on a stale record, and changing it needs a new kind in the record contract that PR-A set. [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low), `TODO(#1111)` at `versionKind`.
+1. Filed, judged non-blocking: a removed photo's source reads "Document", as the media read leaves out removed files and `versionKind` counts an unseen version as a document. The source, its count and its link are right; only the kind's word is wrong, on a stale record, and changing it needs a new kind in the record contract that PR-A set. [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low), its TODO at `versionKind`.
 2. Fixed: the rules helper now checks notes an identity's match notes cite, as `proposalCitations` does.
 
 Review round 8 (GPT-6.2 Sol on `df752327d`; the fresh run read nothing and one `codex exec resume` got it to review): 1 blocking, 1 non-blocking, both fixed.
@@ -368,7 +368,7 @@ What batches 4 and 5 show:
 Findings:
 
 1. Filed: Codex `gpt-6-luna`, the Codex default in Settings, finished Examine in batches 1 and 2 without publishing any record, so neither reached Research; in batch 3 it finished Research on all three lots and published nothing. Claude and `gpt-6.2-sol` on the same photos published the Examine records and went on to publish Research records. The cause can't be read: a Codex subscription turn's raw output keeps totals only. [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High). Whether the pack or the model is at fault is open; the issue proposes one Luna turn with kept output first.
-2. Filed: `SourceKind` has no kind for a manufacturer's page or datasheet, so Research filed values from ti.com as `distributor_page`, and gave the Part name `label` while citing only the datasheet. A contract change, not pack wording alone. [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High), `TODO(#1114)` at `SourceKind`.
+2. Filed: `SourceKind` has no kind for a manufacturer's page or datasheet, so Research filed values from ti.com as `distributor_page`, and gave the Part name `label` while citing only the datasheet. A contract change, not pack wording alone. [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High), its TODO at `SourceKind`.
 3. Seen, already filed: Review labels each real agent candidate "Fixture-only" ([#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054)); added to the open items.
 
 No pack fix is made here: neither finding is a wording fix the evidence supports, so no migration and no batches are removed.
@@ -416,7 +416,7 @@ Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR 
 
 ## Open items
 
-- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
+- [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; its TODO at `factEvidence`.
 
 - [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's; its TODO in `ObservationReading`.
 
@@ -424,15 +424,15 @@ Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR 
 
 - [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation"; its TODO at `entrySource`.
 
-- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; `TODO(#1110)` in `SourceEntry`.
+- [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; its TODO in `SourceEntry`.
 
-- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; `TODO(#1111)` at `versionKind`.
+- [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document; its TODO at `versionKind`.
 
 - [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read"; `TODO(#1112)` in `LotObservations` and `ExamineView`.
 
 - [#1113](https://github.com/MitchReyno/InvenTree-Importer/issues/1113) (Bug, High): Codex `gpt-6-luna` finishes Examine and Research without publishing; found by the live check.
 
-- [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High): no source kind for a manufacturer's page or datasheet; `TODO(#1114)` at `SourceKind`.
+- [#1114](https://github.com/MitchReyno/InvenTree-Importer/issues/1114) (Bug, High): no source kind for a manufacturer's page or datasheet; its TODO at `SourceKind`.
 
 - [#1054](https://github.com/MitchReyno/InvenTree-Importer/issues/1054) (Bug): Review labels every Processing candidate "Fixture-only", a real agent's included; older than this change, seen in the live check; `TODO(#1054)` in `LotEvidence`.
 

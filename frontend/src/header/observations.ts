@@ -1,4 +1,4 @@
-import type { ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
+import type { ConnectionStatusDto } from '@invimport/contracts'
 import type { ServerScope } from '#/queries/scope'
 
 /** The connection read's interval while its target is reachable or refused. */
@@ -139,19 +139,6 @@ export function targetSummary(
   now: number,
 ) {
   return targetStatus(target, unavailable, now).summary
-}
-
-export function preferredWork(value: HeaderWorkDto | undefined, batchId?: string) {
-  const work = value?.work ?? []
-  const current = work.filter((item) => item.batch_id === batchId)
-  const candidates = current.length ? current : work
-  return (
-    candidates.find((item) => item.state === 'running' || item.state === 'stopping') ??
-    candidates.find(
-      (item) => !['ready', 'cancelled', 'superseded', 'settled_complete'].includes(item.state),
-    ) ??
-    candidates[0]
-  )
 }
 
 /** The target as it stands before any probe with the new token has answered. */

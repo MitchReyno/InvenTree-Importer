@@ -468,17 +468,24 @@ describe('RecordFields by outcome', () => {
     ...use,
   })
 
-  it('gives a held MPN its own row, with its line under it', () => {
+  it('gives a held MPN its own row, with its line under it and the agent’s reason', async () => {
     showRecord({
       asked: [{ field: 'mpn', line: 'holds_stages' }],
       identity: {
-        mpn: identityValue('LTST-C191KRKT', { used: 'held' }),
+        mpn: identityValue('LTST-C191KRKT', {
+          used: 'held',
+          stated_reason: 'Half the label is torn',
+        }),
         manufacturer: identityValue('Lite-On', { used: 'held', waits_on: 'mpn' }),
       } as unknown as BatchRecordDto['identity'],
     })
     expect(within(row('MPN')).getByText('LTST-C191KRKT')).toHaveAttribute('data-used', 'held')
     expect(within(row('Manufacturer')).getByText('Lite-On')).toBeVisible()
     expect(row('MPN').nextElementSibling).toHaveTextContent('Holds Research and Images')
+    await userEvent.click(within(row('MPN')).getByRole('button', { name: /Low/ }))
+    expect(
+      screen.getByText('Half the label is torn. Not used until its question is answered.'),
+    ).toBeVisible()
   })
 
   it('lists an unconfirmed MPN that stops approval unasked, and links to where it is confirmed', () => {

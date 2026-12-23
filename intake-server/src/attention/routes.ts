@@ -1,4 +1,3 @@
-import { forReadLevel } from '#/api/read-level.ts'
 import type { FastifyInstance } from 'fastify'
 import { schemas, type BatchAttentionDto } from '@invimport/contracts'
 import { readModelError } from '#/api/errors.ts'
@@ -39,7 +38,7 @@ export function registerAttention(
         if (!configured) {
           fail('setup_required', 503)
         }
-        return read(id).then((value) => forReadLevel(request.headers, value))
+        return read(id)
       },
     )
   })

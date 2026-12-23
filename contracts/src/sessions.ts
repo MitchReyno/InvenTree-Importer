@@ -1119,7 +1119,7 @@ export const SessionHistoryEntry = Type.Union([
     read: Type.Boolean(),
     /**
      * A message to one session that ended before confirming it: `not_delivered` was never given to
-     * it, and `unconfirmed` was, so the session may have acted on it. From read level 6, as below.
+     * it, and `unconfirmed` was, so the session may have acted on it. From read level 8, as below.
      */
     undelivered: Type.Optional(
       Type.Union([Type.Literal('not_delivered'), Type.Literal('unconfirmed')]),
@@ -1238,7 +1238,7 @@ export const SessionHistoryBriefRef = object({
   sections: BriefSections,
   /**
    * Each lot's own brief in a session of several read whole, in the order of its header's lots; one
-   * is read through its lot's job. From read level 6.
+   * is read through its lot's job. From read level 8.
    */
   lot_briefs: Type.Optional(
     Type.Array(object({ job_id: Id, lot_id: Id, sections: BriefSections }), {

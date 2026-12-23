@@ -2662,6 +2662,19 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
+      "fingerprint": "3ffcffc6778769bf",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "capture_batch": "capture",
+        "capture_lot_retirement": "capture",
+        "processing_job": "processing",
+        "processing_match": "processing/match"
+      },
+      "reason": "Reads the scope's unarchived batches with a live lot whose Match is open or a job no session has claimed, scoped through Capture's batch, so the header counts work that has no attempt to be found by."
+    },
+    {
+      "file": "src/processing/match/match.repository.ts",
       "fingerprint": "8f674f6feebd6c80",
       "count": 1,
       "access": "read",

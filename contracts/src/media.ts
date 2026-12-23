@@ -355,6 +355,10 @@ export const MediaRemovedEvidence = object({
    * capacity counts removed items, so a batch never holds more than 200 files in all.
    */
   position: Type.Integer({ minimum: 0, maximum: 199 }),
+  /** What each of its versions is, original first, so a source that cites one can be named. */
+  removed_versions: Type.Optional(
+    Type.Array(Type.Pick(MediaVersion, ['id', 'kind', 'media_type']), { maxItems: 100 }),
+  ),
 })
 export const MediaSnapshot = object({
   batch_id: Id,

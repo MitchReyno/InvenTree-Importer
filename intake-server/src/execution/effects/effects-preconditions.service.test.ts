@@ -1,7 +1,7 @@
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun, LATER_RUN, recordsOf } from '#test/support/effects-run.ts'
-import type { Call, Fields } from '#test/support/fake-inventory.ts'
+import { deletedReply, type Call, type Fields } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan, type NewRecords } from '#test/support/new-records-plan.ts'
 
 useSystemClock()
@@ -34,6 +34,22 @@ describe('effects-preconditions.service', () => {
     const { made, state } = await run('get_location', { status: 404, body: {} }, undefined, 'all')
 
     assert.deepEqual([made, state], [[], 'settled_incomplete'])
+  })
+
+  test('a deleted parent rules out the new location and the stock placed in it', async () => {
+    const { plan, keys } = newRecordsPlan({ makes: 'all' })
+    const started = await effectsRun(plan, (call) =>
+      asked(call)?.kind === 'get_location' ? deletedReply('create_location') : undefined,
+    )
+    assert.strictEqual((await started.apply()).state, 'settled_incomplete')
+    for (const [key, ruledOut] of [
+      [keys.createLocation, true],
+      [keys.newStock, true],
+      [keys.createCompany, false],
+    ] as const) {
+      assert.strictEqual((await started.state(key)).targetDeleted, ruledOut)
+    }
+    await expect(started.recover(keys.createLocation, 'resume_effect')).rejects.toThrow()
   })
 
   test('a new Part needs its catalogue still as it was mapped', async () => {
@@ -89,6 +105,57 @@ describe('effects-preconditions.service', () => {
     })
     await started.apply()
     assert.strictEqual(started.inventory.writes().at(-1)![1], 'manufacturer')
+  })
+
+  describe('a parameter, maker or seller', () => {
+    const sent = ['create_part', 'parameter', 'manufacturer', 'supplier']
+    /** Answers `asks`'s reads as `reply` once the write before `kind` is made. */
+    async function stoppedAt(kind: string, asks: string, reply: { status: number; body: unknown }) {
+      const { plan, keys } = newRecordsPlan({ makes: 'part' })
+      const started: Awaited<ReturnType<typeof effectsRun>> = await effectsRun(plan, (call) => {
+        const [method, given] = call
+        const read = method === 'readSupported' ? given : asked(call)?.kind
+        const due = started.inventory.writes().length === sent.indexOf(kind)
+        return read === asks && due ? reply : undefined
+      })
+      const settled = await started.apply()
+      assert.strictEqual(settled.state, 'settled_incomplete')
+      const made = started.inventory.writes().map(([, given]) => given)
+      return { ...started, keys, made }
+    }
+
+    test('is not sent once its new Part is gone, and nothing else is either', async () => {
+      for (const kind of sent.slice(1)) {
+        const { keys, made, state } = await stoppedAt(kind, 'get_part', deletedReply('create_part'))
+        assert.deepEqual(made, sent.slice(0, sent.indexOf(kind)), kind)
+        assert.ok((await state(keys.newStock)).targetDeleted, kind)
+      }
+    })
+
+    test('waits for a Part that cannot be read, or answers as another', async () => {
+      for (const reply of [
+        { status: 503, body: {} },
+        { status: 200, body: { pk: '8102', name: 'New Part' } },
+      ]) {
+        for (const kind of sent.slice(1)) {
+          const { keys, made, recover } = await stoppedAt(kind, 'get_part', reply)
+          assert.deepEqual(made, sent.slice(0, sent.indexOf(kind)), kind)
+          await recover(keys[kind as 'parameter' | 'manufacturer' | 'supplier'], 'resume_effect')
+        }
+      }
+    })
+
+    test('a seller needs its maker’s record still there, on the same Part', async () => {
+      const gone = await stoppedAt('supplier', 'manufacturer', deletedReply('manufacturer'))
+      assert.deepEqual(gone.made, sent.slice(0, 3))
+      assert.ok((await gone.state(gone.keys.supplier)).targetDeleted)
+      assert.ok(!(await gone.state(gone.keys.newStock)).targetDeleted)
+
+      const moved = { status: 200, body: { pk: '9102', part: '8109' } }
+      const { keys, made, state } = await stoppedAt('supplier', 'manufacturer', moved)
+      assert.deepEqual(made, sent.slice(0, 3))
+      assert.ok(!(await state(keys.supplier)).targetDeleted)
+    })
   })
 
   test('stock on a new Part needs it still as it was made', async () => {

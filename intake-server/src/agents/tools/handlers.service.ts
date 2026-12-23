@@ -76,6 +76,7 @@ import {
 } from './question-dedupe.service.ts'
 import { readBriefPage, requireEstimateEvidenceRead, stagePrincipal } from './brief-read.service.ts'
 import { readGuide, readVocabulary } from './stage-reads.service.ts'
+import { unsupportedSourceKind } from './source-kinds.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.service.ts'
 import { readSessionInbox, sessionInboxItem } from './inbox.service.ts'
 import { memberWork } from '#/agents/session/group/group-turn.service.ts'
@@ -996,6 +997,21 @@ function refuseUnlistedValuePages(proposal: RetainedSessionProposalDto) {
   }
 }
 
+/** A Research value's source kind is one its own sources can be. */
+function refuseUnsupportedSourceKind(proposal: RetainedSessionProposalDto) {
+  if (proposal.schema_version !== 'research/1') {
+    return
+  }
+  const fault = unsupportedSourceKind(proposal)
+  if (fault) {
+    throw new ToolRefusal(
+      'validation_failed',
+      `A value's source_kind doesn't match the sources it cites. ${fault.reason}`,
+      [{ path: fault.path, rule: 'not_allowed', reason: fault.reason }],
+    )
+  }
+}
+
 /** Examine's markings rest on their observations, as a relied-on observation does. */
 function markedObservations(proposal: RetainedSessionProposalDto) {
   if (proposal.schema_version !== 'examine-identity/2') {
@@ -1596,6 +1612,7 @@ export function sessionTools(context: SessionToolContext) {
     }
     refuseUnreliedReferences(proposal)
     refuseUnlistedValuePages(proposal)
+    refuseUnsupportedSourceKind(proposal)
     await refuseRemovedSources(client, principal.batchId, [
       ...proposalCitations(proposal),
       ...proposal.relies_on.sources,
