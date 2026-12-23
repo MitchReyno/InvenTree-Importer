@@ -770,6 +770,15 @@ One blocking finding, two others. No code defect.
 
 **Impact and adversarial pass.** Read `credential-versions.ts` (`reserve`), `credential-process.ts`, `credential-start.ts`, `credential-import.ts` and `credential-rollback.ts` for every write to the three directories.
 
+### 2026-12-24T02:44:38+11:00: CI on `dafe0f20`, and the slot test's directory
+
+Review round 6 (Opus 5.6, on `dafe0f20`) found nothing. CI then failed one functional test, the four-session slot test, and passed the rest.
+
+- **Cause:** the rewritten test released a session through a directory named for its lineage. That is the VM's layout. On the host the worker names it for the attempt's job (`session-runner.service.ts`, `privateDirectory`), so the test waited for a directory that never came. The queue part had already passed: three running, one queued.
+- **Fixed:** the test uses the job, as `host-stage-sessions.functional.test.ts` does. No product change.
+
+**Impact and adversarial pass.** `git grep` for every test that builds a path under `sessions`: the other host tests use the job and the VM tests use the lineage. After `release` the fixture's `hold` mode goes on as `normal`, which the host stage test already runs to the end.
+
 ## Open items
 
 - **#1275** (Medium): question figures on an Examine NOS signal are stored unchecked. In #1138's code.

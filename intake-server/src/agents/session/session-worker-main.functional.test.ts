@@ -276,13 +276,14 @@ describe('session-worker', () => {
         assert.ok(done(value), `${label}: ${JSON.stringify(value)}\n${output}`)
         return value
       }
-      const lineages = new Map(sessions.map((session) => [session.attempt, session.lineage]))
+      // A host session's directory is named for its job, not its lineage as in the VM.
+      const jobs = new Map(sessions.map((session) => [session.attempt, session.job]))
       const states = async () =>
         (
           await fixture.db.pool.query<{ session_state: string; attempt: string }>(
             `SELECT session_state, attempt_id AS attempt FROM agent_session
              WHERE attempt_id = ANY($1::uuid[]) ORDER BY queued_at, attempt_id`,
-            [[...lineages.keys()]],
+            [[...jobs.keys()]],
           )
         ).rows
       const settled = await until(
@@ -303,7 +304,7 @@ describe('session-worker', () => {
 
       // A session is `running` before the worker has made its directory.
       const release = async (attempt: string) => {
-        const directory = join(stateRoot, 'sessions', lineages.get(attempt)!)
+        const directory = join(stateRoot, 'sessions', jobs.get(attempt)!)
         await until(
           async () => existsSync(directory),
           (exists) => exists,
@@ -320,7 +321,7 @@ describe('session-worker', () => {
         'the fourth session starts once a slot frees',
       )
       for (const row of settled) {
-        if (!existsSync(join(stateRoot, 'sessions', lineages.get(row.attempt)!, 'release'))) {
+        if (!existsSync(join(stateRoot, 'sessions', jobs.get(row.attempt)!, 'release'))) {
           await release(row.attempt)
         }
       }
