@@ -37,6 +37,7 @@ function delivery({
   ackedRows = 1,
 }: Setup = {}) {
   const enqueued: unknown[][] = []
+  const asked: string[] = []
   const updates: string[] = []
   const store = fakePool([
     {
@@ -76,17 +77,19 @@ function delivery({
       if (enqueueError) {
         throw enqueueError
       }
+      return { workflowID: 'workflow-1' }
     },
-    async getWorkflow() {
-      return existing && { ...accepted, ...existing }
+    async getWorkflow(workflowID: string) {
+      asked.push(workflowID)
+      return existing ? { ...accepted, ...existing } : undefined
     },
   } as unknown as DBOSClient
-  return { run: () => deliverCommand(store.pool, scheduler, COMMAND), enqueued, updates }
+  return { run: () => deliverCommand(store.pool, scheduler, COMMAND), enqueued, asked, updates }
 }
 
 describe('delivery.service', () => {
   test('a command is enqueued under its retained identity and build, then acknowledged', async () => {
-    const { run, enqueued, updates } = delivery()
+    const { run, enqueued, asked, updates } = delivery()
 
     assert.strictEqual(await run(), 'acked')
     assert.deepEqual(enqueued, [
@@ -100,6 +103,7 @@ describe('delivery.service', () => {
         { batch: 'b1', revision: '2' },
       ],
     ])
+    assert.deepEqual(asked, ['workflow-1'])
     assert.deepEqual(updates, ['acked'])
   })
 

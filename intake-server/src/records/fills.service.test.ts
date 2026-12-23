@@ -63,14 +63,28 @@ const proposalRow: Row = {
   source_proposal_id: 'proposal-1',
 }
 
-/** Answers the proposal lookup and the confirmations read; any later statement is unknown. */
-function store(options: { proposal?: unknown; rows?: Row[] }) {
+interface Store {
+  /** The proposal's value under the lot's Match state now; absent when the lot has moved on. */
+  proposal?: unknown
+  /** Its stale reason; undefined for a proposal that relies on nothing, which has no facts. */
+  stale?: string | null
+  rows?: Row[]
+}
+
+function store({ proposal, stale, rows = [] }: Store) {
   const fake = fakePool([
     {
       match: 'JOIN public.processing_proposal_match pm',
-      reply: () => (options.proposal === undefined ? [] : [{ value: options.proposal }]),
+      reply: () => (proposal === undefined ? [] : [{ value: proposal }]),
     },
-    { match: /fill_confirmation/, reply: () => options.rows ?? [] },
+    { match: 'FROM public.capture_fill_confirmation', reply: () => rows },
+    {
+      match: 'AS provisional_question_ids',
+      reply: () =>
+        stale === undefined ? [] : [{ id: 'proposal-1', stale, provisional_question_ids: [] }],
+    },
+    // No identity rests on a broken basis, and no proposal's lot has moved on in Match.
+    { match: 'WITH RECURSIVE', reply: () => [] },
   ])
   return { ...fake, client: fake.pool as unknown as PoolClient }
 }
@@ -123,13 +137,18 @@ describe('fills.service', () => {
     }
   })
 
+  test('a current proposal giving the exact value backs a fill, and a stale one does not', async () => {
+    const backs = (stale?: string | null) =>
+      proposalBacksFill(store({ proposal: research, stale }).client, 'batch-1', fill)
+
+    assert.isTrue(await backs(null))
+    assert.isTrue(await backs(undefined))
+    assert.isFalse(await backs('source_superseded'))
+  })
+
   test("an operator's confirmation stands, and a cleared one is left out", async () => {
     const { client } = store({
-      rows: [
-        operatorRow,
-        { ...operatorRow, template_pk: '6', value: null },
-        { ...proposalRow, value: null },
-      ],
+      rows: [operatorRow, { ...operatorRow, template_pk: '6', value: null }],
     })
 
     assert.deepEqual(await fillConfirmations(client, 'batch-1', ['lot-1']), [
@@ -143,10 +162,23 @@ describe('fills.service', () => {
     ])
   })
 
-  test('a confirmation whose proposal is gone waits for the operator again', async () => {
-    const { client } = store({
-      rows: [proposalRow, { ...proposalRow, source_proposal_id: null }, operatorRow],
-    })
+  test('a confirmation taken from a proposal keeps naming it while it backs the value', async () => {
+    const proposal = { ...research, parameters: [{ template: { pk: '5' }, value: '10 k' }] }
+    const { client } = store({ proposal, stale: null, rows: [proposalRow] })
+
+    assert.deepEqual(await fillConfirmations(client, 'batch-1', ['lot-1']), [
+      {
+        lot_id: 'lot-1',
+        part_pk: '9',
+        template_pk: '5',
+        value: '10 k',
+        source: { kind: 'proposal', proposal_id: 'proposal-1' },
+      },
+    ])
+  })
+
+  test('one whose proposal no longer backs it waits for the operator again', async () => {
+    const { client } = store({ rows: [operatorRow, proposalRow] })
     const kept = await fillConfirmations(client, 'batch-1', ['lot-1'])
 
     assert.deepEqual(
