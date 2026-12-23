@@ -34,7 +34,6 @@ const MODEL_KEYS: Record<string, string> = {
 /**
  * The agent's outcome for the field a proposed value or Review candidate stands for: none for the
  * operator's own context, a field the model doesn't place (tags, notes), or one the operator gave.
- * An MPN is written with its manufacturer, so it is used no further than the manufacturer is.
  */
 export function outcomeFor(
   outcomes: readonly FieldOutcome[],
@@ -52,12 +51,44 @@ export function outcomeFor(
     )?.outcome
   }
   const key = MODEL_KEYS[value.field]
-  const own = key === undefined ? undefined : agentOutcome(outcomes, key)
-  const maker = key === 'mpn' ? agentOutcome(outcomes, 'manufacturer') : undefined
-  if (own && maker?.used === 'held') {
-    return maker
+  if (key === 'mpn') {
+    const use = pairUse(outcomes, 'mpn')
+    return use && { ...use.outcome, used: use.used }
   }
-  return own?.used === 'accepted' && maker?.used === 'provisional' ? maker : own
+  return key === undefined ? undefined : agentOutcome(outcomes, key)
+}
+
+type PairField = 'mpn' | 'manufacturer'
+
+/** How far a used value can be used, from least: the pair is used no further than its lesser. */
+const LESSER = ['held', 'provisional', 'accepted'] as const
+
+/**
+ * How an MPN or manufacturer is used beside the other: they are one edit, so one that would be
+ * used further than the other waits on it instead. One given alone is used by its own outcome.
+ */
+function pairUse(outcomes: readonly FieldOutcome[], field: PairField) {
+  const other: PairField = field === 'mpn' ? 'manufacturer' : 'mpn'
+  const outcome = agentOutcome(outcomes, field)
+  const beside = agentOutcome(outcomes, other)
+  if (!outcome) {
+    return undefined
+  }
+  const [own, limit] = [outcome.used, beside?.used].map((used) =>
+    LESSER.findIndex((item) => item === used),
+  )
+  return own >= 0 && limit >= 0 && limit < own
+    ? { outcome, used: LESSER[limit], waits_on: other }
+    : { outcome, used: outcome.used }
+}
+
+/** A pair member's use as its record or proposed value carries it. */
+function pairFields(outcomes: readonly FieldOutcome[], field: PairField) {
+  const use = pairUse(outcomes, field)
+  if (!use) {
+    return undefined
+  }
+  return use.waits_on ? { used: use.used, waits_on: use.waits_on } : fieldsOf(use.outcome)
 }
 
 /**
@@ -78,7 +109,7 @@ function agentOutcome(outcomes: readonly FieldOutcome[], key: string) {
   return outcomes.find((item) => item.field.key === key && item.outcome.from === 'agent')?.outcome
 }
 
-function use(outcome: ValueOutcome) {
+function fieldsOf(outcome: ValueOutcome) {
   return {
     used: outcome.used,
     ...(outcome.reasons.length ? { reasons: outcome.reasons } : {}),
@@ -93,7 +124,19 @@ export function agentOrigin(origin: RecordOriginDto, outcome: ValueOutcome | und
   if (origin.kind !== 'step' && origin.kind !== 'estimate') {
     return origin
   }
-  return { ...origin, ...use(outcome) } as RecordOriginDto
+  return { ...origin, ...fieldsOf(outcome) } as RecordOriginDto
+}
+
+/** An MPN's or manufacturer's origin where the pair fills a created Part. */
+export function pairOrigin(
+  origin: RecordOriginDto,
+  outcomes: readonly FieldOutcome[],
+  field: PairField,
+) {
+  const use = pairFields(outcomes, field)
+  return use && origin.kind === 'step' && (use.used === 'accepted' || use.used === 'provisional')
+    ? ({ ...origin, ...use } as RecordOriginDto)
+    : origin
 }
 
 /** The output that gave an accepted agent value, which a plan using the value keeps as its source. */
@@ -195,7 +238,19 @@ export function usedValues(
     if (outcome.used === 'accepted') {
       return fills(value) ? [] : [value]
     }
-    return [{ ...value, ...use(outcome) }]
+    if (value.field !== 'mpn') {
+      return [{ ...value, ...fieldsOf(outcome) } as RecordProposedValueDto]
+    }
+    const maker = value.manufacturer && pairFields(outcomes, 'manufacturer')
+    return [
+      {
+        ...value,
+        ...pairFields(outcomes, 'mpn'),
+        ...(maker && ['provisional', 'held', 'shown'].includes(maker.used)
+          ? { manufacturer: { ...value.manufacturer, ...maker } }
+          : {}),
+      } as RecordProposedValueDto,
+    ]
   })
 }
 

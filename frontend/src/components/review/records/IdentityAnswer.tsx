@@ -190,7 +190,9 @@ export function IdentityAnswer({
       ))}
       {!open && (
         <Button disabled={off} onClick={start}>
-          Something else
+          {choicesOf(mpnQuestion).length || choicesOf(makerQuestion).length
+            ? 'Something else'
+            : 'Check and answer'}
         </Button>
       )}
       {open && (

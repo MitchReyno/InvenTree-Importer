@@ -52,14 +52,14 @@ export function outcomeOf(
   const { record, records } = lot
   if (asks === 'mpn' || asks === 'manufacturer') {
     const proposed = proposedIdentity(record, records)
-    const value = asks === 'mpn' ? proposed?.value : proposed?.manufacturer?.value
+    const value = asks === 'mpn' ? proposed : proposed?.manufacturer
     // A manufacturer names its stage only, so its name tells whether it is this one.
     const same =
       asks === 'mpn'
         ? proposed?.proposal_id === examined.proposalId
         : proposed?.manufacturer?.step === 'examine'
-    return same && value !== undefined && field.names?.includes(value)
-      ? { used: proposed?.used, reasons: proposed?.reasons, blocks: true }
+    return same && value && field.names?.includes(value.value)
+      ? { used: value.used, reasons: value.reasons, waits_on: value.waits_on, blocks: true }
       : undefined
   }
   const name = ROW_OF[asks]

@@ -10,11 +10,13 @@ const REASONS: Record<Reason, string> = {
   low: 'its confidence is Low',
   medium: 'its confidence is Medium',
   conflict: 'its sources conflict',
-  no_sources: 'it has no sources and its field is important',
+  no_sources: 'it has no sources, for an important field',
   unsearched: 'Match has not searched InvenTree for it',
   shared_draft: 'other lots use the same new Part',
   edit_refuses: 'it can’t be saved as it is written',
 }
+
+const PAIR = { mpn: 'MPN', manufacturer: 'manufacturer' }
 
 const joined = (words: string[]) =>
   words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]
@@ -24,15 +26,22 @@ const sentence = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
 export type Outcome = {
   used?: ValueUse
   reasons?: readonly Reason[]
+  /** The other of an MPN and its manufacturer, when only that one keeps this from being used. */
+  waits_on?: 'mpn' | 'manufacturer'
   /** Whether the value's field asks, so approval waits until it is confirmed or replaced. */
   blocks: boolean
 }
 
 /** What a value's outcome means for the operator; nothing for one simply used, or none. */
-export function outcomeWords({ used, reasons = [], blocks }: Outcome) {
+export function outcomeWords({ used, reasons = [], waits_on: other, blocks }: Outcome) {
+  const name = other && PAIR[other]
   switch (used) {
     case 'provisional': {
-      const why = reasons.length ? ` because ${joined(reasons.map((item) => REASONS[item]))}` : ''
+      const why = name
+        ? ` because the ${name} it is saved with is`
+        : reasons.length
+          ? ` because ${joined(reasons.map((item) => REASONS[item]))}`
+          : ''
       const next = blocks
         ? 'Confirm or replace it before approving the lot.'
         : 'Not imported unless confirmed.'
@@ -40,7 +49,9 @@ export function outcomeWords({ used, reasons = [], blocks }: Outcome) {
       return `Unconfirmed${why}. ${next}`
     }
     case 'held':
-      return 'Not used until its question is answered.'
+      return name
+        ? `Not used until the ${name}’s question is answered.`
+        : 'Not used until its question is answered.'
     case 'shown':
       return 'Shown for reference; it is never imported.'
     case 'accepted':

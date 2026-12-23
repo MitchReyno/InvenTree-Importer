@@ -238,7 +238,7 @@ describe('starting the Part an agent-made lot proposes', () => {
     })
     await userEvent.click(screen.getByRole('button', { name: /^Answer MPN/ }))
     const answer = screen.getByRole('group', { name: 'Answer: identity' })
-    await userEvent.click(within(answer).getByRole('button', { name: 'Something else' }))
+    await userEvent.click(within(answer).getByRole('button', { name: 'Check and answer' }))
     expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('ABM3')
     expect(within(answer).getByText('Crystals')).toBeVisible()
   })

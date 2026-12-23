@@ -46,7 +46,7 @@ export const ROW_OF: Record<AskingField, string> = {
 /** An agent's value that doesn't fill its record's field, shown there until it is settled. */
 export type WaitingValue = Pick<
   RecordProposedValueDto,
-  'value' | 'step' | 'confidence' | 'sources' | 'used' | 'reasons'
+  'value' | 'step' | 'confidence' | 'sources' | 'used' | 'reasons' | 'waits_on'
 >
 
 export type FieldRow = {
@@ -83,11 +83,8 @@ function identityWaiting(proposed: RecordProposedValueDto | undefined): {
   if (!proposed) {
     return {}
   }
-  const { used, reasons, manufacturer } = proposed
-  return {
-    mpn: proposed,
-    ...(manufacturer ? { manufacturer: { ...manufacturer, used, reasons } } : {}),
-  }
+  const { manufacturer } = proposed
+  return { mpn: proposed, ...(manufacturer ? { manufacturer } : {}) }
 }
 
 /**

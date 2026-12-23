@@ -1108,7 +1108,7 @@ Drawn on the design canvas, artboard "Unsure values" beside the confidence board
 
 - **A Part's provisional values fill their own fields.** The projection reads two specs: the accepted one, which shared records, Confirm all and the plan still use, and a shown one with provisional values too. A company or template only an unconfirmed value uses is therefore not listed as one the batch uses.
 - **MPN and manufacturer rows.** The lot's stock item carries their questions but not their values, which are on its Part. While either is asked, the lot's record gets a row for each, read from the Part's proposed identity.
-- **One form answers both identity questions.** Each has its line under its own row, and either opens the form under the second.
+- **One form answers both identity questions.** Each has its line under its own row, and the form opens under the line chosen.
 - **Two saves in one go.** Answering with a manufacturer InvenTree lacks drafts it, then starts the Part. That second save waited for the page to show the first. Processing reloads on each revision, so in Examine it would have been lost. The first save's reply now gives the batch and revision the second is planned on.
 - **Examine reads the batch's records** for outcomes and questions, so it can't differ from Review. It marks a value only while that very record gave the value the lot uses.
 - **Examine takes one unsaved answer at a time**, since saving one reloads Processing. The others can be opened and read.
@@ -1116,6 +1116,16 @@ Drawn on the design canvas, artboard "Unsure values" beside the confidence board
 - **Question pictures** show for the first time: PR-B served them, but no screen used them. `QuestionFigures` takes its address as a function, so both kinds of question use it.
 - **The approval check replaces part of Left out.** Prepare is disabled while a selected lot has an issue, so a refused preparation is rare. What an operator sees is Changes' "Left out" list, which gave one reason per lot. The check lists every issue there, and also when a preparation is refused. Lots only waiting for review, changed or excluded stay under Left out.
 - **Journeys.** Settings' browser journey saves the new card. An unsure value from question to answer is an App feature test over the fake server: a `/7` batch in the browser fixture would need a whole Examine session inside it. The live check (task 9) covers the real path.
+
+### PR-C: the check on a real batch
+
+A scratch server over a `/7` batch, with one lot Examine is unsure about, was checked in light and dark. Five things differed from the approved board.
+
+- **No italics.** The page turns off made-up italics and loaded no italic font, so unconfirmed values were upright. The two italic fonts are loaded now, which also corrects the older italic texts.
+- **The wrong reason on a manufacturer.** A High manufacturer beside a Low MPN said its own confidence was Low. The two are one edit, so neither is used further than the other. A value that only waits for the other now carries `waits_on` in place of `reasons`, and its popover names it.
+- **The fields sat below the proposed values,** so the questions were off the screen. They now lead the record.
+- **The identity form opened under Manufacturer** when only the MPN was asked. It opens under the line chosen.
+- **"Something else" with nothing to choose from.** With no options the button now reads "Check and answer".
 
 ## Open items
 

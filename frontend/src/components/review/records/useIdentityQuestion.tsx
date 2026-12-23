@@ -43,7 +43,8 @@ export function useIdentityQuestion({
   report,
   onKept,
 }: Props) {
-  const [open, setOpen] = useState(false)
+  // The line that opened the form: the form stays under it until it closes.
+  const [opened, setOpened] = useState<IdentityField>()
   const [unsaved, setUnsaved] = useState(false)
   const panel = useId()
 
@@ -52,7 +53,9 @@ export function useIdentityQuestion({
   // Both while either is asked: the record and the questions are read apart, and one form answers.
   const own =
     askedOn('mpn') || askedOn('manufacturer') ? questions.filter((item) => item.field in NAMES) : []
-  const expanded = open || unsaved
+  const expanded = opened !== undefined || unsaved
+  const under =
+    opened && (askedOn(opened) || unsaved) ? opened : askedOn('mpn') ? 'mpn' : 'manufacturer'
 
   function line(field: IdentityField) {
     const item = askedOn(field)
@@ -64,7 +67,9 @@ export function useIdentityQuestion({
           prompt={own.find((question) => question.field === field)?.prompt}
           open={expanded}
           // An unsaved answer keeps the question open.
-          onToggle={own.length && !unsaved ? () => setOpen(!open) : undefined}
+          onToggle={
+            own.length && !unsaved ? () => setOpened(opened ? undefined : field) : undefined
+          }
           controls={panel}
           compact={compact}
         />
@@ -87,10 +92,10 @@ export function useIdentityQuestion({
           onKept('mpn', value)
           onKept('manufacturer', value)
         }}
-        onAnswered={() => setOpen(false)}
+        onAnswered={() => setOpened(undefined)}
       />
     </div>
   )
 
-  return { line, form }
+  return { line, form, under }
 }

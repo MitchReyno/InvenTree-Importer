@@ -185,7 +185,7 @@ describe('LotFields', () => {
     const line = screen.getByRole('group', { name: 'MPN: Holds Research and Images' })
     await userEvent.click(within(line).getByRole('button', { name: 'Answer MPN' }))
     const answer = screen.getByRole('group', { name: 'Answer: identity' })
-    await userEvent.click(within(answer).getByRole('button', { name: 'Something else' }))
+    await userEvent.click(within(answer).getByRole('button', { name: 'Check and answer' }))
     expect(within(answer).getByRole('textbox', { name: 'MPN' })).toHaveValue('LM337T')
   })
 

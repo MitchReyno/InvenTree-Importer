@@ -226,3 +226,42 @@ test('the same values given in another order are the same review values', () => 
   assert.deepEqual(partAgentValues(values), partAgentValues([...values].reverse()))
   assert.deepEqual(lotAgentUse(values)!.values, lotAgentUse([...values].reverse())!.values)
 })
+
+test('an MPN and its manufacturer are used no further than each other, saying which one waits', () => {
+  const used = (mpn: ValueOutcome['used'], manufacturer: ValueOutcome['used']) => {
+    const outcomes = [
+      outcome('mpn', mpn, { reasons: mpn === 'provisional' ? ['low'] : [] }),
+      outcome('manufacturer', manufacturer, {
+        reasons: manufacturer === 'provisional' ? ['medium'] : [],
+      }),
+    ]
+    const value = {
+      ...proposed('mpn', 'LTST-C191KRKT'),
+      manufacturer: { value: 'Lite-On', step: 'examine' as const },
+    }
+    const [pair] = usedValues(outcomes, [value], () => false)
+
+    const use = (item: typeof pair | typeof pair.manufacturer) => [
+      item?.used,
+      item?.reasons,
+      item?.waits_on,
+    ]
+
+    return { mpn: use(pair), manufacturer: use(pair.manufacturer) }
+  }
+
+  // A sure manufacturer waits for its doubtful MPN, and never borrows the MPN's reasons.
+  assert.deepEqual(used('provisional', 'accepted'), {
+    mpn: ['provisional', ['low'], undefined],
+    manufacturer: ['provisional', undefined, 'mpn'],
+  })
+  assert.deepEqual(used('accepted', 'held'), {
+    mpn: ['held', undefined, 'manufacturer'],
+    manufacturer: ['held', undefined, undefined],
+  })
+  // Two doubtful values each have a reason of their own.
+  assert.deepEqual(used('provisional', 'provisional'), {
+    mpn: ['provisional', ['low'], undefined],
+    manufacturer: ['provisional', ['medium'], undefined],
+  })
+})

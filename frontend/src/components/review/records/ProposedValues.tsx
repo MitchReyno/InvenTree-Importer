@@ -46,13 +46,10 @@ function proposedBy(value: RecordProposedValueDto) {
 }
 
 /** What the value's use means; an MPN alone says what it lacks, since only a pair is imported. */
-function proposedOutcome(
-  { field, used, reasons, manufacturer }: RecordProposedValueDto,
-  blocks: boolean,
-) {
-  return field === 'mpn' && used === 'shown' && !manufacturer
+function proposedOutcome(value: RecordProposedValueDto, blocks: boolean) {
+  return value.field === 'mpn' && value.used === 'shown' && !value.manufacturer
     ? 'Not imported without a manufacturer.'
-    : outcomeWords({ used, reasons, blocks })
+    : outcomeWords({ ...value, blocks })
 }
 
 /** One proposed value with its source and what confirming it does. */

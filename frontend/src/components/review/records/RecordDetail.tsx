@@ -283,7 +283,6 @@ export function RecordDetail({
         disabled={disabled}
         reportFor={reportFor}
       />
-      <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
       <RecordFields
         batch={batch}
         record={record}
@@ -297,6 +296,7 @@ export function RecordDetail({
           reportFor(source.startsWith('ask:') ? source : `${record.key}:${source}`)
         }
       />
+      <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
       {stockLot && (
         <StockDetailsEditor
           batch={batch}

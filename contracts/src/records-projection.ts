@@ -44,6 +44,7 @@ import {
   agentIssues,
   lotAgentUse,
   outcomeFor,
+  pairOrigin,
   usedValues,
   leftOutOfConfirmAll,
 } from './records-outcomes.ts'
@@ -1179,6 +1180,9 @@ export function projectRecords({
         given: RecordOriginDto,
       ) => (added(value) ? agentOrigin(given, outcomeFor(partOutcomes(part.id), value)) : given)
 
+      const pairShown = (given: RecordOriginDto, field: 'mpn' | 'manufacturer') =>
+        added({ field: 'mpn' }) ? pairOrigin(given, partOutcomes(part.id), field) : given
+
       const proposed = proposedFor(part, accepted)
       // Who gave each value is read from the spec that holds them, the agent's too.
       const { confirmed = [] } =
@@ -1230,9 +1234,9 @@ export function projectRecords({
             field(
               'company',
               referenceLabel(spec.manufacturer.company, specPk(spec.manufacturer.company)),
-              usedOrigin({ field: 'mpn' }, origin.manufacturer()),
+              pairShown(origin.manufacturer(), 'manufacturer'),
             ),
-            field('mpn', spec.manufacturer.mpn, usedOrigin({ field: 'mpn' }, origin.mpn())),
+            field('mpn', spec.manufacturer.mpn, pairShown(origin.mpn(), 'mpn')),
           ],
         })
       }

@@ -174,7 +174,7 @@ describe('RecordFields', () => {
     ask([mpn, maker], both)
     await openQuestion(lines, 'MPN')
     const form = within(lines).getByRole('group', { name: 'Answer: identity' })
-    await userEvent.click(within(form).getByRole('button', { name: 'Something else' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Check and answer' }))
     await userEvent.type(within(form).getByRole('textbox', { name: 'MPN' }), '-X')
 
     // Examine is now sure of the MPN, so only the manufacturer is still asked.
@@ -189,6 +189,39 @@ describe('RecordFields', () => {
     await userEvent.click(within(lines).getByRole('button', { name: 'Discard my answer' }))
     expect(report).toHaveBeenLastCalledWith(false)
     expect(within(lines).queryByRole('group', { name: 'Answer: identity' })).toBeNull()
+  })
+
+  it('opens the identity form under the line that was chosen', async () => {
+    const step = {
+      id: 'mpn',
+      prompt: 'Which?',
+      assumption: 'Held until answered.',
+      answer: { kind: 'text' as const },
+    }
+    const mpn = { ...question(step), field: 'mpn' as const, identity: { options: [], mpn: 'AB1' } }
+    const maker = { ...mpn, field: 'manufacturer' as const }
+    const { lines, ask } = show([mpn, maker])
+    ask(
+      [mpn, maker],
+      [
+        { field: 'mpn', line: 'holds_stages' },
+        { field: 'manufacturer', line: 'holds_stages' },
+      ],
+    )
+    for (const [field, other] of [
+      ['MPN', 'Manufacturer'],
+      ['Manufacturer', 'MPN'],
+    ]) {
+      await openQuestion(lines, field)
+      const form = within(lines).getByRole('group', { name: 'Answer: identity' })
+
+      const line = (name: string) =>
+        within(lines).getByRole('button', { name: new RegExp(`^Answer ${name}`) })
+
+      expect(line(field).parentElement).toContainElement(form)
+      expect(line(other).parentElement).not.toContainElement(form)
+      await userEvent.click(line(field))
+    }
   })
 
   it('keeps a typed answer whose question closed, and cannot send it', async () => {

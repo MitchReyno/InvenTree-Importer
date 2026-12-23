@@ -72,15 +72,11 @@ export function RecordFields({
     if (!row.asks) {
       return undefined
     }
-    if (row.asks === 'mpn') {
-      const line = identity.line('mpn')
-      return line && <Under>{line}</Under>
-    }
-    if (row.asks === 'manufacturer') {
+    if (row.asks === 'mpn' || row.asks === 'manufacturer') {
       return (
         <Under>
-          {identity.line('manufacturer')}
-          {identity.form}
+          {identity.line(row.asks)}
+          {identity.under === row.asks && identity.form}
         </Under>
       )
     }
@@ -161,7 +157,7 @@ function Source({
 }: Pick<Props, 'batch' | 'record' | 'ask' | 'reportFor'> & { row: FieldRow }) {
   const blocks = record.type === 'stock_item'
   if (waiting) {
-    const { value, step, confidence, sources, used, reasons } = waiting
+    const { value, step, confidence, sources } = waiting
     return confidence && sources ? (
       <AgentValueChip
         known={knownSources(batch)}
@@ -170,7 +166,7 @@ function Source({
         step={step}
         confidence={confidence}
         sources={sources}
-        why={valueWhy(undefined, { used, reasons, blocks })}
+        why={valueWhy(undefined, { ...waiting, blocks })}
       />
     ) : (
       <Small>From {STEP_LABELS[step] ?? step}</Small>
