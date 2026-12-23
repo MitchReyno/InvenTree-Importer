@@ -9,6 +9,7 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
 
 useSystemClock()
@@ -101,6 +102,22 @@ describe('state', () => {
           OWNED_FOURTH_EFFECTS_CAPABILITY,
         )
       }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test('a retained runner file malformed at a credential is refused without quoting it', async () => {
+    const root = await namespace()
+    try {
+      const state = mockState(root)
+      const text = await withRunner(state)
+      await writeFile(state.runnerConfigPath, '{"credential":Zq7unregistered0123456789}')
+      const error: unknown = await parseDevState(root, text).catch((caught: unknown) => caught)
+      assert.instanceOf(error, Error)
+      assert.strictEqual(error.message, 'invalid_dev_runner')
+      assert.isUndefined(error.cause)
+      assert.notInclude(loggedErrorLine(error), 'Zq7')
     } finally {
       await rm(root, { recursive: true, force: true })
     }

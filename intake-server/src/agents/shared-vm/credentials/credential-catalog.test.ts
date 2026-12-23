@@ -254,6 +254,45 @@ describe('credential-catalog', () => {
     }
   })
 
+  test('a list that repeats the token it was read with is refused, and the next one is served', async (t) => {
+    const store = await tokens(t)
+    const versionId = await store.createSecret({
+      secret: token,
+      checked: 'provider',
+      modelCount: 1,
+    })
+    const escaped = token.replaceAll('a', '\\u0061')
+    const half = Math.ceil(token.length / 2)
+    const named = (...names: string[]) =>
+      page(
+        names.map((name, i) => recordedEntry(`claude-model-${i}`, name, ['low'])),
+        null,
+      )
+    const reflected = [
+      named(token),
+      named(`Claude ${token}`),
+      named(escaped),
+      named('Claude Opus 5.5', token.slice(0, half), token.slice(half)),
+      page([recordedEntry(token, 'Claude Opus 5.5', [])], null),
+    ]
+    const ordinary = named('Claude Opus 5.5')
+    const { fetcher } = scriptedFetch([...reflected, ordinary].map((answer) => json(200, answer)))
+    const reader = claudeCatalogReader(store, fetcher)
+    for (const _answer of reflected) {
+      const error: unknown = await reader
+        .read(AbortSignal.timeout(5000), versionId)
+        .catch((caught: unknown) => caught)
+      assert.instanceOf(error, CatalogReadError)
+      assert.strictEqual(error.code, 'malformed')
+      assert.isUndefined(error.cause)
+    }
+    const read = await reader.read(AbortSignal.timeout(5000), versionId)
+    assert.deepEqual(
+      claudeApiModels(read.raw as unknown[]).map((model) => model.name),
+      ['Opus 5.5'],
+    )
+  })
+
   test('a page or entry of another shape is passed on for the normaliser to refuse', () => {
     for (const page of [null, 'text', [], { data: 'x' }]) {
       assert.deepEqual(trimModelsPage(page), page)

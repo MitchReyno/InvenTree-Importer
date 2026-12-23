@@ -67,7 +67,7 @@ The Settings › Agents dialogs use these routes. The guest serves nothing to a 
   The worker listens on the status listener's connection. It accepts each request ID once until it expires, by a clock that does not move backward, and keeps that set across a listener reconnect.
   It refuses a deadline further ahead than a command's budget allows. It records each dispatch key before the guest call and refuses that key again (`already_dispatched`) while the process runs.
   The API listens for replies on a connection of its own.
-- **A check's model list** (`credentials/check-list.service.ts`, `check-list.repository.ts`, migration `0080`): a Claude check answers the models pages it read when they fit the answer.
+- **A check's model list** (`credentials/check-list.service.ts`, `check-list.repository.ts`, migration `0080`): a Claude check answers the models pages it read when they fit the answer and don't repeat the credential.
   The worker stores the normalised list in `agent_credential_check_list` before its reply, which says only whether it did, so the sealed notification stays under `pg_notify`'s limit.
   The hold reply carries the list. A save that adopts the hold writes it as the version's catalogue row with source `api` and the check time, unless a later list is there, and then requests the read it always does.
   Clean-up removes a list whose hold is deleted, or one no hold names 10 minutes after it was written. Codex and shape-only checks have none.

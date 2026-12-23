@@ -1,6 +1,7 @@
 const { mkdir, readFile, writeFile } = require('node:fs/promises')
 const { resolve } = require('node:path')
 const generateOpenApiTypes = require('@invimport/openapi-generator')
+const { COMPONENT_PREFIX, componentSchemas } = require('./schema-references.cjs')
 // Pinned Node natively erases the runtime schema module's types; no tsx/tool loader.
 const {
   schemas,
@@ -23,11 +24,10 @@ const credentialTimeout = (provider) =>
   CREDENTIAL_COMMAND_BUDGET_MS[provider] + CREDENTIAL_SOCKET_MARGIN_MS + CREDENTIAL_CLIENT_MARGIN_MS
 
 function schemaName(reference) {
-  const prefix = '#/components/schemas/'
-  if (typeof reference !== 'string' || !reference.startsWith(prefix)) {
+  if (typeof reference !== 'string' || !reference.startsWith(COMPONENT_PREFIX)) {
     throw new Error('client_schema_reference_required')
   }
-  const name = reference.slice(prefix.length)
+  const name = reference.slice(COMPONENT_PREFIX.length)
   if (!Object.hasOwn(schemas, name)) {
     throw new Error('unregistered_client_schema')
   }
@@ -152,7 +152,7 @@ async function writeArtifacts(files) {
 async function main() {
   const response = (name) => ({
     description: name,
-    content: { 'application/json': { schema: { $ref: `#/components/schemas/${name}` } } },
+    content: { 'application/json': { schema: { $ref: `${COMPONENT_PREFIX}${name}` } } },
   })
   const get = (output, timeoutMs = MANUAL_TIMEOUT_MS, errorMode = 'typed') => ({
     'x-intake-client': { timeoutMs, errorMode },
@@ -171,7 +171,7 @@ async function main() {
     'x-intake-client': { timeoutMs, errorMode: 'typed' },
     requestBody: {
       required: true,
-      content: { 'application/json': { schema: { $ref: `#/components/schemas/${input}` } } },
+      content: { 'application/json': { schema: { $ref: `${COMPONENT_PREFIX}${input}` } } },
     },
     responses: commandResponses(output, status),
   })
@@ -650,7 +650,7 @@ async function main() {
       '/api/v1/batches/{id}/restructures': { post: post('Restructure', 'RestructureResult') },
       '/api/v1/batches/{id}/instructions': { post: post('InstructionEdit', 'OperatorReview') },
     },
-    components: { schemas },
+    components: { schemas: componentSchemas(schemas) },
   }
   // Path parameters are IDs, except a question figure's position and size, and a raw output
   // turn: any int64, 0 included, as a turn outside `1..turn_count` is not found, not invalid.
