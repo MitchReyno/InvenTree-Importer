@@ -1,14 +1,14 @@
-import { assert, expect, test, describe, vi } from 'vitest'
+import fs, { mkdtemp } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import fs, { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sha256Hex, testCleanup, type TestHooks } from '@invimport/test-kit'
-import { evidenceRequest } from './evidence/evidence-request.ts'
-import { stagePreview, type EvidenceDelivery } from './evidence/stage-evidence.ts'
-import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
+import { assert, describe, test, vi } from 'vitest'
+import { previewImages, previewReply } from '#test/support/preview-replies.ts'
+import type { EvidenceDelivery } from './evidence/stage-evidence.ts'
+import { startMcpProxy } from './mcp-proxy.ts'
 
-describe('shared-vm-preview', () => {
+describe('mcp-proxy', () => {
   const evidenceId = '11111111-1111-4111-8111-111111111111'
 
   test('a duplicate argument cannot hide a reflected guest key from the proxy', async (t) => {
@@ -129,108 +129,6 @@ describe('shared-vm-preview', () => {
     assert.strictEqual(response.status, 403)
   })
 
-  /** A trusted `ask` preview reply with the given images, listed as the tool server lists them. */
-  function previewReply(
-    id: number,
-    images: Buffer[],
-    listed = images.map((bytes) => sha256Hex(bytes)),
-  ) {
-    const preview = listed.map((digest, index) => ({
-      figure: index + 1,
-      width: 4,
-      height: 3,
-      media_type: 'image/jpeg',
-      sha256: digest,
-    }))
-    const structured = { ok: true, pending_inbox: 0, preview }
-    return JSON.stringify({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        content: [
-          { type: 'text', text: JSON.stringify(structured) },
-          ...images.map((bytes) => ({
-            type: 'image',
-            mimeType: 'image/jpeg',
-            data: bytes.toString('base64'),
-          })),
-        ],
-        structuredContent: structured,
-        isError: false,
-      },
-    })
-  }
-
-  const images = (count: number) =>
-    Array.from({ length: count }, (_, n) => Buffer.from(`preview-${n}-${'x'.repeat(n * 7)}`))
-
-  test('only an ask with preview: true is a preview request', () => {
-    const call = (name: string, args: unknown) =>
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: 'p-9',
-        method: 'tools/call',
-        params: { name, arguments: args },
-      })
-    assert.deepEqual(evidenceRequest(call('ask', { preview: true })), {
-      id: 'p-9',
-      kind: 'preview',
-    })
-    assert.strictEqual(evidenceRequest(call('ask', { preview: 'true' })), undefined)
-    assert.strictEqual(evidenceRequest(call('ask', {})), undefined)
-    assert.deepEqual(evidenceRequest(call('fetch_evidence', {})), { id: 'p-9', kind: 'fetch' })
-  })
-
-  test('a staged preview must match the trusted listing, at most five images, with no source', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'bench-preview-test-'))
-    testCleanup(t).after(() => rm(dir, { recursive: true, force: true }))
-    const directory = async () => dir
-
-    const five = images(5)
-    const staged = JSON.parse(
-      await stagePreview(3, previewReply(3, five), directory, 'file'),
-    ).result
-    assert.deepEqual(
-      staged.structuredContent.local_files.map((file: { figure: number; sha256: string }) => [
-        file.figure,
-        file.sha256,
-      ]),
-      five.map((bytes, index) => [index + 1, sha256Hex(bytes)]),
-    )
-    assert.strictEqual(staged.content.length, 2, 'file delivery sends metadata and guidance only')
-    assert.match(staged.content[1].text, /don't load it into a script/)
-    assert.match(
-      staged.content[1].text,
-      /underlying evidence photo, call fetch_evidence with a region, or inspect_region/,
-    )
-
-    const refusals: [string, string][] = [
-      ['six images', previewReply(4, images(6))],
-      [
-        'a swapped digest',
-        previewReply(4, images(2), [sha256Hex(Buffer.from('other')), sha256Hex(images(2)[1]!)]),
-      ],
-      ['a missing listing', previewReply(4, images(2), [sha256Hex(images(2)[0]!)])],
-      ['another call', previewReply(5, images(1))],
-    ]
-    const before = (await readdir(dir)).length
-    for (const [name, body] of refusals) {
-      await expect(stagePreview(4, body, directory, 'inline'), name).rejects.toThrow(
-        /invalid_preview_file/,
-      )
-    }
-    const withSource = JSON.parse(previewReply(4, images(1)))
-    withSource.result.structuredContent.source = { kind: 'media_version', version_id: 'v' }
-    await expect(stagePreview(4, JSON.stringify(withSource), directory, 'inline')).rejects.toThrow(
-      /invalid_preview_file/,
-    )
-    assert.strictEqual(
-      (await readdir(dir)).length,
-      before,
-      'a refusal stages no file before the bad image',
-    )
-  })
-
   test('the guest proxy refuses a preview reply that carries a release receipt', async (t) => {
     // The guest stages under its own temporary root. Keep the host fixture under ours.
     const create = mkdtemp
@@ -252,7 +150,11 @@ describe('shared-vm-preview', () => {
     const proxy = await startMcpProxy(
       async (message) => {
         requests.push(message)
-        return { status: 200, body: previewReply(8, images(1)), releaseId: 'not-for-previews' }
+        return {
+          status: 200,
+          body: previewReply(8, previewImages(1)),
+          releaseId: 'not-for-previews',
+        }
       },
       true,
       'inline',

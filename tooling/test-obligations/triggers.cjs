@@ -7,6 +7,7 @@ const { basename } = require('node:path')
 
 const ts = require('typescript')
 
+const { exportsOnlyRegisters } = require('./classify.cjs')
 const { PACKAGES } = require('./inventory.cjs')
 const { resolveImport, runtimeImports } = require('./imports.cjs')
 
@@ -134,11 +135,18 @@ function triggerReader(root, name, register) {
 }
 
 /**
- * Whether a file owes no unit test for its logic: an intake-server repository, whose logic is its
- * SQL. Only a real database proves that, so its integration test covers it.
+ * Whether an intake-server file with logic owes no unit test, because its integration test is the
+ * one that can prove it. That is a repository, whose logic is its SQL, and a route module that
+ * exports only `register…` functions, which a unit test may not import.
  */
-function owesNoUnitTest(name, file) {
-  return name === 'intake-server' && isRepository(file)
+function owesNoUnitTest(name, file, text) {
+  if (name !== 'intake-server') {
+    return false
+  }
+  if (isRepository(file)) {
+    return true
+  }
+  return isRouteModule(file) && exportsOnlyRegisters(text, file)
 }
 
 module.exports = { OWED, UNMEASURED_TRIGGERS, owesNoUnitTest, triggerReader }

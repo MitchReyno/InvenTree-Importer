@@ -473,6 +473,7 @@ async function stockRow(pool: Pool, pk: string): Promise<StockRow | undefined> {
  * - `drop_response`: the create is stored and its reply lost;
  * - `stock_two_rows`: the create stores two items and lists both, as no `/4` create should;
  * - `scan_unreadable`: a scan answers 503;
+ * - `scan_lost`: a scan's reply is lost;
  * - `key_taken`: before a scan or link of a free key, another item takes the key;
  * - `link_lost`: the link is stored and its reply lost;
  * - `link_deferred`: the link's reply is lost and it commits only when a test commits it;
@@ -813,6 +814,10 @@ async function barcodeScan(
   }
   if (fault === 'scan_unreadable') {
     reply(response, 503, {})
+    return
+  }
+  if (fault === 'scan_lost') {
+    response.destroy()
     return
   }
   const hash = barcodeHash(data)

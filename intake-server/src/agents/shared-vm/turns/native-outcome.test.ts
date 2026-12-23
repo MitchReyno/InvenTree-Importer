@@ -8,7 +8,7 @@ import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 
 useSystemClock()
 
-describe('shared-vm-native-outcome', () => {
+describe('native-outcome', () => {
   test('the policy is published before the provider turn starts', async () => {
     const steps: string[] = []
     const outcome = await nativeTurnOutcome({
