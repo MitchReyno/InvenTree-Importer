@@ -10,6 +10,7 @@ import {
   lockWorkflowDispatch,
   noteDispatchWait,
   selectCancelledQueuedDispatches,
+  selectWorkflowDispatch,
   selectUndeliveredDispatches,
   settleDispatch,
   settleRunningDispatch,
@@ -117,8 +118,7 @@ async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, co
   const command = (await selectCommandById(pool, commandId))[0]
   const payload: unknown = strictJson(command.payloadBytes.toString('utf8'))
   return transaction(pool, async (client) => {
-    const read = await readDispatch(client, config, command.workflowId, payload)
-    return read.row.state === 'queued' && (await settleIfRevoked(client, config, read))
+    return settleIfRevoked(client, await readDispatch(client, config, command.workflowId, payload))
   })
 }
 
@@ -127,7 +127,8 @@ async function settleIfRevokedCommand(pool: Pool, config: ManualRunnerConfig, co
  * dispatch was claimed; only a new explicit original-run recovery selection authorizes further
  * attempts. Before the claim, a failure that can pass leaves the dispatch queued and returns
  * `waiting`, so the workflow tries again later; nothing is launched while it fails. A dispatch a
- * cancellation revoked is settled, never claimed, and a stopping runner claims nothing.
+ * cancellation revoked is settled, never claimed, and an attempt that sees the runner's stop
+ * before its claim claims nothing.
  * `checkWriter` is the designated writer's identity check, replaceable only by controlled tests.
  */
 export async function attemptManualDispatch(
@@ -236,16 +237,61 @@ interface ReadDispatch {
   row: Awaited<ReturnType<typeof lockWorkflowDispatch>>[number]
   authority: RunAuthority
   recoveryIds: string[]
+  /** Queued and revoked by a cancellation, with its settled source already released. */
+  revoked: boolean
 }
 
-/** Locks a workflow's dispatch and checks it against its command and run; a mismatch is refused. */
+/**
+ * Takes the run's dispatch-decision lock, then locks the workflow's dispatch and checks it against
+ * its command and run; a mismatch is refused. A revoked dispatch's source is released between the
+ * two, so the target is never locked while the dispatch row is held. Under the decision lock a
+ * queued dispatch stays queued and its revocation cannot change.
+ */
 async function readDispatch(
   client: PoolClient,
   config: ManualRunnerConfig,
   workflowId: string,
   payload: unknown,
 ): Promise<ReadDispatch> {
-  const result = await lockWorkflowDispatch(client, workflowId)
+  // The payload's run is checked against the dispatch below; a false one is refused there.
+  await lockRunDispatchDecision(client, payloadRunId(payload))
+  const seen = await checkedDispatch(
+    client,
+    config,
+    payload,
+    await selectWorkflowDispatch(client, workflowId),
+  )
+  const revoked =
+    seen.row.state === 'queued' &&
+    (await selectionRevoked(client, seen.row.run_id, seen.recoveryIds))
+  if (revoked) {
+    // No other dispatch of the run can need the source: the run offers no new start or recovery
+    // while its latest dispatch is queued, and checks that under the decision lock.
+    await releaseSettledSource(config, seen.authority)
+  }
+  const read = await checkedDispatch(
+    client,
+    config,
+    payload,
+    await lockWorkflowDispatch(client, workflowId),
+  )
+  return { ...read, revoked }
+}
+
+function payloadRunId(payload: unknown) {
+  const runId = (payload as { runId?: unknown } | null)?.runId
+  if (typeof runId !== 'string') {
+    throw new Error('manual_dispatch_binding_mismatch')
+  }
+  return runId
+}
+
+async function checkedDispatch(
+  client: PoolClient,
+  config: ManualRunnerConfig,
+  payload: unknown,
+  result: Awaited<ReturnType<typeof lockWorkflowDispatch>>,
+): Promise<Omit<ReadDispatch, 'revoked'>> {
   const row = result[0]
   if (!row) {
     throw new Error('manual_dispatch_authority_missing')
@@ -291,22 +337,13 @@ async function readDispatch(
   return { row, authority, recoveryIds }
 }
 
-/**
- * Under the run's dispatch-decision lock, which the caller's transaction keeps until it commits:
- * settles a queued dispatch that a cancellation revoked, launching nothing. Its source is released
- * only where the run's journal is safely settled.
- */
-async function settleIfRevoked(client: PoolClient, config: ManualRunnerConfig, read: ReadDispatch) {
-  const { row, authority, recoveryIds } = read
-  await lockRunDispatchDecision(client, row.run_id)
-  if (!(await selectionRevoked(client, row.run_id, recoveryIds))) {
+/** Settles a queued dispatch that a cancellation revoked, launching nothing. */
+async function settleIfRevoked(client: PoolClient, read: ReadDispatch) {
+  if (!read.revoked) {
     return false
   }
-  // No other dispatch of the run can need the source: the run offers no new start or recovery
-  // while its latest dispatch is queued, and checks that under this same lock.
-  await releaseSettledSource(config, authority)
-  await settleDispatch(client, row, 'finished', DISPATCH_CANCELLED)
-  await publishManualRun(client, row.run_id)
+  await settleDispatch(client, read.row, 'finished', DISPATCH_CANCELLED)
+  await publishManualRun(client, read.row.run_id)
   return true
 }
 
@@ -337,7 +374,7 @@ async function retainDispatch(
   }
   const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
   const retained = { kind: 'retained' as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
-  if (row.state === 'queued' && (await settleIfRevoked(client, config, read))) {
+  if (await settleIfRevoked(client, read)) {
     return { ...retained, launch: false }
   }
   if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {

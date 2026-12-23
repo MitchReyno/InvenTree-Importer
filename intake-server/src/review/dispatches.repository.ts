@@ -178,12 +178,35 @@ export function selectCancelledQueuedDispatches(
 
 /**
  * Serialises a run's dispatch decisions (claim, revoke) with its cancellations and recovery
- * selections, which take the same lock before the run's. The runner cannot lock the run row.
+ * selections. Every holder takes it first, before the target's lock and the dispatch row's; the
+ * runner cannot lock the run row.
  */
 export function lockRunDispatchDecision(client: PoolClient, runId: string) {
   return client.query(
     "SELECT pg_advisory_xact_lock(hashtextextended('manual-dispatch:' || $1, 0))",
     [runId],
+  )
+}
+
+/** Joined: reads the dispatch of a workflow's command with the command, without locking it. */
+export function selectWorkflowDispatch(client: PoolClient, workflowId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        ...dispatchColumns,
+        payload_bytes: commands.payloadBytes,
+        payload_digest: commands.payloadDigest,
+        command_actor: commands.actorId,
+        target_id: commands.targetId,
+        target_context_id: commands.targetContextId,
+        kind: commands.kind,
+        handler_version: commands.handlerVersion,
+        queue_name: commands.queueName,
+        workflow_id: commands.workflowId,
+      })
+      .from(manualDispatches)
+      .innerJoin(commands, eq(commands.id, manualDispatches.commandId))
+      .where(eq(commands.workflowId, workflowId)),
   )
 }
 

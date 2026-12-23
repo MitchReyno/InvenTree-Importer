@@ -84,14 +84,17 @@ function recoveryNote(run: ManualRunDto) {
 
 type WaitReason = NonNullable<ManualRunDto['dispatch_waiting']>
 
-const WAITING: Record<WaitReason, (writesTo?: ApprovalTarget) => string> = {
-  writer_identity_changed: (writesTo) => {
+/** What a queued dispatch starts: the round, or a check chosen on a round that needs checking. */
+type Starts = 'round' | 'check'
+
+const WAITING: Record<WaitReason, (starts: Starts, writesTo?: ApprovalTarget) => string> = {
+  writer_identity_changed: (starts, writesTo) => {
     const writer = writesTo?.writer ?? 'the designated writer'
-    return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The round starts once the runner is restarted with ${writer}’s token.`
+    return `The runner’s InvenTree token didn’t identify as ${writer}, so nothing is sent. The ${starts} starts once the runner is restarted with ${writer}’s token.`
   },
-  writer_identity_unreadable: (writesTo) => {
+  writer_identity_unreadable: (starts, writesTo) => {
     const destination = approvalDestination(writesTo)
-    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the round once the check passes; a new token takes effect when the runner restarts.`
+    return `The runner couldn’t confirm with ${destination} whose token it holds, so nothing is sent. Possible causes: ${destination} isn’t answering, it refused the token, or its reply couldn’t be read. The runner keeps checking and starts the ${starts} once the check passes; a new token takes effect when the runner restarts.`
   },
 }
 
@@ -104,22 +107,40 @@ const STATES: Record<ManualRunDto['state'], string> = {
   recovery_required: 'Needs checking',
 }
 
+const dispatchActive = (run: ManualRunDto) =>
+  run.dispatch_state === 'queued' || run.dispatch_state === 'running'
+
+/**
+ * A check chosen on a round that needs checking, queued or under way: the round's journal still
+ * needs checking while the runner holds the check's dispatch.
+ */
+export const activeCheck = (run: ManualRunDto) =>
+  run.state === 'recovery_required' && dispatchActive(run)
+
 /** The round's status line: a queued round says what it waits for, a revoked one that it stops. */
 export function roundStatus(run: ManualRunDto) {
+  if (activeCheck(run) && run.dispatch_state === 'running') {
+    return 'Checking results in InvenTree'
+  }
   if (run.dispatch_state !== 'queued') {
     return STATES[run.state]
   }
   if (run.state === 'stopping') {
     return 'Cancelling; nothing more is sent'
   }
+  const queued = activeCheck(run) ? 'Check queued' : 'Queued'
   if (run.dispatch_waiting) {
-    return 'Queued, waiting for the writer check'
+    return `${queued}, waiting for the writer check`
   }
-  return run.state === 'queued' ? 'Queued for the supervised runner' : STATES[run.state]
+  if (run.state === 'queued' || activeCheck(run)) {
+    return `${queued} for the supervised runner`
+  }
+  return STATES[run.state]
 }
 
 export const activeRun = (run: ManualRunDto) =>
-  ['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested'
+  activeCheck(run) ||
+  (['queued', 'running', 'stopping'].includes(run.state) && run.dispatch_state !== 'not_requested')
 
 const PART_VALUES = new Set(['create_part', 'parameter', 'manufacturer', 'supplier'])
 
@@ -239,7 +260,11 @@ function partStatus(
 
 /** One approval round: what it added, what is being checked, and its own recovery actions. */
 export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props) {
-  const cancellable = ['queued', 'running', 'stopping'].includes(run.state)
+  const cancellable = ['queued', 'running', 'stopping'].includes(run.state) || activeCheck(run)
+  // A cancelled check stops before its journal is settled; what it left unknown still applies.
+  const warned =
+    run.state === 'recovery_required' ||
+    (run.state === 'stopping' && run.dispatch_state === 'queued' && checking(run) > 0)
   const unstarted = run.state === 'queued' && run.dispatch_state === 'not_requested'
 
   /** Where a refused value is set: its Part record or lot in Review, or a draft in Capture. */
@@ -272,7 +297,7 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
       <Heading>
         Round {run.round_number} · {roundStatus(run)}
       </Heading>
-      {run.state === 'recovery_required' && <Banner tone="warn">{recoveryNote(run)}</Banner>}
+      {warned && <Banner tone="warn">{recoveryNote(run)}</Banner>}
       {unstarted && (
         <>
           <Paragraph>Approved. Nothing has been sent to InvenTree yet.</Paragraph>
@@ -281,13 +306,15 @@ export function RoundOutcome({ run, busy, command, targetUrl, writesTo }: Props)
           </Button>
         </>
       )}
-      {run.dispatch_state === 'queued' && run.state === 'queued' && (
+      {run.dispatch_state === 'queued' && (run.state === 'queued' || activeCheck(run)) && (
         <Paragraph role="status">
           Waiting for the supervised runner. Closing this page does not cancel the request.
         </Paragraph>
       )}
       {run.dispatch_waiting && (
-        <Banner tone="warn">{WAITING[run.dispatch_waiting](writesTo)}</Banner>
+        <Banner tone="warn">
+          {WAITING[run.dispatch_waiting](activeCheck(run) ? 'check' : 'round', writesTo)}
+        </Banner>
       )}
       {run.part_outputs?.map((output) => (
         <Row key={output.operation_key}>

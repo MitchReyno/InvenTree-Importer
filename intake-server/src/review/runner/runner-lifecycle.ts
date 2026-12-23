@@ -1,7 +1,8 @@
 /**
- * A runner's stop and the attempts still in flight when it stops. Once stopping, an attempt claims
- * nothing; an attempt that already claimed runs on, and the runner exits only after it ends, so an
- * apply child it launched is reaped and its host claim released first.
+ * A runner's stop and the attempts still in flight when it stops. An attempt checks the stop in
+ * its claim's transaction just before it writes the claim: a stop seen there means nothing is
+ * claimed, but a claim already under way may still commit. Either way the runner exits only after
+ * every attempt ends, so an apply child it launched is reaped and its host claim released first.
  */
 export interface RunnerLifecycle {
   stopping(): boolean

@@ -1,3 +1,4 @@
+import type { Pool } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { manualFixture } from '#test/support/manual.ts'
@@ -15,10 +16,25 @@ import {
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
 import { attemptManualDispatch, settleRevokedDispatches } from './runner.service.ts'
-import { lockRunDispatchDecision } from '#/review/dispatches.repository.ts'
+import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
+import { lockTarget } from '#/execution/cutover-policy.service.ts'
 import { settlesWithin } from '@invimport/test-kit/owned'
 
 useSystemClock()
+
+/** Waits until `count` backends wait on a lock, so the order they queue in is known. */
+async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
+  for (let tries = 0; tries < 200; tries++) {
+    const waiting = await fixture.db.pool.query(
+      `SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`,
+    )
+    if ((waiting.rowCount ?? 0) >= count) {
+      return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error(`fewer than ${count} lock waits`)
+}
 
 // The runner's attempts that launch nothing: waits, a cancel while waiting, inspection of a claimed
 // dispatch and refusals. `runner.service.functional.test.ts` has the attempts that apply.
@@ -305,6 +321,102 @@ describe('runner.service', () => {
         await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
         1,
       )
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a repeated cancel and the runner settling its revoked dispatch both finish, whichever reaches the target first', async () => {
+    for (const first of ['cancel', 'settle'] as const) {
+      const fixture = await manualFixture()
+      try {
+        const dispatch = await startedDispatch(fixture)
+        await requestCancel(fixture, dispatch.runId)
+        const revision = (await readRun(fixture, dispatch.runId)).revision
+        const cancel = () =>
+          fixture.http(`/runs/${dispatch.runId}/cancel`, { expected_run_revision: revision })
+        const settle = () => settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig)
+        // Holding the target makes both wait for it in a known order once they have taken what
+        // comes before it.
+        const holder = await fixture.db.pool.connect()
+        let cancelling: ReturnType<typeof cancel> | undefined
+        let settling: ReturnType<typeof settle> | undefined
+        try {
+          await holder.query('BEGIN')
+          await holder.query('SELECT 1 FROM target WHERE id=$1 FOR UPDATE', [
+            fixture.config.targetId,
+          ])
+          if (first === 'cancel') {
+            cancelling = cancel()
+            await untilLockWaits(fixture, 1)
+            settling = settle()
+          } else {
+            settling = settle()
+            await untilLockWaits(fixture, 1)
+            cancelling = cancel()
+          }
+          await untilLockWaits(fixture, 2)
+          // The one that came second waits for the dispatch-decision lock, which both take first.
+          const advisory = await fixture.db.pool.query(
+            `SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted`,
+          )
+          assert.strictEqual(advisory.rowCount, 1, first)
+          await holder.query('COMMIT')
+        } finally {
+          // Ends the hold even when an assertion fails first; after the commit it does nothing.
+          await holder.query('ROLLBACK')
+          holder.release()
+        }
+        // Well inside the 5 s statement timeout that would otherwise end a lock cycle.
+        assert.strictEqual(
+          await settlesWithin(Promise.all([cancelling, settling]), 3000),
+          true,
+          first,
+        )
+        assert.strictEqual(await settling, 1, first)
+        // A cancel that waited behind the settlement finds the run's revision moved on.
+        assert.strictEqual((await cancelling).status, first === 'cancel' ? 200 : 412, first)
+        assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+          state: 'finished',
+          safe_code: 'dispatch_cancelled',
+        })
+        assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+      } finally {
+        await fixture.dispose()
+      }
+    }
+  })
+
+  test('the runner settling a revoked dispatch and a switch taking the target, then the dispatch rows, both finish', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      await requestCancel(fixture, dispatch.runId)
+      const targetId = fixture.config.targetId
+      const holder = await fixture.db.pool.connect()
+      const switcher = await fixture.db.pool.connect()
+      try {
+        await holder.query('BEGIN')
+        await holder.query('SELECT 1 FROM target WHERE id=$1 FOR UPDATE', [targetId])
+        // The switch's own order (`switchEffectsDeployment`, `activeManualDispatches`).
+        const switching = (async () => {
+          await switcher.query('BEGIN')
+          await lockTarget(switcher, targetId)
+          await shareTargetDispatches(switcher, targetId)
+          await switcher.query('COMMIT')
+        })()
+        await untilLockWaits(fixture, 1)
+        const settling = settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig)
+        await untilLockWaits(fixture, 2)
+        await holder.query('COMMIT')
+        assert.strictEqual(await settlesWithin(Promise.all([switching, settling]), 3000), true)
+        assert.strictEqual(await settling, 1)
+      } finally {
+        await holder.query('ROLLBACK')
+        holder.release()
+        switcher.release()
+      }
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
     } finally {
       await fixture.dispose()
     }

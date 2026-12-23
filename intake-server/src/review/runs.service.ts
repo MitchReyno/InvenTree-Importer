@@ -11,7 +11,7 @@ import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
 import { selectLatestDispatchState } from './dispatches.repository.ts'
-import { isWriterWait } from './runner/dispatch-wait.ts'
+import { dispatchWaiting, reportedRunState } from './run-state.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
@@ -403,11 +403,6 @@ export async function runIdentity(client: PoolClient, config: ManualConfig, runI
   return { row, preparation }
 }
 
-/** The runner's reason for not starting a dispatch yet; a settled dispatch has none. */
-function queuedWaitReason(state: string, safeCode: string | null) {
-  return state === 'queued' && isWriterWait(safeCode) ? safeCode : null
-}
-
 /** A queued dispatch a newer cancellation revoked: the runner settles it and sends nothing. */
 async function revokedDispatch(
   client: PoolClient,
@@ -433,21 +428,13 @@ export async function manualRunSnapshot(
   const journal = await snapshot(client, runId)
   const dispatchResult = await selectLatestDispatchState(client, runId)
   const dispatchState = dispatchResult[0]?.state ?? 'not_requested'
-  // A revoked dispatch is stopping, not waiting: it will never start.
-  const revoked = await revokedDispatch(client, runId, dispatchResult[0])
-  const dispatchWaiting = revoked
-    ? null
-    : queuedWaitReason(dispatchState, dispatchResult[0]?.safeCode ?? null)
-  let state: ManualRunDto['state'] = journal.state
-  if (journal.state !== 'recovery_required' && journal.state !== 'settled_complete') {
-    if (dispatchState === 'running') {
-      state = journal.cancellationRequested ? 'stopping' : 'running'
-    } else if (dispatchState === 'queued') {
-      state = revoked ? 'stopping' : 'queued'
-    } else if (dispatchState === 'interrupted') {
-      state = 'recovery_required'
-    }
+  const dispatch = {
+    state: dispatchState,
+    safeCode: dispatchResult[0]?.safeCode ?? null,
+    revoked: await revokedDispatch(client, runId, dispatchResult[0]),
   }
+  const waiting = dispatchWaiting(dispatch)
+  const state = reportedRunState(journal, dispatch)
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
@@ -591,7 +578,7 @@ export async function manualRunSnapshot(
     attributed_stock_ids: journal.attributedStockIds,
     cancellation_requested: journal.cancellationRequested,
     dispatch_state: dispatchState,
-    ...(dispatchWaiting ? { dispatch_waiting: dispatchWaiting } : {}),
+    ...(waiting ? { dispatch_waiting: waiting } : {}),
     operations,
     ...(isEffectsPlan(preparation.plan)
       ? { part_attachments: preparation.preview.part_attachments }

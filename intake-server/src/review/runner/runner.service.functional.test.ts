@@ -241,7 +241,11 @@ describe('runner.service', () => {
       const event = fc.oneof(
         attempt,
         fc.record({ kind: fc.constant('cancel' as const), run: fc.constantFrom(0, 1) }),
-        fc.record({ kind: fc.constant('sweep' as const) }),
+        // A sweep, alone or with a cancel of one run sent while it settles.
+        fc.record({
+          kind: fc.constant('sweep' as const),
+          racing: fc.constantFrom<number | null>(null, 0, 1),
+        }),
         fc.record({ kind: fc.constant('stop' as const) }),
         fc.record({ kind: fc.constant('restart' as const) }),
       )
@@ -267,10 +271,7 @@ describe('runner.service', () => {
                 if (next.kind === 'cancel') {
                   await cancelSequenceRun(fixture, runs[next.run])
                 } else if (next.kind === 'sweep') {
-                  await settleRevokedDispatches(runner.db.pool, fixture.runnerConfig)
-                  for (const run of runs) {
-                    run.decided ||= run.cancelled
-                  }
+                  await sequenceSweep(fixture, runner, runs, next.racing)
                 } else if (next.kind === 'stop') {
                   runner.lifecycle.stop()
                   await runner.lifecycle.settled()
@@ -363,6 +364,32 @@ async function sendCancel(fixture: Fixture, runId: string) {
       return
     }
     assert.ok(sent.status === 412 && tries < 10, JSON.stringify(sent.value))
+  }
+}
+
+/**
+ * A sweep settles every run cancelled before it. A cancel sent while it runs lands before or after
+ * the sweep reads that run; its dispatch says which.
+ */
+async function sequenceSweep(
+  fixture: Fixture,
+  runner: SequenceRunner,
+  runs: SequenceRun[],
+  racingIndex: number | null,
+) {
+  const racing = racingIndex === null ? null : runs[racingIndex]
+  const newlyCancelled = racing !== null && !racing.decided && !racing.cancelled
+  await Promise.all([
+    settleRevokedDispatches(runner.db.pool, fixture.runnerConfig),
+    racing && sendCancel(fixture, racing.dispatch.runId),
+  ])
+  for (const run of runs) {
+    if (run === racing && newlyCancelled) {
+      run.cancelled = true
+      run.decided = (await dispatchRows(fixture, run.dispatch.runId)).at(-1)!.state !== 'queued'
+    } else {
+      run.decided ||= run.cancelled
+    }
   }
 }
 

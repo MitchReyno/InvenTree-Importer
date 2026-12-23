@@ -55,10 +55,10 @@ export async function runCommand(
       payload,
       async () => {
         const identity = await runIdentity(client, config, runId)
-        await lockedCapture(client, config, identity.row.batch_id)
-        // Before the run's lock, as the runner takes it: a cancellation or a new recovery lands
-        // wholly before or after the runner decides a dispatch of this run.
+        // First, as the runner takes it: a cancellation or a new recovery lands wholly before or
+        // after the runner decides a dispatch of this run, which may lock the target meanwhile.
         await lockRunDispatchDecision(client, runId)
+        await lockedCapture(client, config, identity.row.batch_id)
         const authority = await lockRun(client, runId)
         const current = await manualRunSnapshot(client, config, runId)
         if (current.revision !== input.expected_run_revision) {

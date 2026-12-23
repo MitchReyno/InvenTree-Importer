@@ -286,6 +286,13 @@ The writer token SHALL reach only the apply runner, through its private configur
 - **THEN** the round shows it is stopping, not waiting for the writer, and the runner settles it with nothing sent and its source released, even while another run's dispatch is waiting
 - **AND** a later passing check does not start it.
 
+#### Scenario: Check cancelled while waiting for the writer
+
+- **GIVEN** a run that needs checking, whose chosen check is queued and waiting because the writer check fails
+- **WHEN** the operator cancels it, which the round offers while the check is queued or running
+- **THEN** the round shows it is stopping and still warns that its results are unknown, and the runner settles the check with nothing sent
+- **AND** the run then needs checking again and offers the check again, which runs once chosen.
+
 #### Scenario: Token never exposed
 
 - **GIVEN** a designated deployment

@@ -6,8 +6,8 @@ export type WriterWait = 'writer_identity_changed' | 'writer_identity_unreadable
 /**
  * Why a dispatch is left unclaimed for now. Each can pass by itself or be put right by the
  * operator, so the dispatch stays deliverable and is tried again. A lost database can't be
- * recorded in that database, so only a writer wait is. A stopping runner claims nothing; the
- * runner that starts next tries again.
+ * recorded in that database, so only a writer wait is. An attempt that sees the runner's stop
+ * before its claim claims nothing; the runner that starts next tries again.
  */
 export type DispatchWait = WriterWait | 'database_unavailable' | 'runner_stopping'
 

@@ -21,6 +21,7 @@ import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
 import {
+  activeCheck,
   activeRun,
   checking,
   needsAttention,
@@ -54,6 +55,9 @@ function roundsActivity(runs: ManualRunDto[]) {
   const active = runs.filter(activeRun)
   if (active.some((run) => run.state === 'running')) {
     return 'Adding now'
+  }
+  if (active.some((run) => activeCheck(run) && run.dispatch_state === 'running')) {
+    return 'Checking now'
   }
   if (active.some((run) => run.state === 'stopping')) {
     return 'Stopping'
