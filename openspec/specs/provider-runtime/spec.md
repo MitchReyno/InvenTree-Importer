@@ -78,7 +78,7 @@ Later settings changes SHALL neither rewrite nor invalidate a sealed attempt.
 - a provider that is on, or a step choice, has a model that doesn't match the model ID pattern;
 - a step names a provider that is off.
 
-Saved settings with no provider on are valid, and queuing then behaves as with no saved default, in each of the two cases above.
+Saved settings with no provider on remain valid to load, and queuing then behaves as with no saved default, in each of the two cases above. A page save (`page_save: 1`) SHALL also be refused when no provider is on, so a new write can't store that state.
 
 #### Scenario: No default saved
 
@@ -118,7 +118,13 @@ Saved settings with no provider on are valid, and queuing then behaves as with n
 
 ### Requirement: Provider authentication route without fallback
 
-A native attempt SHALL use only its sealed authentication route, with no fallback to another route, provider or model. For the shared VM profile only, a sealed Claude subscription turn MAY use a configured operator setup-token as its exclusive credential and a Codex subscription turn MAY use the guest’s managed ChatGPT login. Without the credential required by the sealed route, the attempt SHALL settle `waiting_for_login` without starting a turn.
+A native attempt SHALL use only its sealed authentication route, with no fallback to another route, provider or model. For the shared VM profile only:
+
+- a sealed Claude subscription turn MAY use a configured operator setup-token as its exclusive credential;
+- a Codex subscription turn MAY use the guest's managed ChatGPT login;
+- an API-key turn SHALL use the key version in use in the guest, named in its turn command at dispatch, never a host worker environment variable.
+
+Without the credential required by the sealed route, the attempt SHALL settle `waiting_for_login` without starting a turn.
 
 #### Scenario: Route-specific invocation
 
@@ -134,14 +140,25 @@ A native attempt SHALL use only its sealed authentication route, with no fallbac
 
 #### Scenario: API key missing
 
-- **GIVEN** an attempt sealed for Codex API key and no `OPENAI_API_KEY` in the worker environment
+- **GIVEN** an attempt sealed for Codex API key, with no `OPENAI_API_KEY` in the worker environment on a host profile, or no OpenAI key in use in the guest on the shared VM profile
 - **WHEN** the worker runs it
 - **THEN** no child is started and the attempt settles `waiting_for_login`.
+
+#### Scenario: Shared VM ignores the worker's key
+
+- **GIVEN** the shared VM profile, an attempt sealed for Claude API key, an `ANTHROPIC_API_KEY` in the worker environment and no key in use in the guest
+- **WHEN** the worker runs it
+- **THEN** the worker's key is not sent to the guest, no turn starts and the attempt settles `waiting_for_login`.
 
 #### Scenario: Personal runner receives a revoked setup-token
 
 - **WHEN** Claude rejects the configured subscription credential
 - **THEN** the runner reports authentication required and never retries using an API key or cached account.
+
+#### Scenario: Refused API key
+
+- **WHEN** the provider rejects the API key in use during a turn
+- **THEN** the attempt reports authentication required and never retries with a subscription or the other provider.
 
 ### Requirement: Provider child environment allowlist
 
@@ -162,7 +179,7 @@ For existing host profiles a provider child SHALL receive only `PATH`, `HOME`, `
 #### Scenario: Shared VM token isolation
 
 - **WHEN** a shared VM provider process starts
-- **THEN** the runner explicitly injects the configured setup token only for the selected Claude subscription route and strips unrelated credentials and endpoints.
+- **THEN** the runner injects the configured setup token only for the selected Claude subscription route and the API key version in use only for that provider's API-key route, and strips unrelated credentials and endpoints. On a tool profile the provider runs in the tool worker. Its paired supervisor and egress sidecar receive no key.
 
 ### Requirement: Provider bounded supervision and reap
 

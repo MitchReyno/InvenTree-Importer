@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { once } from 'node:events'
@@ -14,6 +15,9 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.servi
 useSystemClock()
 
 describe('shared-vm-tool-client', () => {
+  const evidenceId = '11111111-1111-4111-8111-111111111111'
+  const versionId = '22222222-2222-4222-8222-222222222222'
+
   /**
    * Relays one turn from a fake tool worker that sends `requests`, answering each with `answer`.
    * Returns what reached the coordinator and what the worker read back, read as the tool worker
@@ -100,14 +104,22 @@ describe('shared-vm-tool-client', () => {
     const image = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
     const result = {
       ok: true,
-      id: 'v1',
+      id: versionId,
       pages: [{ page: 1, width: 8160, height: 6144 }],
       pending_inbox: 0,
       source: {
         kind: 'media_version',
-        evidence_id: 'e1',
-        version_id: 'v1',
+        evidence_id: evidenceId,
+        version_id: versionId,
         sha256: 'a'.repeat(64),
+      },
+      delivered: {
+        page: 1,
+        width: 8160,
+        height: 6144,
+        scale: 1,
+        media_type: 'image/jpeg',
+        sha256: createHash('sha256').update(image).digest('hex'),
       },
     }
     const body = JSON.stringify({
@@ -127,9 +139,14 @@ describe('shared-vm-tool-client', () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
+      params: { name: 'fetch_evidence', arguments: { evidence_id: evidenceId } },
     })
-    const { received } = await relay([{ mcp: fetch }], () => ({ status: 200, body }))
+    const { received } = await relay([{ mcp: fetch }], () => ({
+      status: 200,
+      body,
+      evidenceFormat: 'current',
+      releaseId: 'r1',
+    }))
     assert.strictEqual(received[0]?.body, body)
   })
 })

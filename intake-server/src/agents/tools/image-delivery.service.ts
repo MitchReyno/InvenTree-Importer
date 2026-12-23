@@ -1,3 +1,4 @@
+import { deliveredScale } from './delivered-scale.ts'
 import {
   evidenceDescription,
   evidenceVersionSource,
@@ -52,7 +53,6 @@ export function evidenceImageMode(value: string | undefined) {
 
 /** JPEG qualities tried in turn until an image fits `AGENT_IMAGE_MAX_BYTES`. */
 const JPEG_QUALITIES = [90, 80, 70, 60]
-const SCALE_DECIMALS = 10_000
 
 export interface DeliveredImage {
   bytes: Buffer
@@ -86,8 +86,7 @@ export async function boundedImage(
 
   const scale =
     sourceLongEdge > longEdge
-      ? Math.round((Math.max(info.width, info.height) / sourceLongEdge) * SCALE_DECIMALS) /
-        SCALE_DECIMALS
+      ? deliveredScale(Math.max(info.width, info.height), sourceLongEdge)
       : 1
 
   const delivered = (bytes: Buffer, mediaType: DeliveredImage['mediaType']) => ({

@@ -59,7 +59,7 @@ Each provider's display status read SHALL reach that provider's credential proce
 
 - **GIVEN** a paired VM that has run no turns, with a Codex sign-in pending
 - **WHEN** the server reads provider status
-- **THEN** it reports Codex as signing in, and Claude's token as stored or not
+- **THEN** it reports whether Codex has a committed account, without the pending sign-in, and Claude's token as stored or not
 
 #### Scenario: Older image after an upgrade
 

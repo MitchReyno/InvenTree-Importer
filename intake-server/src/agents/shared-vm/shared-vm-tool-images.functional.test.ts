@@ -21,6 +21,9 @@ import type { SessionDriverContext } from '#/agents/session/session-runner.servi
 useSystemClock()
 
 describe('shared-vm-tool-images', () => {
+  const evidenceId = '11111111-1111-4111-8111-111111111111'
+  const versionId = '22222222-2222-4222-8222-222222222222'
+
   interface ToolImage {
     bytes: Buffer
     mediaType: string
@@ -283,11 +286,16 @@ describe('shared-vm-tool-images', () => {
     const digest = sha256Hex(image)
     const structured = {
       ok: true,
-      id: 'v1',
+      id: versionId,
       pages: [{ page: 1, width: 8160, height: 6144 }],
       pending_inbox: 0,
       view_seq: viewSeq,
-      source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
+      source: {
+        kind: 'media_version',
+        evidence_id: evidenceId,
+        version_id: versionId,
+        sha256: digest,
+      },
       delivered: {
         page: 1,
         width: 8160,
@@ -409,7 +417,7 @@ describe('shared-vm-tool-images', () => {
     assert.strictEqual(montageReply.releaseId, undefined)
     assert.strictEqual(montageReply.evidenceFormat, undefined)
     // A fetched image in the same turn still gets its release envelope.
-    await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: 'e1' }) })
+    await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: evidenceId }) })
     const fetchedReply = await frames.read(guestEvidenceReplyLimit)
     assert.strictEqual(typeof fetchedReply.releaseId, 'string')
     assert.deepEqual(released, [], 'no view is released before the guest acknowledges')
@@ -429,7 +437,7 @@ describe('shared-vm-tool-images', () => {
     assert.ok(Buffer.byteLength(fetchBody) > evidenceReplyLimit)
     const { frames, running } = await bridgeTurn(t, { fetchBody }, { evidenceImage: 'original' })
 
-    await frames.send({ mcp: toolCall(13, 'fetch_evidence', { evidence_id: 'e1' }) })
+    await frames.send({ mcp: toolCall(13, 'fetch_evidence', { evidence_id: evidenceId }) })
     const reply = await frames.read(guestEvidenceReplyLimit)
     assert.strictEqual(reply.status, 200)
     assert.strictEqual(reply.body, fetchBody)
@@ -458,7 +466,7 @@ describe('shared-vm-tool-images', () => {
         })(value) === true,
     )
 
-    await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })
+    await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: evidenceId }) })
     await expect(frames.read(guestEvidenceReplyLimit)).rejects.toThrow(/runner_disconnected/)
     await refused
   })

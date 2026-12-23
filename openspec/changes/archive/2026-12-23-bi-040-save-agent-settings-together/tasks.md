@@ -526,8 +526,8 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
   - each credential route checks, holds, saves and runs a turn;
   - a refused key is refused;
   - a running Codex turn survives a sign-in swap;
-  - an expired hold is refused;
-  - a replaced credential's version is deleted after the clean-up delay, and not while a turn still uses it.
+  - an expired hold is refused (covered by automated tests only; see `notes.md`);
+  - a replaced credential's version is deleted after the clean-up delay, and not while a turn still uses it (moved to #1200).
 
 - Scope and approach:
   - Rebuild the guest image and refresh the VM with `vm:setup`, keeping the VM's sign-ins and services.
@@ -550,7 +550,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 11.3 Swap the Codex sign-in during a running turn and confirm the turn finishes on its sign-in.
 
-- [ ] 11.4 Replace a token while a turn uses the old one, and confirm clean-up refuses to delete it until the turn ends, then deletes it. Deferred at Mitch's request on 2026-12-23 to #1200.
+Task 11.4, replacing a Claude token while a turn uses the old one, left this change at Mitch's request on 2026-12-23. #1200 owns it.
 
 - [x] 11.5 Attach the record to PR-E, and note any departure in `notes.md`.
 
@@ -799,7 +799,7 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - [x] 20.5 Update `intake-server/src/agents/credentials.md` (the two `ARCHITECTURE.md` files needed no change; see the departure in `notes.md`), run the checks above, record the demo and results in the PR description, and remove the #1013 markers if any; the PR says `Fixes #1013`.
 
-- [ ] 20.6 With Mitch's approval, run `pnpm vm:setup`, check a Claude key and a Claude token, confirm each card shows its list before Save and after it, check a Codex key and confirm its card says the list is read after the save, and record the result in `notes.md`. A Claude key's list before Save is confirmed; the rest is deferred at Mitch's request on 2026-12-23 to #1200.
+Task 20.6, the VM check of the model list before and after Save, was done for a Claude API key before Save. The rest left this change at Mitch's request on 2026-12-23. #1200 owns it.
 
 ## 12. Sync specs and archive
 
@@ -811,13 +811,13 @@ Tasks 3, 4 and 14 can run in parallel once task 2 is merged. Task 6 and task 7 c
 
 - Verification: `pnpm openspec:overlap --change bi-040-save-agent-settings-together`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`. After this pull request has merged into `main`, the change's worktrees and local branches are removed, and only then is the change fully archived.
 
-- [ ] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [x] 12.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
-- [ ] 12.2 If `bi-034-catch-version-skew-early` or `load-inventory-details-on-demand` is still active, check that their app-settings and shared-vm-execution deltas don't conflict with the synced requirements. Record any edit in their `notes.md`.
+- [x] 12.2 If `bi-034-catch-version-skew-early` or `load-inventory-details-on-demand` is still active, check that their app-settings and shared-vm-execution deltas don't conflict with the synced requirements. Record any edit in their `notes.md`.
 
-- [ ] 12.3 Run `pnpm openspec:overlap --change bi-040-save-agent-settings-together`, then sync the delta specs into the main specs.
+- [x] 12.3 Run `pnpm openspec:overlap --change bi-040-save-agent-settings-together`, then sync the delta specs into the main specs.
 
-- [ ] 12.4 Record the final open items in `notes.md`, archive the change and update the BI-040 link to the archived path. The PR body says `Fixes #404`, now that the reworded "Models listed from each provider" is in the main spec.
+- [x] 12.4 Record the final open items in `notes.md`, archive the change and update the BI-040 link to the archived path. #404 is closed by hand after the merge, as a docs-only PR can't close it, now that the reworded "Models listed from each provider" is in the main spec.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
@@ -825,4 +825,4 @@ After the sync-and-archive pull request merges into `main`, read and follow `ope
 
 PR-A to PR-E each get local review rounds, then independent exact-head review and selected green CI before merge. Merge only with authorization. Record the reviewed commit and the merge in the PR description after they happen. Do not check those outcomes in this file early.
 
-BI-040 stays Planned until the implementation is accepted and merged. Repair active links to the archive in task 12.4.
+BI-040 is Done: the implementation is merged and accepted, with the remaining VM checks owned by #1200.

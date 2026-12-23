@@ -1,6 +1,6 @@
 # Implementation notes
 
-BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](https://github.com/MitchReyno/InvenTree-Importer/pull/1144)) has merged and PR-H (task 8) is implemented; the rest is not started. This file is written at planning because the plan departs from the brief in places.
+BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. The checkboxes in `tasks.md` say what is implemented. This file is written at planning because the plan departs from the brief in places.
 
 ## Changes to the plan
 
@@ -41,7 +41,7 @@ BI-011 is planned as fifteen tasks across PR-A to PR-O and PR-Z. PR-A ([#1144](h
 
 ## Decisions made during implementation
 
-- **2026-12-22T01:57+11:00, plan:** BI-011 owns the lane check (`bench-lane/1`, `noteOutdatedLane`) as an outdated-VM-image guard, but only its version constant goes (PR-C). The outdated report stays because the main spec and BI-040's delta require it. Rejected: deleting the report, which needs a spec change BI-040 must sync first.
+- **2026-12-22T01:57+11:00, plan:** BI-011 owns the lane check (`bench-lane/1`, `noteOutdatedLane`) as an outdated-VM-image guard, but only its version constant goes (PR-C). The outdated report stays (design D5). Rejected: deleting it.
 - **2026-12-22T01:57+11:00, plan:** The plain provider route goes in BI-011 PR-F, following BI-077's design D7. BI-078 expects BI-077 to delete it (design Q1).
 - **2026-12-22T01:57+11:00, plan:** `media-inputs/2` needs no replacement signal: Processing already refuses any `part_attachment` destination, so the version test is redundant (design D4).
 
@@ -466,6 +466,45 @@ Searched `documentary-crop`, `LegacyMediaRecipe`, `MediaRecipe`, `MediaDerivedRe
 ## PR-M merged with `main` (#1161 and PR-H)
 
 One text conflict, in this file: both PRs' records are kept, PR-H's first. The rest merged without edits.
+
+## PR-C derivation (task 3.1)
+
+Searched `legacy`, `evidenceFormat`, `evidence-format`, `expectedDigest`, `bench-lane` and `outdatedOfferRoute` in every package, the deployment tooling, the guides, the main specs and the active deltas.
+
+| Site | Outcome |
+| ---- | ------- |
+| `TurnEvidenceReleases.prepare`, `stageEvidence` | Accept only `current`, now one constant that the tool server also sends |
+| `expectedDigest` (`stage-evidence.ts`) | Removed. It chose between the delivered digest, the source digest and none; only the delivered digest is left |
+| `LEGACY_OFFER` (`lane-offers.ts`) | Replaced by `isEarlierVersion`, the rule PR-A wrote for the guest services. An earlier offer still names its route |
+| `coordinator.ts`, `mcp-proxy.ts` | Keep: they pass the label on and log the outdated route |
+| Session tool server | Keep: it labels every reply `current`, and both fetch results state `delivered` |
+| `relay.mjs`, `bench-lane/1` in the lanes and credential command tests | Keep: the relay writes `/2`, and the tests are refusal controls |
+| `legacy` in `decoder-dispatch.sh`, `runner.Dockerfile`, `keeper/install.sh`, the frontend's keys and server mode | Not this family |
+
+- **No persisted state or migration, and no contract change.** No wipe. `contracts/src/sessions.ts` only names a schema it already had inline, so `contracts/generated/` is untouched.
+- **Tests.** Dedicated and removed: "a guest updated before its host still stages an older host's deliveries". Mixed, moved to `current` with a delivered digest: repeated large files and failed writes. Rewritten: the paired bridge test, in two turns, because the coordinator ends the turn on a refused label. New: `stage-evidence.test.ts` and `lane-offers.test.ts`, which take two entries off `gaps.txt`; the offer case moved from `shared-vm-startup.test.ts`.
+- **RED.** On the old code a `legacy` reply crossed the paired bridge, was staged and earned a citation grant.
+- **Specs.** The three deltas match the code. Main specs still allow `legacy` until PR-Z syncs them.
+- **Core flows: `agent-turn`, `agent-web-tools`.** For lanes, `agent-turn`'s registered `concurrent-relay-turns.functional.test.ts` runs a real relay and coordinator. For evidence, `agent-web-tools`' registered `stage-profile-vm.functional.test.ts` already fetches a photo through the real tool server, coordinator and guest, and refuses one whose staging fails. The refused label is proved in `shared-vm-policy.functional.test.ts`.
+- **Pre-review pass.** Tried `legacy`, unknown, empty and missing labels at both ends; a current reply with no digest, page sizes only, another image's digest or another type; and earlier, current, later, zero and padded lane versions, and an unknown provider. Reintroduced each of six defects, and a unit test failed for each. Nothing further found.
+
+### PR-C review findings that changed the work
+
+Counts and outcomes per round are on the PR.
+
+- **Requests the guest couldn't read (rounds 1 to 3).** The proxy passed on the provider's raw text, so a batch or a byte order mark was unreadable to `evidenceRequest` but not to the tool server, and its image skipped every check. The proxy now forwards only the message `singleMessage` parsed with `strictJson`. This predates the change.
+- **Rendition metadata (round 1).** Staging now checks `delivered` against its contract schema, as the delta asks.
+- **Scale of zero (rounds 6 and 7).** That check would have refused a source so long that its scale rounded to zero; `deliveredScale` gives such a source its exact ratio.
+- **Records (rounds 3 to 6).** What asks for each outdated-lane refusal is stated once, in design D5.
+- **Filed, all older than this change:** #1202, #1203 and #1207.
+- **Not verified:** what the pinned Claude Code and Codex clients send on the wire.
+
+### PR-C impact checks
+
+- **Request path.** `startMcpProxy` has one production caller, `native-turn.ts`. `singleMessage` has one caller, the proxy. API-key turns still run `safeToolRequest` on the original text first.
+- **Delivered image.** `isSessionDeliveredImage` has one production reader, `stageEvidence`. `deliveredScale` has one caller, `boundedImage`, whose scale is read by `fetchEvidenceImage` and one image tool reply. Both accept an unrounded ratio.
+- **Unread shapes.** Nine malformed evidence calls were sent to the installed MCP server; none that `evidenceRequest` skips returned an image.
+- **Fixtures.** The shared VM tests were searched for made-up evidence identifiers and missing `delivered`.
 
 ## Open items
 

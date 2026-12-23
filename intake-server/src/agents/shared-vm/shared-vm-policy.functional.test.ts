@@ -4,7 +4,7 @@ import { evidenceFormatHeader } from './evidence/evidence-release.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { testCleanup, testStep, type TestHooks } from '@invimport/test-kit'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -170,95 +170,152 @@ describe('shared-vm-policy', () => {
     }
   }
 
-  test(
-    'only explicitly legacy preview bytes can omit a rendition digest across a paired bridge',
-    { timeout: 60000 },
-    async (t) => {
-      let format = 'current'
-      let grants = 0
-      const bytes = Buffer.from('preview')
+  describe('an evidence reply across a paired bridge', () => {
+    const bytes = Buffer.from('preview')
+    const delivered = {
+      page: 1,
+      width: 1,
+      height: 1,
+      scale: 1,
+      media_type: 'image/png',
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    }
+
+    interface EvidenceReply {
+      format: string
+      delivered?: typeof delivered
+    }
+
+    /** One paired turn whose tool server gives `replies` in order to the agent's photo fetches. */
+    async function fetchPhotos(t: TestHooks, replies: EvidenceReply[]) {
+      const evidence = randomUUID()
       const version = randomUUID()
-      const viewSeq = '7'
-      const { outcome } = await pairedToolTurn(
+      const waiting = [...replies]
+      const responses: { status: number; released: string[]; staged: Buffer | string }[] = []
+      const released: string[] = []
+      let views = 0
+
+      async function toolServer(): Promise<TurnToolServer> {
+        const encoder = httpServer((req, res) => {
+          req.resume()
+          const reply = waiting.shift()!
+          res
+            .writeHead(200, {
+              'content-type': 'application/json',
+              [evidenceFormatHeader]: reply.format,
+            })
+            .end(
+              JSON.stringify({
+                id: 1,
+                result: {
+                  structuredContent: {
+                    ok: true,
+                    pending_inbox: 0,
+                    // A `/7` fetch names the view it recorded, a new one each time
+                    // (image-delivery.service.ts, `finishEvidenceFetch`), which the coordinator
+                    // releases by.
+                    view_seq: String(++views),
+                    source: {
+                      kind: 'media_version',
+                      evidence_id: evidence,
+                      version_id: version,
+                      sha256: '0'.repeat(64),
+                    },
+                    pages: [{ page: 1, width: 1, height: 1 }],
+                    delivered: reply.delivered,
+                  },
+                  content: [
+                    { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') },
+                  ],
+                },
+              }),
+            )
+        })
+        encoder.listen(0, '127.0.0.1')
+        await once(encoder, 'listening')
+        return {
+          url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
+          releaseView: (seq) => {
+            released.push(String(seq))
+          },
+          close: async () => {
+            encoder.close()
+          },
+        }
+      }
+
+      const fetchAll = async (request: Parameters<typeof startMcpProxy>[0]) => {
+        const proxy = await startMcpProxy(request, true, 'file')
+        try {
+          for (const _reply of replies) {
+            const response = await fetch(proxy.toolUrl, {
+              method: 'POST',
+              headers: { authorization: 'Bearer ' + proxy.capability },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/call',
+                params: { name: 'fetch_evidence', arguments: { evidence_id: evidence } },
+              }),
+            })
+            const body = await response.text()
+            const staged =
+              response.status === 200
+                ? await readFile(JSON.parse(body).result.structuredContent.local_file.path)
+                : body
+            await proxy.flush()
+            responses.push({ status: response.status, released: [...released], staged })
+          }
+        } finally {
+          await proxy.close()
+        }
+      }
+
+      let agent: Promise<void> | undefined
+      const paired = pairedToolTurn(
         t,
         (root) => ({
           policyPath: join(root, 'policy', 'policy.json'),
-          runNative: async (_context, _opening, request) => {
-            const proxy = await startMcpProxy(request, true, 'file')
-            try {
-              const fetchPhoto = () =>
-                fetch(proxy.toolUrl, {
-                  method: 'POST',
-                  headers: { authorization: 'Bearer ' + proxy.capability },
-                  body: JSON.stringify({
-                    jsonrpc: '2.0',
-                    id: 1,
-                    method: 'tools/call',
-                    params: { name: 'fetch_evidence', arguments: {} },
-                  }),
-                })
-              assert.strictEqual((await fetchPhoto()).status, 502)
-              assert.strictEqual(grants, 0)
-              format = 'legacy'
-              const response = await fetchPhoto()
-              assert.strictEqual(response.status, 200)
-              const result = (await response.json()).result
-              assert.deepEqual(await readFile(result.structuredContent.local_file.path), bytes)
-              await proxy.flush()
-            } finally {
-              await proxy.close()
-            }
+          runNative: (_context, _opening, request) => {
+            agent = fetchAll(request)
+            return agent
           },
         }),
-        async () => {
-          const encoder = httpServer((req, res) => {
-            req.resume()
-            res
-              .writeHead(200, {
-                'content-type': 'application/json',
-                [evidenceFormatHeader]: format,
-              })
-              .end(
-                JSON.stringify({
-                  id: 1,
-                  result: {
-                    structuredContent: {
-                      ok: true,
-                      // A `/7` fetch names the view it recorded (image-delivery.service.ts,
-                      // `fetchEvidenceImage`), which the coordinator releases by.
-                      view_seq: viewSeq,
-                      source: {
-                        kind: 'media_version',
-                        version_id: version,
-                        sha256: '0'.repeat(64),
-                      },
-                      pages: [{ page: 1, width: 1, height: 1 }],
-                    },
-                    content: [
-                      { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') },
-                    ],
-                  },
-                }),
-              )
-          })
-          encoder.listen(0, '127.0.0.1')
-          await once(encoder, 'listening')
-          return {
-            url: 'http://127.0.0.1:' + (encoder.address() as AddressInfo).port + '/mcp',
-            releaseView: (seq) => {
-              assert.strictEqual(seq, viewSeq)
-              grants++
-            },
-            close: async () => {
-              encoder.close()
-            },
-          }
-        },
+        toolServer,
       )
-      assert.strictEqual(outcome, 'done')
-      assert.strictEqual(grants, 1)
-    },
-  )
+      const [turn] = await Promise.allSettled([paired])
+      // A refused turn settles while its agent may still be reading the refusal.
+      await agent
+      return { turn, responses }
+    }
+
+    test(
+      'one without its delivered digest is refused, and a later complete one is released',
+      { timeout: 60000 },
+      async (t) => {
+        const { turn, responses } = await fetchPhotos(t, [
+          { format: 'current' },
+          { format: 'current', delivered },
+        ])
+        assert.deepEqual(responses, [
+          { status: 502, released: [], staged: '' },
+          { status: 200, released: ['2'], staged: bytes },
+        ])
+        assert.strictEqual(turn.status === 'fulfilled' && turn.value.outcome, 'done')
+      },
+    )
+
+    test(
+      'one labelled legacy is refused with nothing released, even with its digest',
+      { timeout: 60000 },
+      async (t) => {
+        const { turn, responses } = await fetchPhotos(t, [{ format: 'legacy', delivered }])
+        assert.deepEqual(responses, [{ status: 502, released: [], staged: '' }])
+        // The coordinator drops the guest of a turn sent a format it refuses.
+        assert.strictEqual(turn.status === 'rejected' && turn.reason.name, 'AbortError')
+      },
+    )
+  })
 
   test(
     'the supervisor publishes the coordinator’s protected hosts before the provider starts',

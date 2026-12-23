@@ -77,6 +77,9 @@ None.
 
 ## Review rounds
 
+- **2026-12-23T17:06+11:00, PR-A round 3, Codex, on `b0b71f970`:** no blocking finding. One non-blocking, valid: `main` had since changed `boundedImage`, which this PR moves, to use `deliveredScale`. Merged `main` and put that edit in `image-delivery.service.ts`.
+  - Impact check: repeated the line comparison against `main`'s new `handlers.service.ts`, with the same two differences as before, so no other edit of `main`'s was lost. Also updated one comment in `shared-vm-policy.functional.test.ts` that named the old file.
+
 - **2026-12-23T17:15+11:00, PR-A round 2, Codex, on `f6f842fd2`:** no behaviour change found. Two blocking findings, both valid and the same class as round 1: photos sharing one evidence item, non-PNG page bytes, and crops pinned with no attachment selecting them.
   - Changed the design of the fixtures rather than the cases. `session-principals.ts` now builds a contract-checked media snapshot and scopes it with `scopeMediaInputs`, as a real session's input is, so a test names photos and cannot state a manifest. The decoder fakes read each page as a PNG of its stated size before answering.
   - Impact check: searched the five files for hand-written manifests, versions and page bytes. None is left.
