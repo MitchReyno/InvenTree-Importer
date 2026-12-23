@@ -7,6 +7,7 @@ import type {
   LotFlagsDto,
 } from '@invimport/contracts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.service.ts'
+import { retiredLots } from '#/capture/reads.service.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { storableText } from '#/db/storable-text.ts'
@@ -17,6 +18,7 @@ import {
   countJobFlags,
   countOpenLotFlags,
   insertLotFlag,
+  selectLineageFlags,
   selectLotFlag,
   selectOpenFlags,
   selectSameFlag,
@@ -44,6 +46,16 @@ export async function openFlagCount(client: PoolClient, flag: FlagContent) {
 
 export async function jobFlagCount(client: PoolClient, jobId: string) {
   return (await countJobFlags(client, jobId)).rows
+}
+
+/** What a lineage still has open on live lots, for its later sessions to withdraw. */
+export async function lineageFlags(client: PoolClient, batchId: string, jobId: string) {
+  const flags = (await selectLineageFlags(client, jobId)).rows
+  if (!flags.length) {
+    return flags
+  }
+  const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
+  return flags.filter((flag) => !retired.has(flag.lot_id))
 }
 
 /** Stores a new open flag. The caller holds the capture lock, which orders it before approval. */

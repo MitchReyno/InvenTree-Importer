@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import {
   MAX_OPEN_LOT_FLAGS,
+  type SessionBriefPageDto,
   type SessionFlagArgsDto,
   type SessionFlagDto,
 } from '@invimport/contracts'
@@ -8,6 +9,7 @@ import { appendEvent } from '#/db/authority.ts'
 import {
   addFlag,
   batchFlag,
+  lineageFlags,
   openFlagCount,
   sameFlag,
   withdrawFlag,
@@ -121,6 +123,17 @@ export async function flagLot(client: PoolClient, principal: SessionPrincipal, c
   const flag = await batchFlag(client, principal.batchId, call.withdraw)
   const lot = principal.lots?.find((member) => member.jobId === flag?.job_id)
   return lot ? lot.lotId : refuseNotOwn()
+}
+
+/** A brief page as its session reads it; the first also gives the flags its lineage has open. */
+export async function briefWithFlags(
+  client: PoolClient,
+  principal: Pick<SessionPrincipal, 'batchId' | 'jobId'>,
+  page: SessionBriefPageDto,
+) {
+  const flags =
+    page.page === 1 ? await lineageFlags(client, principal.batchId, principal.jobId) : undefined
+  return { revision: page.revision, brief: page, ...(flags ? { open_flags: flags } : {}) }
 }
 
 /** `flag`: a `/7` session raises a suggestion or a problem about a lot, or withdraws its own. */

@@ -119,6 +119,8 @@ export const SessionStageAskArgs = object({
   blocks_approval: Type.Optional(Type.Boolean()),
 })
 export const FLAG_TEXT_MAX_CHARACTERS = 500
+/** The most flags one lineage raises, whatever became of them. */
+const MAX_JOB_FLAGS = 100
 /** The most suggestions, and the most problems, open on one lot. */
 export const MAX_OPEN_LOT_FLAGS = 8
 const flagKind = Type.Union([Type.Literal('suggestion'), Type.Literal('problem')])
@@ -148,6 +150,14 @@ export const SessionFlag = object({
   text: flagText,
   state: Type.Union([Type.Literal('open'), Type.Literal('withdrawn'), Type.Literal('resolved')]),
   created: Type.Boolean(),
+})
+/** One of the calling lineage's own open flags, as its brief's read shows it. */
+export const SessionOpenFlag = object({
+  id: Id,
+  kind: flagKind,
+  lot_id: Id,
+  fields: ProcessingFields,
+  text: flagText,
 })
 /** An open flag on a lot, as Review shows it, with the stage whose session raised it. */
 export const LotFlag = object({
@@ -843,6 +853,11 @@ export const SessionToolResult = Type.Union([
         { maxItems: LOGO_MATCH_MAX_CANDIDATES },
       ),
     ),
+    /**
+     * read_lot and a `/7` read_batch, on a brief's first page: the flags this session, or an earlier
+     * one of its stage, still has open, oldest first.
+     */
+    open_flags: Type.Optional(Type.Array(SessionOpenFlag, { maxItems: MAX_JOB_FLAGS })),
     /** flag: the flag raised, returned or withdrawn. */
     flag: Type.Optional(SessionFlag),
     /** read_vocabulary: one page of the batch's catalogue vocabulary. */

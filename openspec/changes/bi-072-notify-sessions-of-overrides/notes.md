@@ -861,7 +861,7 @@ Searched for `materializeWithMedia(`, `checkedSelection(`, `.issues`, `blockingI
 | Raised after preparation and before approval                 | Approval is refused                                                  | Approval is refused for a problem only                      |
 | The batch is archived                                        | No call is accepted                                                  | The same, for the session and the operator                  |
 
-The pass before review tried each row of that table, plus two sessions flagging one lot, a repeat on a full lot, a flag of another batch, text the database can't hold, a reused command key, and a question whose job was replaced or left unclaimed. It found the gap in the brief listed under "Open items" and nothing else to change.
+The pass before review tried each row of that table, plus two sessions flagging one lot, a repeat on a full lot, a flag of another batch, text the database can't hold, a reused command key, and a question whose job was replaced or left unclaimed. It found that a later session couldn't see its lineage's open flags, which is fixed below, and nothing else to change.
 
 This does depend on event order, so `facts-identity-sequence.integration.test.ts` now runs one of these after each of its steps. It keeps a model of the flags and marks, and checks after every step that a lot is blocked by exactly its open problems and its marked questions still answerable. The responses are a second list, so the test's own events come as often as before.
 
@@ -870,7 +870,55 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 - **Who can lift a block.** Withdrawal compares the flag's lineage with the caller's job, and the table refuses a resolution with no operator. The session's role can't write one.
 - **A block missed at approval.** Preparation's second step and approval both read again under the batch lock that `ask` and `flag` take, so neither can commit unseen.
 - **A block nobody can lift.** A question no longer answerable doesn't block. A problem always can be resolved while its lot is live, and a retired lot is never approved.
-- **Found:** a later session can't see its lineage's open flags, though D12 promises that it can withdraw them. To be fixed in this PR.
+- **Found:** a later session can't see its lineage's open flags, though D12 promises that it can withdraw them. Fixed in this PR, below.
+
+### A later session sees its lineage's open flags
+
+- **Where:** `open_flags` on the first page of `read_lot`, and of a `/7` lead's `read_batch`. It is read live with the brief, so a flag settled a moment ago is gone. Only the caller's own lineage's flags on live lots are listed.
+- **Size:** a lineage raises at most 100 flags. A lot session's own lot holds 16 open, about 12 KB. A lead's worst case is about 73 KB of ASCII, or 200 KB of multi-byte text. One brief entry may already be 192 KiB and a VM frame 4 MiB, so the list needs no paging. Later pages leave it out.
+- **Not in the sealed brief:** the brief is fixed when the input is sealed, so it would name flags settled since.
+
+### Task 4: what Review shows
+
+- **Where the lines are.** On the lot in Lots, above its values, and on its stock item in Records, above the fields BI-071's lines sit under. `LotFlags` is one component used in both. Processing has no copy.
+- **The look.** `LineStrip` is `QuestionLine`'s strip, moved to its own file. A problem uses its hold tone. A suggestion uses one more tone from existing tokens (`surface-2`, `muted`). A flag's text wraps in full, since it can't be opened as a question can.
+- **Links.** The approval check's Answer and Resolve open the lot with `?settle=question` or `?settle=problem`. The line takes focus once, then the parameter is removed.
+- **Review follows a link to a lot.** On main, a lot link followed while Review was already open changed the address only, so the approval check's "Open lot" did nothing after a refused preparation. `ReviewWorkspace` now follows it, unless something is unsaved.
+- **The question offered first** on a lot is one that holds its approval, then the oldest. Otherwise an older question asked on an assumption would hide it.
+- **Sending** carries no revision, so it waits for a read made after the last live hint. An unknown outcome keeps the reason and its key.
+- **A flag settled elsewhere** goes at once, unless a reason is typed or its outcome is unknown. Then it stays, says it is no longer open, and offers Discard.
+
+### Task 4: the packs
+
+- **One paragraph, "Telling the operator",** before each pack's guides line, in `/4` and in the host profile. The three stages differ only in the read they name and the example. It leaves out `override` and `value` items and `relies_on.values`, which later PRs build.
+- **Migration 0090** changes the six pack rows of `shared-vm-agent/4` and `native-agent/3`. The guides don't change.
+- **Rows it makes incompatible:** `processing_input` rows sealed `/7` for those two profiles under the earlier pack digests. Their queued sessions are refused at claim (`agent_input_invalid`). Remove those test batches first.
+
+### Task 4: the journey
+
+The journey's batch has an Examine lead sealed `/6`, though only a `/7` session can flag. A `/7` lot can't be prepared without a settled Match and confirmed photos, which that fixture doesn't have. The server reads what holds a lot the same way for both.
+
+### Who reads what task 4 changed
+
+Searched `openQuestionsByLot`, `issueFilter`, `problemActions`, `parseReviewLocation`, `reviewHash`, `hashchange`, `QuestionLine`, `stagePacks` and `instruction_digest`.
+
+- `openQuestionsByLot`: Review's panel and `questionedLotIds`, which uses only its keys.
+- `issueFilter`: the approval check, Left out and `issuesToSettle`. Both new codes were already counted as settled in Review.
+- Lot links from Needs you, sessions and Records arrive from another tab, so Review mounts on them as before.
+- `QuestionLine`: Records, Processing's Examine and the lot's blocking question. Its markup is unchanged.
+- `stagePacks`: the seal and the claim check. No other profile's row moved.
+
+### The pass on part 1 and task 4 before review
+
+Tried: a flag raised, withdrawn and settled elsewhere before, while and after a reason is typed; a lost reply followed by a refresh that shows the flag settled; each refusal; a stale read at the moment of sending; two reasons open on one lot; a link to the lot already open, to another lot, with something unsaved, and to a question or problem already settled.
+
+Found and fixed:
+
+- A link's focus went to the lot list, since the lot was neither the evidence's nor skipped.
+- What a link asked for outlived a move to another lot, whose problem would then have taken focus.
+- A failed read of the flags showed nothing on a lot with none before, as though it were clear.
+- On a narrow window the buttons sat beside the label instead of at the line's end.
+- The shared words for an unknown outcome name a "key". The flag line uses its own.
 
 ## Open items
 
@@ -900,4 +948,6 @@ This does depend on event order, so `facts-identity-sequence.integration.test.ts
 
 - From review round 4, for task 5: D1 does not say what the operator's value is when Match links a Part that has no MPN or manufacturer. `operatorIdentity` (`contracts/src/lot-fields.ts:603`) counts both fields as given on any Match decision. Task 5 decides whether that is `{ cleared: true }`, or no operator value so the agent's stays in force, and records it in D1.
 
-- From task 3: a session's brief doesn't list its lineage's open flags. A later session can withdraw one, but learns its ID only by raising the same flag again, which returns it. Until that is decided, a problem from an earlier session is usually left for the operator to resolve.
+- From task 4: Needs you and the inbox don't count a flagged problem, so a batch can say "Nothing needs you" while one holds a lot. Changes, the lot and the Blocking filter all show it. Whether it should count is for Mitch.
+
+- From task 4: Records shows a lot's flags but not the agent's blocking question. The question shows on the lot in Lots, where the approval check's Answer goes.

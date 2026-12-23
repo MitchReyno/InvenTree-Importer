@@ -76,6 +76,19 @@ export function reviewHash(batchId: string, value: ReviewLocation): string {
   )
 }
 
+/** What holds a lot that a link can take the operator to: an agent's question or its problem. */
+export type SettleTarget = 'question' | 'problem'
+
+/** A link to the line on the lot where it is settled. */
+export function settleHash(batchId: string, lotId: string, settle: SettleTarget): string {
+  return `${reviewHash(batchId, { lotId, view: 'evidence', filter: 'all' })}?settle=${settle}`
+}
+
+export function settleFromHash(hash: string): SettleTarget | null {
+  const settle = new URLSearchParams(hash.split('?')[1] ?? '').get('settle')
+  return settle === 'question' || settle === 'problem' ? settle : null
+}
+
 export function blockingIssues(lot: OperatorLotDto): OperatorIssueDto[] {
   return lot.issues.filter((issue) => issue.severity === 'blocking')
 }
@@ -102,8 +115,8 @@ export type OpenQuestion = {
 }
 
 /**
- * Each active lot's oldest open Processing question: its own, else its Part's, since a job can be
- * about a Part that several lots share.
+ * Each active lot's open Processing question, one that holds its approval first, then the oldest:
+ * its own, else its Part's, since a job can be about a Part that several lots share.
  */
 export function openQuestionsByLot(
   processing: ProcessingSnapshotDto | undefined,
@@ -112,7 +125,11 @@ export function openQuestionsByLot(
   const bySubject = new Map<string, OpenQuestion>()
   const asked = (processing?.jobs ?? [])
     .flatMap((job) => job.questions.map((question) => ({ job, question })))
-    .sort((a, b) => oldestQuestionFirst(a.question, b.question))
+    .sort(
+      (a, b) =>
+        Number(b.question.blocks_approval ?? false) - Number(a.question.blocks_approval ?? false) ||
+        oldestQuestionFirst(a.question, b.question),
+    )
   for (const { job, question } of asked) {
     const subject = question.subject_id
     if (question.state === 'open' && subject && !bySubject.has(subject)) {

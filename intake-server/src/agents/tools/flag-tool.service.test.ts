@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { MAX_OPEN_LOT_FLAGS } from '@invimport/contracts'
+import { MAX_OPEN_LOT_FLAGS, type SessionBriefPageDto } from '@invimport/contracts'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { groupedLots, sessionPrincipal } from '#test/support/session-principals.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
 import type { SessionPrincipal } from './capability.service.ts'
 import type { FlagCall } from './flag-call.ts'
-import { applyFlag, flagLot } from './flag-tool.service.ts'
+import { applyFlag, briefWithFlags, flagLot } from './flag-tool.service.ts'
 import { ToolRefusal } from './refusal.ts'
 import type { LockedCapture } from './session-tool-context.ts'
 
@@ -103,6 +103,32 @@ describe('raising and withdrawing a flag', () => {
       assert.deepEqual(refused, { refused: 'validation_failed', path: '/withdraw' })
       assert.strictEqual(written, 0)
     }
+  })
+
+  test('a brief’s first page alone gives the lineage’s open flags on live lots', async () => {
+    const page = (number: number) => ({ page: number, revision: '3' }) as SessionBriefPageDto
+    const read = async (number: number) => {
+      const { pool, queries } = fakePool([
+        { match: 'capture_lot_retirement', reply: () => [['retired']] },
+        {
+          match: 'processing_lot_flag',
+          reply: () => [
+            { id: 'kept', lot_id: 'live' },
+            { id: 'gone', lot_id: 'retired' },
+          ],
+        },
+      ])
+      const shown = await briefWithFlags(await pool.connect(), principal, page(number))
+      return { shown, asked: queries.map((query) => query.values) }
+    }
+    assert.deepEqual(await read(1), {
+      shown: { revision: '3', brief: page(1), open_flags: [{ id: 'kept', lot_id: 'live' }] },
+      asked: [[principal.jobId], [principal.batchId]],
+    } as never)
+    assert.deepEqual(await read(2), {
+      shown: { revision: '3', brief: page(2) },
+      asked: [],
+    } as never)
   })
 
   test('a group acts as the lot named, or the lot whose lineage raised the flag', async () => {

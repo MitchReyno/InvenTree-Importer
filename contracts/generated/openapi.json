@@ -55061,6 +55061,58 @@
                   }
                 }
               },
+              "open_flags": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "kind",
+                    "lot_id",
+                    "fields",
+                    "text"
+                  ],
+                  "properties": {
+                    "id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "const": "suggestion",
+                          "type": "string"
+                        },
+                        {
+                          "const": "problem",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "lot_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "fields": {
+                      "minItems": 1,
+                      "maxItems": 5,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ProcessingField"
+                      }
+                    },
+                    "text": {
+                      "minLength": 1,
+                      "maxLength": 500,
+                      "pattern": "[^\\s\\p{C}\\p{Z}\\p{M}]",
+                      "type": "string"
+                    }
+                  }
+                }
+              },
               "flag": {
                 "additionalProperties": false,
                 "type": "object",

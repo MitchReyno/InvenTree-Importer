@@ -214,4 +214,92 @@ describe('the flag tool', () => {
     const outside = await result(session(batch).flag(token, problem(randomUUID())))
     assert.strictEqual(outside.error, 'validation_failed', JSON.stringify(outside))
   })
+
+  describe('what a session is shown of its earlier flags', () => {
+    type Shown = { open_flags?: { id: string; lot_id: string }[] }
+
+    /** The open flags a lot session is shown with its lot's brief. */
+    async function shownTo(batch: Batch, token: string, lotId: string) {
+      const read = await result(session(batch).read_lot(token, { lot_id: lotId }))
+      assert.ok(read.ok, JSON.stringify(read))
+      return (read as Shown).open_flags
+    }
+
+    async function shownToLead(batch: Batch, token: string) {
+      const read = await result(session(batch).read_batch(token, {}))
+      assert.ok(read.ok, JSON.stringify(read))
+      return (read as Shown).open_flags
+    }
+
+    test('a successor withdraws an earlier session’s problem from what its brief shows', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const research = await stageJob(batch, '16 mhz crystal', 'research')
+      const images = await stageJob(batch, '16 mhz crystal', 'images')
+      const lotId = research.lot.id
+      const lead = await running(batch.fixture, batch.leadAttempt)
+      const first = await running(batch.fixture, research.attemptId)
+      const imager = await running(batch.fixture, images.attemptId)
+      assert.deepEqual(await shownTo(batch, first, lotId), [])
+
+      const {
+        state: _state,
+        created: _created,
+        ...flag
+      } = await raised(batch, first, problem(lotId))
+      const settled = await raised(batch, first, suggestion(lotId, 'Resolved by the operator.'))
+      assert.strictEqual((await resolve(batch, settled.id, {})).status, 200)
+      await raised(batch, lead, problem(lotId, 'The lead sees something else.'))
+
+      const next = await requeueLot(
+        batch.fixture,
+        batch.batchId,
+        lotId,
+        'research',
+        { outcome: null, mode: { stage: 'research', mode: 'full' } },
+        [],
+      )
+      const successor = await running(batch.fixture, next)
+      const shown = await shownTo(batch, successor, lotId)
+      assert.deepEqual(shown as unknown, [flag])
+      assert.deepEqual(await shownTo(batch, imager, lotId), [], 'another stage was shown it')
+      const withdrawn = await raised(batch, successor, { withdraw: shown![0].id })
+      assert.strictEqual(withdrawn.state, 'withdrawn')
+      assert.deepEqual(await shownTo(batch, successor, lotId), [])
+    })
+
+    test('the lead is shown its own flags, on live lots only', async (t) => {
+      const batch = await formedBatch(t, { stageInputs: true })
+      const lead = await running(batch.fixture, batch.leadAttempt)
+      const led = await batch.lot('led 0603 red')
+      const crystal = await batch.lot('16 mhz crystal')
+      await raised(batch, lead, problem(led.id))
+      const kept = await raised(batch, lead, suggestion(crystal.id))
+      await splitLot(batch, led.id)
+      assert.deepEqual(
+        (await shownToLead(batch, lead))?.map((flag) => flag.id),
+        [kept.id],
+      )
+    })
+
+    test('a group’s session is shown each lot’s flags with that lot’s brief', async (t) => {
+      const batch = await formedBatch(t, {
+        stageInputs: true,
+        lotsPerSession: { research: 2, images: 2 },
+      })
+      const jobs = [
+        await stageJob(batch, '16 mhz crystal', 'research'),
+        await stageJob(batch, 'led 0603 red', 'research'),
+      ]
+      const token = await running(batch.fixture, jobs[0].attemptId)
+      for (const job of jobs) {
+        await raised(batch, token, problem(job.lot.id))
+      }
+      for (const job of jobs) {
+        assert.deepEqual(
+          (await shownTo(batch, token, job.lot.id))?.map((flag) => flag.lot_id),
+          [job.lot.id],
+        )
+      }
+    })
+  })
 })

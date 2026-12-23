@@ -65,6 +65,24 @@ describe('problemActions', () => {
     ])
   })
 
+  it('takes a question that holds the lot, or a problem an agent flagged, to its line', () => {
+    expect(
+      problemActions(issue('question_unanswered'), {
+        ...context,
+        openQuestion: { id: 'q1', step: 'research' },
+      }),
+    ).toEqual([
+      {
+        kind: 'link',
+        label: 'Answer the open question',
+        href: `#${b}/processing/research/q1`,
+      },
+    ])
+    expect(problemActions(issue('agent_problem_open'), context)).toEqual([
+      { kind: 'link', label: 'Go to the problem', href: `#${b}/review/lots/${lot}?settle=problem` },
+    ])
+  })
+
   it('offers nothing for a problem it cannot route', () => {
     expect(problemActions(issue('source_history_unsettled'), context)).toEqual([])
   })

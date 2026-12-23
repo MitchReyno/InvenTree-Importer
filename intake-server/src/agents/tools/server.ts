@@ -42,7 +42,7 @@ const TOOLS = {
   read_lot: {
     schema: 'SessionReadLotArgs',
     description:
-      'Read the brief of a lot this session serves, one page at a time. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief and its revision. A page whose newer is set comes from an older brief.',
+      'Read the brief of a lot this session serves, one page at a time. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief and its revision. A page whose newer is set comes from an older brief. The first page also gives open_flags, the flags you or an earlier session of your stage raised on the lot that are still open.',
   },
   read_guide: {
     schema: 'SessionReadGuideArgs',
@@ -85,7 +85,7 @@ const TOOLS = {
   flag: {
     schema: 'SessionFlagArgs',
     description:
-      'Tell the operator something about a lot you work on: kind suggestion for another change worth making, or kind problem for something wrong that must be settled before the lot is approved. Give lot_id, the fields it touches and one to 500 characters of text together. An open problem blocks the lot’s approval until the operator resolves it or you withdraw it; a suggestion never blocks. Repeating a flag returns the one you raised, and a resolved one stays resolved. Once one no longer holds, pass withdraw with its ID and nothing else. To ask the operator to decide something, use ask.',
+      'Tell the operator something about a lot you work on: kind suggestion for another change worth making, or kind problem for something wrong that must be settled before the lot is approved. Give lot_id, the fields it touches and one to 500 characters of text together. An open problem blocks the lot’s approval until the operator resolves it or you withdraw it; a suggestion never blocks. Repeating a flag returns the one you raised, and a resolved one stays resolved. Once one no longer holds, pass withdraw with its ID and nothing else; your brief’s first page lists yours, an earlier session’s included. To ask the operator to decide something, use ask.',
   },
   reply: {
     schema: 'SessionReplyArgs',
@@ -128,7 +128,7 @@ const TOOLS = {
 const STAGE_READ_BATCH = {
   schema: 'SessionReadBriefBatchArgs',
   description:
-    'Examine lead session only. Read your brief one page at a time: the batch with its lots, Parts and observations with full readings, including operator edits and suggestions. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief. The returned revision is the brief’s; pass it as base_revision, and read the current brief again before writing when a page’s newer is set.',
+    'Examine lead session only. Read your brief one page at a time: the batch with its lots, Parts and observations with full readings, including operator edits and suggestions. Pass page_token to continue a sequence, revision for the brief you started from, or neither for the current brief. The returned revision is the brief’s; pass it as base_revision, and read the current brief again before writing when a page’s newer is set. The first page also gives open_flags, the flags you or an earlier Examine session raised that are still open.',
 } as const satisfies { schema: keyof typeof schemas; description: string }
 
 /** The stage `propose` text, with what a session may say of a web page as a source. */

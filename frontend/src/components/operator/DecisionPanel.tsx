@@ -31,6 +31,7 @@ import {
   lotProvenance,
   partProvenance,
   type OpenQuestion,
+  type SettleTarget,
 } from '#/operator/review-model'
 import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
 import { CompareMatches } from './CompareMatches'
@@ -43,6 +44,8 @@ import { ExcludeForm } from './ExcludeLot'
 import { RestructureDialog, type RestructureKind } from './RestructureDialog'
 import { batchHref } from '#/navigation/batch-route'
 import { AgentLine } from './AgentLine'
+import { AgentQuestion } from './AgentQuestion'
+import { LotFlags } from './LotFlags'
 import type { LotStatus } from '#/processing/source'
 import { problemActions } from '#/operator/problem-actions'
 import type { Provenance } from '#/operator/review-model'
@@ -83,6 +86,10 @@ interface Props {
   quickEditRequested?: boolean
   /** The requested quick editor was closed. */
   onQuickEditClosed?: () => void
+  /** What a link to this lot asked to settle, which takes focus once it shows. */
+  settle?: SettleTarget | null
+  /** That was shown, or is no longer there to settle. */
+  onSettleShown?: () => void
   /** The lot's latest agent status line, where a session works on it. */
   agent?: LotStatus | null
   onDirtyChange?: DirtyReport
@@ -192,6 +199,8 @@ export function DecisionPanel({
   onQuickEditClosed,
   onDirtyChange,
   agent = null,
+  settle = null,
+  onSettleShown,
 }: Props) {
   const { edit, reload } = useBatchCommands()
   const { operator } = useApiClients()
@@ -281,32 +290,14 @@ export function DecisionPanel({
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
       <AgentLine batchId={batch.id} status={agent} />
-      {openQuestion && (
-        <Paragraph>
-          Processing has an open question about this lot.{' '}
-          {answerQuestion && !answering && (
-            <>
-              <Button
-                size="sm"
-                reasonDisplay="quiet"
-                disabledReason={answerWaitReason}
-                onClick={() => setAnswering(openQuestion)}
-              >
-                Answer here
-              </Button>{' '}
-            </>
-          )}
-          <Link
-            href={batchHref(batch.id, {
-              tab: 'processing',
-              step: openQuestion.step,
-              questionId: openQuestion.id,
-            })}
-          >
-            Answer the open question
-          </Link>
-        </Paragraph>
-      )}
+      <AgentQuestion
+        batchId={batch.id}
+        question={openQuestion}
+        waitReason={answerWaitReason}
+        onAnswer={answerQuestion && !answering ? () => setAnswering(openQuestion) : undefined}
+        focus={settle === 'question'}
+        onFocused={onSettleShown}
+      />
       {answerQuestion && answering && (
         <>
           <QuestionAnswer
@@ -335,6 +326,15 @@ export function DecisionPanel({
           )}
         </>
       )}
+      <Flags>
+        <LotFlags
+          batch={batch}
+          lotId={lot.id}
+          report={drafts.forSource('flags')}
+          focusProblem={settle === 'problem'}
+          onFocused={onSettleShown}
+        />
+      </Flags>
       <KeyValue rows={lotRows} />
       <PartExtras aria-label="Shared Part proposal">
         <Small>{part?.label ?? 'No shared proposal'}</Small>
@@ -624,6 +624,13 @@ const ButtonKbd = styled(Kbd)`
   background: transparent;
   color: inherit;
 `
+const Flags = styled.div`
+  margin: ${space[5]} 0;
+  &:empty {
+    display: none;
+  }
+`
+
 const PartExtras = styled.div`
   display: grid;
   justify-items: start;

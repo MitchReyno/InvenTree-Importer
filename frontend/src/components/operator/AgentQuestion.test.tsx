@@ -1,0 +1,72 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { OpenQuestion } from '#/operator/review-model'
+import { render } from '#/test/render'
+import { AgentQuestion } from './AgentQuestion'
+
+const asked = (blocks: boolean) =>
+  ({
+    id: 'q1',
+    step: 'images',
+    captureRevision: '1',
+    question: {
+      id: 'q1',
+      schema_version: 'bench-intake-question/2',
+      state: 'open',
+      steps: [
+        {
+          id: 'which',
+          prompt: 'Which photo shows this lot?',
+          assumption: 'The second one.',
+          answer: { kind: 'text' },
+        },
+      ],
+      ...(blocks ? { blocks_approval: true } : {}),
+    },
+  }) as unknown as OpenQuestion
+
+describe('AgentQuestion', () => {
+  it('says which agent’s question holds the approval, and offers both ways to answer', async () => {
+    const onAnswer = vi.fn()
+    render(<AgentQuestion batchId="batch" question={asked(true)} onAnswer={onAnswer} />)
+    expect(screen.getByText('Holds approval')).toBeVisible()
+    expect(screen.getByText('Which photo shows this lot?')).toBeVisible()
+    expect(
+      screen.getByText('This lot can’t be approved until you answer the Images agent’s question.'),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Answer the open question' })).toHaveAttribute(
+      'href',
+      '#batch/processing/images/q1',
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Answer here' }))
+    expect(onAnswer).toHaveBeenCalledOnce()
+  })
+
+  it('holds nothing for a question asked on an assumption', () => {
+    render(<AgentQuestion batchId="batch" question={asked(false)} />)
+    expect(screen.getByText('Processing has an open question about this lot.')).toBeVisible()
+    expect(screen.queryByText('Holds approval')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('waits for the read before giving up on a question a link asked for', () => {
+    const onFocused = vi.fn()
+
+    const at = (question: OpenQuestion | null, waitReason?: string) => (
+      <AgentQuestion
+        batchId="batch"
+        question={question}
+        waitReason={waitReason}
+        focus
+        onFocused={onFocused}
+      />
+    )
+
+    const view = render(at(null, 'Updating…'))
+    expect(onFocused).not.toHaveBeenCalled()
+    view.rerender(at(null))
+    expect(onFocused).toHaveBeenCalledOnce()
+    expect(document.body).toHaveFocus()
+  })
+})

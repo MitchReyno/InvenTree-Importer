@@ -1,0 +1,60 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ComponentProps } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { problemFlag, refusedFlag, suggestionFlag } from '#/test/lot-flags'
+import { render } from '#/test/render'
+import { FlagLine } from './FlagLine'
+
+function show(props: Partial<ComponentProps<typeof FlagLine>> = {}) {
+  const handlers = {
+    send: vi.fn(async () => ({})),
+    onSettled: vi.fn(),
+    onRefused: vi.fn(),
+    onDirtyChange: vi.fn(),
+  }
+  render(
+    <FlagLine
+      flag={problemFlag('lot')}
+      name="Problem 2 of 3"
+      open
+      canSettle
+      readyNow={() => true}
+      {...handlers}
+      {...props}
+    />,
+  )
+  return handlers
+}
+
+describe('FlagLine', () => {
+  it('names the line, and says which problem its button settles', () => {
+    show()
+    expect(screen.getByRole('group', { name: 'Problem 2 of 3' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Resolve' })).toHaveAccessibleDescription(
+      problemFlag('lot').text,
+    )
+  })
+
+  it('sends nothing when the read it shows went out of date as the button was pressed', async () => {
+    const { send } = show({ flag: suggestionFlag('lot'), readyNow: () => false })
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('tells its lot of a refusal, but not of an outcome still unknown', async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('lost'))
+      .mockRejectedValueOnce(refusedFlag('flag_closed'))
+    const { onRefused, onDirtyChange } = show({ flag: suggestionFlag('lot'), send })
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(await screen.findByText(/may not have been saved/)).toBeVisible()
+    expect(onRefused).not.toHaveBeenCalled()
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/already settled/)).toBeVisible()
+    expect(onRefused).toHaveBeenCalledOnce()
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+})

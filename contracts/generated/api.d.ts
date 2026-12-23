@@ -14801,6 +14801,13 @@ export interface components {
                 page: string;
                 score: number;
             }[];
+            open_flags?: {
+                id: string;
+                kind: "suggestion" | "problem";
+                lot_id: string;
+                fields: components["schemas"]["ProcessingField"][];
+                text: string;
+            }[];
             flag?: {
                 id: string;
                 kind: "suggestion" | "problem";

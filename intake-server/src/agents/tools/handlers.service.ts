@@ -150,7 +150,7 @@ import {
   finishImageTool,
   type DeliveredImage,
 } from './image-delivery.service.ts'
-import { flagTool } from './flag-tool.service.ts'
+import { briefWithFlags, flagTool } from './flag-tool.service.ts'
 import {
   runImageTool,
   inspectRegionPlan,
@@ -1717,7 +1717,7 @@ export function sessionTools(context: SessionToolContext) {
           }
           const read = await readBriefPage(client, context.config, stage, input)
           return {
-            result: await ok(client, principal, { revision: read.page.revision, brief: read.page }),
+            result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
             read,
           }
         })
@@ -1749,7 +1749,7 @@ export function sessionTools(context: SessionToolContext) {
         const { lot_id: _lotId, ...request } = input
         const read = await readBriefPage(client, context.config, stage, request)
         return {
-          result: await ok(client, principal, { revision: read.page.revision, brief: read.page }),
+          result: await ok(client, principal, await briefWithFlags(client, principal, read.page)),
           read,
         }
       }),

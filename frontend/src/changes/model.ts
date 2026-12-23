@@ -144,6 +144,8 @@ const ISSUE_FILTERS: Record<string, ReviewFilter> = {
   quantity_required: 'blocking',
   field_unanswered: 'blocking',
   value_unconfirmed: 'blocking',
+  question_unanswered: 'blocking',
+  agent_problem_open: 'blocking',
   location_required: 'blocking',
   location_conflict: 'blocking',
   location_groups_unavailable: 'blocking',

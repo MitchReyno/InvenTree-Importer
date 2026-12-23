@@ -35,6 +35,7 @@ Put a helper used by two modules in the lowest layer below both. Reach worker-wi
 Validate the entire question against the runtime contract and PostgreSQL text limits before publication. A preview queues bounded renders without storing a question. A replacement must belong to this job and still be open. Never answer a superseded question.
 Check `blocks_approval` after the subject's own checks and before the preview, and mark a matched question only while it is open.
 A `flag` either raises (`kind`, `lot_id`, `fields` and `text` together) or withdraws; the schema can't say so, so [`flag-call.ts`](flag-call.ts) does. Look for the same flag before counting toward a limit, so a repeat is never refused for a full lot.
+`open_flags` is read live beside the sealed brief. Never seal it: it would name flags settled since.
 Check exact evidence versions and delivered pages before accepting figures. Keep view identity and crop parameters bound to the attempt. Recheck removal on every read.
 Commit answer effects, the note, the inbox entry and events in one transaction under the capture lock. Reject an oversized or malformed answer without partial effects. Record cursor advances and acknowledgement ranges together. A delivered answer is distinct from an acknowledged one.
 When shaping a bounded read, preserve required question identity and state before including optional answer detail. A missing detail cannot justify sending an answer again.

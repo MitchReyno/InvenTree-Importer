@@ -115,6 +115,15 @@ export function selectOpenFlags(client: PoolClient, batchId: string) {
   )
 }
 
+/** The flags a lineage still has open, oldest first. */
+export function selectLineageFlags(client: PoolClient, jobId: string) {
+  return client.query<Omit<StoredFlag, 'job_id' | 'state'>>(
+    `SELECT id, kind, lot_id, fields, text FROM public.processing_lot_flag
+     WHERE job_id=$1 AND state='open' ORDER BY raised_at, id`,
+    [jobId],
+  )
+}
+
 export function selectProblemLots(client: PoolClient, batchId: string) {
   return client.query<{ lot_id: string }>(
     `SELECT DISTINCT lot_id FROM public.processing_lot_flag
