@@ -61,8 +61,9 @@ describe('waiting input blocker', () => {
       'unsupported_processing_input',
     )
     const { snapshot, lotId, media } = linkedLot({ attached: false })
+    const blank = snapshot.notes.map((note) => ({ ...note, text: '' }))
     assert.strictEqual(
-      waitingInputBlocker({ ...snapshot, notes: [] }, lotId, media),
+      waitingInputBlocker({ ...snapshot, notes: blank }, lotId, media),
       'retained_evidence_required',
     )
   })

@@ -450,6 +450,10 @@ async function claimable(
       job.subject_id,
     )
   } catch (error) {
+    // The attachment may be what puts the media over the limits, so it waits for that to clear.
+    if (error instanceof MediaInputUnavailableError && error.partAttachment) {
+      return undefined
+    }
     // A lot whose own media is over one input's limits can never be claimed: it fails, as a
     // one-lot session over them always has, and Start fresh retries it once it fits.
     if (error instanceof MediaInputUnavailableError && error.reason !== 'not_ready') {

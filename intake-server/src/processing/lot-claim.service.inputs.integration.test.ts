@@ -183,58 +183,113 @@ describe('lot claim inputs', () => {
     assert.strictEqual(second.current_attempt_id, first.current_attempt_id)
   })
 
-  test('a lot whose only photo is removed after it is queued waits with its reason until it has another', async (t) => {
+  /**
+   * A batch with no note anywhere, so a session would start from photos alone: two operator lots of
+   * one Part, each claimed once for Research, the first with `photos` photos and the second with one.
+   */
+  async function photoOnlyBatch(t: TestContext, photos: number) {
     const { fixture } = await formedBatch(t, {
       stageInputs: true,
       note: '16 MHz crystal',
       lotsPerSession: { research: 5, images: 8 },
     })
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    // No note anywhere, so each lot's photo is all a session would start from.
     const created = await fixture.http('/batches', { title: 'Bare', note: '' })
     assert.strictEqual(created.status, 201, JSON.stringify(created.value))
     const batchId = (created.value as CaptureSnapshotDto).id
     const media = mediaEditor(fixture.api.pool, fixture.config, batchId)
-    const photoOf = async (lotId: string) => {
-      const { evidence } = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
-      await media.applied({ kind: 'link', evidence_id: evidence, subject_id: lotId, linked: true })
-      return evidence
+    const addPhoto = async (lotId: string) => {
+      const photo = await seedPhoto(fixture, batchId, { width: 10, height: 10 })
+      await media.applied({
+        kind: 'link',
+        evidence_id: photo.evidence,
+        subject_id: lotId,
+        linked: true,
+      })
+      return photo
     }
-    for (const label of ['Emptied', 'Kept']) {
-      await editBatch(fixture, batchId, { kind: 'add_lot', label, note: '', part_subject_id: null })
+    const lotIds: string[] = []
+    for (const label of ['First', 'Second']) {
+      const change = { kind: 'add_lot', label, note: '', part_subject_id: null }
+      const { lots } = await editBatch(fixture, batchId, change)
+      lotIds.push(lots.find((lot) => lot.label === label)!.id)
     }
-    const { lots } = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-    const [emptiedLot, keptLot] = ['Emptied', 'Kept'].map(
-      (label) => lots.find((lot) => lot.label === label)!.id,
-    )
-    const only = await photoOf(emptiedLot)
-    await photoOf(keptLot)
-    await confirmSharedPart(fixture, batchId, [emptiedLot, keptLot])
+    const [first, second] = lotIds
+    let photo = await addPhoto(first)
+    for (let count = 1; count < photos; count += 1) {
+      photo = await addPhoto(first)
+    }
+    const secondPhoto = await addPhoto(second)
+    const partId = await confirmSharedPart(fixture, batchId, lotIds)
     const jobOf = async (lotId: string) =>
       (await researchJobs(fixture, batchId)).find((job) => job.subject_id === lotId)!
-    const emptied = await jobOf(emptiedLot)
-    const kept = await jobOf(keptLot)
-    await requeue(fixture, batchId, emptied)
-    await requeue(fixture, batchId, kept)
-    const logs = captureLogs(t)
-    await media.applied({ kind: 'remove', evidence_ids: [only] })
+    for (const lotId of lotIds) {
+      await requeue(fixture, batchId, await jobOf(lotId))
+    }
 
-    assert.strictEqual(await claimWith(fixture, UNPACED), 1)
-    assert.strictEqual((await jobOf(emptiedLot)).state, 'unclaimed')
-    assert.strictEqual((await jobOf(keptLot)).state, 'queued')
-    const shown = new Map(
-      (await readProcessing(fixture, batchId)).jobs.map((job) => [job.id, job.blocked_code]),
-    )
-    assert.strictEqual(shown.get(emptied.id), 'retained_evidence_required')
-    assert.strictEqual(shown.get(kept.id), undefined)
+    const states = async () => [(await jobOf(first)).state, (await jobOf(second)).state]
+    const blockers = async () => {
+      const { jobs } = await readProcessing(fixture, batchId)
+      return lotIds.map(
+        (lotId) =>
+          jobs.find((job) => job.subject_id === lotId && job.stage === 'research')!.blocked_code,
+      )
+    }
+
+    return {
+      partId,
+      first,
+      firstPhoto: photo,
+      secondPhoto,
+      media,
+      addPhoto,
+      states,
+      blockers,
+      claim: () => claimWith(fixture, UNPACED),
+    }
+  }
+
+  test('a lot whose only photo is removed after it is queued waits with its reason until it has another', async (t) => {
+    const batch = await photoOnlyBatch(t, 1)
+    const logs = captureLogs(t)
+    await batch.media.applied({ kind: 'remove', evidence_ids: [batch.firstPhoto.evidence] })
+
+    assert.strictEqual(await batch.claim(), 1)
+    assert.deepEqual(await batch.states(), ['unclaimed', 'queued'])
+    assert.deepEqual(await batch.blockers(), ['retained_evidence_required', undefined])
     assert.deepEqual(
       logs.records.filter((record) => record.event === 'lot_claim_retrying'),
       [],
     )
 
-    await photoOf(emptiedLot)
-    assert.strictEqual(await claimWith(fixture, UNPACED), 1)
-    assert.strictEqual((await jobOf(emptiedLot)).state, 'queued')
+    await batch.addPhoto(batch.first)
+    assert.strictEqual(await batch.claim(), 1)
+    assert.deepEqual(await batch.states(), ['queued', 'queued'])
+  })
+
+  test('a lot the attachment itself puts over the media limit waits for it to be cleared', async (t) => {
+    const batch = await photoOnlyBatch(t, 64)
+    const attach = (versionId: string | null) =>
+      batch.media.applied({
+        kind: 'select_attachment',
+        subject_id: batch.partId,
+        mode: versionId === null ? 'unset' : 'selected',
+        version_id: versionId,
+        destination: 'part_attachment',
+      })
+    await attach(batch.secondPhoto.version)
+
+    assert.strictEqual(await batch.claim(), 0)
+    assert.deepEqual(await batch.states(), ['unclaimed', 'unclaimed'])
+    assert.deepEqual(await batch.blockers(), [
+      'unsupported_processing_input',
+      'unsupported_processing_input',
+    ])
+
+    // Their 65 photos are more than one input takes, so each lot gets its own session.
+    await attach(null)
+    assert.strictEqual(await batch.claim(), 2)
+    assert.deepEqual(await batch.states(), ['queued', 'queued'])
   })
 
   test('a lot held back by its attachment does not end the quiet period for the others', async (t) => {

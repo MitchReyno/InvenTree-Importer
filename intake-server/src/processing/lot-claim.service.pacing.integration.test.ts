@@ -98,10 +98,12 @@ describe('lot claim pacing', () => {
     await requeue(fixture, batchId, first)
     await requeue(fixture, batchId, second)
 
-    // Queued again just now, the third restarts the quiet period while the others wait on.
     await requeue(fixture, batchId, third)
     await waitedFor(fixture, first, 50_000)
     await waitedFor(fixture, second, 30_000)
+    await waitedFor(fixture, third, 30_000)
+    // Queued again just now, the third restarts the quiet period while the others wait on.
+    await requeue(fixture, batchId, third)
     assert.strictEqual(await claim(fixture, pacing), 0)
 
     await requeue(fixture, batchId, third)

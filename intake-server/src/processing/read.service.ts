@@ -262,7 +262,7 @@ function waitingBlocker(
 ) {
   const own = job.subjectId === null ? undefined : media.get(job.subjectId)
   if (!own?.available) {
-    return undefined
+    return own?.partAttachment ? ('unsupported_processing_input' as const) : undefined
   }
   return waitingInputBlocker(capture, job.subjectId!, {
     manifest: own.inputs.bytes.toString('utf8'),
