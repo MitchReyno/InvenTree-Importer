@@ -1096,6 +1096,14 @@ Four tests outside the files I had run locally still expected the old behaviour,
 - The Deep dialog timeout (#1261) repeated.
 - Sixth merge of `main`: `media/routes.integration.test.ts` was added on both sides, so this change's figure-route test is now `routes.field-figures.integration.test.ts`. The two allow lists were joined.
 
+### Task 7: the display, approved by Mitch on 2026-12-23
+
+Drawn on the design canvas, artboard "Unsure values" beside the confidence board, in light and dark.
+
+- **DF-8:** the settings card and the approval check are approved as drawn. The card is "Unsure values" in Settings › Agents: "When confidence is Low" (use it, marked unconfirmed; or wait for my answer if the field is important) and "Important fields", with MPN and manufacturer fixed. The approval check lists what stops each lot in sentences, grouped by lot, each with Answer or Review values.
+- **DF-9:** option A. A question is blue (the accent), a hold is orange, with two new status tokens, `hold` and `hold-weak`. Needs you stays amber.
+- The light hold is `#b23a0a`, not the board's `#c2410c`, which reads 4.38:1 on its tint; the new one reads 5.07:1.
+
 ## Open items
 
 - \#1136 (Medium): Review takes the first of a parameter template Research gives twice; found in PR-A round 5, predates this change.
@@ -1103,8 +1111,6 @@ Four tests outside the files I had run locally still expected the old behaviour,
 - \#1142 (Low): an identity answer on a Part shared by several lots checks only the answering lot's basis.
 
 - \#1257 (Medium): an identity question can offer a manufacturer name too long for Capture (round 12).
-
-- DF-8 and DF-9, before the interface PR (task 7).
 
 - BI-050's plan should reuse this change's provisional mechanism (DF-4); for its next plan update.
 

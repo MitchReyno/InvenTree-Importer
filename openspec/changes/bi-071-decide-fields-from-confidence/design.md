@@ -193,7 +193,9 @@ As Mitch chose on 2026-12-19 (the brief's "Decided"):
 
 Processing › Examine's field list uses the same pieces. Its "Provisional" label, which today means "a question about the record is open", becomes "Question open", so "provisional" has one meaning.
 
-The colours (DF-9) and the drawings still needed (DF-8) are approved in task 7 before the interface PR.
+A question's line is blue (`accent`) and a hold's orange, from two new status tokens: `hold` (`#b23a0a`, dark `#f28a4b`) and `hold-weak` (`#fde8dc`, dark `#3a2318`), with `on-hold` for text on a filled hold. Needs you stays amber (DF-9).
+
+Settings › Agents gains an "Unsure values" card with the two settings, and the approval check lists each lot's issues in sentences, with Answer or Review values beside them, in place of the issue codes (DF-8). Mitch approved both drawings on 2026-12-23.
 
 ### D11. The Examine pack teaches the material
 
@@ -258,7 +260,7 @@ Core flows touched:
 
 - **Decided by Mitch:** DF-1 to DF-7 and DF-10 on 2026-12-20, DF-11 and DF-12 on 2026-12-21, recorded in [notes.md](notes.md).
 
-- **Open, before task 8 (the interface):** DF-8, the drawings for Settings › Agents' card, the approval check and the dark theme; DF-9, the colours of the question and hold lines (recommended: follow the board, with two new status tokens).
+- **DF-8 and DF-9:** settled on 2026-12-23 (D10; [notes.md](notes.md)).
 
 - **Decided, DF-10 (2026-12-20): identify-mode Research runs.** A held identity field holds full-mode Research, Images and approval, not identify-mode Research (D8). Refined on 2026-12-21: an undetermined MPN or manufacturer stops being held once Match settles (D1).
 

@@ -6,7 +6,7 @@
 - Linked items: [BI-071 — Decide fields from confidence](.openspec.yaml).
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `processing-agent-sessions`, `processing-stage-pipeline`, `processing-lot-forming`, `review-records`, `approval-preparation`, `processing-workspace`, `app-settings` and `ui-design-system`.
 - Reuse decision: no package. One pure rule in `contracts`; today's questions, answers, gate and Review edits carry the rest.
-- DF-1 to DF-7 and DF-10 were decided on 2026-12-20, DF-11 and DF-12 on 2026-12-21 ([notes.md](notes.md)). DF-8 and DF-9 are settled in task 7, before the interface PR.
+- DF-1 to DF-7 and DF-10 were decided on 2026-12-20, DF-11 and DF-12 on 2026-12-21 ([notes.md](notes.md)). DF-8 and DF-9 were settled on 2026-12-23 (task 7).
 
 ## Completion and commit ordering
 
@@ -217,9 +217,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: DF-8, DF-9.
 
-- [ ] 7.1 Draw the settings card, the approval check, the dark theme and the colour options on the board.
+- [x] 7.1 Draw the settings card, the approval check, the dark theme and the colour options on the board.
 
-- [ ] 7.2 Record Mitch's choices in `notes.md` and fold them into the design and the `ui-design-system` delta.
+- [x] 7.2 Record Mitch's choices in `notes.md` and fold them into the design and the `ui-design-system` delta.
 
 ## 8. Show outcomes, questions and holds
 

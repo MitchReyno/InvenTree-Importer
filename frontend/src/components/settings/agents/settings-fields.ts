@@ -79,6 +79,10 @@ export function fieldValue(settings: SettingsFields, key: FieldKey): unknown {
   if (key === 'web.prefer_datasheets') {
     return settings.web.prefer_datasheets
   }
+  if (key === 'important_fields') {
+    // A set: marking a field again after clearing it changes nothing.
+    return [...settings.important_fields].sort()
+  }
   return settings[key as keyof SettingsFields]
 }
 
