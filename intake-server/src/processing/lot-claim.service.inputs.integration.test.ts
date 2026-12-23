@@ -10,6 +10,7 @@ import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
 import {
   claimPass,
   researchJobs,
+  stageJobs,
   requeue,
   waitedFor,
   type ResearchJob,
@@ -200,6 +201,35 @@ describe('lot claim inputs', () => {
     const [first, second] = batch.linked.map(({ id }) => after.get(id)!)
     assert.ok(first.current_attempt_id)
     assert.strictEqual(second.current_attempt_id, first.current_attempt_id)
+  })
+
+  test('a lot with both stages waiting shows its reason on each', async (t) => {
+    const batch = await sharedPartBatch(t, 5)
+    const { fixture, batchId } = batch
+    const [lot] = batch.linked
+    const images = await stageJobs(fixture, batchId, 'images')
+    const waiting = [lot, images.find((job) => job.subject_id === lot.subject_id)!]
+    for (const job of waiting) {
+      await requeue(fixture, batchId, job)
+    }
+    const shown = async () => {
+      const { jobs } = await batch.processing()
+      return waiting.map(({ id }) => {
+        const job = jobs.find((row) => row.id === id)!
+        return [job.state, job.blocked_code]
+      })
+    }
+
+    await batch.attach('selected')
+    assert.deepEqual(await shown(), [
+      ['unclaimed', 'unsupported_processing_input'],
+      ['unclaimed', 'unsupported_processing_input'],
+    ])
+    await batch.attach('unset')
+    assert.deepEqual(await shown(), [
+      ['unclaimed', undefined],
+      ['unclaimed', undefined],
+    ])
   })
 
   test('an attachment changed while the claim runs waits for it, and counts from the next group', async (t) => {

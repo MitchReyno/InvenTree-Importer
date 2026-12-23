@@ -25,18 +25,22 @@ function photos(count: number): Evidence[] {
         ...version,
         id: testId('6', index + 1),
         evidence_id: id,
+        pages: version.pages.map((page) => ({ ...page, preview_id: testId('7', index + 1) })),
       })),
     }
   })
 }
 
-/** A photo note of 5,000 characters each, so 60 photos pass 256 KiB while under the version limit. */
+/**
+ * A note of 5,000 characters on each photo, so 60 photos pass 256 KiB while under the version limit.
+ * Each upload, link and note raises the media revision, so the notes' versions follow the first two.
+ */
 function longNotes(evidence: Evidence[]): Evidence[] {
   return evidence.map((photo, index) => ({
     ...photo,
     note: {
       id: testId('4', index + 1),
-      version: String(index + 1),
+      version: String(1 + 2 * evidence.length + index + 1),
       text: 'n'.repeat(5000),
       actor_id: testId('1', 1),
       created_at: '2026-11-02T03:00:00.000Z',

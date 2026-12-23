@@ -10,23 +10,28 @@ import {
 import { queueLotWork } from '#/processing/lot-work.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
 
-export async function researchJobs(fixture: Fixture, batchId: string) {
+export function researchJobs(fixture: Fixture, batchId: string) {
+  return stageJobs(fixture, batchId, 'research')
+}
+
+export async function stageJobs(fixture: Fixture, batchId: string, stage: 'research' | 'images') {
   const rows = await fixture.db.pool.query<{
     id: string
     subject_id: string
+    stage: 'research' | 'images'
     state: string
     current_attempt_id: string | null
   }>(
-    `SELECT id, subject_id, state, current_attempt_id FROM processing_job
-     WHERE batch_id=$1 AND stage='research' ORDER BY id`,
-    [batchId],
+    `SELECT id, subject_id, stage, state, current_attempt_id FROM processing_job
+     WHERE batch_id=$1 AND stage=$2 ORDER BY id`,
+    [batchId, stage],
   )
   return rows.rows
 }
 
 export type ResearchJob = Awaited<ReturnType<typeof researchJobs>>[number]
 
-/** Queues a lot's Research again, as Match or Start does. */
+/** Queues a lot's Research (or Images) again, as Match or Start does. */
 export async function requeue(
   fixture: Fixture,
   batchId: string,
@@ -38,7 +43,7 @@ export async function requeue(
       client,
       fixture.config,
       batchId,
-      { id: job.id, subject_id: job.subject_id, stage: 'research' },
+      { id: job.id, subject_id: job.subject_id, stage: job.stage },
       { requeue: true, ...(stepText === undefined ? {} : { step: { kept: stepText } }) },
     ),
   )

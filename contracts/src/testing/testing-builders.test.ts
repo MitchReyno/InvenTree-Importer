@@ -997,9 +997,7 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
   )
   assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [blocked], pipeline: 'match' }))
   const bare = { ...waiting, blocked_code: 'retained_evidence_required' as const }
-  assert.doesNotThrow(() =>
-    processingSnapshot(nextCapture(lots, { events: matched }), { jobs: [bare], pipeline: 'match' }),
-  )
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: [bare], pipeline: 'match' }))
   assert.throws(
     () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
     /is inventory but unclaimed/,
