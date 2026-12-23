@@ -1,4 +1,4 @@
-import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
+import type { BatchAttentionDto, HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 import type { WorkState } from '#/components/ui'
 import {
   batchStepCounts,
@@ -116,19 +116,22 @@ export function otherOpenWork(chip: ChipWork) {
 }
 
 /**
- * Whether a batch's counts have work running or waiting. A pause is not work, and neither are lots
- * no one has started, which its Match counts as unsettled under Examine.
+ * Whether a batch's counts have work running or waiting. A pause is not work, and neither is a lot
+ * no one has started: Match counts it as unsettled under Examine, as it does some lots that wait.
  */
 function hasWorkUnderWay({ steps, match_work: match }: CountedBatch) {
   const jobs = Object.values(steps).some(
     (step) => step.running + step.waiting + step.queued + step.questions > 0,
   )
-  const searches = match
-    ? [match.examine, match.research].some((own) => own.searching + own.unavailable > 0)
-    : false
-  const asked = (match?.open_questions ?? 0) + (match?.research.unsettled ?? 0) > 0
+  return jobs || (match !== undefined && matchWaits(match))
+}
 
-  return jobs || searches || asked
+/** A search, a question or choice for the operator, or a researched lot back with Match. */
+function matchWaits({ examine, research, held, open_questions: asked }: MatchWorkDto) {
+  const searches = [examine, research].some((own) => own.searching + own.unavailable > 0)
+  const choices = held.research.choice + held.images.choice
+
+  return searches || asked + choices + research.unsettled > 0
 }
 
 /** The entries the chip already shows: the one its bars draw, and the one its headline is about. */

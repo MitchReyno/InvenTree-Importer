@@ -294,6 +294,18 @@ function attentionRead(counts: BatchCounts): BatchAttentionDto {
   } as unknown as BatchAttentionDto
 }
 
+const noJobs = { research: 'none', images: 'none', inventory: 'none' } as const
+
+/** What a paused batch's lot can be with no job listed: only the untouched one is not work. */
+const PAUSED_LOTS = {
+  untouched: { jobs: noJobs, match: 'none' },
+  unclaimed: { jobs: { ...noJobs, research: 'queued' }, match: 'settled' },
+  searching: { jobs: noJobs, match: 'searching' },
+  asked: { jobs: noJobs, match: 'answerable' },
+  choosing: { jobs: noJobs, match: 'something_else' },
+  sent_back: { jobs: { ...noJobs, research: 'ready', images: 'ready' }, match: 'something_else' },
+} satisfies Record<string, Lot>
+
 /** Adds other batches' queued jobs and held slots, then checks every open entry counts just once. */
 function expectOtherWork(
   rng: Random,
@@ -326,28 +338,18 @@ function expectOtherWork(
     ],
   }
 
-  // Batches the read counts because they are paused: untouched, or with work it doesn't list.
+  // Batches the read counts because they are paused, with no job it lists.
   const neighbours = [4, 5, 6].map((n) => ({
     id: uuid('7', n),
-    work: rng.pick(['none', 'queued', 'searching', 'sent_back'] as const),
+    lot: rng.pick(Object.keys(PAUSED_LOTS) as (keyof typeof PAUSED_LOTS)[]),
   }))
-  const { steps, match } = countsOf({ lead: 'ready', lots: [], paused: false, archived: false })
   data.batch_steps = [
     ...header.batch_steps!,
-    ...neighbours.map(({ id, work }) => ({
-      batch_id: id,
-      paused: true,
-      lots: 2,
-      steps:
-        work === 'queued'
-          ? { ...steps, research: { ...steps.research, jobs: 1, queued: 1 } }
-          : steps,
-      match_work: {
-        ...match!,
-        examine: { ...match!.examine, unsettled: 2, searching: work === 'searching' ? 1 : 0 },
-        research: { ...match!.research, unsettled: work === 'sent_back' ? 1 : 0 },
-      },
-    })),
+    ...neighbours.map(({ id, lot }) => {
+      const lots = [PAUSED_LOTS.untouched, PAUSED_LOTS[lot]]
+      const counts = countsOf({ lead: 'ready', lots, paused: true, archived: false })
+      return { batch_id: id, ...counts, match_work: counts.match }
+    }),
   ]
 
   const isOpen = (item: Work) => item.state !== 'settled_complete'
@@ -362,7 +364,7 @@ function expectOtherWork(
   const open = new Set([
     ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
     ...holders,
-    ...neighbours.filter(({ work }) => work !== 'none').map(({ id }) => id),
+    ...neighbours.filter(({ lot }) => lot !== 'untouched').map(({ id }) => id),
     ...(view.listed ? [batch] : []),
   ])
 
@@ -400,22 +402,28 @@ function expectOtherWork(
   }
 }
 
-/** Match work that needs no listed job: a search, a question, or a researched lot sent back. */
+/** Match work that needs no listed job: a search, a question, a choice, or a researched lot. */
 function matchWaits({ match }: BatchCounts) {
-  const { examine, research, open_questions: asked } = match!
+  const { examine, research, held, open_questions: asked } = match!
   const searches = [examine, research].some((own) => own.searching > 0 || own.unavailable > 0)
-  return searches || asked > 0 || research.unsettled > 0
+  const choices = held.research.choice > 0 || held.images.choice > 0
+
+  return searches || choices || asked > 0 || research.unsettled > 0
 }
 
 /** The same read with no batch open, counted or not: the headline picks its own batch. */
 function expectAwayWork(rng: Random, header: HeaderWorkDto, context: string) {
-  const counted = rng.chance(0.5)
+  // Away from a batch the server lists active jobs only, and counts a batch for one or its pause.
+  const listed = header.work.filter((item) => item.kind === 'import' || item.state !== 'failed')
+  const countable =
+    header.batch_steps![0].paused || listed.some((item) => item.kind === 'processing')
+  const counted = countable && rng.chance(0.5)
   const running = header.active_sessions[0]
   const cancelledOnly = !counted && running && rng.chance(0.3)
   const data: HeaderWorkDto = {
     ...header,
     batch_steps: counted ? header.batch_steps : [],
-    work: cancelledOnly ? header.work.filter((item) => item.kind === 'import') : header.work,
+    work: cancelledOnly ? listed.filter((item) => item.kind === 'import') : listed,
     active_sessions: cancelledOnly ? [{ ...running, state: 'cancelled' }] : header.active_sessions,
   }
   const reading = { data, unavailable: false, fresh: true }

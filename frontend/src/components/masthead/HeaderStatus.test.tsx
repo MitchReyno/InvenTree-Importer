@@ -1879,6 +1879,24 @@ function pausedEmpty(batch: string) {
   return { ...countedSteps({}), batch_id: batch, paused: true }
 }
 
+const settledMatch = {
+  examine: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  research: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  open_questions: 0,
+  held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
+}
+/** One lot answered "Something else" before its Research, and one rebound after it. */
+const heldForChoice = {
+  ...settledMatch,
+  examine: { ...settledMatch.examine, unsettled: 1 },
+  held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
+}
+const sentBack = {
+  ...settledMatch,
+  research: { ...settledMatch.research, unsettled: 1 },
+  held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
+}
+
 const importing = { ...partialImport, state: 'running' as const, steps_complete: false }
 
 test.each<{
@@ -1979,6 +1997,34 @@ test.each<{
       batch_steps: [
         countedSteps({ jobs: 1, running: 1 }),
         { ...countedSteps({ jobs: 1, queued: 1 }), batch_id: secondBatch, paused: true },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose lot waits for a choice',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...pausedEmpty(secondBatch), match_work: heldForChoice },
+      ],
+      active_sessions: [ownSession],
+    },
+    headline: 'Research working',
+    more: 1,
+  },
+  {
+    name: 'a paused batch whose researched lot went back to Match',
+    open: batchId,
+    read: {
+      work: [ownResearch],
+      batch_steps: [
+        countedSteps({ jobs: 1, running: 1 }),
+        { ...pausedEmpty(secondBatch), match_work: sentBack },
       ],
       active_sessions: [ownSession],
     },

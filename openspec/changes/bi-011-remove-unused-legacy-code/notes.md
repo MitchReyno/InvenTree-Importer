@@ -568,6 +568,7 @@ Counts and outcomes per round are on the PR.
 - **Merged with `main` (#1292).** It took `0087`, so this migration is now `0088`. The two touch different tables. The BI-033 plan lists grants this change removes, so it now says to derive them again.
 - **Seeded fixtures (round 7).** Its Match batches no longer have Inventory jobs, and the other batches it counts are all paused, as the server would send them.
 - **Before round 8.** Ran the seeded test on 60,000 seeds. One showed that a researched lot sent back to Match was not counted, as `main` counts it; now it is.
+- **Lot waiting for a choice (round 8).** A paused batch whose lot was answered "Something else" now counts too. The seeded neighbours are built from lots, so their counts are ones the server sends.
 
 ## Open items
 
