@@ -31,6 +31,7 @@ describe('config', () => {
     for (const profile of [
       'synthetic-session/1',
       'native-agent/2',
+      'native-agent/3',
       'shared-vm-agent/1',
       'shared-vm-agent/4',
     ]) {

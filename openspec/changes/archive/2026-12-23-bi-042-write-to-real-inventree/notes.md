@@ -53,14 +53,21 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 ## Local qualification run
 
 - **2026-12-22T02:29+11:00, task 8.1:** No supervisor lock was held and the stack had been stopped for about nine days. `pnpm inventree:dev reset --yes --database-server` at 02:05 wiped InvenTree and every intake dev database and ran `up`, which adopted the proxy: `inventree-proxy` publishes `127.0.0.1:4320`, `inventree-server` nothing. Through the proxy, `GET /api/` answered 1.5.0 / API 530 (`Via: 1.1 Caddy`), and `/media/` answered 401 without a token and Caddy's 404 for a missing file with the reader token. Token downloads of real files were checked in 8.2, by the runner with the writer token and by the read-back with the reader token. `pnpm dev` then started writable (`INTAKE_USE_LOCAL_INVENTREE=true`, `INTAKE_INVENTREE_READ_ONLY=false`) and designated the stack (`manual runner ready (designated-inventree)`).
+
 - **2026-12-22T02:29+11:00, task 8.2:** Batch 1 (two lots) was approved and applied at 02:19–02:20 in one run: new Part 5 (`QUAL555N timer`) with stock item 5 (qty 3) and its image; stock item 6 (qty 5) on seeded Part 1 by Match's "fill what's missing", with Part 1's image and datasheet (attachment 1); stock photos as attachments 2 and 3; both items keyed and in Drawer A1 (location 2). The run settled complete with every effect confirmed. The reader-token read-back of the Parts, stock, attachments, images, key scans and location matched, and all five downloaded files matched their approved digests.
+
 - **2026-12-22T02:29+11:00, task 8.3:** Batch 2 (one lot, add stock to Part 1, qty 4, one photo). A read-only watcher on the run's journal stopped and killed the worker once `create_stock`'s result committed (journal #41, stock item 7) and before any link intent. After the restart the run offered `verify_effect` on the stock line and `resume_effect` on the never-sent link (a link never sent resumes; `resend_link` was not offered). The operator inspected the stock line (matches), resumed the link (sent once, confirmed by scan), then resumed the photo (attachment 4, digest matched). InvenTree held exactly one new stock item, 7, whose `barcode_hash` is the key's MD5 and which the key's scan names; the app's run settled complete with `confirmed_stock_ids` `["7"]`.
+
 - **Staged steps** (the app or scripted agents can't produce them): photos were rendered JPEGs of drawn packets, and the datasheet a one-page PDF; photo notes scripted the identities (`MPN=… MAKER=… ×N`); the operator API set the new Part's spec (`start_part`, category 49), the batch location, the lot quantities and the image selections. The Part image had to go through the API, because the scripted Images session proposes only a stock image and the Images page offers a Part image only for a proposed one. Match was answered through its API (`fill_gaps_1`, `add_stock_1`). Ready to add, approval, queueing and the three recoveries used the UI in headless Chromium.
+
 - **Evidence** (outcome views at 1920 wide, JSON read-backs, digest list and trimmed journals) is kept outside the repository for the PR.
+
 - **Observations, not defects:** the header said "No provider can run agents" while scripted sessions ran; the uploaded datasheet PDF became a lot of its own, which was left out of the selection; a resume continues only the selected effect, so the stock photo needed its own resume after the link.
+
 - **Stack ownership:** the reset and `up` ran from this change's worktree, so the stack's Compose working directory is that checkout. `up` from another checkout refuses with `inventree_dev_owned_by_other_checkout` until `pnpm inventree:dev down` runs here.
 
 - **2026-12-22T23:57+11:00, changed writer (old code):** with Mitch's approval, a throwaway writer user and token were made in the local InvenTree, the credential file was backed up, and the runner was given the throwaway token through a source reload (a full `pnpm dev` restart runs `inventree:dev up`, which reissues `intake-writer`'s token). Run `71b816d9` (one lot of Part 1, with a photo) was queued: the runner refused with `writer_identity_changed`, nothing was sent and the dispatch stayed `queued`. With the token restored byte for byte and `pnpm dev` restarted, the run never started: the DBOS workflow had ended in `ERROR` and its outbox row was acknowledged. Filed as #1152 (see "Unexpected challenges"). The throwaway user and token were deleted afterwards.
+
 - **2026-12-23T00:47+11:00, #1152 fix, no wipe:** Evidence is kept outside the repository for the PR.
   - Run `71b816d9`, stranded by the old code, is not rescued. "Request cancellation" was accepted, but the run stays `queued` with its source guard held. Its lot can't be prepared again: `source_history_unsettled`, and the contribution already has an approval.
   - Changed writer: a new run (`1ded8254`) was queued while the runner held a throwaway user's token. It waited with nothing sent, logged one `manual_dispatch_waiting` and its round named the reason. Once the token was restored and the runner restarted, DBOS recovered the waiting workflow and the run completed with one stock item (8) carrying one key, and its photo.
@@ -91,6 +98,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 - **2026-12-21T23:28+11:00, task 6 (PR-E):** BI-043 (`bi-043-import-parity-with-cli`) relies on "BI-042's generalised cutover" for `/4`→`/5` (its design "Cutover from /4 to /5", rollback, proposal prerequisites and task 8). Task 6 no longer builds it. BI-043's task 8 now carries a replan note; its design and proposal still describe the cutover and need reworking before that task starts.
 
 - **2026-12-22T23:57+11:00, closeout:** a writer check that failed before the claim stranded the run (#1152). The runner acknowledged the outbox row on delivery, then the workflow threw `writer_identity_changed`, or `writer_identity_unreadable` whenever InvenTree didn't answer. That left the workflow in `ERROR` and nothing ever delivered the dispatch again. Fixed in this change (see "Decisions made during implementation").
+
 - **2026-12-23T00:36+11:00, #1152 fix:** a source reload while a dispatch waited stopped all of `pnpm dev`. The runner drained for 30 s, then stayed alive on the waiting workflow's DBOS sleep timer past the supervisor's 45 s grace. The runner now exits once its main loop has stopped (`exitOnceStopped`). `dispatch-wait.dbos.functional.test.ts` stops a worker during a wait and expects it to exit; without the exit the test fails. The fix was also verified live through two reloads.
 
 ## Decisions made during implementation
@@ -156,6 +164,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
     - `writer_identity_unreadable`, which includes 5xx, timeout, 401 and an echoed token;
     - a lost or refused intake database: socket errors, class 08 and 28, 57P01–57P03, 53300, 40001 and 40P01, and node-postgres's lost-connection messages. It is waited on but never recorded or shown.
   - **Permanent pre-claim failures, which fail the dispatch as before:**
+
     - `apply_runner_profile_refused`;
     - `manual_dispatch_authority_missing`;
     - `manual_dispatch_binding_mismatch` and a digest mismatch;
@@ -165,6 +174,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
     None leaves a reachable run stuck: the runner binds its profile to the designation at start, the designation is immutable, a verify-only runner starts only after the switch, and the rest mean tampering.
   - **Cancel while waiting:** a cancelled start settles `finished` without the writer, as apply would find it: no intents, the source guard released with apply's own role (`settleRun` through `applyDatabaseUrl`, as `verifyInProcess` already connects).
   - **Logging:** one `manual_dispatch_waiting` and one `manual_dispatch_resumed` per workflow per runner process (`keyedFailureRun`). A recovered workflow logs its replayed wait once more.
+
 - **2026-12-23T01:55+11:00, #1152, after the coordinator's pre-review pass:**
   - **Only writer waits are stored and shown.** `database_unavailable` is no longer written to `safe_code` or offered by the contract: a lost database can't be reported through that same database. A check that lost the database before a claim that reaches it waits without recording anything.
   - **The unconfirmed-writer banner now holds in every case.** `writer_identity_unreadable` also covers a refused token's 401 and an unreadable reply, so the banner names both causes. Both banners say a replaced token takes effect only when the runner restarts.
@@ -192,7 +202,7 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
 - \#1152 limits, deferred because fixing them is out of proportion to this change:
   - A run the old code stranded (its workflow in `ERROR`, its outbox row acknowledged), such as `71b816d9` on the local stack, stays queued. A cancel is recorded but doesn't settle it, and its source stays held. Dev data can be wiped; no deployed server has run `/4`.
   - The queue runs one dispatch at a time, so a waiting dispatch holds back the dispatches behind it. They all need the same writer. A cancelled one doesn't wait: the runner's loop settles it (review round 1).
-  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs. Since the \#1172 fix the runner also claims a barcode link's `resend_link` and `settle_without_link`, so a cancel just after either claim reaches it too: the link stays unknown and its source held.
+  - \#1159 (Medium, filed by the coordinator; `TODO(#1159)` at the throw): a cancellation that lands after a `/4` recovery's claim makes apply fail with `recovery_authority_changed` (`effects-journal.service.ts`), which skips its guard release (`effects-apply.service.ts`), so the source stays held until inspected. A cancellation before the claim is now settled by the runner (review round 1). The fix sits in the effects code another change owns. A cancel sent while a check is queued can still land just after its claim; the round offers none once the check runs. Since the #1172 fix the runner also claims a barcode link's `resend_link` and `settle_without_link`, so a cancel just after either claim reaches it too: the link stays unknown and its source held.
   - \#1211 (Low, filed by the coordinator; `TODO(#1211)` at `STATES.running` in `RoundOutcome.tsx`): an inspection of an unfinished round is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now" though it only reads. It predates this change (review round 5).
   - \#1173 (Low, filed by the coordinator; `TODO(#1173)` at the cancel's early return in `run-commands.service.ts`): a waiting inspection of a completed run can't be cancelled, since the run reports `settled_complete` and a cancel returns early. It predates this change (review round 3).
   - A claim already under way when the runner's stop arrives may still commit and launch; the runner waits for that attempt before it exits (review round 2, finding 3, docs only).
@@ -218,13 +228,13 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
   - one forward migration dropping `executor_retained_deployment` and the fence state, and replacing `0065`'s partial unique indexes with one deployment per target (checking `0069`'s references), plus `execution/cutover.md` and the architecture sections that cite it.
   - About a medium change: roughly 6,000 lines removed, mostly tests. A retained `/2` or `/3` target would then need wiping, which the decision allows.
 - \#1246 (Low): cross-tool duplicates between `invimport:` and `bi1:` keys (deferred limit; design "Risks and open decisions").
-- \#1248 (Medium, `TODO(#1248)` in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
+- \#1248 (Medium, marked in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
 - \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked `TODO(#1244)` in `supported-effect-result.ts`.
 - \#1249 (Low, `TODO(#1249)` in `designate.service.ts`): a designation can report a refusal although its activation was published.
 - \#1250 (Low, `TODO(#1250)` in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
 - \#1251 (Low, `TODO(#1251)` in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
 - \#1252 (Low, `TODO(#1252)` in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
-- \#1253 (Medium, `TODO(#1253)` in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
+- \#1253 (Medium, marked in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.
 - \#1254 (Low, `TODO(#1254)` in `InvenTreeSection.tsx` and `ConnectionDetails.tsx`): a configured server reads as not configured until the connection is read.
 - \#1140 (merged code): the mock refuses Capture's location and supplier list searches, so both pickers show `catalogue_unavailable`; the earlier fake refused them too, and no 1.5.0 recording covers them. Marked with `TODO(#1140)`.
 - \#1141 (merged code): Match on the mock lists only seeded stock, not stock the import created. Marked with `TODO(#1141)`.
@@ -597,11 +607,13 @@ Main moved the intake tests by kind (#652). Rebasing kept this branch's edits on
 Made by the coordinator, on `d987f070`, before the first review round.
 
 **What the change does:**
+
 - The mock is provisioned on `owned-fake-effects/4`, with the 1.5.0 fake and the web reading with the reader token.
 - A `/1` or `/3` mock state is refused with `development_state_earlier_effects_build`, with a remedy naming the reset.
 - The launcher's cutover guard and `apply-verify` child are removed.
 
 **Tried:**
+
 - References to the removed names (`INTAKE_DEV_STAGE_CUTOVER`, `migrateDevEffects`, `bindRetainedRunner`, `selectRetainedRunnerTarget`, `development_cutover_restart_required`): none remain. `verifyRunnerConfigPath` and `effectsRunnerConfigNames` remain only in the real-deployment effects activation, which is out of scope. `replaceDurably` matches are a different function in shared-vm credentials. `apply-verify` remains only in `tooling/deployment/host-apply.compose.yaml`.
 - Retained capabilities: dev mock states could only hold `/1` or `/3` before, because the old parse accepted no other. A `/2` mock state can't exist, so the generic `invalid_dev_profile` for unknown values is right.
 - The remedy works:
@@ -611,6 +623,7 @@ Made by the coordinator, on `d987f070`, before the first review round.
 - A launcher started before the upgrade and reloading children: its old `stack.cjs` would give the API the fake's writer token rather than `readKey`. This is accepted under D8. It's a fake token on the owned mock, and the guard that stopped it was cutover machinery.
 
 **Left for review:**
+
 - `src/dev/state.ts` now imports `tests/fixtures/inventree-1.5.0-tokens.ts`. `setup.ts` already imports `tests/support/manual.ts`; check this against the guidelines.
 - Does the 1.5.0 fake give the reader token every read the web makes on the mock, including media and Part images?
 
@@ -619,6 +632,7 @@ Made by the coordinator, on `d987f070`, before the first review round.
 Codex reviewed `6bb40391`. The coordinator verified nine blocking findings and one non-blocking one. All are fixed in the next commit except finding 2, which is stopped for a decision.
 
 **Findings and fixes:**
+
 1. With `INTAKE_DEV_ADMIN_URL` set, the namespace's database is on that server (`pg-identity.ts`, `serverIdentity`), which the reset never reaches. `setupRefusal` now takes the environment setup runs with and names only a new `INTAKE_APP_STATE` in that case, never the URL. `docs/development.md`, BI-042's development-profiles requirement and its scenario, D8's fake-targets line and task 6's note name both remedies. Unit tests cover both cases, and the process test (which sets `INTAKE_DEV_ADMIN_URL`) expects the new-directory remedy and no reset.
 2. Capture's location and supplier pickers (`GET /api/stock/location/?…` and `GET /api/company/?is_supplier=true…`) get 501 from the 1.5.0 fake. The earlier owned fake answered both with 404, so both behaviours already gave `catalogue_unavailable`; this is not a regression from task 6. No 1.5.0 recording covers either list (company lists are recorded only with exact `name=` filters), and the earlier fake models no list to carry over. Not built and no picker test added: recording them needs the local stack, which task 8 resets. Judged pre-existing and filed as #1140.
 3. BI-043's apply-execution scenario now provisions a new mock on `bench-effects/5` with `owned-fake-effects/5`. BI-043's inventory-target delta adds a MODIFIED "Target development profiles": the mock on `/5`, local designation with `inventree-effects/2`, and retained `/1`, `/3` and `/4` mocks refused with the remedy.
@@ -632,6 +646,7 @@ Codex reviewed `6bb40391`. The coordinator verified nine blocking findings and o
 **Non-blocking:** Match's `/api/stock/` list reads `fake_match_stock` (`tests/fixtures/inventory-fake.ts:602`) while a stock create inserts into `fake_stock` (`inventree-1.5.0-fake.ts:605`), so Match on the mock doesn't see stock the import created. Confirmed and filed as #1141; not fixed in this round.
 
 **Impact check:**
+
 - `setupRefusal` callers (`grep -rn setupRefusal intake-server tooling`): `src/dev/setup.ts:246` passes `process.env`; `src/dev/dev-local-writer.integration.test.ts:308` passes `{}` (a local-writer refusal, not an earlier build); `setup-refusal.test.ts`. The launcher passes `INTAKE_DEV_ADMIN_URL` to setup when it is set (`tooling/dev.cjs:410`), and setup and `pg-identity.ts` both treat an empty value as unset.
 - `readKey` readers (`grep -rn readKey intake-server/src tooling`): `state.ts`, `setup.ts`, `tooling/dev/stack.cjs:36` and `tooling/dev.cjs:396` (the local stack's key, a separate variable). `model-catalog/worker.service.ts:91` is an unrelated function. `registerConfigSecrets` callers (`grep -rn registerConfigSecrets intake-server/src tooling`): `dev/state.ts:193`, `tooling/dev.cjs:422`, `review/runner/runner-config.ts:47` and `execution/worker-main.ts:38`; neither runner configuration nor worker input has a `readKey`, so only the dev state's reader token is newly hidden, and a wrongly matched key could only over-redact.
 - Mentions of the reset remedy (`grep -rln 'inventree:dev reset --yes --database-server'`): `docs/development.md`, BI-042 spec, design, tasks and notes, BI-043 spec and design, `setup-refusal.ts` and its test name both remedies. `intake-server/README.md:75` is about the database container's lifetime and is unchanged.
@@ -644,6 +659,7 @@ Codex reviewed `6bb40391`. The coordinator verified nine blocking findings and o
 Codex reviewed `e9b71a72`: five blocking findings and two non-blocking ones. Three classes recurred from round 1, so this round changes the design so that none of them can recur, rather than patching each case.
 
 **Class A, the refusal remedy (R1-1, R2-2).** Round 1 branched the advice on `INTAKE_DEV_ADMIN_URL`. Round 2 found the reset branch also fails with an explicit `INTAKE_APP_STATE`, because the reset refuses then (`reset_refused_explicit_app_state`), and setup can't tell the cases apart, since it always receives a resolved directory. The shared rule is that a remedy depending on the database server or the launcher's settings has a configuration it misses. Design change: one remedy that works everywhere. The refusal prints the namespace directory (`INTAKE_APP_STATE`, to the developer's terminal only) and says to delete or move it, then start again.
+
 - Checked in `dev/setup.ts` that this works:
   - With no `app.json`, `main` calls `newState`.
   - `newState` creates `initializing` with `wx` and `retained/` without `recursive`, so leftover files block it (EEXIST). The remedy therefore says to remove the whole directory.
@@ -653,6 +669,7 @@ Codex reviewed `e9b71a72`: five blocking findings and two non-blocking ones. Thr
 - The process test deletes the directory after the refusal and checks that setup then makes a new `/4` namespace with a new database.
 
 **Class B, test fixtures and cleanup (R1-4, R1-5, R2-1, R2-3).** Hand-built historical layouts kept drifting from what the real code wrote; round 2 found an agent-writer login no reader accepts. Cleanup that discovered roles (`pg_shdepend`) could drop a role the test did not create.
+
 - **Fixture change:** the earlier namespace is one today's setup made on `/4`, with only `runnerConfig.profile.effectsCapability` in `app.json` rewritten to `/1` or `/3`. The refusal reads that before any other field, path, file or database (`dev/state.ts`), so no other part of an earlier layout can change the outcome. The unit test does the same on its `/4` state.
 - `tests/support/earlier-mock-namespace.ts` is removed. `tests/support/directory-snapshot.ts` keeps the every-entry kind, mode and bytes comparison.
 - **Cleanup change:** setup's own roles (`dev/setup.ts`, `role`) and the agent writer (`ensureAgentWriter`'s new `beforeCreate`, passed `logTestRole` by setup) are logged by name before creation, as `manualFixture`'s roles and `isolatedDatabase` already were (`tests/support/database.ts`, `logTestRole` and `logDatabase`). Cleanup drops only logged names; the `pg_shdepend` discovery is gone.
@@ -663,6 +680,7 @@ Codex reviewed `e9b71a72`: five blocking findings and two non-blocking ones. Thr
 **Class C, plan text drift (R1-3, R1-7, R1-9, R2-4, R2-5, non-blocking 1 and 2).** Each round found more stale sentences. Design change: one exhaustive sweep over the active changes under `openspec/changes/` (41, not `archive/`), `docs/`, `tooling/`, and `intake-server/README.md` and every `ARCHITECTURE.md`/`README.md` under `intake-server/src`.
 
 Search 1: `grep -rniIn -E "cutover|generalis|bindRetainedRunner|retained bind|effects activation|stage writer|verify-only|apply-verify|writer token"` found 189 matches. `retained bind` had none.
+
 - **Fixed:**
   - BI-042 `tasks.md:248` (task 6 "generalises the `0065` indexes").
   - BI-042 `.openspec.yaml:4` ("a generalised cutover").
@@ -683,6 +701,7 @@ Search 1: `grep -rniIn -E "cutover|generalis|bindRetainedRunner|retained bind|ef
   - Dated history in `notes.md` files, which records what was true then: BI-042 `notes.md` (30 lines: 21, 45, 47, 61, 67, 85, 103, 107, 113, 130–135, 159, 167, 187, 201, 239, 249, 273, 286, 356, 455, 474, 511, 514, 520, 539), BI-049 `notes.md:15,31,35,47,48,58,79,81,101`, BI-043 `notes.md:27`, BI-033 `notes.md:37,44`, BI-034 `notes.md:43`, BI-029 `notes.md:262`, BI-040 `notes.md:245`, `revalidate-stale-lots-in-session/notes.md:265,296`.
 
 Search 2: `grep -rniIn -E "(mock|fake|pnpm dev)[^.]{0,80}(/4|fourth)|(/4|fourth)[^.]{0,80}(mock|pnpm dev)"`, outside `notes.md`, found 56 matches.
+
 - **Fixed:**
   - BI-042 `tasks.md:270`: the outcome named a reset.
   - BI-042 `design.md:334`: rollout step 2 said "wiped".
@@ -693,9 +712,11 @@ Search 2: `grep -rniIn -E "(mock|fake|pnpm dev)[^.]{0,80}(/4|fourth)|(/4|fourth)
 Search 3: `grep -rniIn -E "cut (it|them|.{0,20}) over|cuts? over"` found 3 matches. Fixed BI-049 `design.md:9` (R2-5): `/4` is on `main`, and BI-043 PR-H provisions `/5` fresh. BI-042 `proposal.md:79` and `176` already say there is no cutover; BI-029 `notes.md:31` is unrelated.
 
 Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL`, "names the reset" and "with the reset" in BI-042, BI-043 and BI-049, outside `notes.md`):
+
 - Remaining matches: BI-042 `tasks.md:345` (task 8's precondition, a deliberate wipe of the shared server with no `INTAKE_APP_STATE`) and BI-043 `design.md:345` and `tasks.md:335` (wiping a designation on the local stack). All three are correct.
 
 **Impact check:**
+
 - `setupRefusal` callers: `dev/setup.ts:246` now passes `process.env.INTAKE_APP_STATE`. `dev/dev-local-writer.integration.test.ts:308` passes `undefined` (local-writer refusals, which print no directory). `setup-refusal.test.ts`.
 - `ensureAgentWriter` callers: `dev/setup.ts:234` (passes `logTestRole`). `agent-writer.test.ts:70,89,92`, `agent-writer.credential-redaction.test.ts:24` and `agent-writer.integration.test.ts:17,20,31,42` rely on the no-op default.
 - `logTestRole` callers: `tests/support/manual.ts:238` and now `dev/setup.ts` (its three roles). It appends only when `INTAKE_TEST_DATABASE_LOG` is set, which the launcher never sets, so `pnpm dev` is unchanged.
@@ -705,6 +726,7 @@ Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL
   - `readonly-setup.ts`: real and read-only targets, not run by this test. Not logged.
 
 **Adversarial pass:**
+
 - Leftover `initializing` or `retained/` after a partial delete: blocks `newState`. The remedy says to remove the whole directory.
 - A moved directory: the launcher recreates the path.
 - An explicit `INTAKE_APP_STATE`, or an admin URL: the same remedy applies; the refusal reads only `INTAKE_APP_STATE`.
@@ -715,6 +737,7 @@ Search 4, for the remedy (`reset --yes --database-server`, `INTAKE_DEV_ADMIN_URL
 ### Review round 3 (task 6, `0259a15f`), 2026-12-22T01:07+11:00
 
 Codex reviewed `0259a15f`: six blocking findings and two non-blocking ones. Classes A, B and C each recurred for the third time:
+
 - **R3-1:** deleting the namespace directory can remove `INTAKE_DEV_STATE`'s server credentials when the two directories overlap.
 - **R3-2:** managed VM startup rewrites `running.json` before setup refuses.
 - **R3-3:** the earlier-state fixture didn't use the earlier credentials.
@@ -726,6 +749,7 @@ Codex reviewed `0259a15f`: six blocking findings and two non-blocking ones. Clas
 **Decision (Mitch, 2026-12-22):** the loop wasn't converging, so the dedicated earlier-build refusal is dropped entirely. Retained mock state is neither migrated nor specially refused. Only a `/4` mock passes `parseDevState`, so an earlier one fails its normal validation with `invalid_dev_profile`, and the developer starts with a fresh `INTAKE_APP_STATE`.
 
 **Removed:**
+
 - `development_state_earlier_effects_build` and `EARLIER_MOCK_CAPABILITIES` (`dev/state.ts`).
 - The refusal's remedy: `setupRefusal` is back to its plain one-argument form from before task 6, and `setup-refusal.test.ts` keeps only the plain-form case.
 - The earlier-capability process tests, the two earlier-capability unit tests and `tests/support/directory-snapshot.ts`.
@@ -735,6 +759,7 @@ Codex reviewed `0259a15f`: six blocking findings and two non-blocking ones. Clas
 One unit test now shows that a `/3`-capability mock state fails with `invalid_dev_profile`. This closes R3-1, R3-3, R3-6 and non-blocking 2.
 
 **Kept and fixed:**
+
 - **R3-4:** the ownership-logged cleanup and its independent-role regression stay. `readLog` now treats only ENOENT, which means nothing has been allocated yet, as empty, and propagates any other read error. The log is removed only after cleanup succeeds. New test: an unreadable (mode 000) log makes cleanup fail with EACCES and keeps the log. It was RED against the round-2 cleanup and is GREEN now.
 - **R3-5:** BI-043 adds a MODIFIED "Designation creates one bound deployment" whose local designation creates `inventree-effects/2`, keeping the one-step activation and the `designation_exists` refusal.
 - **Non-blocking 1:** BI-043 `tasks.md:335` names the reset command.
@@ -744,7 +769,8 @@ One unit test now shows that a `/3`-capability mock state fails with `invalid_de
 - `shard-durations.json` records the process test's new 23.5 s.
 
 **Searches for the removed code, error code, scenario and docs section** (repo-wide, excluding `node_modules`, `archive/`, `.git` and `notes.md` history):
-- `grep -rnI -E "development_state_earlier_effects_build|EARLIER_MOCK_CAPABILITIES|earlier-mock-namespace|directory-snapshot|directorySnapshot|Retained mock namespace on an earlier build|retained-mock-namespaces-from-before-plan-4|Retained mock namespaces from before plan 4|delete or move|earlier-build mock|refusing a mock namespace|refuse a \`/4\` mock|refuse an earlier build|earlier-mock refusal|refused unchanged|names the namespace directory"`. The first run found 27 matches, all fixed above. The final run left:
+
+- ``grep -rnI -E "development_state_earlier_effects_build|EARLIER_MOCK_CAPABILITIES|earlier-mock-namespace|directory-snapshot|directorySnapshot|Retained mock namespace on an earlier build|retained-mock-namespaces-from-before-plan-4|Retained mock namespaces from before plan 4|delete or move|earlier-build mock|refusing a mock namespace|refuse a \`/4\` mock|refuse an earlier build|earlier-mock refusal|refused unchanged|names the namespace directory"``. The first run found 27 matches, all fixed above. The final run left:
   - three BI-042 lines that now say "fails validation": `tasks.md:42`, `proposal.md:163` and `design.md:312`;
   - one unrelated test name: `settings.service.save-receipts.integration.test.ts:253`.
 - Phrase searches: "builds refused", "namespace is refused", "mock is refused", "refused, not migrated", "refusing an earlier", "earlier build is refused", "refuses a mock namespace", "refuses an earlier", "refuses one on an earlier".
@@ -757,6 +783,7 @@ One unit test now shows that a `/3`-capability mock state fails with `invalid_de
 Codex found the code clean. Two plan findings and one non-blocking test finding are fixed in the next commit.
 
 - **BI-043 lacked the migration `/5` needs.** On this branch the database names the `/4` capabilities literally:
+
   - `executor_deployment_capability_check` was last replaced in `0070_owned_fake_fourth_effects.sql`.
   - `0069_designated_inventree.sql` has `executor_deployment_designated_build`.
   - Three places in `0069` compare with `'inventree-effects/1'`: `deployment_designation_bound()`, the `WHEN` clause of the `executor_deployment_designated` constraint trigger, and the `designated` flag in `executor_deployment_origin_target()`.
@@ -764,6 +791,7 @@ Codex found the code clean. Two plan findings and one non-blocking test finding 
   - No later migration (`0071`–`0080`) names either capability. `target_profile_check` and `target_profile_bound()` name profiles only.
 
   BI-043's design "Migrations" and task 5 (scope, RED and verification) now plan a forward migration that:
+
   - widens the capability check for `owned-fake-effects/5` and `inventree-effects/2`;
   - binds both to `bench-effects/5`;
   - makes the three `0069` tests accept `inventree-effects/2`.
@@ -773,8 +801,8 @@ Codex found the code clean. Two plan findings and one non-blocking test finding 
   - **Contradicted main, fixed:** BI-049 `proposal.md:10` and `32`.
   - **Correct, unchanged:** BI-043 `tasks.md:33,211` (prerequisite "BI-042 PR-D merged", now met), BI-042 `tasks.md:222` (delivered task 5 text), and unrelated `PR-D`s in BI-040 `proposal.md:129` and `tasks.md:306,481` and `revalidate-stale-lots-in-session/tasks.md:180`.
   - **Searches:**
-    - `grep -niE "/1.{1,3}/3[^0-9]|/1\`?–\`?/3|plans? \`?/4|/4\`? (is|are|stays?) (planned|unmerged|not (yet )?merged)|(un|not yet |hasn't |has not )merged|bench-effects-plan/4|effects-plan/4|not merged"`;
-    - `grep -niE "plans \`?/4|…|neither has merged|has(n't| not) merged its apply"`;
+    - ``grep -niE "/1.{1,3}/3[^0-9]|/1\`?–\`?/3|plans? \`?/4|/4\`? (is|are|stays?) (planned|unmerged|not (yet )?merged)|(un|not yet |hasn't |has not )merged|bench-effects-plan/4|effects-plan/4|not merged"``;
+    - ``grep -niE "plans \`?/4|…|neither has merged|has(n't| not) merged its apply"``;
     - `grep -niE "PR-D[^.]{0,40}(not|un)merged|PR-D, not yet|until PR-D|once PR-D|BI-042 PR-D merged"`.
   - The other matches are `/1`–`/3` byte-stability and compatibility statements in BI-042, and other changes' own merge conditions (BI-066, BI-072).
 - **Non-blocking:** the unreadable-log test is skipped when running as root, as `tests/execution/designation.functional.test.ts:443` does.
@@ -782,6 +810,7 @@ Codex found the code clean. Two plan findings and one non-blocking test finding 
 ### Merge of `origin/main` (#1139, `894db3ed`), 2026-12-22T01:27+11:00
 
 I merged `main` rather than rebasing, so no force-push is needed. #1139 conflicted in `bi-011-remove-unused-legacy-code/README.md`.
+
 - **Conflict:** I kept this branch's line about BI-042 task 6, using main's corrected path `review/runner/runner-config.ts`.
 - **#1139's new section, "Every superseded contract, plan and protocol version":** I corrected its BI-042 statements and kept the rest of its text.
   - PR-E provisions `pnpm dev`'s mock on `/4` in a fresh namespace. Retained targets are not moved; an earlier mock fails validation with `invalid_dev_profile`.
@@ -800,11 +829,13 @@ I merged `main` rather than rebasing, so no force-push is needed. #1139 conflict
 Made by the coordinator, on `7f81ac5a`, before the first review round.
 
 **What the change does:**
+
 - Records task 8's local qualification run and ticks 8.1–8.3 and 8.5.
 - Adds "Qualification on a real server" to `intake-server/src/execution/ARCHITECTURE.md`, with short notes in the root and intake-server `ARCHITECTURE.md`.
 - Adds `TODO(#1149)` in `tooling/inventree-dev/seed.cjs`.
 
 **Tried:**
+
 - Every operation and outcome name the new section cites (14) exists in `intake-server/src` or `contracts/src` (`git grep -w`).
 - Each "qualified" bullet traces to an evidence file. All 5 digests matched: the Part 5 and Part 1 images, the datasheet, and stock photos 2 and 3. The crash read-backs show one stock item, 7.
 - Nothing exercised is listed as unqualified: the datasheet fill on an existing Part is qualified, a new Part's `part_attachment` is not.
@@ -822,6 +853,7 @@ Codex found two blocking findings and one non-blocking; all three are fixed in o
 3. **Non-blocking:** the pre-review pass named one local path in the evidence; there are three. The entry now names all three. The evidence files were left for the coordinator to strip.
 
 **Impact check:** `git grep -iE` across `openspec/` and every `ARCHITECTURE.md` for "fake alone", "rests on the fake", "rests on the `/4` fake" and "stays queued". The matches that concern this change:
+
 - `intake-server/ARCHITECTURE.md:22` and `intake-server/src/execution/ARCHITECTURE.md:139`: fixed (finding 2).
 - BI-042 `notes.md:141`: fixed (finding 1).
 - BI-042 `design.md:293` and `specs/inventory-target-protection/spec.md:273`: required behaviour, still correct; unchanged.
@@ -837,6 +869,7 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 ### Pre-review pass (#1152 fix), 2026-12-23T01:20+11:00
 
 **Tried:**
+
 - **A restart at every point:**
   - mid-wait: the DBOS process test and the live runs;
   - between the check and the claim, where the claim is row-locked and a repeat only inspects;
@@ -858,6 +891,7 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 ### Coordinator's pre-review pass (#1152 fix, `d450cad6`), 2026-12-23T01:55+11:00
 
 **Checked:**
+
 - The writer check runs before the claim.
 - A resumed claim is only inspected.
 - If a claim commits but its acknowledgement is lost, the dispatch settles as interrupted and is never relaunched.
@@ -865,6 +899,7 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 - Every reader of `safe_code` (`git grep -nE "safeCode|safe_code"`).
 
 **Found:**
+
 - The unconfirmed-writer banner said "can't reach … once it answers", which is false for a refused token or an unreadable reply. It is reworded for every case. The spec scenario, now "Writer identity unconfirmed", and the design say the same. `designation.functional.test.ts` now covers a 401.
 - `database_unavailable` should not be stored or shown. It is now an internal wait only. `runner.service.integration.test.ts` covers a check that lost the database followed by a claim that reaches it; when the wait was recorded, the test failed.
 
@@ -875,6 +910,7 @@ The remaining matches are about agent sessions and slots, in `intake-server/src/
 Codex found ten blocking findings and one non-blocking. Findings 2–5 are one class: the durable wait holds the queue's only worker, so cancelling and stopping depended on it. They are fixed by three rules, each in one place, not case by case.
 
 **Rule A: cancellation is independent of the queue and the writer (findings 2, 3, 4).**
+
 - `selectionRevoked` (`execution/cancellation.service.ts`) decides whether a dispatch is revoked: any cancellation for a start; for a recovery, a cancellation version other than the one each of its selections recorded (`selectRecoverySelectionVersions` reads all three recovery tables).
 - `settleIfRevoked` (`review/runner/runner.service.ts`) applies it under the dispatch row's lock and the run's decision lock (`lockRunDispatchDecision`). A revoked dispatch is settled `finished` with `dispatch_cancelled`, and the source is released through apply's `settleRun`, which releases it only where the journal is safely settled and keeps it for unknown effects.
 - The runner loop calls it for every queued dispatch each pass (`settleRevokedDispatches`), whatever the queue is doing; one dispatch's failure is reported under its ID and the pass goes on. The claim calls it too, before the writer wait or the claim, so a revoked dispatch is never claimed, whether the check passed or not. The workflow that wakes later finds the dispatch settled and ends quietly.
@@ -886,6 +922,7 @@ Codex found ten blocking findings and one non-blocking. Findings 2–5 are one c
 **Rule C: failure sorting (finding 1).** Before the claim, `57014` (statement timeout; `db/database.ts` sets `statement_timeout: 5000`), `25P03` (`idle_in_transaction_session_timeout: 10000`, also there) and `55P03` (lock not available; no `lock_timeout` or `NOWAIT` is set on this path, so it is unreachable but harmless) now wait. Still permanent, after checking: `57P04` (database dropped), `40003` (commit outcome unknown), class `58` (system or I/O error) and class `XX` (internal error); none comes from a setting in `db/database.ts`.
 
 **The rest:**
+
 - 6: the changed-writer banner says the token "didn't identify as" the writer, which is all the check knows (`designation.service.ts` compares the user ID and the username). The unconfirmed banner gives the server not answering, a refused token or an unreadable reply as possible causes. The spec scenarios say the same.
 - 7: a revoked queued round's heading is "Cancelling; nothing more is sent", with no banner and no "Waiting for the supervised runner" line. A queued round is titled "Queued for the supervised runner", or "Queued, waiting for the writer check", never "waiting to be queued". The Added strip says "Adding now" only while a round runs, and otherwise "Stopping", "Waiting for the writer check" or "Queued".
 - 8: the design's failure behaviour now separates a writer refusal, which shows its reason, from a lost or timed-out database, which shows none.
@@ -898,6 +935,7 @@ Codex found ten blocking findings and one non-blocking. Findings 2–5 are one c
 **Sequence test:** `seeded sequences of two runs` generates two runs, each a start or a recovery, with attempts whose check passes or fails, cancels before an attempt, during its writer check or racing it, loop passes, stops before an attempt, during its check or once it claimed, and restarts. After every step: a dispatch cancelled before its decision is settled as cancelled and never launched; at most one stock create per run; no claim outlives its attempt; the source is held exactly while the run's dispatch is queued; no host claim is left. The first searches found three counterexamples, all in the model: a racing cancel the attempt didn't decide revokes the dispatch, and a runner stopped before an attempt claims nothing. The model was fixed and each replays clean.
 
 **Impact check:**
+
 - Readers of dispatch state (`git grep -nE "manualDispatches\.state|dispatchState|dispatch_state|lockWorkflowDispatch|selectUndeliveredDispatches|selectQueuedDispatches"`, and `git grep -lnE "manualDispatches|manual_dispatch"` for other modules): `runs.service.ts` (state, recovery offers, `/4` inactivity: a revoked dispatch is still `queued`, so no recovery is offered until it settles; fine), `header/imports.service.ts` (shows `stopping`; fine), `review/cutover.service.ts` (counts a queued non-verification dispatch as a possible writer until the loop settles it; conservative, fine), the runner's own paths (all now go through `readDispatch`), `RoundOutcome.tsx` and `Added.tsx` (updated).
 - Readers of `safe_code` (`git grep -nE "safeCode|safe_code"`): `runs.service.ts` (`queuedWaitReason`, now null for a revoked dispatch), the repository writers, and `grants.ts` (the runner's column grant already covers it). `dispatch_cancelled` is read nowhere as a wait reason, since `isWriterWait` accepts only the two writer codes.
 - Readers of the cancellation version (`git grep -nE "cancellationVersion|selectCancelVersion|cancelVersion|cancel_version|selectCancels\b|selectionRevoked"`): apply's `/3` stock path, the attachment and effects journals, the recovery selections and `authority.service.ts` all compare a selection's version with the current one, the same rule as `selectionRevoked`. They are left as they are: the effects files belong to another change, and the rule matches.
@@ -906,6 +944,7 @@ Codex found ten blocking findings and one non-blocking. Findings 2–5 are one c
 ### Adversarial pass on rules A, B and C (round 1 fixes), 2026-12-23T03:05+11:00
 
 **Tried against A:**
+
 - A cancellation landing in each gap of the decision: before the row lock, between the row lock and the decision lock (the revocation check runs after the decision lock, on a fresh read, so it sees it), and while the runner holds the decision lock (the web waits on it and lands after the claim, where apply sees it). Tested by `a cancellation waits while the runner decides a dispatch of its run`.
 - A recovery selected after the cancellation: not revoked, applies once. A recovery whose journal holds an unknown effect: settled as cancelled, the source kept by `settleRun`.
 - Two runners at once (a reload): both may pass the same queued dispatch; the second finds it settled under the row lock and skips it.
@@ -915,6 +954,7 @@ Codex found ten blocking findings and one non-blocking. Findings 2–5 are one c
 - A verify-only runner: its config always carries the apply URL, so it can settle a revoked dispatch of the deployment it serves.
 
 **Tried against B:**
+
 - A stop before an attempt, during its writer check and once it claimed, in the seeded sequence; a writer that returns during shutdown, in the DBOS process test.
 - An attempt that settles a revoked dispatch while stopping: allowed, since it sends nothing; it is tracked, so the runner waits for it.
 - DBOS's drain giving up while an apply runs: `drainRunner` still waits for it, and the worker exits 0 only after its claim directory is gone.
@@ -936,9 +976,10 @@ On the local stack, without a wipe or a throwaway user; evidence on the PR.
 **Checked:** the runner's lock order (dispatch row, then the advisory lock, then the run's locks) against the web's (advisory lock, then the run's) and `settleRun`'s separate connection; the claim against a stop; the drain with a live child; a revoked start and a revoked recovery; the UI's state precedence.
 
 **Found:**
+
 - The loop's pass took the ten oldest queued dispatches, cancelled or not, so with more than ten waiting a later cancellation was settled only once earlier ones moved: rule A still depended on the queue. Fixed: the pass reads only queued dispatches of runs with a cancellation (`selectCancelledQueuedDispatches`) and pages through all of them, so a recovery chosen after the cancellation (queued, not revoked) or a dispatch that keeps failing never hides the rest. Tests: twelve queued with the newest cancelled (failed before the fix), and a full page of such recoveries ahead of a cancelled start (failed with a single page).
 - `Added.tsx`'s component comment had moved onto `roundsActivity`; moved back.
-- #1159 filed for a cancellation after a `/4` recovery's claim; named in the design's Risks, the open items and a `TODO(#1159)` at the throw.
+- \#1159 filed for a cancellation after a `/4` recovery's claim; named in the design's Risks, the open items and a `TODO(#1159)` at the throw.
 
 ### Review round 2 (#1152 fix, reviewed head `475c7a32`), 2026-12-23T13:20+11:00
 
@@ -970,6 +1011,7 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 **Sequence test:** the sweep event now sends a cancel of one run while the sweep settles, so a repeated cancel races the settlement, and a cancel of an undecided run lands before or after the sweep reads it. The model takes which from the dispatch. A cancelled check isn't in the model: its runs are stock starts and resumes on the plain fixture, and a check needs the effects fixture and a faulted apply. The scenario test covers it. The `ci` and `deep` profiles passed.
 
 **Impact check of the fixes:**
+
 - Readers of the reordered locks: every path listed above; none now takes them out of order.
 - Readers of the `stopping` state: `run-commands.service.ts` reads only `settled_complete` and `queued`, and recovery offers read the journal, not the reported state. `historyIssues` and the workspace read the execution snapshot, not this one. The UI's `needsAttention` and `roundSummary` still count a revoked check by its unknown effects.
 - `readDispatch` now throws `manual_dispatch_binding_mismatch` before reading the row when the payload names no run; a missing dispatch with a good payload still throws `manual_dispatch_authority_missing`.
@@ -980,6 +1022,7 @@ Codex found three blocking findings. The owner approved a narrow finish: fix the
 ### Coordinator's third pre-review pass (`b08676d1`), 2026-12-23T14:41+11:00
 
 **Checked:**
+
 - Every path's lock order against the documented one.
 - The dispatch re-read after the source release: only the runner changes a dispatch's state, and the switch only shares the rows.
 - A release that commits before a failed settle: the next pass repeats it safely.
@@ -997,6 +1040,7 @@ One conflict: `runs.service.ts`'s imports. This branch added `selectionRevoked`,
 The review model changed for this round: reviews still run through Codex, and the owner changed its model from GPT-6.2 Sol to GPT-6.3 Astra. The lock order and the shutdown text were found sound. There were three blocking findings and two older ones.
 
 **1. Untrue labels (fixed).** `recovery_required` with a queued or running dispatch isn't always a check. An ordinary apply reads that way while a create's reply is outstanding (`effects-state.service.ts`, `authority.service.ts`), and a barcode resend or settle is queued the same way. "Checking results in InvenTree" and "Checking now" could therefore show during a real write.
+
 - **Decision:** no new server field. The wording is true for all of them: "Request queued for the supervised runner", "Request queued, waiting for the writer check", "The runner is working on this round", the strip's "Working in InvenTree", and the banner's "The request starts once…". `activeCheck` is renamed `activeRequest`, and `Starts` takes `round` or `request`. The cancel comment no longer calls a running request read-only. Cancel stays on queued requests only.
 - **Tests first:** a request waiting for the writer, a queued check, a queued barcode resend, a running check, and an apply with a create reply outstanding. Each fails on the earlier wording and asserts that no "Check queued" or "Checking" text appears.
 - **Searched:** `git grep` for `activeCheck`, `Check queued`, `Checking results`, `Checking now`, `'check'` and `Starts` in `frontend/src`. All matches are in `RoundOutcome.tsx`, `Added.tsx` and their test, and all were changed. Round 2's entry above keeps its wording as history.
@@ -1008,6 +1052,7 @@ The review model changed for this round: reviews still run through Codex, and th
 **4. and 5. Older defects (filed, not fixed).** #1172 (High): a barcode link's resend or settle chosen in the app is never claimed or settled. #1173 (Low): a waiting inspection of a completed run can't be cancelled. Both are in the design's Risks and the open items, with a TODO at the claim gate for the first and `TODO(#1173)` at the cancel's early return.
 
 **Impact check:**
+
 - Readers of the renamed predicate: `RoundOutcome.tsx` (heading, cancel, waiting paragraph, banner) and `Added.tsx` (strip); nothing else imports it.
 - The server is unchanged, apart from the two TODO comments.
 - The test query changes only what counts as a second waiter.
@@ -1016,6 +1061,7 @@ The review model changed for this round: reviews still run through Codex, and th
 ### Coordinator's pre-review pass (`8b0a6ac2`), 2026-12-23T15:29+11:00
 
 The coordinator read three things:
+
 - For every run state: the round's heading, the strip, the waiting banner and whether Cancel is offered.
 - The race test's lock query: how it splits the advisory key into `classid`, `objid` and `objsubid`, and that it counts only the fixture's database.
 - The merge's resolution of the `runs.service.ts` imports.
@@ -1037,6 +1083,7 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 **Rule (design D9):** the page says a result isn't known. It never says something is being checked, because an unknown result doesn't mean a check is under way. Naming how a result can be checked is fine.
 
 **1. Affirmative claims (fixed).** Four places said a check was under way whatever the run was doing:
+
 - the strip's "N being checked" pill, now "N uncertain";
 - a stock line under a plan before `/4`, now "Packet B’s result isn’t known yet; it is checked by its import reference. It is never created again.";
 - a matched `/4` stock line, now "Packet D’s result isn’t known yet. It is never created again.";
@@ -1047,6 +1094,7 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 **2. Whole-page test (added first, seen failing).** For each active snapshot, the rendered page, strip included, has no `/being checked|Checking|Check queued/i`; "needs checking" and "writer check" are allowed. The snapshots are a queued check, a check waiting for the writer, a queued resend, a running check, an apply with a reply outstanding, and a cancelled request. All six failed on `8b0a6ac2`.
 
 **3. Real snapshots (fixed).** The shared fixture is replaced by `SNAPSHOTS`, built as `review/runs.service.ts` reports a `/4` run, with the server code cited beside the builder:
+
 - The journal holds one unknown effect at most (`execution/authority.service.ts` `snapshot`, `execution/effects/link-recovery.ts`), and stock operations derive from the `create_stock` effects.
 - A check has one unknown stock create with its PK.
 - A resend has a confirmed stock create and its dependent unknown link, which names the item.
@@ -1061,26 +1109,28 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 
 `git grep -niE "being checked|beingChecked"` over the repository, archive excluded:
 
-| Match | Applied? |
-| --- | --- |
-| `frontend/src/components/changes/Added.tsx:71`, `:113` | Yes |
-| `frontend/src/components/changes/RoundOutcome.tsx:66`, `:69`, `:164`, `:259`, `:262` | Yes |
-| `frontend/src/components/changes/Added.test.tsx:232`, `:505`, `:512`, `:531`, `:571`, `:601`, `:645`, `:693` | Yes |
-| `frontend/src/ManualWorkflow.test.tsx:263` | Yes |
-| `openspec/changes/bi-042-write-to-real-inventree/specs/changes-commit/spec.md:25`, `:36`, `:48`, `:54` | Yes |
-| `openspec/specs/changes-commit/spec.md:62` | No: main spec, left for the archive |
-| `frontend/src/components/agents/useCredentialCheck.ts:75` | No: a credential check that is under way |
-| `intake-server/src/agents/worker.md:97` | No: a token being checked by the credential process |
-| `docs/InvenTree API.yaml:38695` | No: InvenTree's own API text |
-| `openspec/changes/bi-077-move-agent-profiles-to-stage-inputs/notes.md:209` | No: another change's notes, about journals checked in its own flow test |
+| Match                                                                                                        | Applied?                                                                |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `frontend/src/components/changes/Added.tsx:71`, `:113`                                                       | Yes                                                                     |
+| `frontend/src/components/changes/RoundOutcome.tsx:66`, `:69`, `:164`, `:259`, `:262`                         | Yes                                                                     |
+| `frontend/src/components/changes/Added.test.tsx:232`, `:505`, `:512`, `:531`, `:571`, `:601`, `:645`, `:693` | Yes                                                                     |
+| `frontend/src/ManualWorkflow.test.tsx:263`                                                                   | Yes                                                                     |
+| `openspec/changes/bi-042-write-to-real-inventree/specs/changes-commit/spec.md:25`, `:36`, `:48`, `:54`       | Yes                                                                     |
+| `openspec/specs/changes-commit/spec.md:62`                                                                   | No: main spec, left for the archive                                     |
+| `frontend/src/components/agents/useCredentialCheck.ts:75`                                                    | No: a credential check that is under way                                |
+| `intake-server/src/agents/worker.md:97`                                                                      | No: a token being checked by the credential process                     |
+| `docs/InvenTree API.yaml:38695`                                                                              | No: InvenTree's own API text                                            |
+| `openspec/changes/bi-077-move-agent-profiles-to-stage-inputs/notes.md:209`                                   | No: another change's notes, about journals checked in its own flow test |
 
 `git grep -niE "checking|check queued"` in `frontend/src`:
+
 - In `components/changes`, the matches are "Needs checking" and "needs checking" (`RoundOutcome.tsx:74`, `:87`, `:107`, `:114`–`115`, `:193`, `:203`; `Added.test.tsx:359`, `:545`, `:876`), which the rule allows, and the test's own patterns.
 - `RoundOutcome.tsx:97` says "The runner keeps checking and starts the request once the check passes". That is the writer check, which the runner does repeat, so it is not applied.
 - The other 49 files are credential, connection and agent-status checks that are under way, or agents' own status text. None concerns a result in Added, so none is applied.
 - No functional, feature or fixture file holds an Added expectation with this wording.
 
 **Impact check:**
+
 - `uncertain()` is read by the strip's count (`Added.tsx`), `needsAttention`, `heldByRefusal` and the warning for a cancelled request (`RoundOutcome.tsx`). Its counting is unchanged, so only the words differ.
 - The renamed strip pill is asserted only in `Added.test.tsx`.
 - The Part line text is also asserted in `ManualWorkflow.test.tsx`, and it was updated there.
@@ -1090,19 +1140,21 @@ Codex, on GPT-6.3 Astra, re-checked `8b0a6ac2` and found three blocking findings
 
 `git grep -ni "may have been created"`, archive excluded:
 
-| Match | Applied? |
-| --- | --- |
-| `frontend/src/components/changes/RoundOutcome.tsx:82` | Yes |
-| `frontend/src/components/changes/Added.test.tsx:430` (`UNKNOWN_WARNING`), `:706` | Yes |
-| `frontend/src/ManualWorkflow.test.tsx:480` | Yes |
+| Match                                                                                | Applied?                                                                                         |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `frontend/src/components/changes/RoundOutcome.tsx:82`                                | Yes                                                                                              |
+| `frontend/src/components/changes/Added.test.tsx:430` (`UNKNOWN_WARNING`), `:706`     | Yes                                                                                              |
+| `frontend/src/ManualWorkflow.test.tsx:480`                                           | Yes                                                                                              |
 | `frontend/src/components/changes/EffectOutcome.tsx:132`, `EffectOutcome.test.tsx:31` | No: "The new location may have been created" names the one effect that is unknown, which is true |
 
 **7. An unsent Part (fixed).** `partStatus` fell back to "Its result isn’t known yet" for every Part output that isn't refused, deleted, usable or still waiting for an unstarted round. These outputs reach that fallback:
+
 - `unknown`, in any state. The fallback is true here.
 - `none` once the round has started. This covers a queued or running dispatch before the Part create is sent, `stopping`, and `settled_incomplete`. Nothing is unknown, so it now says "Not created yet", with a test of a running apply before its Part is sent.
 - `confirmed` whose inspection found it `missing_or_changed` or `unavailable` (`recordUsable` in `execution/effects/state-rules.ts`). Its effect row says "Historical effect confirmed" (`EffectOutcome.tsx`, which names a record only for a new location or supplier), while the Part line said its result wasn't known, so the page contradicted itself. It is fixed too. It now says "Part 77 was created, but its latest inspection found it missing or changed." or "… couldn’t read it.", each followed by "It is never created again."
 
 `partStatus` now branches on certainty, so "isn’t known yet" is reached only by `unknown`. The unstarted branch no longer also needs no PK and no verification, since an unsent Part has neither. A test table covers every Part output the server can report, with the exact line for each:
+
 - `none`, before and after the round starts;
 - `unknown`, never inspected, inspected missing or changed, and inspection unreadable;
 - `confirmed`, never inspected, matching, missing or changed, and unreadable;
@@ -1116,12 +1168,14 @@ Two rows failed first: the two `confirmed` rows whose inspection failed.
 Codex, on GPT-6.3 Astra, closed the count and the effect helper findings and left three blocking findings and one non-blocking.
 
 **1. Impossible fixtures, for the second time (fixed by changing how they are built).** The Part tests set fields the server would not set together:
+
 - a running apply reported `queued`;
 - unknown and refused Part creates reported `settled_incomplete`;
 - Part PKs and verifications were missing from their effects;
 - a stock operation had no stock create or link effect.
 
 `SNAPSHOTS`, `pending`, `waiting` and the Part table's hand-set fields are replaced by one builder, `fourthRound`, in `Added.test.tsx`. It takes the effects' journal states (a new Part's create or a reused Part, the stock create and the `/4` link), the dispatch state, the cancellation and any wait reason. It derives the rest as the server does, citing each source:
+
 - the journal state (`execution/authority.service.ts` `snapshot`) and the reported state (`review/run-state.ts` `reportedRunState`, `dispatchWaiting`);
 - `effect_certainty`, the stock operation and the stock ids;
 - the Part output, with its PK and verification taken from the same effect (`recordUsable`);
@@ -1141,6 +1195,7 @@ Run on derived states, the headings change in one place only. An apply under way
 **4. An inspection of an unfinished round shows as adding (filed as #1211, Low; not fixed).** An apply that confirms its Part and stops before its stock create is `settled_incomplete`. When the operator inspects that Part, the running dispatch is reported `running`, so the round says "Adding to InvenTree" and the strip "Adding now". It predates this change. `TODO(#1211)` sits at `STATES.running` in `RoundOutcome.tsx`, the one entry both labels read from that state, and the issue is in the design's Risks and the open items.
 
 **Impact check:**
+
 - The builder replaces fixtures only. The warning is the only page text that changed, and only its last clause.
 - `checksByImportReference` is still read by the stock line, which does name the import reference.
 - The notes' round 4 timestamp is corrected to its commit time (15:42).
@@ -1152,12 +1207,14 @@ Codex, on GPT-6.3 Astra, found no product problem and three blocking findings, a
 **1. A Part deleted before its stock is created (fixed).** `withDeletedTargets` (`state-rules.ts`) marks a stock create that was never sent, and whose Part is proven deleted, as `target_deleted`. `supportedEffectResultState` then offers nothing. The builder offered a resume instead. It now sets `target_deleted` and no recovery on that stock create. A new test asserts that the round offers no resume and says "Not added: its Part was deleted in InvenTree." That test failed with the earlier builder.
 
 **2. Labels, dependencies and inputs (fixed).** The builder now projects each effect as `runs.service.ts` `supportedEffects` does. The Part and the link come from the plan's effects, with labels from `effects-preview.ts` ("Create one shared Part", "Link the stock item to its intake barcode"). Their inputs and dependencies come from `partEffects` (`effects-plan.ts`) and `fourthEffects` (`fourth-effects-scope.ts`):
+
 - Part: `name`, `category`, `tags`, and no dependencies.
 - Link: `barcode` in the `bi1:` form, depending on the stock line.
 
 The stock create is a plan operation, not a plan effect. It takes its lot's label ("Packet D"), with no dependencies or inputs. The builder's own ordering rule (`after`) is now kept apart from the DTO's `dependencies`.
 
 **3. Refusals (fixed).** A table now tests every refusal the builder has:
+
 - a second unknown effect;
 - an effect sent before what it depends on is confirmed;
 - a deletion of anything but the Part;
@@ -1171,6 +1228,7 @@ Round 5's claim is narrowed to the three refusals tested at `6eb7f31a`.
 **Field-by-field check of `fourthRound` against the server.** "Fixed" marks a field that differed and now matches.
 
 The run (`review/runs.service.ts` result):
+
 - `run_id`, `batch_id`, `approval_id`, `preparation_id`, `round_number`, `revision`, `cursor`: from the run's row and stream, so they are not derived from the journal. The `run` helper sets valid values.
 - `approved_at`: from the row. Fixed: it was absent.
 - `capability`: the preview's capability, `inventree-effects/1`.
@@ -1190,6 +1248,7 @@ The run (`review/runs.service.ts` result):
   - `verification` comes from the Part create.
 
 Each supported effect (`supportedEffects`):
+
 - `operation_key`: the state's key. The builder uses fixed ids where the server uses `logicalEffectKey` and `linkEffectKey`. The page reads them only as keys, and the contract accepts any id.
 - `part_subject_id`, `label`, `dependencies` and `inputs`: as in finding 2. Fixed.
 - `kind`, `certainty`, `remote_pks`, `verification` and `rejected`: from the same state.
@@ -1208,6 +1267,7 @@ Each supported effect (`supportedEffects`):
 Every round the builder returns now passes the `ManualRun` contract (`validate`), as `runs.service.ts` validates its own.
 
 **Seen on the corrected fixtures, product code unchanged:**
+
 - **Resume offered on a failed Part.** A Part confirmed and then inspected missing, changed or unreadable still has its stock create offered for resume ("Resume selected original effect: Packet D"). `stockCreateBody` (`effects-body.service.ts`) would send that stock to the Part, since it needs only a confirmed Part with one PK, not `recordUsable`. That is a server behaviour, and it is reported to the coordinator. **Decided by the coordinator, 2026-12-23:** not a defect. The stock create reads the Part again before it sends and stops if it is gone or no longer has its approved name, category and tags (`catalogueReads` and `mappingAllowsCreate`, `effects-preconditions.service.ts`), so that fresh read decides, not an older inspection. Only the comment above `recordUsable` was wrong: it said every use of a created Part asks it. The comment, `effects.md` and the design's state table now leave the stock create out.
 - **Inspect offered on a deleted Part.** A deleted Part's own create still offers "Inspect known original effect", since `supportedEffectResultState` offers a verification for any create sent with one PK.
 
@@ -1218,6 +1278,7 @@ No line on the page changed.
 The coordinator read the full diff.
 
 **Checked:**
+
 - `settleDeletedParent` reads the parent only for an unknown effect whose own verification isn't `matches`.
 - Only `recordGone`'s deleted-record 404 settles an effect, and a settled effect is never resent.
 - The Part image verification keeps to the Part the image was sent to.
@@ -1226,6 +1287,7 @@ The coordinator read the full diff.
 **Found:** nothing to change. #1153 is filed (Medium) for creates, which have the same defect.
 
 **Tried in order to break it, by the implementer:**
+
 - Seven Part read answers that prove nothing: 401, 403, 503, a dropped connection, the proxy's 404, another model's 404 and the unknown-route 404. Each leaves the effect unknown with its verification offered.
 - The Part deleted before a write, between its calls and after it; a crash after the Part's read and before the settle is recorded; a second recovery after the settle; and unsent siblings on the same Part.
 - 480 seeded sequences over `/3` and `/4` (`deleted-part-effects-sequence.integration.test.ts`), and Part deletions in the stock-line sequence (60 `mixed` and 40 `lost_links` seeds).
@@ -1244,12 +1306,14 @@ Codex found one blocking finding; it is fixed.
 **Operator text:** "Not attached" and "Not written" became "No longer in InvenTree", since the write may have landed first. The rest is true in each case that settles, now that both records are proven gone.
 
 **Impact check**, by `git grep` for `settleDeletedParent(`, `recordGone(`, `verifyPartAttachment(`, `verifyDatasheet(` and `recordPartAttachmentAssessment(` in `intake-server/src`, and for both reasons across the repository:
+
 - Callers of the rule: the Part attachment, the stock attachment and the stage effects (datasheet, parameter, image) all pass this check's own read. A send with no check after it (a parameter) passes none, so it can't settle on that turn.
 - `effects-preconditions.service.ts` also calls `verifyPartAttachment`, for an earlier run's transfer. It reads only the outcome and settles nothing; unchanged.
 - `stock-attribution.service.ts` settles a link never sent on its item's 404. Nothing was written, so nothing can outlive the item; unchanged.
 - Readers of the two reasons: `supportedStates` (not written, settled), the contract, the Added view and both migrations. The meaning is narrower and no reader changes.
 
 **Pre-review pass, by the implementer.** Tried:
+
 - Seven answers that prove nothing, to the effect's own read as well as to the Part's; a changed orphan; a wrong-bytes orphan; the record deleted first and the Part second; a stock photo left by its Part's deletion; and a check stopped between the two reads and the settle.
 - The other model's 404 for each kind, such as a parameter's 404 for an attachment.
 - A late write after both 404s: an attachment's or a new parameter's PK is known only from its reply, so its write has already landed, and an update of a deleted row or Part answers 404.
@@ -1262,6 +1326,7 @@ Found in the tests, not the fix: the fake's second Part deletion would have remo
 Made by the coordinator, on `ee643ce1`.
 
 **Checked:**
+
 - The proof comes from this check's own retained reply, not the stored label.
 - `unavailable`, a 200 whose content changed and a 404 that doesn't name the record all stay unknown.
 - A Part image needs only the Part's 404.
@@ -1418,32 +1483,35 @@ The written-lines figure is now 102 of 121 (84.3%).
 
 **Queued dispatches the gate refused:**
 
-| Queued dispatch | Before | Reachable | Now |
-| --- | --- | --- | --- |
-| Link resend or settle the run still offers | Stuck | Yes: #1172 | Claimed once the writer check passes; apply then decides from its own read or scan |
-| Link resend or settle no longer offered | Stuck, or claimed and did nothing on a `settled_incomplete` run | Only if a killed runner's apply child records a reply after the next runner settled its dispatch and the operator chose again | `dispatch_not_offered` |
-| Start, with a result unknown or the run complete | Stuck | No: a start needs an untouched run with no dispatch | `dispatch_not_offered` |
-| `resume_effect`, a stock resume or an attachment repair, with a result unknown or the run complete | Stuck | No in normal use: none is offered then, and the run offers nothing new while its dispatch is queued | `dispatch_not_offered` |
-| A link choice mixed with anything else | Stuck | No: a request takes one kind of key, and nothing else is offered beside an unknown link but checks | `dispatch_not_offered` while a result is unknown |
+| Queued dispatch                                                                                    | Before                                                          | Reachable                                                                                                                     | Now                                                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Link resend or settle the run still offers                                                         | Stuck                                                           | Yes: #1172                                                                                                                    | Claimed once the writer check passes; apply then decides from its own read or scan |
+| Link resend or settle no longer offered                                                            | Stuck, or claimed and did nothing on a `settled_incomplete` run | Only if a killed runner's apply child records a reply after the next runner settled its dispatch and the operator chose again | `dispatch_not_offered`                                                             |
+| Start, with a result unknown or the run complete                                                   | Stuck                                                           | No: a start needs an untouched run with no dispatch                                                                           | `dispatch_not_offered`                                                             |
+| `resume_effect`, a stock resume or an attachment repair, with a result unknown or the run complete | Stuck                                                           | No in normal use: none is offered then, and the run offers nothing new while its dispatch is queued                           | `dispatch_not_offered`                                                             |
+| A link choice mixed with anything else                                                             | Stuck                                                           | No: a request takes one kind of key, and nothing else is offered beside an unknown link but checks                            | `dispatch_not_offered` while a result is unknown                                   |
 
 A check is claimed in every state, as before. A verify-only runner's refusal, the target-switch rules and the permanent refusals, which fail the workflow, are unchanged.
 
 **Decisions:**
+
 - A settle waits for the writer check too. It sends no write, but it runs in the writer process, its scan uses the write token, and a lost or unreadable scan settles nothing, so the operator would have to choose again. A waiting one can be cancelled.
 - `finished`, not `interrupted`: an `interrupted` dispatch reports a settled run as needing checks, and this one sent nothing.
 - The reason is decided once, before the source is released. Deciding again under the row lock could settle a dispatch whose source was never released.
 
 **Searches:**
+
 - `git grep linkRecovery(` in `intake-server/src`: Review's offer (`supported-effect-result.ts`), the selection (`effects-recovery.service.ts`), the journal (`effects-journal.service.ts`), and apply's resend, settle and re-check (`stock-attribution.service.ts`). The claim now uses the same rule; none of the others changed.
 - `git grep selectSupportedRecoveryKinds`: `supportedVerificationOnly`, which reads only `kind`, and the new `selectedLinks`.
 - `git grep 'launch: false'` in `runner.service.ts`: three returns, each after a settle or for a dispatch no longer queued.
 - `git grep safe_code` and `safeCode`: `run-state.ts` shows only writer waits, so the new code reaches no page. `manual_dispatch.safe_code` has no list of allowed values.
 
 **Impact check and adversarial pass:**
+
 - Lock order: the source is still released in apply's own transaction between the decision lock and the row lock. The new reads take no lock.
 - The runner loop's sweep reads dispatches the same way, so a cancelled run's dispatch that is no longer offered is settled there too.
 - A dispatch already `running` when delivered again is settled for inspection, as before.
-- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (\#1159, now reachable from these two choices). After it, with the scan answered, the run settles and its source is free. The link was sent at most once each time.
+- A cancel in each gap between apply's requests was tried for both choices. Before the read-back or the settle's scan is authorised, apply stops with `recovery_authority_changed`, the link stays unknown and the source stays held (#1159, now reachable from these two choices). After it, with the scan answered, the run settles and its source is free. The link was sent at most once each time.
 - Sent requests: a resend reads the item, links it and scans the key; a settle scans the key.
 
 **Tests.** The three integration tests of the claim decision failed before the fix; the cancelled case already passed. The functional tests, and the link choices added to the runner's seeded sequence, are left to CI.
@@ -1461,11 +1529,13 @@ No findings.
 Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. Its two blocking and two low findings are fixed.
 
 **1. Scenarios that promised too much (blocking).** The resend and settle scenarios promised a send, or an unlinked settle, on the writer check alone. A lost link can land first, and a scan can be lost or unreadable. Each now states its conditions. The same check of the other text found:
+
 - the third scenario said "a recovery its run no longer offers", but a check always runs. It now names the two link choices, and says when the source stays held;
 - design D9 and `ARCHITECTURE.md` said no dispatch stays queued with nothing to deliver it again. A permanent refusal still leaves one so, and both now say it;
 - the table above said a link choice is "applied once", and the text said the source is free after any cancel past the last request. Both now state the condition.
 
 **2. States the journal can't hold (blocking).** `effects-recovery.service.test.ts` chose a check for a Part create that was never sent. The check is now of a confirmed create, the resume is of a location never sent, and a test asserts the run offers both. The other new fixtures, read the same way:
+
 - `link-recovery.test.ts`: a link with a recorded conflict was still `unknown`, a confirmed one had a scan that found no owner, and sent effects had no create. Its selections mixed kinds, or named two links, which one request can't save. It is rewritten on one journal, in order.
 - `dispatch-offer.test.ts`: paired selections with states they can't meet. The split in finding 3 removed the pairs.
 - `runner.service.integration.test.ts`: the test of a queued start whose run already has a result is removed, since no sequence reaches it. `journalOffers` has the rule in a unit test, and no database test covers that refusal. In the late-scan test, the operator now chooses again while the child's scan is in flight, as it would happen.
@@ -1476,11 +1546,13 @@ Codex, on GPT-6.3 Astra, found no fault in the claim gate or in what is sent. It
 **4. Lost and unreadable settle scans (low).** The design said both offer `verify_effect`. A lost reply keeps its intent and a `transport_loss` result but adds no assessment, so the settle is offered again. The design's table and `effects.md` now separate them. No test covered a lost one: the fake gains `scan_lost`, `fourth-effects.integration.test.ts` a test beside the unreadable case, and the `/4` sequence test the fault.
 
 **Searches:**
+
 - `git grep -n "stillOffered\|linkSelection\|LinkSelection"`: the two modules, the runner, their tests, design D9 and its state table, `ARCHITECTURE.md` and the entries above, which keep the earlier names as history.
 - `git grep -n "scan_unreadable"`: the fake, its README, its own test, and the three integration tests that set it.
 - `git grep -n "unreadable or lost\|Unreadable, or lost"`: the design's table and `effects.md`.
 
 **Impact check:**
+
 - `neverRuns` gives the same answer as before for every selection and journal state: a check always runs, a link choice follows its offer, and anything else follows the journal.
 - A check no longer reads the journal before its claim, so a journal whose retained bytes are corrupt now fails in the check itself rather than before it.
 - The lock order, the release before the row lock and the settle are unchanged. Both callers of `readDispatch` use the same path.
@@ -1504,11 +1576,12 @@ Codex found no fault in the code and two sentences to correct. Both are fixed.
 
 ### Merge of the final #1152 fix (`fd7b8374`), 2026-12-23
 
-Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, which \#1205 also added on `main`. Its tests of `linkRecovery` are kept, and this branch's own tests of the same function are dropped. The tests of a dispatch's link choices are kept, on its helpers. \#1172 stays out of the open items and the design's Risks. \#1159's entries now say that a link's resend and settle can reach it.
+Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, which #1205 also added on `main`. Its tests of `linkRecovery` are kept, and this branch's own tests of the same function are dropped. The tests of a dispatch's link choices are kept, on its helpers. #1172 stays out of the open items and the design's Risks. #1159's entries now say that a link's resend and settle can reach it.
 
 **Page wording from the #1152 fix, read again now that a resend and a settle run:**
+
 - Queued, waiting, running and cancelled: the heading, strip, banners and cancel text are true of both.
-- A settle's result is recorded just before the runner finishes its dispatch. In that moment the run is unfinished with a running dispatch, so the round says "Adding to InvenTree" and the strip "Adding now". The same can happen after a resend when another effect was never sent. This is \#1211's case, and those labels predate both fixes.
+- A settle's result is recorded just before the runner finishes its dispatch. In that moment the run is unfinished with a running dispatch, so the round says "Adding to InvenTree" and the strip "Adding now". The same can happen after a resend when another effect was never sent. This is #1211's case, and those labels predate both fixes.
 
 ### Sync and archive (task 9), 2026-12-23
 
@@ -1517,7 +1590,7 @@ Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, wh
 - **Sync.** One rename, 14 modified and 11 added requirements. Afterwards the check found all 26 operations applied and no conflict. The `inventory-target-protection` Purpose, edited by hand, now also names a server the operator has designated.
 - **Scenario renamed.** "Owned fake moves to the fourth version" is now "Owned fake on the current version", here, in the main spec and in BI-043's delta. BI-043 had renamed it for `/5`, which the CLI refuses as a dropped scenario.
 - **Tasks.** 1.8, 4.5, 5.7, 6.5, 7.6 and 8.6 are ticked on the evidence of #596, #613, #649, #1145, #687 and #1150: each was reviewed, green and merged. 8.4's evidence was on #1150 but not collapsed; it is now.
-- **Issues filed for limits that had none:** \#1244, \#1245 and \#1246, and \#1248 from review round 1.
+- **Issues filed for limits that had none:** #1244, #1245 and #1246, and #1248 from review round 1.
 
 ### Coordinator's pre-review pass (archive, `7767a88b`), 2026-12-23
 
@@ -1530,7 +1603,7 @@ Three files conflicted: these notes, `gaps.txt`, and `link-recovery.test.ts`, wh
 GPT-6.3 Astra found six blocking points, no lost requirement among them. All are fixed.
 
 1. **A refused designation can leave a deployment.** The spec said it creates nothing. That holds for the checks, but not when publishing the activation fails. The requirement now says so, with a scenario.
-2. **Approve can omit the server's name.** The button falls back to "InvenTree" until the header's connection request answers. The spec now says so, and the gap is filed as \#1248.
+2. **Approve can omit the server's name.** The button falls back to "InvenTree" until the header's connection request answers. The spec now says so, and the gap is filed as #1248.
 3. **The read-only mock writes nowhere.** The connection status scenario said `owned_test` for any mock. Fixed here, in the main spec and in BI-043's delta. Readiness's scenario already said "writable mock".
 4. **The drift note was wrong.** It compared from a later commit than the plan. Corrected above.
 5. **The pre-review pass wasn't recorded.** It is now, above.
@@ -1547,7 +1620,8 @@ GPT-6.3 Astra found six blocking points, no lost requirement among them. All are
 GPT-6.3 Astra found five blocking points: spec text that says more than the code does, as in round 1. Two rounds of one class, so single sentences are no longer fixed one at a time. The rule: **every claim in a requirement this change synced has code that makes it true, or an open issue.** All 25 modified and added requirements were checked against `838b662f`, claim by claim: the coordinator took the target ones, and two agents who know the code took the rest, read-only.
 
 **Round 2's five points, all fixed:**
-1. A publish that fails after the activation is linked still reports a refusal. The requirement no longer promises otherwise, and \#1249 tracks the wrong report.
+
+1. A publish that fails after the activation is linked still reports a refusal. The requirement no longer promises otherwise, and #1249 tracks the wrong report.
 2. BI-043's designation text still said "in one step". Corrected there.
 3. The read list left out reads the transport has.
 4. The stock plan's create checks for an owned target, not a capability.
@@ -1555,17 +1629,17 @@ GPT-6.3 Astra found five blocking points: spec text that says more than the code
 
 **Also corrected by the check:**
 
-| Capability | Claims corrected | Evidence |
-| ---------- | ---------------- | -------- |
-| `inventory-target-protection` | The writer's roles as InvenTree names them; where the writer token is used; the identity check is itself a request; Part image paths; what the health and token checks read | `REQUIRED_ROLES`, `checkServer`, `requireDesignatedWriter`, `qualifiedMediaPath`, `verifyCandidate` |
-| `apply-execution` | What precedes a plan's refusal; which `/2` runs block the switch; what a run may look up by its own key; the list of recoveries; a scan before a create against one after a link; what an item read settles; the order of a link's recoveries; reply comparison; a photo after its lot is restored; effects with no known key; unsent effects that keep their offer | `runner.service.ts`, `cutover.service.ts`, `attachment-apply.service.ts`, `effects-recovery.service.ts`, `stock-attribution.service.ts`, `link-recovery.ts`, `effects-evidence.ts`, `deleted-parent.service.ts`, `state-rules.ts` |
-| `changes-commit` | The default ticks stop at 10 lots; which rows and records link; the test-target note's place; the server a lost create names | `ReadyToAdd.tsx`, `RoundOutcome.tsx`, `approval-target.ts` |
-| `app-settings`, `header-connection-status` | A stale token check reads Unavailable; nothing is said about writes before the connection is read | `ApiTokenRow.tsx`, `approvalSentence` |
-| `approval-preparation`, `operations-backup-restore` | None: every claim held | `stage-plan.service.ts`, `fourth-effects-scope.ts`, `readiness.ts` |
+| Capability                                          | Claims corrected                                                                                                                                                                                                                                                                                                                                                    | Evidence                                                                                                                                                                                                                          |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inventory-target-protection`                       | The writer's roles as InvenTree names them; where the writer token is used; the identity check is itself a request; Part image paths; what the health and token checks read                                                                                                                                                                                         | `REQUIRED_ROLES`, `checkServer`, `requireDesignatedWriter`, `qualifiedMediaPath`, `verifyCandidate`                                                                                                                               |
+| `apply-execution`                                   | What precedes a plan's refusal; which `/2` runs block the switch; what a run may look up by its own key; the list of recoveries; a scan before a create against one after a link; what an item read settles; the order of a link's recoveries; reply comparison; a photo after its lot is restored; effects with no known key; unsent effects that keep their offer | `runner.service.ts`, `cutover.service.ts`, `attachment-apply.service.ts`, `effects-recovery.service.ts`, `stock-attribution.service.ts`, `link-recovery.ts`, `effects-evidence.ts`, `deleted-parent.service.ts`, `state-rules.ts` |
+| `changes-commit`                                    | The default ticks stop at 10 lots; which rows and records link; the test-target note's place; the server a lost create names                                                                                                                                                                                                                                        | `ReadyToAdd.tsx`, `RoundOutcome.tsx`, `approval-target.ts`                                                                                                                                                                        |
+| `app-settings`, `header-connection-status`          | A stale token check reads Unavailable; nothing is said about writes before the connection is read                                                                                                                                                                                                                                                                   | `ApiTokenRow.tsx`, `approvalSentence`                                                                                                                                                                                             |
+| `approval-preparation`, `operations-backup-restore` | None: every claim held                                                                                                                                                                                                                                                                                                                                              | `stage-plan.service.ts`, `fourth-effects-scope.ts`, `readiness.ts`                                                                                                                                                                |
 
 `effects.md` and `linkRecovery`'s comment made the same claim about a link's recoveries, and are corrected.
 
-**Defects the check found, filed with a TODO at each site:** \#1249 (Low), \#1250 (Low, goes with BI-011's PR-K), \#1251 (Low, a lost create doesn't name the record to look for), \#1252 (Low, a refused gaps fill links to Capture), \#1253 (Medium, Dev mode always says approvals write only to the test InvenTree) and \#1254 (Low, a configured server reads as not configured until the connection is read). The spec states the intended behaviour for \#1251, \#1252 and \#1254.
+**Defects the check found, filed with a TODO at each site:** #1249 (Low), #1250 (Low, goes with BI-011's PR-K), #1251 (Low, a lost create doesn't name the record to look for), #1252 (Low, a refused gaps fill links to Capture), #1253 (Medium, Dev mode always says approvals write only to the test InvenTree) and #1254 (Low, a configured server reads as not configured until the connection is read). The spec states the intended behaviour for #1251, #1252 and #1254.
 
 ### Coordinator's pre-review pass (archive, round 2 fixes), 2026-12-23
 

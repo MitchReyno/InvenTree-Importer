@@ -195,6 +195,8 @@ export function selectProposalsOnObservations(
   inputBatchId: string,
   inputObservationId: string,
   inputAlsoAlters: readonly string[],
+  /** Leaves out Examine's identity and Research's amendments, for a count or same-item mark. */
+  identityStands: boolean,
 ) {
   return client.query<{ id: string; lineage: string }>(
     `SELECT p.id, j.id AS lineage FROM public.processing_proposal p
@@ -214,9 +216,13 @@ export function selectProposalsOnObservations(
                        CROSS JOIN LATERAL jsonb_each(b.members) kept
                        CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
                        WHERE b.proposal_id=p.id AND member->>'id' = altered.id))
+       -- Neither Examine's identity nor Research's amendment can rely on the quantity.
+       AND NOT ($3::boolean AND (
+         EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
+         OR convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version'='research-identity/1'))
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ORDER BY p.id`,
-    [inputBatchId, [inputObservationId, ...inputAlsoAlters]],
+    [inputBatchId, [inputObservationId, ...inputAlsoAlters], identityStands],
   )
 }
 

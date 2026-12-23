@@ -259,9 +259,9 @@ Decisions and departures:
 Deferred, filed as known issues:
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value gives a generic reason, as the record origin drops the fact's `why`. Carrying it changes the record contract and the candidate merge in `records-stock.ts`, out of proportion for the display PR. `TODO(#1105)` at `factEvidence`.
-- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. `TODO(#1106)` in `ObservationReading`.
-- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record. Older than this change. `TODO(#1108)` in `ProposalDetails`.
-- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". `TODO(#1109)` at `entrySource`.
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's, as its observation has no origin. Older than this change. its TODO in `ObservationReading`.
+- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record. Older than this change. its TODO in `ProposalDetails`.
+- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation". its TODO at `entrySource`.
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover. `TODO(#1110)` in `SourceEntry`.
 - [#1111](https://github.com/MitchReyno/InvenTree-Importer/issues/1111) (Bug, Low): a removed photo's source reads as a document. `TODO(#1111)` at `versionKind`.
 - [#1112](https://github.com/MitchReyno/InvenTree-Importer/issues/1112) (Bug, Medium): a reading with only text shows "No markings read". `TODO(#1112)` in `LotObservations` and `ExamineView`.
@@ -290,8 +290,8 @@ Impact check of the fixes: `formed` feeds the lot count, the list and "Show N mo
 Review round 3 (GPT-6.2 Sol on `b6bad4af2`): 2 blocking, 2 non-blocking.
 
 1. Fixed: removing the evidence a lot's records came from left no observations, and Examine rendered nothing, hiding the now-stale records. Examine now renders while any lot has records, without the empty photo list. The older "renders nothing" test's lot listed observation ids it didn't hold, which the server never sends (it lists only active members); its fixture now omits them.
-2. Filed, not fixed: session history lists no values of a Research record. The gap is older than this change, and task 7 changes how values already shown look, so listing new ones is a follow-up: [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium), `TODO(#1108)` in `ProposalDetails`.
-3. Filed: in session history each observation source reads "an observation", with no reading or link: [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low), `TODO(#1109)` at `entrySource`.
+2. Filed, not fixed: session history lists no values of a Research record. The gap is older than this change, and task 7 changes how values already shown look, so listing new ones is a follow-up: [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium), its TODO in `ProposalDetails`.
+3. Filed: in session history each observation source reads "an observation", with no reading or link: [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low), its TODO at `entrySource`.
 4. Fixed: the rules helper now checks a relied observation set is its lot's current version (`requireCurrentReliance`'s `movedLot`).
 
 \#1106's direction now follows round 2's rule: show "You" for a reading the operator made, not for any edited one.
@@ -418,11 +418,11 @@ Review round 2 (GPT-6.2 Sol on `9649cf577`): 0 blocking, 1 non-blocking (the PR 
 
 - [#1105](https://github.com/MitchReyno/InvenTree-Importer/issues/1105) (Bug, Low): Review's popover for a facts value lacks Examine's reason; `TODO(#1105)` at `factEvidence`.
 
-- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's; `TODO(#1106)` in `ObservationReading`.
+- [#1106](https://github.com/MitchReyno/InvenTree-Importer/issues/1106) (Bug, Low): session history shows a corrected reading as Examine's; its TODO in `ObservationReading`.
 
-- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record; `TODO(#1108)` in `ProposalDetails`.
+- [#1108](https://github.com/MitchReyno/InvenTree-Importer/issues/1108) (Bug, Medium): session history lists no values of a Research record; its TODO in `ProposalDetails`.
 
-- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation"; `TODO(#1109)` at `entrySource`.
+- [#1109](https://github.com/MitchReyno/InvenTree-Importer/issues/1109) (Bug, Low): session history names every observation source "an observation"; its TODO at `entrySource`.
 
 - [#1110](https://github.com/MitchReyno/InvenTree-Importer/issues/1110) (Bug, Low): two versions of one file read alike in a value's popover; `TODO(#1110)` in `SourceEntry`.
 

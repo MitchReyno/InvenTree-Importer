@@ -163,7 +163,6 @@ frontend/src/components/processing/LotDetails.tsx unit-test
 frontend/src/components/processing/LotStatusPill.tsx unit-test
 frontend/src/components/processing/LotTable.tsx unit-test
 frontend/src/components/processing/NotOfferedPill.tsx unit-test
-frontend/src/components/processing/ObservationReading.tsx unit-test
 frontend/src/components/processing/PhotoViewDetails.tsx unit-test
 frontend/src/components/processing/ProcessingParts.tsx unit-test
 frontend/src/components/processing/ProcessingSkeleton.tsx unit-test
@@ -332,7 +331,6 @@ frontend/src/forms/DescribedInput.tsx unit-test
 frontend/src/forms/InlineEdit.tsx unit-test
 frontend/src/forms/OptionRow.tsx unit-test
 frontend/src/forms/SearchablePicker.tsx unit-test
-frontend/src/header/approval-target.ts unit-test
 frontend/src/header/useCachedBatchReads.ts unit-test
 frontend/src/header/useHeaderObservations.ts unit-test
 frontend/src/header/useTargetNavigation.ts unit-test
@@ -590,7 +588,6 @@ intake-server/src/processing/grants.ts integration-test
 intake-server/src/processing/identity-basis.service.ts unit-test
 intake-server/src/processing/images-review.service.ts integration-test
 intake-server/src/processing/images-review.service.ts unit-test
-intake-server/src/processing/inputs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.repository.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/jobs/jobs.service.ts unit-test

@@ -915,18 +915,6 @@ describe('identify', () => {
       await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
       'queued',
     )
-    // The candidate came from Research's note: once that note's proposal is stale, the question
-    // can't be answered from it.
-    const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
-    await fixture.db.pool.query(
-      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
-      [noted.id],
-    )
-    const stale = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
-      expected_question_revision: asked.revision,
-      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
-    })
-    assert.strictEqual((stale.value as { code: string }).code, 'match_waiting')
     // The held lot's Research stops: it can't publish until its mode arrives.
     const refused = await propose(fixture, token, {
       ...amendment(session.input, {}),
@@ -935,6 +923,17 @@ describe('identify', () => {
     })
     assert.strictEqual(refused.ok, false)
     assert.strictEqual(refused.error, 'stale')
+    // The candidate came from Research's note, whose key stands though its proposal goes stale.
+    const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
+    await fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+      [noted.id],
+    )
+    const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    })
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   })
 
   test('a match item a newer search or question overtook is acknowledged as obsolete, and the settled one reissued', async (t) => {

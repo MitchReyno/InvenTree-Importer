@@ -8,6 +8,8 @@ import { media } from './media'
 export type ValueState = 'plain' | 'edited' | 'override' | 'inherited'
 
 export type KeyValueRow = {
+  /** Tells apart rows with the same label; the label otherwise. */
+  key?: string
   label: string
   value: string
   /** Shown in place of the value's text, such as an event time; `value` stays its plain form. */
@@ -60,7 +62,7 @@ export function KeyValue({ rows }: { rows: KeyValueRow[] }) {
   return (
     <List>
       {rows.map((row) => (
-        <Row key={row.label}>
+        <Row key={row.key ?? row.label}>
           <dt>{row.label}</dt>
           <dd>
             {row.onEdit ? (

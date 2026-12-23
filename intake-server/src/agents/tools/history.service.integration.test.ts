@@ -2,7 +2,15 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { validate, type SessionHistoryDto, type SessionHistoryEntryDto } from '@invimport/contracts'
+import {
+  READ_LEVEL_HEADER,
+  validate,
+  type CaptureSnapshotDto,
+  type SessionHistoryDto,
+  type SessionHistoryEntryDto,
+} from '@invimport/contracts'
+import { clientLevel } from '#test/support/client-level.ts'
+import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import {
   leadSession,
@@ -477,6 +485,120 @@ describe('session-history', () => {
       const removedObservation = entriesOf(later, 'observation')[0]
       assert.strictEqual(removedObservation.links[0].kind, 'gone')
       assert.ok(details(removedObservation, 'observation').current, 'what the agent did is kept')
+    })
+  })
+
+  test('an observation says who made its reading, a proposal carries the observations it relies on, and an older build gets neither', async () => {
+    await withFixture(async (fixture, capture) => {
+      const batchId = capture.batch.id
+      const lead = await leadSession(fixture, capture)
+      const photo = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Bench bag')
+      await submitSessionInbox(fixture.api.pool, {
+        binding: fixture.config,
+        batchId,
+        lineageId: lead.job,
+        actorId: null,
+        idempotencyKey: photo.version,
+        kind: 'evidence',
+        payload: { evidence_id: photo.evidence, version_id: photo.version },
+      })
+      const delivered = new Map([[photo.version, new Map([[lead.attempt, new Set([1])]])]])
+      const call = tools(fixture, new Map([[lead.job, delivered]]))
+      const token = await issue(fixture, lead.attempt)
+      const record = async (base: string, x: number, marking: string) => {
+        const result = await call('record_observation', token, {
+          base_revision: base,
+          evidence_version_id: photo.version,
+          region: region(x),
+          readings: { markings: [marking], confidence: 'high' },
+        })
+        return { id: result.id!, revision: result.revision! }
+      }
+      const label = await record(capture.batch.revision, 0, 'LM337T')
+      const body = await record(label.revision, 150, 'LM317T')
+      const formed = await call('propose_lot', token, {
+        base_revision: body.revision,
+        label: 'Regulators',
+        observation_ids: [label.id, body.id],
+        estimated_quantity: '2',
+        quantity_basis: 'Two visible',
+      })
+      const corrected = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: formed.revision,
+        change: {
+          kind: 'observation',
+          observation_id: body.id,
+          evidence_version_id: photo.version,
+          page: 1,
+          region: region(150),
+          readings: { markings: ['LM337T'] },
+        },
+      })
+      assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
+      const held = (corrected.value as CaptureSnapshotDto).evidence_observations!
+      const stored = await fixture.db.pool.query<{ sha256: string }>(
+        "SELECT encode(blob_digest,'hex') AS sha256 FROM media_version WHERE id=$1",
+        [photo.version],
+      )
+      const source = {
+        kind: 'media_version',
+        evidence_id: photo.evidence,
+        version_id: photo.version,
+        sha256: stored.rows[0].sha256,
+      }
+      await call('propose', token, {
+        proposal: {
+          schema_version: 'bench-intake-proposal/6',
+          subject_id: formed.id,
+          summary: 'LM337T',
+          sources: [source],
+          relies_on: {
+            fields: ['identity'],
+            sources: held.map((item) => ({
+              kind: 'evidence_observation',
+              evidence_observation_id: item.id,
+              revision: item.revision,
+            })),
+          },
+        },
+      })
+
+      const history = await readHistory(fixture, batchId, lead.job)
+      const authorship = new Map(
+        entriesOf(history, 'observation').map((entry) => {
+          const current = details(entry, 'observation').current!
+          return [current.id, current.authorship]
+        }),
+      )
+      assert.deepEqual(authorship.get(label.id), { origin: 'agent', operator_edited: false })
+      assert.deepEqual(authorship.get(body.id), { origin: 'agent', operator_edited: true })
+      assert.deepEqual(
+        details(entriesOf(history, 'proposal')[0], 'proposal').cited_observations,
+        held.map(({ id, revision, region, readings }) => ({ id, revision, region, readings })),
+      )
+
+      const added = ['authorship', 'cited_observations']
+      const reads = [
+        ['SessionHistory', `/batches/${batchId}/processing/${lead.job}/history`],
+        ['BatchActivity', `/batches/${batchId}/processing/activity`],
+      ] as const
+      for (const [name, path] of reads) {
+        const current = (await fixture.http(path)).value
+        const old = await fixture.http(path, undefined, undefined, {
+          ...clientLevel,
+          [READ_LEVEL_HEADER]: '3',
+        })
+        assert.strictEqual(old.status, 200, name)
+        assert.deepEqual(olderBuildIssues(name, old.value, 3), [], `${name}: level 3 takes it`)
+        assert.notDeepEqual(olderBuildIssues(name, current, 3), [], `${name}: needs level 4`)
+        assert.deepEqual(
+          old.value,
+          JSON.parse(
+            JSON.stringify(current, (field, value) => (added.includes(field) ? undefined : value)),
+          ),
+          `${name}: nothing else differs`,
+        )
+      }
     })
   })
 
@@ -1422,7 +1544,10 @@ describe('session-history', () => {
       revision.summary.startsWith("Revision: The lot's identity was revised:"),
       revision.summary,
     )
-    assert.deepEqual(details(revision, 'revision').fields, ['identity'])
+    const told = details(revision, 'revision')
+    assert.deepEqual(told.fields, ['identity'])
+    // A session before `/7` is told without a source, so the entry credits no one.
+    assert.strictEqual(told.revision_source, undefined)
     assert.strictEqual('read' in revision && revision.read, false)
   })
 

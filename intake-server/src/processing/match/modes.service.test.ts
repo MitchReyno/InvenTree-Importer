@@ -1,8 +1,10 @@
-import type { MatchBindingDto } from '@invimport/contracts'
+import type { MatchBindingDto, MatchIdentityDto } from '@invimport/contracts'
+import type { PoolClient } from 'pg'
 import { testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
-import { LOT, partCandidate, UNBOUND } from '#test/support/match-results.ts'
-import { bindingContinues, stageModeOf } from './modes.service.ts'
+import { LOT, partCandidate, PROPOSAL, UNBOUND } from '#test/support/match-results.ts'
+import { bindingContinues, identityPartsCurrent, stageModeOf } from './modes.service.ts'
 import { decisionModes, IDENTIFY_MODES, outcomeRecord } from './outcome.ts'
 
 const newPart = { kind: 'decision', decision: 'new_part' } as const
@@ -47,5 +49,33 @@ describe('modes.service', () => {
     assert.isFalse(
       bindingContinues(drafted, { ...drafted, part_subject_id: testId('e', 2) }, newPart),
     )
+  })
+
+  test('a lot’s identity is current while its base and amendments are, whatever its notes', async () => {
+    const [amendment, noted] = [testId('b', 2), testId('b', 3)]
+    const identity: MatchIdentityDto = {
+      kind: 'examine',
+      proposal_id: PROPOSAL,
+      amendments: [amendment],
+      notes: [noted],
+    }
+    /** With one proposal stale: whether the identity is current, and its amendments alone. */
+    const withStale = async (stale: string) => {
+      const client = fakePool([
+        {
+          match: /processing_proposal_stale/,
+          reply: ([, ids]) =>
+            (ids as string[]).filter((id) => id === stale).map((id) => ({ root: id, id })),
+        },
+      ]).pool as unknown as PoolClient
+      return [
+        await identityPartsCurrent(client, identity),
+        await identityPartsCurrent(client, identity, { base: false }),
+      ]
+    }
+
+    assert.deepEqual(await withStale(noted), [true, true])
+    assert.deepEqual(await withStale(amendment), [false, false])
+    assert.deepEqual(await withStale(PROPOSAL), [false, true])
   })
 })

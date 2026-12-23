@@ -161,12 +161,15 @@ export function registerProcessing(
           response: { 200: schemas.BatchActivity },
         },
       },
-      (request) =>
-        readBatchActivity(
-          pool,
-          config,
-          id(request),
-          request.query.limit === undefined ? undefined : Number(request.query.limit),
+      async (request) =>
+        forReadLevel(
+          request.headers,
+          await readBatchActivity(
+            pool,
+            config,
+            id(request),
+            request.query.limit === undefined ? undefined : Number(request.query.limit),
+          ),
         ),
     )
     scope.get<{ Querystring: { before?: string; attempt_id?: string } }>(
