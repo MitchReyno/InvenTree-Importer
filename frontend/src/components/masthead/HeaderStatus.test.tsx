@@ -1857,6 +1857,23 @@ const ownSession = {
   attempt_id: ownResearch.kind === 'processing' ? ownResearch.attempt_id : '',
   job_id: ownResearch.id,
 }
+
+/** Two other batches at work beside an idle open one, with sessions in the order given. */
+function twoWorking(sessionOrder: string[]): Partial<HeaderWorkDto> {
+  const jobs = [secondBatch, thirdBatch].map((batch, index) => ({
+    ...job('images', 'running', 6 + index),
+    batch_id: batch,
+  }))
+  return {
+    work: jobs,
+    batch_steps: [countedSteps({})],
+    active_sessions: sessionOrder.map((batch) => {
+      const own = jobs.find((item) => item.batch_id === batch)!
+      return { ...ownSession, batch_id: batch, job_id: own.id, attempt_id: own.id }
+    }),
+  }
+}
+
 const importing = { ...partialImport, state: 'running' as const, steps_complete: false }
 
 test.each<{
@@ -1911,6 +1928,30 @@ test.each<{
     more: 1,
   },
   {
+    name: 'one of two working batches, when the bars show the one queued last',
+    open: batchId,
+    read: twoWorking([secondBatch, thirdBatch]),
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'one of two working batches, when the bars show the one queued first',
+    open: batchId,
+    read: twoWorking([thirdBatch, secondBatch]),
+    headline: 'Agent lane in use',
+    more: 1,
+  },
+  {
+    name: 'nothing, when the headline is an import and the bars show Processing',
+    open: batchId,
+    read: {
+      work: [importing, job('research', 'queued', 5)],
+      batch_steps: [countedSteps({ jobs: 1, queued: 1 })],
+    },
+    headline: 'Import working',
+    more: 0,
+  },
+  {
     name: 'another batch’s queue away from a batch, when the headline has only a session',
     read: {
       work: [{ ...job('images', 'queued', 6), batch_id: thirdBatch }],
@@ -1926,7 +1967,11 @@ test.each<{
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
 
   await waitFor(() => expect(trigger).toHaveTextContent(headline))
-  expect(trigger).toHaveAccessibleDescription(new RegExp(`\\b${more} more job`))
+  if (more) {
+    expect(trigger).toHaveAccessibleDescription(new RegExp(`\\b${more} more job`))
+  } else {
+    expect(trigger).not.toHaveAccessibleDescription(/more job/)
+  }
 })
 
 test('outside a batch the activity label names the batch it shows, from that batch’s cached read', async () => {

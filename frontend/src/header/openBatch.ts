@@ -93,7 +93,7 @@ type ChipWork = {
  * goes by its counted rows instead of its listed jobs.
  */
 export function otherOpenWork(chip: ChipWork) {
-  const { data, batchId, view, named } = chip
+  const { data, batchId, view } = chip
   const own = batchId && processingGroup(batchId)
   const listed = openGroups(data.work)
   const counted = view.counts ? listed.filter((group) => group !== own) : listed
@@ -106,26 +106,32 @@ export function otherOpenWork(chip: ChipWork) {
     others.add(own)
   }
 
-  const shown = [
-    named && jobGroup(named),
-    chip.ownShown ? own : undefined,
-    headlineGroup(chip, held),
-  ]
-  for (const group of shown) {
-    if (group) {
-      others.delete(group)
-    }
+  for (const group of shownGroups(chip, held)) {
+    others.delete(group)
   }
   return others.size
 }
 
-/** The entry the headline alone stands for: a held slot, or Processing with no job to draw. */
-function headlineGroup({ summary, named, batchId }: ChipWork, held: string[]) {
+/** The entries the chip already shows: the one its bars draw, and the one its headline is about. */
+function shownGroups({ summary, named, batchId, ownShown }: ChipWork, held: string[]) {
+  const shown = new Set<string>()
+  if (named) {
+    shown.add(jobGroup(named))
+  }
+  if (ownShown && batchId) {
+    shown.add(processingGroup(batchId))
+  }
+
   if (summary.heldSlot) {
-    return held.find((group) => batchId && group === processingGroup(batchId)) ?? held[0]
+    // The headline names no batch, so it stands for the slot the bars show, else the batch's own.
+    if (!held.some((group) => shown.has(group))) {
+      const own = held.find((group) => batchId && group === processingGroup(batchId))
+      shown.add(own ?? held[0])
+    }
+  } else if (summary.importId) {
+    shown.add(`import:${summary.importId}`)
+  } else if (summary.batchId && (summary.subject === 'processing' || !named)) {
+    shown.add(processingGroup(summary.batchId))
   }
-  if (named || !summary.batchId || summary.subject === 'import') {
-    return undefined
-  }
-  return processingGroup(summary.batchId)
+  return shown
 }

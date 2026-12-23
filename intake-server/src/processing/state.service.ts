@@ -72,10 +72,7 @@ export interface ProcessingAttemptRow {
   last_sequence: string
 }
 
-/**
- * Caller already holds the batch lock, and the actor lane before it reaches here if it takes that.
- * Jobs precede attempts and questions.
- */
+/** Take any batch lock, then any actor lane lock, before this. Jobs precede attempts and questions. */
 export async function lockProcessingAttempt(client: PoolClient, jobId: string, attemptId: string) {
   const jobs = await lockJobRow(client, jobId)
   const job = jobs[0] ?? fail('job_not_found', 404)

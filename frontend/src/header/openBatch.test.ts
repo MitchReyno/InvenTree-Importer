@@ -323,28 +323,53 @@ function expectOtherWork(
       ...holding.map((n) => ({ ...template, batch_id: uuid('7', n), state: 'cancelled' as const })),
     ],
   }
-  const imports = data.work.filter(
-    (item) => item.kind === 'import' && item.state !== 'settled_complete',
-  )
-  const ownOpen =
-    view.listed ||
-    data.active_sessions.some((session) => session.batch_id === batch && session.occupies_lane)
-  const open = imports.length + (ownOpen ? 1 : 0) + new Set([...queued, ...holding]).size
-  const chip = { data, batchId: batch, view }
 
-  // The batch's own bars stand for its Processing; an import's stand for that import alone.
-  const about = { ...view.summary, heldSlot: undefined, batchId: batch }
-  const bars = { ...chip, summary: about, named: undefined, ownShown: true }
-  expect(otherOpenWork(bars), context).toBe(open - (ownOpen ? 1 : 0))
-  if (imports.length) {
-    const led = { ...chip, summary: about, named: imports[0], ownShown: false }
-    expect(otherOpenWork(led), context).toBe(open - 1)
+  const isOpen = (item: Work) => item.state !== 'settled_complete'
+
+  const holders = data.active_sessions
+    .filter((session) => session.occupies_lane)
+    .map((session) => session.batch_id)
+
+  const entry = (item: Work) => (item.kind === 'import' ? item.id : item.batch_id)
+
+  // What the popover lists: each open import, and one Processing entry per batch.
+  const open = new Set([
+    ...data.work.filter((item) => entry(item) !== batch && isOpen(item)).map(entry),
+    ...holders,
+    ...(view.listed ? [batch] : []),
+  ])
+
+  const expectRest = (chip: Parameters<typeof otherOpenWork>[0], shown: (string | undefined)[]) => {
+    const rest = [...open].filter((name) => !shown.includes(name))
+    expect(otherOpenWork(chip), `${context} shown ${JSON.stringify(shown)}`).toBe(rest.length)
   }
-  // A held slot as the headline stands for one entry, the batch's own first.
-  if (data.active_sessions.some((session) => session.occupies_lane)) {
-    const lane = { headline: 'Agent lane in use', idle: false, heldSlot: true as const }
-    const slot = { ...chip, summary: lane, named: undefined, ownShown: false }
-    expect(otherOpenWork(slot), context).toBe(open - 1)
+
+  const chip = { data, batchId: batch, view }
+  const lane = { headline: 'Agent lane in use', idle: false, heldSlot: true as const }
+  // The bars draw the batch's own rows, or any listed job, whatever the headline is about.
+  for (const named of [undefined, ...data.work.filter(isOpen)]) {
+    const drawn = named ? entry(named) : batch
+    const bars = { ...chip, named, ownShown: !named }
+    if (view.summary.importId) {
+      expectRest({ ...bars, summary: view.summary }, [drawn, view.summary.importId])
+    }
+    if (holders.length) {
+      // The headline is the slot of the drawn entry, else of the batch, else of one other.
+      const slot = [drawn, batch].find((name) => holders.includes(name)) ?? holders[0]
+      expectRest({ ...bars, summary: lane }, [drawn, slot])
+    }
+    expectRest(
+      {
+        ...bars,
+        summary: {
+          headline: 'Research queued',
+          idle: false,
+          batchId: batch,
+          subject: 'processing',
+        },
+      },
+      [drawn, batch],
+    )
   }
 }
 
