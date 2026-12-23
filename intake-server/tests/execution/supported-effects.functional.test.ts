@@ -14,7 +14,12 @@ import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { effectStepKey } from '#/execution/effects/effects-step.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.service.ts'
-import { executeManualDispatch } from '#/review/runner/runner.service.ts'
+import {
+  attemptManualDispatch,
+  executeManualDispatch,
+  settleRevokedDispatches,
+} from '#/review/runner/runner.service.ts'
+import { requestCancel, writer } from '#test/support/manual-dispatch.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
@@ -50,6 +55,20 @@ describe('supported-effects', () => {
       fixture.runnerConfig,
       row.workflow_id,
       JSON.parse(row.payload_bytes.toString('utf8')),
+    )
+  }
+  async function attemptNewest(fixture: Fixture, runId: string, checkWriter: () => Promise<void>) {
+    const result = await fixture.db.pool.query(
+      `SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1`,
+      [runId],
+    )
+    const row = result.rows[0]
+    return attemptManualDispatch(
+      fixture.runner.pool,
+      fixture.runnerConfig,
+      row.workflow_id,
+      JSON.parse(row.payload_bytes.toString('utf8')),
+      checkWriter,
     )
   }
   async function createChoice(fixture: Fixture, description?: string) {
@@ -326,6 +345,69 @@ describe('supported-effects', () => {
         effect_keys: [create.operation_key],
       })
       assert.strictEqual(changed.status, 409)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a check waiting for the writer can be cancelled, and once settled it is offered again', async () => {
+    const fixture = await manualFixture({ effects: true })
+    try {
+      const capture = await createChoice(fixture)
+      const id = await approve(fixture, capture.batch, capture.a.id)
+      await fixture.http(`/runs/${id}/start`, {
+        expected_run_revision: (await run(fixture, id)).revision,
+      })
+      await fixture.fake.fault('part_malformed')
+      await dispatch(fixture, id)
+      await fixture.fake.fault('none')
+      const createAction = async () =>
+        (await run(fixture, id)).supported_effects!.find((effect) => effect.kind === 'create_part')!
+      const create = await createAction()
+      assert.strictEqual(create.recovery_action, 'verify_effect')
+      const choose = async () => {
+        const chosen = await fixture.http(`/runs/${id}/recover`, {
+          expected_run_revision: (await run(fixture, id)).revision,
+          assessment_keys: [create.operation_key],
+        })
+        assert.strictEqual(chosen.status, 200, JSON.stringify(chosen.value))
+      }
+      await choose()
+      const waited = await attemptNewest(fixture, id, writer('writer_identity_changed'))
+      assert.strictEqual(waited.kind, 'waiting')
+      let current = await run(fixture, id)
+      assert.strictEqual(current.state, 'recovery_required')
+      assert.strictEqual(current.dispatch_state, 'queued')
+      assert.strictEqual(current.dispatch_waiting, 'writer_identity_changed')
+      assert.strictEqual((await createAction()).recovery_action, null)
+      await requestCancel(fixture, id)
+      // Revoked, the check will never start: it is stopping, no longer waiting for the writer.
+      current = await run(fixture, id)
+      assert.strictEqual(current.state, 'stopping')
+      assert.strictEqual(current.dispatch_state, 'queued')
+      assert.strictEqual(current.dispatch_waiting, undefined)
+      assert.strictEqual(
+        await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig),
+        1,
+      )
+      current = await run(fixture, id)
+      assert.strictEqual(current.state, 'recovery_required')
+      assert.strictEqual(current.dispatch_state, 'finished')
+      assert.strictEqual((await createAction()).recovery_action, 'verify_effect')
+      // Chosen again after the cancellation, the check is not revoked by it and runs.
+      await choose()
+      current = await run(fixture, id)
+      assert.strictEqual(current.state, 'recovery_required')
+      assert.strictEqual(current.dispatch_state, 'queued')
+      await dispatch(fixture, id)
+      current = await run(fixture, id)
+      assert.strictEqual(current.part_outputs?.[0].usable, true)
+      assert.strictEqual(
+        (await fixture.fake.records()).filter(
+          (record) => record.method === 'POST' && record.path === '/api/part/?tags=true',
+        ).length,
+        1,
+      )
     } finally {
       await fixture.dispose()
     }

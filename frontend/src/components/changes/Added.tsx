@@ -21,8 +21,9 @@ import type { RunRecoverySelection } from '#/manual/types'
 import { batchHref } from '#/navigation/batch-route'
 import { color, space } from '#/theme/generated/tokens'
 import {
+  activeRequest,
   activeRun,
-  checking,
+  uncertain,
   needsAttention,
   refused,
   roundSummary,
@@ -49,7 +50,25 @@ interface Props {
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`
 
-/** Changes › Added: what each approval added, what is still being checked, and what was refused. */
+/** What the batch's rounds are doing now, if one is in flight: only a running round is adding. */
+function roundsActivity(runs: ManualRunDto[]) {
+  const active = runs.filter(activeRun)
+  if (active.some((run) => run.state === 'running')) {
+    return 'Adding now'
+  }
+  if (active.some((run) => activeRequest(run) && run.dispatch_state === 'running')) {
+    return 'Working in InvenTree'
+  }
+  if (active.some((run) => run.state === 'stopping')) {
+    return 'Stopping'
+  }
+  if (active.some((run) => run.dispatch_waiting)) {
+    return 'Waiting for the writer check'
+  }
+  return active.length ? 'Queued' : null
+}
+
+/** Changes › Added: what each approval added, what isn't known yet, and what was refused. */
 export function Added({
   batch,
   workspace,
@@ -63,7 +82,7 @@ export function Added({
   const runs = workspace.runs
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
-  const beingChecked = runs.reduce((total, run) => total + checking(run), 0)
+  const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
   const refusals = runs.reduce((total, run) => total + refused(run).length, 0)
   // Lots neither added by a round nor waiting in a prepared selection.
   const placed = new Set([
@@ -81,6 +100,8 @@ export function Added({
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
+  const activity = roundsActivity(runs)
+
   const notIncludedReason = (lotId: string) =>
     ready.includes(lotId) ? 'Ready, not prepared yet' : 'Not prepared'
 
@@ -89,9 +110,9 @@ export function Added({
       <Strip role="region" aria-label="Outcome">
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
-        <Pill tone={beingChecked ? 'warn' : 'neutral'}>{beingChecked} being checked</Pill>
+        <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
         <Pill tone={refusals ? 'bad' : 'neutral'}>{refusals} refused by InvenTree</Pill>
-        {runs.some(activeRun) && <span>Adding now</span>}
+        {activity && <span>{activity}</span>}
       </Strip>
       <Columns>
         <Main>

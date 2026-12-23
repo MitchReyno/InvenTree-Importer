@@ -12,6 +12,7 @@
 const { appendFileSync, existsSync, readFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
+const { classOf } = require('./classify.cjs')
 const { MODES, comparisonCommit } = require('./comparison.cjs')
 const { PACKAGES, isInventoryFile, packageOf } = require('./inventory.cjs')
 const { readRegister } = require('./register.cjs')
@@ -68,8 +69,9 @@ function unitReports(coverage, measured) {
 }
 
 /**
- * The written files the rule counts: source files, without entry points and files with a SQL,
- * route or workflow trigger, most of whose lines only a database or an assembled app runs.
+ * The written files the rule counts: source files, without entry points, files that only forward
+ * and files with a SQL, route or workflow trigger, most of whose lines only a database or an
+ * assembled app runs.
  */
 function countedFiles(root, written) {
   const register = readRegister(root)
@@ -86,7 +88,8 @@ function countedFiles(root, written) {
     }
     const text = readFileSync(join(root, path), 'utf8')
     const triggers = readers.get(owner.name).triggersOf(owner.file, text)
-    if (!triggers.some((trigger) => UNMEASURED_TRIGGERS.includes(trigger))) {
+    const forwarding = classOf(text, path) === 'forwarding'
+    if (!forwarding && !triggers.some((trigger) => UNMEASURED_TRIGGERS.includes(trigger))) {
       counted.push({ path, suite: owner.name, file: owner.file, lines, isNew })
     }
   }

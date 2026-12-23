@@ -223,7 +223,7 @@ function packageObligations(root, name, register) {
     }
     const kinds = new Set(found.map((trigger) => OWED[trigger]))
     const logic = classOf(text, `${directory}/${file}`) === 'logic'
-    if (logic && !owesNoUnitTest(name, file)) {
+    if (logic && !owesNoUnitTest(name, file, text)) {
       kinds.add('unit-test')
       logicFiles += 1
     }
