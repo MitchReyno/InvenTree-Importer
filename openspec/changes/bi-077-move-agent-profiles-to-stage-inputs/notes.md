@@ -639,6 +639,14 @@ Mitch asked for Claude Opus 5.6 subagents in place of Codex from this round. 0 b
 
 It also noted that qualification row O3 has never listed `raw-output`, which has its own smoke mode. Added.
 
+### 2026-12-24T00:05:09+11:00: PR-C review round 6 (Claude Opus 5.6 subagent, on `ddefa510`)
+
+0 blocking, 3 non-blocking, all documentation and all fixed. This round also checked the whole change against every guideline file and found nothing there.
+
+- Qualification row O3 did not say which tool worker `raw-output` runs. It is the production one.
+- `test-infrastructure.md` lists the VM smoke tests that skip without their mode. It lacked `ask-resume`, and `raw-output-vm` from before this change.
+- D6 described the fallback for the process fixture without saying it was taken.
+
 ## Open items
 
 - **#1293** (Medium): the default VM smoke can fail when a guest takes longer than 15 s to connect.
