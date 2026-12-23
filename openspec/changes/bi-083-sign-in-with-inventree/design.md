@@ -41,19 +41,26 @@ The server runs the authorization code flow with PKCE (`S256`), `state` and `non
 - The client secret is a file in the owner-only secrets directory.
 - Requested scopes are `openid`, `g:read` and the role scopes the access manifest needs. No `a:` or `delete` scope is requested.
 
-### A signed-out InvenTree user signs in there first
+### Sign-in opens in its own tab
 
-InvenTree 1.5.0 loses the way back when the browser has no InvenTree session. Its `accounts/login/` route is a redirect to the web app that drops the `next` address, so the user would end on InvenTree's home page.
+InvenTree 1.5.0 loses the way back when the browser has no InvenTree session. Its `accounts/login/` route is a redirect to the web app that drops the `next` address, so the user ends on InvenTree's home page.
 
-The flow therefore starts with `prompt=none`, which never shows a page:
+**Sign in with InvenTree** therefore opens an ordinary authorization request in a new tab, and the Bench Intake page stays open behind it:
 
-1. If the browser has an InvenTree session, InvenTree returns a code and sign-in completes.
-2. If it answers `login_required`, Bench Intake shows two steps: **Open InvenTree** in a new tab to sign in there, then **Continue**, which starts a new attempt.
-3. For any other answer that needs the user, such as consent, the server starts one attempt without `prompt`. The browser has an InvenTree session at that point, so nothing is lost.
+1. With an InvenTree session, sign-in completes. The new tab opens the page that was asked for, and the first tab notices and continues.
+2. Without one, the new tab ends on InvenTree's home page once the user has signed in there. The Bench Intake page says so in advance, and **Sign in with InvenTree** works when pressed again.
 
-To use another account, the operator signs out in InvenTree first. `prompt=login` takes the same broken route, so the plan doesn't use it.
+Bench Intake can't tell the two cases apart beforehand, so the hint always shows. The same button and hint serve an expired session on an open page.
 
-Rejected: a proxy rule that keeps `next`, which every InvenTree deployment would have to add, and waiting for an upstream fix. If a later version keeps the address, step 2 can go.
+InvenTree asks for consent at each sign-in, because django-oauth-toolkit's `REQUEST_APPROVAL_PROMPT` defaults to `force`. An administrator can turn that off for this client with `skip_authorization` in InvenTree's admin. The setup guide explains it as optional.
+
+To use another account, the operator signs out in InvenTree first. `prompt=login` takes the same broken route.
+
+Rejected:
+
+- `prompt=none`, to detect a missing InvenTree session. With the `openid` scope, oauthlib 3.3.1 calls `validate_silent_login`, which django-oauth-toolkit 3.4.0 doesn't implement, so InvenTree answers with a server error.
+- A proxy rule that keeps `next`, which every InvenTree deployment would have to add.
+- Waiting for an upstream fix. If a later version keeps the address, the hint can go.
 
 ### The owner is configured, and bound on first sign-in
 
@@ -100,7 +107,7 @@ A check refreshes the access token first when it has less than an hour left. Ref
 2. The server commits a "refresh started" mark, then calls InvenTree with no transaction or pooled connection held.
 3. It stores the new pair only if the session still exists with that mark. Otherwise it revokes the new pair.
 
-If InvenTree refuses the refresh, the session ends. If the request was certainly never sent, the mark is cleared and a later check tries again. If the outcome is unknown, including after a crash, the server doesn't refresh that session again. It goes on using the current access token: when InvenTree rejects it, the session ends, and while InvenTree is unreachable the ordinary outage rule applies.
+Only an OAuth error such as `invalid_grant` is a refusal, and it ends the session. Any other failure after sending, such as a proxy error, has an unknown outcome. A refresh that was sent runs to its own 30-second limit and stores its pair even if the check that started it has given up. If the request was certainly never sent, the mark is cleared and a later check tries again. If the outcome is unknown, including after a crash, the server doesn't refresh that session again. It goes on using the current access token: when InvenTree rejects it, the session ends, and while InvenTree is unreachable the ordinary outage rule applies.
 
 ### One manifest decides what access means
 
@@ -136,9 +143,12 @@ Two moments always check afresh: the end of sign-in, and a new approval. An appr
 
 Other rules:
 
-- One check runs per session at a time, and requests share its answer.
+- One ordinary check runs per session at a time, and requests share its answer. A new approval never joins it: it starts its own check after the request arrives.
 - Checks are ordered by when they started. An answer is stored only if no later-started check has completed, so a slow old answer can't undo a denial.
 - An unreadable or incomplete answer counts as unreachable, never as `denied`.
+- If InvenTree rejects the current access token with 401, the session ends. If a refresh is running, or replaced that token during the check, the check waits for it and runs again with the new token.
+- What is needed depends on whether approvals can write, as well as on the manifest version. A stored check made for a different set doesn't count.
+- When the user has the permissions and only token scopes are missing, checking again can't help, so the session ends and a new sign-in asks for them. If they are still missing straight after a sign-in, the page reports that the InvenTree client needs setting up instead of asking again.
 - A check gives up after three seconds. An unreachable result is remembered for ten seconds, so an outage doesn't slow every request. A new approval and **Check again** ignore that memory.
 - A live connection applies the rule at each ten-second heartbeat, so it notices a denial, expiry or sign-out without any other request.
 
@@ -157,8 +167,17 @@ The live connection closes every five minutes, and the page then reads bootstrap
 | `access_unverified`                                       | Keeps the content and drafts, disables commands and offers to check again                                                   |
 | `access_denied`                                           | Covers the workspace with the access-denied page. Drafts stay in memory and return if access does                           |
 | Allowed, but for a different operator, target or context  | Reloads after warning about unsaved edits                                                                                   |
+| `setup_required`                                          | Keeps the content and drafts, disables commands and says the server needs setting up                                        |
 
-Full access pages appear only in a tab that has not shown a workspace. Signing out on purpose is different: it clears every tab, after a warning when that tab has unsaved edits.
+Full access pages appear only in a tab that has not shown a workspace.
+
+Only a bootstrap answer changes the page this way. A refused command never does: when a command's CSRF token is out of date, for example after signing in again from another tab, the page reads bootstrap again and leaves the edit unsaved for the operator to retry.
+
+Signing out on purpose is different, and tabs learn of it through a `BroadcastChannel` message:
+
+- The tab signing out warns first if it has unsaved edits.
+- Every other tab without unsaved edits clears its workspace data and shows the sign-in page.
+- Another tab with unsaved edits covers its workspace, clears its stored reads, and asks whether to discard the edits or sign in again to keep them.
 
 ### The gate refuses by default
 
@@ -182,16 +201,16 @@ The InvenTree session itself stays open, because its RP-initiated logout is off.
 
 New tables belong to a new `access` module.
 
-| Field                                                                     | Meaning                                 | Set by                   | Cleared by                                                       | Read by                  | Invariant                                                                                             |
-| ------------------------------------------------------------------------- | --------------------------------------- | ------------------------ | ---------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `operator_identity` operator, issuer, client ID, subject, target, context | An InvenTree user bound to the operator | First successful sign-in | Never                                                            | Sign-in, gate            | Rows don't change. A row gives access only while it matches configuration                             |
-| `access_login` state hash, nonce, verifier, browser cookie hash           | A sign-in in progress                   | Starting sign-in         | Its callback, replacement at the cap, or expiry after 10 minutes | Callback                 | Used once, only by the browser that started it                                                        |
-| `access_login` public origin, return path, expiry                         | Where to go back to                     | Starting sign-in         | With the attempt                                                 | Callback, token exchange | The origin is on the fixed list. The path is on this app. The exchange uses the same redirect address |
-| `access_session` ID hash, binding, created, last used                     | A signed-in browser                     | Successful callback      | Sign-out, expiry, a binding mismatch or a restore                | Gate, live updates       | The raw ID is never stored                                                                            |
-| `access_session` encrypted tokens                                         | InvenTree tokens for later checks       | Callback, refresh        | With the session                                                 | Access check, sign-out   | Sent only to the binding's issuer                                                                     |
-| `access_session` refresh started                                          | A refresh was sent, or may have been    | Before the refresh call  | A stored new pair, or proof that nothing was sent                | Refresh                  | While set, the stored refresh token is never sent again                                               |
-| `access_session` result, check started, completed, manifest               | The last access check                   | A completed check        | With the session                                                 | The access rule          | Never replaced by a check that started earlier. Counts only for the current manifest version          |
-| Encryption key file                                                       | Protects stored tokens                  | First start in this mode | Operator action                                                  | Token storage, CSRF      | Never in the database or a backup                                                                     |
+| Field                                                                     | Meaning                                                | Set by                   | Cleared by                                                       | Read by                  | Invariant                                                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------ | ---------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `operator_identity` operator, issuer, client ID, subject, target, context | An InvenTree user bound to the operator                | First successful sign-in | Never                                                            | Sign-in, gate            | Rows don't change. A row gives access only while it matches configuration                             |
+| `access_login` state hash, nonce, verifier, browser cookie hash           | A sign-in in progress                                  | Starting sign-in         | Its callback, replacement at the cap, or expiry after 10 minutes | Callback                 | Used once, only by the browser that started it                                                        |
+| `access_login` public origin, return path, expiry                         | Where to go back to                                    | Starting sign-in         | With the attempt                                                 | Callback, token exchange | The origin is on the fixed list. The path is on this app. The exchange uses the same redirect address |
+| `access_session` ID hash, binding, created, last used                     | A signed-in browser                                    | Successful callback      | Sign-out, expiry, a binding mismatch or a restore                | Gate, live updates       | The raw ID is never stored                                                                            |
+| `access_session` encrypted tokens, granted scopes                         | InvenTree tokens for later checks, and what they allow | Callback, refresh        | With the session                                                 | Access check, sign-out   | Sent only to the binding's issuer                                                                     |
+| `access_session` refresh started                                          | A refresh was sent, or may have been                   | Before the refresh call  | A stored new pair, or proof that nothing was sent                | Refresh                  | While set, the stored refresh token is never sent again                                               |
+| `access_session` result, check started, completed, needed set             | The last access check                                  | A completed check        | With the session                                                 | The access rule          | Never replaced by a check that started earlier. Counts only for the permissions needed now            |
+| Encryption key file                                                       | Protects stored tokens                                 | First start in this mode | Operator action                                                  | Token storage, CSRF      | Never in the database or a backup                                                                     |
 
 Failure behavior:
 
@@ -244,5 +263,5 @@ Core flows touched, from `tooling/test-obligations/register.json`:
 - **Writes don't carry the user's identity in InvenTree.** Its history names the designated writer. Bench Intake records who approved. A follow-up change for delegated writes is created before this one is archived, and it owns the check at dispatch.
 - **Endpoints with their own permission classes.** Scopes may not limit them as expected. Task 1 lists each endpoint the app reads and what it enforces.
 - **A lost refresh response** can cost a sign-in. This is accepted.
-- **Sign-in takes an extra step** when the browser has no InvenTree session, because of the redirect described above (PM-6).
+- **A signed-out InvenTree user presses the button twice**, because of the redirect described above (PM-6).
 - **PM-5 is open** until task 1 has results. Mitch accepted PM-1 to PM-4 as written here. PM-6 was added in review and awaits his confirmation. All are in the [proposal](proposal.md#open-decisions-and-assumptions).

@@ -24,13 +24,13 @@ In sign-in mode the operator SHALL sign in through the configured InvenTree's Op
 
 - **GIVEN** the configured owner, signed out of Bench Intake and signed in to InvenTree in the same browser
 - **WHEN** they choose **Sign in with InvenTree**
-- **THEN** they return to the page they asked for, with a new session.
+- **THEN** sign-in completes in a new tab, which opens the page they asked for, and the first tab continues with the new session.
 
 #### Scenario: Not signed in to InvenTree
 
 - **GIVEN** the configured owner, signed out of both
 - **WHEN** they choose **Sign in with InvenTree**
-- **THEN** the app asks them to sign in to InvenTree in a new tab and then continue, and **Continue** completes sign-in and opens the page they asked for.
+- **THEN** InvenTree's sign-in opens in a new tab while Bench Intake stays open and explains that InvenTree may not return them, and choosing **Sign in with InvenTree** again after signing in there completes sign-in.
 
 #### Scenario: Sign-in started by another site
 
@@ -102,7 +102,7 @@ In sign-in mode the server SHALL refuse every API route without a session with g
 
 ### Requirement: Access refusals name their cause
 
-Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. `access_denied` SHALL be used only when InvenTree's answer shows that something is missing. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
+Bootstrap and refused requests SHALL distinguish `sign_in_required`, `access_denied` and `access_unverified`. The access check SHALL answer `access_denied` only when InvenTree's answer shows that a permission is missing. An unreachable InvenTree, or an incomplete or unreadable answer, SHALL give `access_unverified`. Before access is granted, responses MUST NOT contain batch data, credentials or target addresses beyond InvenTree's own sign-in address.
 
 #### Scenario: Missing permissions page
 
@@ -143,6 +143,18 @@ In sign-in mode, bootstrap, reads, commands and live connections SHALL follow on
 - **GIVEN** a check that started before a permission was removed, and a later one that was denied
 - **WHEN** the earlier check's granted answer arrives last
 - **THEN** access stays denied.
+
+#### Scenario: Token revoked in InvenTree
+
+- **GIVEN** an open session whose InvenTree tokens were revoked there
+- **WHEN** access is next checked
+- **THEN** the session ends, and the owner is asked to sign in.
+
+#### Scenario: Approvals become able to write
+
+- **GIVEN** a session made while approvals couldn't write, so its token lacks the scopes for writing
+- **WHEN** the server restarts with approvals able to write
+- **THEN** the owner is asked to sign in again, and isn't told that a permission is missing.
 
 #### Scenario: Long InvenTree outage
 
@@ -188,6 +200,12 @@ When a session ends or access is lost while a page is open, the app SHALL keep e
 - **WHEN** the owner signs in from the offered tab and returns
 - **THEN** the edit is still there and saves when they choose to save.
 
+#### Scenario: Old command token after signing in again
+
+- **GIVEN** an unsaved lot edit, and a new sign-in completed in another tab
+- **WHEN** the owner saves before the page has read bootstrap again
+- **THEN** the save is refused, the edit stays, the page doesn't show an access-denied page, and saving again works.
+
 #### Scenario: Access denied and then restored
 
 - **GIVEN** an unsaved lot edit on an open page
@@ -196,13 +214,19 @@ When a session ends or access is lost while a page is open, the app SHALL keep e
 
 ### Requirement: Signing out clears the browser
 
-Signing out SHALL remove workspace data held by the app in memory and in browser storage, in every open tab of that browser. A tab with unsaved edits SHALL warn before signing out.
+Signing out SHALL remove workspace data held by the app in memory and in browser storage, in every open tab of that browser. Unsaved edits SHALL NOT be discarded without asking. The tab signing out SHALL warn about its own. Another tab that has some SHALL cover its workspace, remove its stored reads, and offer to discard them or to sign in again.
 
 #### Scenario: Shared computer
 
-- **GIVEN** a signed-in owner with two tabs open
+- **GIVEN** a signed-in owner with two tabs open and no unsaved edits
 - **WHEN** they sign out in one
 - **THEN** both show the sign-in page, and session storage holds no workspace reads.
+
+#### Scenario: Unsaved edit in another tab
+
+- **GIVEN** an unsaved lot edit in one tab
+- **WHEN** the owner signs out in another
+- **THEN** the first tab covers its workspace and asks, signing in again brings the edit back, and discarding clears it.
 
 ### Requirement: Sign-in secrets stay on the server
 

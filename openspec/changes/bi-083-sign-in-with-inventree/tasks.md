@@ -56,7 +56,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 1.2 Write the check script and record results for:
   - [ ] 1.2.1 Discovery, issuer and signing keys, and the code flow with PKCE, `state` and `nonce`.
-  - [ ] 1.2.2 `prompt=none`: signed out gives `login_required` at the redirect address; signed in gives a code, with and without MFA and earlier consent. Also record where InvenTree's own login page leads, which its source says is its home page.
+  - [ ] 1.2.2 An ordinary request with and without an InvenTree session, MFA, earlier consent and `skip_authorization`. Record where the user ends in each case, and that a second request after signing in there completes.
   - [ ] 1.2.3 `sub` equal to `pk` from `/api/user/me/`, and roles from `/api/user/me/roles/`, using an OAuth token.
   - [ ] 1.2.4 Role and scope enforcement: a role without the scope, a scope without the role, and each endpoint the app reads.
   - [ ] 1.2.5 Refresh rotation, reuse of an old refresh token, concurrent refresh and revocation.
@@ -170,18 +170,20 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a query cache kept after sign-out would show data to the next person, so clear memory and session storage together. Enabling the flag on a real InvenTree is the operator's action and isn't part of this task.
 
-- [ ] 5.1 RED: feature tests for signed-out, sign in to InvenTree first, denied, unverified and setup-required pages.
+- [ ] 5.1 RED: feature tests for signed-out, denied, unverified and setup-required pages.
 
 - [ ] 5.2 RED: an unsaved edit survives each of these with no save attempted.
   - [ ] 5.2.1 The session expires and the live connection closes.
   - [ ] 5.2.2 InvenTree stops and the live connection is replaced after five minutes.
   - [ ] 5.2.3 Access is denied and then restored.
+  - [ ] 5.2.4 The owner signs out in another tab.
+  - [ ] 5.2.5 The server restarts with incomplete sign-in settings.
 
 - [ ] 5.3 GREEN: the pages, account menu and activity request, with keyboard and screen-reader checks.
 
-- [ ] 5.4 GREEN: open-page recovery, the sign-out warning, and clearing stored reads in every tab at sign-out.
+- [ ] 5.4 GREEN: open-page recovery, and sign-out across tabs as the design describes.
 
-- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the extra InvenTree sign-in step, going back to development-key mode and the loopback cookie note.
+- [ ] 5.5 Write the setup guide: flag, client values, owner ID, key file, the second press when signed out of InvenTree, optional consent skipping, going back to development-key mode and the loopback cookie note.
 
 - [ ] 5.6 Allow the mode at startup, and add the UI evidence to the `access-sign-in` flow.
 
@@ -201,7 +203,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 6.1 Reconcile `tasks.md` so every box outside this task is checked (check already-done lines in this PR; never check undone work).
 
-- [ ] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode.
+- [ ] 6.2 Run `pnpm openspec:overlap --change bi-083-sign-in-with-inventree`, then sync the delta specs. Rewrite the `access-identity` Purpose, which describes only the development mode, and name the sign-in tables beside `agent_session_raw_output` in "Operations coherent archive". The delta leaves that requirement alone because `bi-029-capture-agent-raw-output` has a pending edit to it.
 
 - [ ] 6.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 

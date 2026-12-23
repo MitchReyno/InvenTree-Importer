@@ -37,7 +37,7 @@ Read from InvenTree 1.5.0 source on 2026-12-24, not yet exercised:
 - `/api/user/me/roles/` accepts an OAuth token with `g:read`.
 - PKCE is accepted but not required. Access tokens last 10 hours. Refresh tokens rotate on use, with no expiry and no grace period.
 - RP-initiated logout is off, so Bench Intake can't end the InvenTree session.
-- Signing in on InvenTree's own page loses the way back. `accounts/login/` redirects to the web app without the `next` address (`InvenTree/urls.py`), and the web app then opens its home page. An authorization request with `prompt=none` instead returns `login_required` to the application.
+- Signing in on InvenTree's own page loses the way back. `accounts/login/` redirects to the web app without the `next` address (`InvenTree/urls.py`), and the web app then opens its home page. Asking with `prompt=none` instead fails with a server error when `openid` is requested, because the provider doesn't implement a method that oauthlib calls.
 
 ## Scope and non-goals
 
@@ -99,13 +99,13 @@ None. The behavior extends `access-identity`.
 
 Mitch accepted the recommendations for PM-1 to PM-4 on 2026-12-24. PM-5 stays open until task 1 has results. PM-6 is a recommendation awaiting his confirmation.
 
-| ID   | Question                                                    | Decision (PM-5, PM-6: recommended)                                                                                                                                                      | Needed before |
-| ---- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| PM-1 | Do approved writes use the signed-in user's own token?      | Not in this change. Keep the designated writer, and record who approved. T11 wanted no service account, but delegated writes would change the write credential `bi-042` has just proven | Task 3        |
-| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except approvals. Then block until a check succeeds                                                                        | Task 3        |
-| PM-3 | How long does a session last?                               | 12 hours idle, 7 days in total                                                                                                                                                          | Task 2        |
-| PM-4 | May the session row be ours instead of a library's?         | Yes, for the reason above                                                                                                                                                               | Task 2        |
-| PM-5 | What if task 1 shows the provider doesn't work well enough? | Stop and decide then. No fallback to passwords or to the development key                                                                                                                | Task 2        |
-| PM-6 | What happens when the browser isn't signed in to InvenTree? | Show two steps: open InvenTree in a new tab and sign in, then Continue. Added in review because InvenTree drops the way back                                                            | Task 2        |
+| ID   | Question                                                    | Decision (PM-5, PM-6: recommended)                                                                                                                                                                | Needed before |
+| ---- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| PM-1 | Do approved writes use the signed-in user's own token?      | Not in this change. Keep the designated writer, and record who approved. T11 wanted no service account, but delegated writes would change the write credential `bi-042` has just proven           | Task 3        |
+| PM-2 | What happens to an open session while InvenTree is down?    | Keep working for 15 minutes after the last successful check, except approvals. Then block until a check succeeds                                                                                  | Task 3        |
+| PM-3 | How long does a session last?                               | 12 hours idle, 7 days in total                                                                                                                                                                    | Task 2        |
+| PM-4 | May the session row be ours instead of a library's?         | Yes, for the reason above                                                                                                                                                                         | Task 2        |
+| PM-5 | What if task 1 shows the provider doesn't work well enough? | Stop and decide then. No fallback to passwords or to the development key                                                                                                                          | Task 2        |
+| PM-6 | What happens when the browser isn't signed in to InvenTree? | Sign-in opens in a new tab. InvenTree leaves the user on its home page after they sign in there, so they return to Bench Intake and press the button again, as the page explains. Added in review | Task 2        |
 
 Assumptions: one owner, one InvenTree, and InvenTree 1.5.0 or a later version that passes the task 1 checks.
