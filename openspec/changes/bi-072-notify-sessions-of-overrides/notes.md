@@ -510,6 +510,10 @@ No blocking findings, so the loop stops. The reviewer compared all 21 published 
 - **Task 1 claimed shapes it no longer delivers.** Its map row, acceptance and 1.3 are corrected.
 - **A blocking `ask` matched to an earlier, non-blocking question lost its mark** (D12, unbuilt). D12 now marks the open question as blocking, and task 3 has the cases.
 
+### After review: the unit-test time budget (PR-A)
+
+CI's speed report failed `value-in-force.test.ts` at 3.69 s against 2.6 s for a unit file. Eight of its tests build checked Examine and Capture inputs, which compiles the contract schemas, so they are contract tests. They moved unchanged to `value-in-force.contract.test.ts`. The same 28 tests run, and the budget is unchanged.
+
 ## Open items
 
 - Known issue #1129 (pre-existing): session history words every revision as the operator's correction. Related: #1129.
