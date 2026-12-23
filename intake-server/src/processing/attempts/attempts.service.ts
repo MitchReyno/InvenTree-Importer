@@ -9,7 +9,10 @@ export interface ProcessingConfig extends CaptureBinding {
   channelSecret: string
   /** Every profile runs agent sessions; `processingConfig` refuses any other ID. */
   profileId: SessionProfileId
-  /** The shared API and worker route for the synthetic session profile. */
+  /**
+   * `bridge` seals `/6` inputs for tests; no process can be configured with it.
+   * TODO(BI-011): remove it with the `/6` inputs.
+   */
   syntheticRoute?: 'local' | 'bridge'
 }
 

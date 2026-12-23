@@ -24,6 +24,8 @@ type ModalFrameProps = {
    * only on a later one, after its content's first Effects have run.
    */
   labelledBy?: string
+  /** Stays in view above the content while the modal scrolls, such as why a command was refused. */
+  notice?: ReactNode
   /** Must include a `ModalTitle`, which names the dialog. */
   children: ReactNode
 }
@@ -40,6 +42,7 @@ export function ModalFrame({
   wide = false,
   returnFocus,
   labelledBy,
+  notice,
   children,
 }: ModalFrameProps) {
   const surface = useRef<HTMLDivElement | null>(null)
@@ -150,6 +153,7 @@ export function ModalFrame({
           <ModalContainerContext.Provider value={container}>
             <PinnedNotice>
               <WritesBlockedNotice />
+              {notice}
             </PinnedNotice>
             {children}
           </ModalContainerContext.Provider>
@@ -203,6 +207,9 @@ const PinnedNotice = styled.div`
   position: sticky;
   top: 0;
   z-index: ${zIndex.raised};
+  display: grid;
+  gap: ${space[3]};
+  padding-bottom: ${space[3]};
   background: ${color.surface};
 
   &:empty {

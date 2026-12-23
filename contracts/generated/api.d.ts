@@ -8615,7 +8615,6 @@ export interface components {
                 stage: components["schemas"]["ProcessingStageV2"];
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean | null;
-                occupies_lane: boolean;
                 blocked_code: components["schemas"]["ProcessingBlocker"] | null;
                 /** @constant */
                 parked?: true;
@@ -8710,7 +8709,6 @@ export interface components {
             match_batches?: string[];
             work_truncated: boolean;
             sessions_truncated: boolean;
-            lane_occupied: boolean;
         };
         InventoryCredentialReplace: {
             token: string;
@@ -11456,7 +11454,7 @@ export interface components {
             version_id: string;
             sha256: string;
         };
-        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
+        ProcessingBlocker: "media_not_ready" | "media_input_capacity" | "worker_version_conflict" | "unsupported_processing_input" | "retained_evidence_required";
         ProcessingActivity: {
             jobs: {
                 batch_id: string;
@@ -11464,12 +11462,10 @@ export interface components {
                 attempt_id: string;
                 state: components["schemas"]["ProcessingState"];
                 input_current: boolean;
-                occupies_lane: boolean;
                 blocked_code?: components["schemas"]["ProcessingBlocker"];
                 /** @constant */
                 parked?: true;
             }[];
-            lane_occupied: boolean;
             truncated: boolean;
         };
         ProcessingStage: "research" | "images" | "inventory";

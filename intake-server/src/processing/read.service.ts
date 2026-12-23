@@ -16,8 +16,8 @@ import {
 } from '@invimport/contracts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { readProcessingMediaScopes } from './media.service.ts'
-import { fail } from './model.ts'
+import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
+import { fail, waitingInputBlocker } from './model.ts'
 import {
   MAX_JOB_RESULTS,
   MAX_JOBS_PER_BATCH,
@@ -62,14 +62,12 @@ import {
   type SelectedJob,
 } from './jobs/job-state.service.ts'
 import {
-  selectOwnedAttemptJob,
   selectProposalsMovedOnMatch,
   selectActiveBatchIds,
   selectProposalCurrentnessFacts,
   selectCurrentProposalsByJob,
   selectQuestionsByJob,
 } from './attempts/attempts.repository.ts'
-import { selectActorLanes } from './lanes.repository.ts'
 import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
@@ -255,6 +253,22 @@ async function earlierSessions(
   return new Map(result.rows.map((row) => [row.job_id, Number(row.earlier)]))
 }
 
+/** Why the claim leaves a waiting lot out for its own inputs, by the check the claim makes. */
+function waitingBlocker(
+  capture: CaptureSnapshotDto,
+  media: ReadonlyMap<string, ProcessingMediaAvailability>,
+  job: { subjectId: string | null },
+) {
+  const own = job.subjectId === null ? undefined : media.get(job.subjectId)
+  if (!own?.available) {
+    return own?.partAttachment ? ('unsupported_processing_input' as const) : undefined
+  }
+  return waitingInputBlocker(capture, job.subjectId!, {
+    manifest: own.inputs.bytes.toString('utf8'),
+    sha256: own.inputs.digest.toString('hex'),
+  })
+}
+
 export async function processingSnapshot(
   client: PoolClient,
   config: ProcessingConfig,
@@ -267,7 +281,13 @@ export async function processingSnapshot(
   { startFresh = false, sessions = true }: { startFresh?: boolean; sessions?: boolean } = {},
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
-  const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(retainedJobs))
+  const waiting = await unclaimedJobs(client, capture.id)
+  const media = await readProcessingMediaScopes(
+    client,
+    config,
+    capture,
+    lotSubjects([...retainedJobs, ...waiting]),
+  )
   const batchLots = new Set(capture.lots.map((lot) => lot.id))
   const batchSubjects = new Set([...batchLots, ...capture.parts.map((part) => part.id)])
   const sessionStates = new Map(
@@ -307,7 +327,6 @@ export async function processingSnapshot(
     retainedJobs.map((job) => job.id),
   )
   // A lot back in the queue keeps the questions its earlier sessions asked, for their Answered folds.
-  const waiting = await unclaimedJobs(client, capture.id)
   const groupedQuestions = sessions
     ? await questionsByJob(
         client,
@@ -398,6 +417,7 @@ export async function processingSnapshot(
   }
   // TODO(#454): a lot whose queue entry was cancelled before a claim is in neither list.
   for (const job of waiting) {
+    const blocker = waitingBlocker(capture, media, job)
     jobs.push({
       id: job.id,
       subject_id: job.subjectId,
@@ -406,6 +426,7 @@ export async function processingSnapshot(
       state: 'unclaimed',
       // Cancel takes an unclaimed lot by its job and revision.
       can_cancel: !capture.archived,
+      ...(blocker ? { blocked_code: blocker } : {}),
       proposals: [],
       questions: projectQuestionsForJob(
         { attemptId: null, subjectId: job.subjectId },
@@ -451,23 +472,11 @@ const activeStates = new Set<ProcessingStateDto>([
   'interrupted',
 ])
 
-async function heldLaneJob(client: PoolClient, config: ProcessingConfig, attemptId: string) {
-  const jobs = await selectOwnedAttemptJob(
-    client,
-    attemptId,
-    config.actorId,
-    config.targetId,
-    config.targetContextId,
-  )
-  return jobs[0]
-}
-
 function activityJob(
   job: SelectedJob,
   currency: InputCurrency,
-  occupiesLane: boolean,
 ): ProcessingActivityDto['jobs'][number] {
-  const state = occupiesLane ? job.attemptState : currentJobState(job, currency)
+  const state = currentJobState(job, currency)
   return {
     batch_id: job.batchId,
     job_id: job.id,
@@ -476,36 +485,15 @@ function activityJob(
     input_current: currency.current,
     ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
     ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-    occupies_lane: occupiesLane,
   }
 }
 
-/** A stale dependency never implies that the observed worker or its account claim has stopped. */
+/** The account's jobs under way, across its batches. A held slot is a session's fact, not a job's. */
 export async function processingActivity(
   client: PoolClient,
   config: ProcessingConfig,
 ): Promise<ProcessingActivityDto> {
-  const laneRows = await selectActorLanes(client, config.actorId)
-  const heldAttemptId = laneRows[0]?.attemptId ?? null
   const jobs: ProcessingActivityDto['jobs'] = []
-
-  // A job whose attempt holds the lane goes first, so truncation never hides it. A foreign
-  // target/context contributes only the safe aggregate busy flag, never its batch or attempt
-  // identifiers.
-  if (heldAttemptId) {
-    const held = await heldLaneJob(client, config, heldAttemptId)
-    if (held) {
-      const capture = await captureInTransaction(client, config, held.batchId)
-      const media = await readProcessingMediaScopes(
-        client,
-        config,
-        capture.snapshot,
-        lotSubjects([held]),
-      )
-      const currency = inputCurrency(config, held, capture.snapshot, jobMedia(media, held))
-      jobs.push(activityJob(held, currency, true))
-    }
-  }
 
   const batches = await selectActiveBatchIds(
     client,
@@ -527,12 +515,9 @@ export async function processingActivity(
       lotSubjects(retainedJobs),
     )
     for (const job of retainedJobs) {
-      if (job.attemptId === heldAttemptId) {
-        continue
-      }
       const currency = inputCurrency(config, job, capture.snapshot, jobMedia(media, job))
       if (activeStates.has(currentJobState(job, currency))) {
-        jobs.push(activityJob(job, currency, false))
+        jobs.push(activityJob(job, currency))
       }
     }
     if (jobs.length > MAX_JOBS_PER_BATCH) {
@@ -543,7 +528,6 @@ export async function processingActivity(
 
   const activity = {
     jobs: jobs.slice(0, MAX_JOBS_PER_BATCH),
-    lane_occupied: heldAttemptId !== null,
     truncated,
   }
   validate('ProcessingActivity', activity)

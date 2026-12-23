@@ -174,7 +174,7 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
       lines_read: 40,
       lines_omitted: 12,
     },
-    stderr: { bytes_read: 305, bytes_kept: 5, bytes_omitted: 300, bytes_refused: 0 },
+    stderr: { bytes_read: 312, bytes_kept: 5, bytes_omitted: 300, bytes_refused: 7 },
     redactions: 3,
     incomplete: true,
   }
@@ -188,21 +188,84 @@ test('notes name omitted, refused, redacted, withheld and unsaved output', async
   ).toBeInTheDocument()
   expect(within(notes).getByText(/The first 300 B of stderr were not kept/)).toBeInTheDocument()
   expect(
-    within(notes).getByText(/10 B of output the recorder refused were left out/),
+    within(notes).getByText(
+      '10 B of stdout the recorder refused were left out; markers in the text say where.',
+    ),
+  ).toBeInTheDocument()
+  // Stderr's refusals leave no marker in the text, so its note points to none.
+  expect(
+    within(notes).getByText('7 B of stderr the recorder refused were left out.'),
   ).toBeInTheDocument()
   expect(within(notes).getByText(/3 credential values were replaced/)).toBeInTheDocument()
   expect(within(notes).getByText(/This record is marked incomplete/)).toBeInTheDocument()
   expect(within(notes).getByText(/Redaction is best effort/)).toBeInTheDocument()
 })
 
-test('a withheld turn says why it has no text', async () => {
-  const withheld: RawOutputMetaDto = { ...META, withheld: 'credentials_unestablished' }
-  const empty = { ...text('1', withheld), stdout: '', stderr: '' }
-  const read = reader({ turn_count: '1', turns: [summary('1', withheld)] }, { '1': empty })
+/** A turn whose record holds no text, as `meta` describes it. */
+function textless(meta: RawOutputMetaDto) {
+  const empty = { ...text('1', meta), stdout: '', stderr: '' }
+  return reader({ turn_count: '1', turns: [summary('1', meta)] }, { '1': empty })
+}
 
-  const { dialog } = await open(read)
+test('a withheld turn says why it has no text, and points to no markers', async () => {
+  const withheld: RawOutputMetaDto = {
+    ...META,
+    stdout: { ...META.stdout, bytes_kept: 0, bytes_refused: 7 },
+    stderr: { ...META.stderr, bytes_kept: 0 },
+    withheld: 'credentials_unestablished',
+  }
+
+  const { dialog } = await open(textless(withheld))
 
   expect(await within(dialog).findByText(/This turn’s text was withheld/)).toBeInTheDocument()
+  expect(
+    within(dialog).getByText('7 B of stdout the recorder refused were left out.'),
+  ).toBeInTheDocument()
+})
+
+const NOTHING = { bytes_read: 0, bytes_kept: 0, bytes_omitted: 0, bytes_refused: 0 }
+const NO_LINES = { lines_read: 0, lines_omitted: 0 }
+
+test.each<[string, Partial<RawOutputMetaDto>, { stdout: string; stderr: string }]>([
+  [
+    'a turn that printed nothing',
+    { stdout: { ...NOTHING, ...NO_LINES }, stderr: NOTHING },
+    { stdout: 'Nothing was printed to stdout.', stderr: 'Nothing was printed to stderr.' },
+  ],
+  [
+    'a withheld turn that printed to stdout alone',
+    {
+      stdout: { ...NOTHING, bytes_read: 2048, lines_read: 4, lines_omitted: 0 },
+      stderr: NOTHING,
+      withheld: 'credentials_unestablished',
+    },
+    {
+      stdout: 'Text was withheld: this turn printed 2.0 KiB to stdout.',
+      stderr: 'Nothing was printed to stderr.',
+    },
+  ],
+  [
+    // Blank stdout lines are read and skipped; stderr past the work budget is omitted whole.
+    'a turn whose text was not kept',
+    {
+      stdout: { ...NOTHING, ...NO_LINES, bytes_read: 3 },
+      stderr: { ...NOTHING, bytes_read: 300, bytes_omitted: 300 },
+      incomplete: true,
+    },
+    {
+      stdout: 'No text was kept: this turn printed 3 B to stdout.',
+      stderr: 'No text was kept: this turn printed 300 B to stderr.',
+    },
+  ],
+])('%s says so in each empty pane', async (_, changes, words) => {
+  const { user, dialog } = await open(textless({ ...META, ...changes }))
+
+  // Read whole, so a second, contradicting line in the pane fails.
+  expect(await within(dialog).findByLabelText('stdout')).toHaveTextContent(
+    new RegExp(`^${words.stdout}$`),
+  )
+  await user.click(within(dialog).getByRole('button', { name: 'stderr' }))
+  expect(within(dialog).getByLabelText('stderr')).toHaveTextContent(new RegExp(`^${words.stderr}$`))
 })
 
 test('Copy copies the shown stream, and Download saves it as a text file', async () => {

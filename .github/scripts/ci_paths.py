@@ -269,6 +269,7 @@ def changed_files(event_name: str, event: dict, cwd: Path) -> list[Change] | Non
         head = event["pull_request"]["head"]["sha"]
         merge_base = True
     elif event_name == "push":
+        # TODO(#1299): misses the suites of an earlier push whose run this one cancelled.
         base, head = event["before"], event["after"]
         merge_base = False
     else:

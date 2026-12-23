@@ -34,14 +34,16 @@ async function main() {
       }
       socket.once('close', () => proxy.close())
     }
-    const provider = selected?.provider
+    if (!selected) {
+      throw new Error('invalid_lane')
+    }
     // What the keeper started this guest for and mounted, which its greeting reports.
     const lane = laneFromEnvironment(
       process.env,
-      selected ? providerRoute(selected.provider, selected.authentication) : 'none',
+      providerRoute(selected.provider, selected.authentication),
     )
     await serveGuestTurn(socket, {
-      provider,
+      provider: selected.provider,
       isolated,
       reapProof: isolated && process.env.INTAKE_VM_REAP_PROOF === '1',
       sessionsRoot: '/home/node/sessions',

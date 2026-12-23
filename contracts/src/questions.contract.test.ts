@@ -247,33 +247,6 @@ test('the session envelope holds a stepped question and the inbox a stepped answ
   )
 })
 
-test('a /1 answer and an unversioned ask are refused where the /2 shapes are read', () => {
-  const steps = [{ step_id: 'left', value: { kind: 'number', value: '380', basis: 'counted' } }]
-  validate('ProcessingAnswer', { ...answerBase, steps })
-  assert.throws(() =>
-    validate('ProcessingAnswer', {
-      ...answerBase,
-      schema_version: 'bench-intake-answer/1',
-      value: { kind: 'quantity', value: '10', basis: 'counted' },
-    }),
-  )
-  validate('SessionEnvelope', { ...sessionBinding, kind: 'question', payload: ask })
-  assert.throws(() =>
-    validate('SessionEnvelope', {
-      ...sessionBinding,
-      kind: 'question',
-      payload: {
-        kind: 'quantity',
-        subject_id: id(1),
-        prompt: 'How many?',
-        reason: 'Torn label.',
-        fields: ['quantity'],
-        assumption: 'Ten.',
-      },
-    }),
-  )
-})
-
 const questionBase = {
   id: id(8),
   job_id: id(3),

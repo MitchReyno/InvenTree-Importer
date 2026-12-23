@@ -10,6 +10,7 @@ const { join } = require('node:path')
 
 // `first-parent` is CI's: a pull request job tests the merge commit, whose first parent is the
 // base branch's tip, and a push to `main` compares with the tip before it.
+// TODO(#1300): a push of several commits compares only its last one.
 const MODES = {
   'first-parent': { ref: 'HEAD^1', find: ['rev-parse', '--verify', '--quiet', 'HEAD^1^{commit}'] },
   'merge-base': { ref: 'origin/main', find: ['merge-base', 'HEAD', 'origin/main'] },

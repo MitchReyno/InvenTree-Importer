@@ -31,15 +31,13 @@ function validProtectedHosts(value: unknown): value is string[] {
  * Public pages need both a profile with web access and a sealed setting that turns them on.
  */
 export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): TurnPolicy {
-  if (!validProtectedHosts(protectedHosts)) {
+  if (!manifest.agent || !validProtectedHosts(protectedHosts)) {
     throw new Error('invalid_turn')
   }
   const webProfile = vmToolProfile(manifest.profile_id)
   const policy: TurnPolicy = {
     version: 2,
-    route: manifest.agent
-      ? providerRoute(manifest.agent.provider, manifest.agent.authentication)
-      : 'none',
+    route: providerRoute(manifest.agent.provider, manifest.agent.authentication),
     public_pages: webProfile && manifest.web.public_pages,
     protected_hosts: protectedHosts,
   }

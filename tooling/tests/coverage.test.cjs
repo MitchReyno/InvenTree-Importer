@@ -970,7 +970,7 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   // It runs whatever the test jobs' results were, on pull requests and on pushes to main.
   assert.match(
     coverage,
-    /if: >-\n {6}\$\{\{ !cancelled\(\) && github\.event\.pull_request\.draft != true\n/,
+    /if: >-\n {6}\$\{\{ !cancelled\(\) && needs\.changes\.outputs\.draft != 'true'\n/,
   )
   // Only the written-lines steps ask which event it is: a push to main has no diff to judge.
   assert.equal(coverage.split('github.event_name').length - 1, 3)
