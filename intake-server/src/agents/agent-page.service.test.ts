@@ -123,7 +123,17 @@ describe('agent-page.service', () => {
       const { apply, find, hold, stateOf, tables, use, used } = await world()
       use(CLAUDE_KEY, version(1))
       hold(CLAUDE_KEY, version(2))
-      const models = [{ id: 'claude-opus-5' }]
+      const models = [
+        {
+          id: 'claude-opus-5',
+          name: 'Claude Opus 5',
+          older: false,
+          default: true,
+          efforts: [],
+          default_effort: null,
+          usable: true,
+        },
+      ]
       tables.agent_credential_check_list!.push({ ...CLAUDE_KEY, version_id: version(2), models })
 
       await apply(page(CLAUDE_KEY, { claude: { api_key: { hold_id: version(2) } } }))
@@ -131,7 +141,7 @@ describe('agent-page.service', () => {
       assert.deepEqual(used(), [version(2)])
       assert.deepEqual([stateOf(version(1)), stateOf(version(2))], ['retired', 'adopted'])
       const [listed] = find('agent_vm_model_catalog', { version_id: version(2) })
-      assert.deepInclude(listed, { models, refresh_requested: true })
+      assert.deepInclude(listed, { models, refresh_requested_at: 'now' })
     })
 
     test('removing one leaves none, and asks for no models', async () => {
@@ -180,6 +190,7 @@ describe('agent-page.service', () => {
     })
 
     test('the one in use must still be this database’s to retire', async () => {
+      // Clean-up never deletes a version in use: this holds should that change
       const { apply, find, use } = await world()
       use(CLAUDE_KEY, version(1))
       find('agent_credential_hold', {})[0]!.state = 'deleting'

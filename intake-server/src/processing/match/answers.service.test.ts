@@ -41,6 +41,12 @@ async function world(found: Record<string, MatchCandidateDto[]> = { [FIRST]: [FO
       expected_question_revision: revision,
       steps: [{ step_id: MATCH_STEP_ID, value: { kind: 'choice', ...value } }],
     } as never) as Promise<{ capture_revision: string }>
+  /** Chooses an option, as an answer to another step than the one asked. */
+  const misplaced = (option_id: string) =>
+    answerMatchQuestion(fake.pool, fake.config, BATCH, asked.get(FIRST)!.id, 'misplaced', {
+      expected_question_revision: asked.get(FIRST)!.generation,
+      steps: [{ step_id: 'another', value: { kind: 'choice', option_id } }],
+    } as never)
   const choose = (option_id: string, options?: Parameters<typeof answer>[1]) =>
     answer({ option_id }, options)
   const together = async (lots: string[], option_id = 'add_stock_1') =>
@@ -73,6 +79,7 @@ async function world(found: Record<string, MatchCandidateDto[]> = { [FIRST]: [FO
     answer,
     answers,
     choose,
+    misplaced,
     outcome,
     partOf,
     question,
@@ -85,7 +92,8 @@ async function world(found: Record<string, MatchCandidateDto[]> = { [FIRST]: [FO
 describe('answers.service', () => {
   describe('adding stock', () => {
     test('moves only that lot onto the Part the batch already has for it', async () => {
-      const { answers, capture, choose, matchOf, outcome, partOf, question } = await world()
+      const { answers, capture, choose, matchOf, outcome, partOf, question, waiting } =
+        await world()
       const read = capture.capture_observation!.length
 
       const receipt = await choose('add_stock_1')
@@ -96,6 +104,7 @@ describe('answers.service', () => {
       assert.deepInclude(answers()[0], { decision: 'add_stock', part_pk: PART_PK })
       assert.strictEqual(outcome(FIRST).target_part_pk, PART_PK)
       assert.strictEqual(question(FIRST).state, 'answered')
+      assert.include(waiting(FIRST), 'images')
       assert.deepInclude(matchOf(FIRST), {
         state: 'decided',
         question_id: null,
@@ -150,12 +159,13 @@ describe('answers.service', () => {
 
   describe('an answer is refused', () => {
     test('that the question does not offer', async () => {
-      const { answers, choose, refusal, together } = await world({
+      const { answers, choose, misplaced, refusal, together } = await world({
         [FIRST]: [FOUND],
         [SECOND]: [FOUND, UNREAD],
       })
 
       assert.strictEqual(await refusal(choose('add_stock_2')), 'invalid_match_answer')
+      assert.strictEqual(await refusal(misplaced('add_stock_1')), 'invalid_match_answer')
       assert.strictEqual(await refusal(together([FIRST, SECOND])), 'invalid_match_answer')
       assert.strictEqual(await refusal(together([FIRST, FIRST])), 'invalid_match_answer')
       assert.strictEqual(
@@ -180,7 +190,7 @@ describe('answers.service', () => {
       assert.strictEqual(await attempt(() => {}, '9'), 'stale_question')
       assert.strictEqual(
         await attempt(({ question }) => {
-          question(FIRST).state = 'superseded'
+          Object.assign(question(FIRST), { state: 'superseded', closed_at: 'now' })
         }),
         'stale_question',
       )

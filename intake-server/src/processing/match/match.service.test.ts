@@ -275,6 +275,39 @@ describe('match.service', () => {
       assert.strictEqual(matchOf(SECOND).state, 'clear')
     })
 
+    test('a lot Match has never seen is searched once a Part says what it is', async () => {
+      const setup = world()
+      const { relink, requested, searches, tables } = setup
+      for (const table of ['processing_match_outcome', 'processing_match_search']) {
+        tables[table] = tables[table]!.filter(({ lot_id }) => lot_id !== FIRST)
+      }
+      tables.processing_match = tables.processing_match!.filter(({ lot_id }) => lot_id !== FIRST)
+
+      relink(FIRST, null)
+      await edited(setup, { kind: 'lot', id: FIRST, part_subject_id: null })
+      assert.strictEqual(searches(FIRST), 0, 'nothing to search it by yet')
+
+      relink(FIRST, DRAFTED)
+      await edited(setup, { kind: 'lot', id: FIRST, part_subject_id: DRAFTED })
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '1' },
+        keys: keysOf(MPN),
+      })
+    })
+
+    test('a deployment that cannot read Match leaves it alone', async () => {
+      const setup = world()
+      setup.role.match = false
+      setup.choose(DRAFTED, draftOf('RC0603FR-0722KL'))
+      const from = setup.queries.length
+
+      await edited(setup, { kind: 'part', id: DRAFTED })
+
+      assert.strictEqual(setup.searches(FIRST), 1)
+      const read = setup.queries.slice(from).map(({ text }) => text)
+      assert.isFalse(read.some((text) => text.includes('public.processing_match')))
+    })
+
     test('a batch of an earlier version is left alone', async () => {
       const setup = world()
       setup.choose(DRAFTED, draftOf('RC0603FR-0722KL'))

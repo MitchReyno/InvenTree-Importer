@@ -17,6 +17,7 @@ import type { Row } from './fake-tables.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
 
 type PartChoice = CaptureSnapshotDto['parts'][number]['choice']
+type DraftSpec = Extract<PartChoice, { mode: 'create' }>['spec']
 
 /** The Part the lots are drafted as, and one that is an existing InvenTree Part. */
 export const [DRAFTED, EXISTING] = [testId('9', 21), testId('9', 22)]
@@ -58,6 +59,15 @@ export const keysOf = (mpn: string): MatchKeyDto[] => [
   { kind: 'mpn', mpn, manufacturer: 'Yageo', manufacturer_pk: MAKER_PK },
 ]
 export const MPN = 'RC0603FR-0710KL'
+
+/** What of a draft its binding follows. */
+const identifying = ({ name, manufacturer, supplier }: DraftSpec) => ({
+  name,
+  mpn: manufacturer?.mpn ?? null,
+  manufacturer: manufacturer?.company ?? null,
+  sku: supplier?.sku ?? null,
+  supplier: supplier?.company ?? null,
+})
 
 /**
  * Three lots the operator added as one drafted Part, each searched by its MPN and cleared. The
@@ -150,7 +160,7 @@ export function fakeMatchBatch() {
       operator,
       draft:
         operator && choice?.mode === 'create'
-          ? sha256(canonicalRecord(choice.spec)).toString('hex')
+          ? sha256(canonicalRecord(identifying(choice.spec))).toString('hex')
           : null,
     }
   }
@@ -159,9 +169,12 @@ export function fakeMatchBatch() {
     stable: new Map<unknown, string>(),
     /** The proposals that opened a question, by question. */
     opened: new Map<unknown, string[]>(),
+    /** What this deployment's role may read. */
+    role: { match: true },
   }
   const claim = fakeLotClaim({
     routes: [
+      { match: "has_table_privilege('processing_match', 'SELECT')", reply: () => [state.role] },
       // `selectBinding` and `updateMatchBinding`
       {
         match: 'SELECT public.processing_match_binding($1)',
@@ -174,11 +187,11 @@ export function fakeMatchBatch() {
           return []
         },
       },
-      // `upsertMatchSearching`, for a lot Match knows
+      // `upsertMatchSearching`
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity_bytes, identity_revision]) => {
-          const row = matchOf(lot_id)
+        reply: ([lot_id, , identity_bytes, identity_revision, , next, waits]) => {
+          const row = matchOf(lot_id) ?? entered(lot_id, { state: next, waits })
           const search_generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation,
@@ -189,7 +202,7 @@ export function fakeMatchBatch() {
           return [{ generation: search_generation }]
         },
       },
-      // `driftedLots`, but for its looks and page, which PostgreSQL applies
+      // `driftedLots`, for the operator's live lots, but for the looks PostgreSQL leaves out
       {
         match: 'WITH looked AS',
         reply: ([, , , limit]) =>
@@ -305,6 +318,20 @@ export function fakeMatchBatch() {
       },
     ],
   })
+  /** The row of a lot Match is searching for the first time. */
+  const entered = (lot: unknown, change: Row): Row => {
+    const row = {
+      ...matchOf(LOTS[1]!.lot),
+      lot_id: lot,
+      ...change,
+      search_generation: '0',
+      settled_generation: '0',
+      outcome_revision: null,
+      question_id: null,
+    }
+    claim.tables.processing_match!.push(row)
+    return row
+  }
   const matchOf = (lot: unknown) => claim.find('processing_match', { lot_id: lot })[0]!
   const searchAt = (lot_id: unknown, generation: unknown) =>
     claim
@@ -340,12 +367,17 @@ export function fakeMatchBatch() {
         }),
       ),
     )
+    // As `settleMatch` keeps a search that could not run
+    const unavailable = change.searched === 'unavailable'
     Object.assign(searchOf(lot), {
       result_bytes: bytes,
       result_digest: sha256(bytes),
-      settlement: 'settled',
+      settlement: unavailable ? 'unavailable' : 'settled',
     })
     row.settled_generation = generation
+    if (unavailable) {
+      row.state = 'unavailable'
+    }
   }
   /** The operator moves the lot onto another Part, or changes what a Part is. */
   const relink = (lot: string, part: string | null) => {

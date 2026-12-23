@@ -197,10 +197,14 @@ describe('settings.service', () => {
         credentials: { codex: { api_key: { hold_id: version(1) } } },
       }
       await save(input)
-      find('agent_credential_hold', {})[0]!.state = 'retired'
+      hold(CODEX_KEY, version(2))
+      await save({
+        ...singleProvider({ expected_revision: '1', selection: CODEX }),
+        credentials: { codex: { api_key: { hold_id: version(2) } } },
+      })
 
       assert.deepInclude(await save(input), { replayed: true })
-      assert.strictEqual(find('agent_credential_hold', {})[0]!.state, 'retired')
+      assert.strictEqual(find('agent_credential_in_use', {})[0]!.version_id, version(2))
     })
 
     test('its ID is refused for other fields, another revision or another operator', async () => {
@@ -235,21 +239,24 @@ describe('settings.service', () => {
       await save(saveOver(1))
       find('agent_settings_save_receipt', { save_id: old.save_id })[0]!.aged = true
 
-      await expect(save(old)).rejects.toMatchObject(refusedWith('save_outcome_unknown', 409))
+      await save(saveOver(2))
       assert.strictEqual(String(settings().receipts_pruned_through), '1')
+      await expect(save(old)).rejects.toMatchObject(refusedWith('save_outcome_unknown', 409))
       await expect(save(saveOver(1))).rejects.toMatchObject(refusedWith('revision_conflict', 412))
     })
 
     test('only the newest 200 receipts are kept', async () => {
       const { find, save, settings } = await world()
       await save(saveOver(0))
+      await save(saveOver(1))
+      // The 199 saves since, but for their receipts
       settings().revision = '200'
 
       await save(saveOver(200))
 
       assert.deepEqual(
         find('agent_settings_save_receipt', {}).map(({ revision }) => String(revision)),
-        ['201'],
+        ['2', '201'],
       )
       assert.strictEqual(String(settings().receipts_pruned_through), '1')
     })
