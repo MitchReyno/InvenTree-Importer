@@ -5,7 +5,7 @@ import { useRetainedPollInterval, useServerScope } from '#/context'
 import type { ProcessingClient } from './types'
 
 /**
- * A `/7` batch's field questions, read only while `demanded`. Under the batch's Processing key, so
+ * The batch's field questions, read only while `demanded`. Under the batch's Processing key, so
  * the live hints, polls and refreshes that reach Processing reach them too.
  */
 export function useFieldQuestions(

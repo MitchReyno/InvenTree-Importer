@@ -120,11 +120,7 @@ export function ManualWorkspace({
     restored: restoredProcessing,
     current: (read) => read.capture_revision === batch.revision,
   })
-  const fieldQuestions = useFieldQuestions(
-    processing,
-    batch.id,
-    stage === 'review' && processingFresh.data?.pipeline === 'match',
-  )
+  const fieldQuestions = useFieldQuestions(processing, batch.id, stage === 'review')
   const restoredWorkspace = useRestoredSnapshot('review-workspace', batch.id)
   const workspaceKey = serverQueryKey(scope, 'manual', batch.id)
   const mountSignal = useMountSignal()

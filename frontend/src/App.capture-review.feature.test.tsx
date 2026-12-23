@@ -572,6 +572,14 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
   ])
 })
 
+test('Review’s questions filter keeps a lot whose only question is about a field', async () => {
+  askedQuantityServer()
+
+  location.hash = `${batchId}/review/lots?filter=needs_answer`
+  render(<App />)
+  expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeVisible()
+})
+
 function examinedServer() {
   const { server, ...asked } = askedQuantityServer()
   const settings = agentSettings('7', {

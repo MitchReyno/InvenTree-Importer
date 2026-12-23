@@ -40,7 +40,7 @@ type Props = {
   attention?: BatchAttentionDto
   /** The attention read failed or paused, so Needs you cannot list everything. */
   attentionUnavailable?: boolean
-  /** Each live lot's Research, Images and Inventory state. */
+  /** Each live lot's Research and Images state. */
   lots: LotSteps[]
   /** When this batch's first agent session started. */
   startedAt?: string
@@ -62,8 +62,8 @@ type Props = {
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
   onOpenSession: OpenSession
-  /** A `/7` batch's Match step, with its open questions, in place of Inventory. */
-  matchStep?: { questions: number }
+  /** Match's open questions. */
+  matchQuestions: number
 }
 
 /** A step's bar, with the same states and fill as the masthead's activity popover. */
@@ -94,7 +94,7 @@ export function ProcessingOverview({
   attention,
   attentionUnavailable = false,
   lots,
-  matchStep,
+  matchQuestions,
   startedAt,
   lotsFormed,
   sessionLimit,
@@ -153,13 +153,11 @@ export function ProcessingOverview({
                 </a>
               </li>
             ))}
-            {matchStep && (
-              <li>
-                <a href={batchHref(batchId, { tab: 'processing', step: 'match' })}>
-                  {matchStep.questions > 0 ? `Match · ${matchStep.questions} need you` : 'Match'}
-                </a>
-              </li>
-            )}
+            <li>
+              <a href={batchHref(batchId, { tab: 'processing', step: 'match' })}>
+                {matchQuestions > 0 ? `Match · ${matchQuestions} need you` : 'Match'}
+              </a>
+            </li>
           </StepLabels>
           {instructions}
           {queue}
@@ -178,7 +176,7 @@ export function ProcessingOverview({
         {lots.length > 0 && (
           <Card aria-label="Lots">
             <CardTitle>Lots</CardTitle>
-            <LotTable batchId={batchId} lots={lots} inventory={!matchStep} />
+            <LotTable batchId={batchId} lots={lots} />
           </Card>
         )}
 

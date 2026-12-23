@@ -1,7 +1,6 @@
 export type BatchTab = 'capture' | 'processing' | 'review' | 'changes'
 
-/** `match` replaces `inventory` for a batch on `/7`'s pipeline. */
-export type ProcessingStep = 'overview' | 'examine' | 'research' | 'images' | 'inventory' | 'match'
+export type ProcessingStep = 'overview' | 'examine' | 'research' | 'images' | 'match'
 
 export type BatchRoute =
   /** A version is one of the photo's, which its viewer opens at. */
@@ -31,7 +30,6 @@ const PROCESSING_STEPS: readonly ProcessingStep[] = [
   'examine',
   'research',
   'images',
-  'inventory',
   'match',
 ]
 
@@ -220,7 +218,6 @@ export function sessionHref(batchId: string, step: ProcessingStep, jobId: string
   return batchHref(batchId, { tab: 'processing', step }, `?session=${encodeURIComponent(jobId)}`)
 }
 
-/** A link to a job's session page, inside its Processing step. */
 /**
  * A job's session page: of `attemptId`'s session only, or, given null, of every session that held
  * the job. A link from a view of one session names that session.
@@ -257,7 +254,7 @@ export function lotFromQuery(query: string) {
 /** The steps that show jobs; Match has none. */
 type JobStep = Exclude<ProcessingStep, 'match'>
 
-const JOB_STEPS: readonly JobStep[] = ['overview', 'examine', 'research', 'images', 'inventory']
+const JOB_STEPS: readonly JobStep[] = ['overview', 'examine', 'research', 'images']
 
 /** The Processing step that shows a job of the given stage. */
 export function processingStepFor(stage: string): JobStep {

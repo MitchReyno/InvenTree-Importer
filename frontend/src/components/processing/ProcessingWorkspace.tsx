@@ -44,7 +44,6 @@ import {
   EventTime,
 } from '#/components/ui'
 import { ProcessingImages } from './images/ProcessingImages'
-import { ProcessingInventory } from './ProcessingInventory'
 import { ProcessingMatch } from './match/ProcessingMatch'
 import { DrawerAnswers } from './session/DrawerAnswers'
 import type { DrawerRestoreStore } from '#/processing/drawer-restore'
@@ -104,13 +103,13 @@ const STEP_HELP: Partial<Record<ProcessingView, string>> = {
 }
 
 /** The steps whose sessions run a provider's model chosen in Settings › Agents. */
-function isAgentStage(view: ProcessingView): view is AgentSettingsStage {
+function isAgentStage(view: ProcessingView): view is Extract<AgentSettingsStage, ProcessingView> {
   return (AGENT_SETTINGS_STAGES as readonly string[]).includes(view)
 }
 
 /** The per-lot steps a lot table pill can focus; Examine runs once for the batch. */
 function lotStage(view: ProcessingView): LotStage | null {
-  return view === 'research' || view === 'images' || view === 'inventory' ? view : null
+  return view === 'research' || view === 'images' ? view : null
 }
 
 /** Whether a job belongs on a Processing step; the overview shows every job. */
@@ -275,14 +274,10 @@ export function ProcessingWorkspace({
     fresh.verifiedRead,
   )
   const snapshot = fresh.data
-  const fieldQuestions = useFieldQuestions(
-    client,
-    batch.id,
-    view === 'examine' && snapshot?.pipeline === 'match',
-  )
+  const fieldQuestions = useFieldQuestions(client, batch.id, view === 'examine')
   // Examine's values show how their lots use them, as Review does, from the same records.
   const lotRecords = useBatchRecords(
-    view === 'examine' && snapshot?.pipeline === 'match' ? records : undefined,
+    view === 'examine' ? records : undefined,
     batch.id,
     batch.revision,
   )
@@ -595,7 +590,7 @@ export function ProcessingWorkspace({
       schema_version: 'bench-intake-processing/1',
       expected_capture_revision: batch.revision,
       subject_ids: selected,
-      stages: ['research', 'images', 'inventory'],
+      stages: ['research', 'images'],
     }
     const fingerprint = JSON.stringify(input)
     if (startSubmission.current?.fingerprint !== fingerprint) {
@@ -816,12 +811,6 @@ export function ProcessingWorkspace({
   const lotRows = snapshot
     ? lotSteps(snapshot.jobs, liveLots, { paused: snapshot.paused === true })
     : []
-  // A `/7` batch queues no Inventory jobs: Match takes its place in the Overview.
-  const pipeline = snapshot?.pipeline
-  const overviewSource =
-    source && pipeline === 'match'
-      ? { ...source, steps: source.steps.filter((step) => step.step !== 'inventory') }
-      : undefined
   const stage = lotStage(view)
   const focusRow = stage && lotRows.find((row) => row.lotId === focusLotId)
   const focusStep = focusRow ? focusRow.steps[stage!] : undefined
@@ -1377,7 +1366,7 @@ export function ProcessingWorkspace({
                     </Banner>
                   )
                 )}
-                {view === 'match' && pipeline === 'match' && (
+                {view === 'match' && (
                   <ProcessingMatch
                     batch={batch}
                     client={client}
@@ -1389,32 +1378,11 @@ export function ProcessingWorkspace({
                     onSaved={onSaved}
                   />
                 )}
-                {view === 'match' && pipeline !== 'match' && (
-                  <Banner tone="plain">
-                    This batch has no Match step: its pipeline checks existing records in{' '}
-                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'inventory' })}>
-                      Inventory
-                    </Link>
-                    .
-                  </Banner>
-                )}
-                {view === 'inventory' && pipeline === 'match' && (
-                  <Banner tone="plain">
-                    This batch’s pipeline has Match in place of Inventory.{' '}
-                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'match' })}>
-                      Open Match
-                    </Link>
-                  </Banner>
-                )}
                 {view === 'overview' && (
                   <ProcessingOverview
                     batchId={batch.id}
-                    source={overviewSource ?? source}
-                    matchStep={
-                      pipeline === 'match'
-                        ? { questions: attention?.processing.match?.questions ?? 0 }
-                        : undefined
-                    }
+                    source={source}
+                    matchQuestions={attention?.processing.match?.questions ?? 0}
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
@@ -1462,81 +1430,69 @@ export function ProcessingWorkspace({
                     still={displayOnly || !fresh.settledAfterHint}
                   />
                 )}
-                {/* A `/7` batch's Inventory route only points to Match, which replaced it. */}
-                {view !== 'overview' &&
-                  view !== 'match' &&
-                  !(view === 'inventory' && pipeline === 'match') && (
-                    <StepPage
-                      batchId={batch.id}
-                      step={view}
-                      source={source}
-                      summary={stepSummary(
-                        view,
-                        lotRows,
-                        snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
-                        { paused: snapshot.paused === true },
-                      )}
-                      focus={
-                        focusRow && focusStep
-                          ? {
-                              label: focusRow.label,
-                              state: focusStep.state,
-                              hasOutput: focusStep.hasOutput,
-                            }
-                          : undefined
-                      }
-                      onOpenSession={openSession}
-                      sessionList={sessionList}
-                      sessionRecovery={sessionRecovery}
-                      help={STEP_HELP[view]}
-                      modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
-                      answered={answeredGroup(jobs)}
-                    >
-                      {view === 'images' || jobs.length > 0 ? (
-                        <>
-                          {view === 'images' && (
-                            <ProcessingImages
-                              batchId={batch.id}
-                              client={media}
-                              processing={client}
-                              lotLabel={(id) =>
-                                activeLotIds.has(id) ? subjects.get(id) : undefined
-                              }
-                              closedReason={imagesClosedReason}
-                              onDirtyChange={drafts.forSource('images')}
-                            />
-                          )}
-                          {view === 'inventory' && (
-                            <ProcessingInventory
-                              batch={batch}
-                              jobs={jobs}
-                              onOpenSession={openSession}
-                            />
-                          )}
-                          {view === 'examine' && (
-                            <ExamineView
-                              batch={batch}
-                              lead={jobs.find(
-                                (job) => job.stage === 'examine' && job.subject_id === null,
-                              )}
-                              media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
-                              // A question on a shared Part questions every lot that uses it, as in Review.
-                              questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
-                              edit={fenced ? undefined : edit}
-                              locked={answerDirty || drafts.isDirty('instructions')}
-                              askSharper={askSharper}
-                              askSharperReason={revisionlessReason}
-                              requestStore={sharperRequests}
-                              records={lotRecords.data?.records}
-                              questions={fieldQuestions}
-                              onDirtyChange={drafts.forSource('correction')}
-                            />
-                          )}
-                          {jobCards}
-                        </>
-                      ) : undefined}
-                    </StepPage>
-                  )}
+                {view !== 'overview' && view !== 'match' && (
+                  <StepPage
+                    batchId={batch.id}
+                    step={view}
+                    source={source}
+                    summary={stepSummary(
+                      view,
+                      lotRows,
+                      snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
+                      { paused: snapshot.paused === true },
+                    )}
+                    focus={
+                      focusRow && focusStep
+                        ? {
+                            label: focusRow.label,
+                            state: focusStep.state,
+                            hasOutput: focusStep.hasOutput,
+                          }
+                        : undefined
+                    }
+                    onOpenSession={openSession}
+                    sessionList={sessionList}
+                    sessionRecovery={sessionRecovery}
+                    help={STEP_HELP[view]}
+                    modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
+                    answered={answeredGroup(jobs)}
+                  >
+                    {view === 'images' || jobs.length > 0 ? (
+                      <>
+                        {view === 'images' && (
+                          <ProcessingImages
+                            batchId={batch.id}
+                            client={media}
+                            processing={client}
+                            lotLabel={(id) => (activeLotIds.has(id) ? subjects.get(id) : undefined)}
+                            closedReason={imagesClosedReason}
+                            onDirtyChange={drafts.forSource('images')}
+                          />
+                        )}
+                        {view === 'examine' && (
+                          <ExamineView
+                            batch={batch}
+                            lead={jobs.find(
+                              (job) => job.stage === 'examine' && job.subject_id === null,
+                            )}
+                            media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
+                            // A question on a shared Part questions every lot that uses it, as in Review.
+                            questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
+                            edit={fenced ? undefined : edit}
+                            locked={answerDirty || drafts.isDirty('instructions')}
+                            askSharper={askSharper}
+                            askSharperReason={revisionlessReason}
+                            requestStore={sharperRequests}
+                            records={lotRecords.data?.records}
+                            questions={fieldQuestions}
+                            onDirtyChange={drafts.forSource('correction')}
+                          />
+                        )}
+                        {jobCards}
+                      </>
+                    ) : undefined}
+                  </StepPage>
+                )}
                 {sessionJob && client.history && client.chat && (
                   <Dialog
                     placement="side"
